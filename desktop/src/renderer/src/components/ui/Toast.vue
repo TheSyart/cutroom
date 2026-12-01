@@ -63,19 +63,19 @@ onBeforeUnmount(() => clearTimeout(timer))
 <style scoped>
 .ds-toast {
   position: fixed;
-  top: calc(var(--space-6) * 5);
+  bottom: var(--space-5);
   left: 50%;
   z-index: var(--z-lightbox);
   display: flex;
   align-items: center;
   gap: var(--space-2-5);
   max-width: min(560px, calc(100vw - var(--space-8) - var(--space-4)));
-  padding: var(--space-3) var(--space-4);
-  border-radius: calc(var(--radius-card) + 2px);
+  padding: var(--space-2-5) var(--space-4);
+  border-radius: var(--r-full);
   background: rgb(var(--toast-bg));
   color: rgb(var(--toast-fg));
-  font: var(--font-s);
-  box-shadow: var(--shadow-lv3);
+  font: var(--font-xs);
+  box-shadow: var(--elev-2);
   pointer-events: none;
   transform: translateX(-50%);
   animation: ds-rise-in var(--motion-base) var(--ease-standard) both;
@@ -83,7 +83,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .ds-toast[data-inline] {
   position: relative;
-  top: auto;
+  bottom: auto;
   left: auto;
   display: inline-flex;
   transform: none;

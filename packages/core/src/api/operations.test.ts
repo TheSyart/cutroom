@@ -41,6 +41,16 @@ describe('Core operation registry', () => {
     ).toEqual([])
   })
 
+  it('validates every project motion intensity and preserves the legacy boolean operation', () => {
+    const input = CORE_OPERATION_REGISTRY['videoProject.setMotionIntensity'].args
+    for (const motionIntensity of ['none', 'low', 'medium', 'high'])
+      expect(input.safeParse([{ sessionId: 's1', motionIntensity }]).success).toBe(true)
+    expect(input.safeParse([{ sessionId: 's1', motionIntensity: 'extreme' }]).success).toBe(false)
+    expect(CORE_OPERATION_REGISTRY['videoProject.setMotionEnabled'].args.safeParse([
+      { sessionId: 's1', enabled: true },
+    ]).success).toBe(true)
+  })
+
   it('validates the reference operation boundary', () => {
     const registry = CORE_OPERATION_REGISTRY as unknown as Record<
       string,

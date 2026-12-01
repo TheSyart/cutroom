@@ -2,7 +2,10 @@
 
 import type { AdapterCallContext, LlmAdapter } from './adapter'
 import { DeepSeekAdapter } from './adapters/deepseek/adapter'
-import { PiAiAdapter } from './adapters/pi-ai/adapter'
+import {
+  PiAiAdapter,
+  type OAuthTokenResolver,
+} from './adapters/pi-ai/adapter'
 import { LlmClient } from './client'
 import type { ImageResolver } from './content'
 import type { RouteSpec } from './route'
@@ -18,6 +21,7 @@ export * from './never'
 export * from './route'
 export * from './client'
 export type { LlmAdapter, AdapterCallContext } from './adapter'
+export type { OAuthTokenResolver } from './adapters/pi-ai/adapter'
 
 /**
  * An adapter whose module loads on its first call, so it stays out of the
@@ -39,7 +43,9 @@ class LazyAdapter implements LlmAdapter {
 }
 
 /** Default adapter selection: one shared instance per transport. */
-export function defaultAdapterFor(): (route: RouteSpec) => LlmAdapter {
+export function defaultAdapterFor(
+  options: { resolveOAuthToken?: OAuthTokenResolver } = {},
+): (route: RouteSpec) => LlmAdapter {
   const deepseek = new DeepSeekAdapter()
   // One instance per client, so its Files API cache spans the session.
   const messages = new LazyAdapter(async () => {
@@ -47,7 +53,11 @@ export function defaultAdapterFor(): (route: RouteSpec) => LlmAdapter {
       await import('./adapters/deepseek-messages/adapter')
     return new DeepSeekMessagesAdapter()
   })
-  const piAi = new PiAiAdapter()
+  const piAi = new PiAiAdapter(
+    options.resolveOAuthToken
+      ? { resolveOAuthToken: options.resolveOAuthToken }
+      : undefined,
+  )
   return (route) =>
     route.adapter === 'deepseek-messages'
       ? messages
@@ -61,10 +71,15 @@ export function createLlmClient(
   options: {
     images?: ImageResolver
     imageAvailable?: (ref: ImageAttachmentRef) => boolean
+    resolveOAuthToken?: OAuthTokenResolver
   } = {},
 ): LlmClient {
   return new LlmClient({
-    adapterFor: defaultAdapterFor(),
+    adapterFor: defaultAdapterFor({
+      ...(options.resolveOAuthToken === undefined
+        ? {}
+        : { resolveOAuthToken: options.resolveOAuthToken }),
+    }),
     ...(options.images === undefined ? {} : { images: options.images }),
     ...(options.imageAvailable === undefined
       ? {}

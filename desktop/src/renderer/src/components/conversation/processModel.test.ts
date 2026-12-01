@@ -37,6 +37,7 @@ function snapshotOf(events: Parameters<typeof replay>[0]): ChatSnapshot {
 }
 
 function describeRow(row: TimelineRow, nodes: ChatSnapshot['nodes']): string {
+  if (row.kind === 'images') return `images: ${row.members.length}`
   if (row.kind === 'agents')
     return `agents: ${row.members
       .map((key) => {
@@ -82,50 +83,52 @@ function processRows(
 }
 
 describe('process rows (DSH-22)', () => {
-  it('folds a finished turn into one process row before the answer', () => {
+  it('keeps intermediate assistant narration visible and folds tool bursts between them', () => {
     const scenario = showcaseScenario(1_800_000_000_000)
     const snapshot = snapshotOf(scenario.sessions[0]!.events)
     expect(describeRows(snapshot)).toEqual([
       'user',
-      // UI-S14: the subagent leaves the process for a row of its own.
-      'process[done] steps=10: assistant tool:grep tool:read assistant tool:edit assistant tool:write tool:todo_write tool:bash tool:bash tool:glob assistant tool:web_search',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=2: tool:grep tool:read',
+      'assistant',
+      'process[done] steps=1: tool:edit',
+      'assistant',
+      'process[done] steps=5: tool:write tool:todo_write tool:bash tool:bash tool:glob',
+      'assistant',
+      'process[done] steps=1: tool:web_search',
       'agents: tool:subagent',
       'assistant(closing)',
       'turnTail',
     ])
-    const [process] = processRows(snapshot)
-    const tail = [...snapshot.nodes.values()].find(
-      (node) => node.kind === 'turnTail',
-    )
-    expect(tail?.kind).toBe('turnTail')
-    const duration = tail?.kind === 'turnTail' ? tail.data.durationMs : 0
-    expect(process!.endedAt! - process!.startedAt!).toBe(duration)
-    expect(processSummary(process!)).toBe(
-      `已处理 10 步 · 用时 ${formatRunDuration(duration ?? 0)}`,
-    )
+    const rows = processRows(snapshot)
+    expect(rows.reduce((sum, row) => sum + row.steps, 0)).toBe(10)
+    expect(processSummary(rows[0]!)).toMatch(/^已处理 1 步 · 用时 /)
   })
 
   it('counts one step per thinking block, tool call and system row', () => {
     const scenario = showcaseScenario(1_800_000_000_000)
     const snapshot = snapshotOf(scenario.sessions[0]!.events)
-    const [process] = processRows(snapshot)
-    const tools = process!.members.filter(
-      (member) =>
-        member.kind === 'node' &&
-        snapshot.nodes.get(member.key)?.kind === 'tool',
+    const rows = processRows(snapshot)
+    const tools = rows.flatMap((row) =>
+      row.members.filter(
+        (member) =>
+          member.kind === 'node' &&
+          snapshot.nodes.get(member.key)?.kind === 'tool',
+      ),
     )
     // 9 tool calls + the first step's thinking (the subagent has its own row).
     expect(tools).toHaveLength(9)
-    expect(process!.steps).toBe(10)
+    expect(rows.reduce((sum, row) => sum + row.steps, 0)).toBe(10)
   })
 
   it('lists context and hooks only with 显示系统步骤', () => {
     const scenario = showcaseScenario(1_800_000_000_000)
     const snapshot = snapshotOf(scenario.sessions[0]!.events)
     expect(describeRows(snapshot).join('\n')).not.toContain('context')
-    const [shown] = processRows(snapshot, true)
-    expect(snapshot.nodes.get(shown!.members[0]!.key)?.kind).toBe('context')
-    expect(shown!.steps).toBe(11)
+    const rows = processRows(snapshot, true)
+    expect(snapshot.nodes.get(rows[0]!.members[0]!.key)?.kind).toBe('context')
+    expect(rows.reduce((sum, row) => sum + row.steps, 0)).toBe(11)
 
     const notices = snapshotOf(
       noticesScenario(1_800_000_000_000).sessions[0]!.events,
@@ -234,19 +237,21 @@ describe('process rows (DSH-22)', () => {
     expect(first!.id).not.toBe(second!.id)
   })
 
-  it('makes the running turn’s process row live and names the current step', () => {
+  it('makes the running turn’s trailing tool burst live while keeping spoken narration visible', () => {
     const scenario = streamingScenario(1_800_000_000_000, 'all')
     const session = scenario.sessions[0]!
     expect(describeRows(snapshotOf(session.events))).toEqual(['user'])
     const live = snapshotOf([...session.events, ...(session.live ?? [])])
     expect(describeRows(live)).toEqual([
       'user',
-      'process[live] steps=2: assistant tool:video_read_video',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[live] steps=1: tool:video_read_video',
     ])
-    const [process] = processRows(live)
-    expect(processLiveStep(process!, live.nodes)).toEqual({
+    const active = processRows(live).find((row) => row.live)!
+    expect(processLiveStep(active, live.nodes)).toEqual({
       label: '正在查看素材 interview.mp4',
-      ordinal: 2,
+      ordinal: 1,
     })
   })
 
@@ -270,16 +275,16 @@ describe('process rows (DSH-22)', () => {
     })
   })
 
-  it('stops being live once the answer streams, then times the process', () => {
+  it('stops being live once the answer streams, then times each tool burst', () => {
     const scenario = showcaseScenario(1_800_000_000_000)
     const events = scenario.sessions[0]!.events
     const end = events.findIndex((event) => event.type === 'turn/end')
     const answering = snapshotOf(events.slice(0, end))
-    const [process] = processRows(answering)
-    expect(process!.live).toBe(false)
-    expect(process!.endedAt).not.toBeNull()
-    // The subagent has its own row (UI-S14): the process ends where it starts.
-    expect(processSummary(process!)).toMatch(/^已处理 10 步 · 用时 /)
+    const rows = processRows(answering)
+    expect(rows.every((row) => !row.live)).toBe(true)
+    expect(rows.every((row) => row.endedAt !== null)).toBe(true)
+    expect(rows.reduce((sum, row) => sum + row.steps, 0)).toBe(10)
+    expect(processSummary(rows[0]!)).toMatch(/^已处理 1 步 · 用时 /)
   })
 
   it('reuses the previous rows when nothing structural changed', () => {
@@ -300,7 +305,10 @@ describe('process rows (DSH-22)', () => {
     const snapshot = snapshotOf(loadKernelLog().root.events)
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=5: retry assistant tool:bash tool:bash tool:ask_user_question',
+      'process[done] steps=2: retry assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=2: tool:bash tool:bash',
+      'tool:ask_user_question',
       'agents: tool:subagent',
       'assistant(closing)',
       'turnTail',
@@ -308,11 +316,41 @@ describe('process rows (DSH-22)', () => {
     ])
     expect(describeRows(snapshot, { showSystemSteps: true })).toEqual([
       'user',
-      'process[done] steps=7: context context retry assistant tool:bash tool:bash tool:ask_user_question',
+      'process[done] steps=4: context context retry assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=2: tool:bash tool:bash',
+      'tool:ask_user_question',
       'agents: tool:subagent',
       'assistant(closing)',
       'turnTail',
       'compaction',
+    ])
+  })
+
+  it('lifts plans, treatments, motion proposals and questions out of collapsed tool bursts', () => {
+    const log = new LogBuilder()
+    log.user('u1', '精剪并加动效')
+    log.add('turn/start', { turn: 1 })
+    log.call(1, 1, 'c1', 'video_project_read', {})
+    log.result(1, 1, 'c1', '{}')
+    log.call(1, 1, 'c2', 'ask_user_question', { questions: [] })
+    log.result(1, 1, 'c2', '{}')
+    log.call(1, 1, 'c3', 'video_propose_treatment', { summary: '精剪' })
+    log.result(1, 1, 'c3', '{"approved":true}')
+    log.call(1, 1, 'c4', 'video_edit_apply', {})
+    log.result(1, 1, 'c4', '{}')
+    log.call(1, 1, 'c5', 'video_motion_propose', { title: '数据卡' })
+    log.result(1, 1, 'c5', '{"approved":true}')
+    log.message(1, 2, [{ type: 'text', text: '全部完成' }])
+    log.add('turn/end', { turn: 1, reason: 'done' })
+    expect(describeRows(snapshotOf(log.events))).toEqual([
+      'user',
+      'process[done] steps=1: tool:video_project_read',
+      'tool:ask_user_question',
+      'tool:video_propose_treatment',
+      'process[done] steps=1: tool:video_edit_apply',
+      'tool:video_motion_propose',
+      'assistant',
     ])
   })
 
@@ -516,14 +554,16 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     const snapshot = snapshotOf(dispatchLog(['sub-a', 'sub-b', 'sub-c']).events)
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=2: assistant tool:read',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=1: tool:read',
       'agents: tool:subagent tool:subagent tool:subagent',
       'assistant(closing)',
       'turnTail',
     ])
   })
 
-  it('shows the words of a step that only sends out subagents above them', () => {
+  it('shows the words of a step that sends out subagents above them', () => {
     const snapshot = snapshotOf(
       dispatchLog(['sub-a', 'sub-b'], {
         narration: '我把设定交给两个执笔者。',
@@ -531,7 +571,9 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     )
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=2: assistant tool:read',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=1: tool:read',
       'assistant',
       'agents: tool:subagent tool:subagent',
       'assistant(closing)',
@@ -539,7 +581,7 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     ])
   })
 
-  it('keeps the words in the process when the step also used other tools', () => {
+  it('keeps narration visible even when the step also used other tools', () => {
     const snapshot = snapshotOf(
       dispatchLog(['sub-a'], {
         narration: '交给子智能体，再搜一下。',
@@ -548,7 +590,10 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     )
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=2: assistant tool:read assistant',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=1: tool:read',
+      'assistant',
       'agents: tool:subagent',
       'process[done] steps=1: tool:grep',
       'assistant(closing)',
@@ -561,7 +606,9 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     const snapshot = snapshotOf(log.events)
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=2: assistant tool:read',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=1: tool:read',
       'agents: tool:subagent',
       'process[live] steps=1: tool:read',
     ])
@@ -578,7 +625,9 @@ describe('subagent rows in the flow (UI-S14 · 1 · 3)', () => {
     }
     expect(describeRows(snapshotOf(log.events))).toEqual([
       'user',
-      'process[done] steps=2: assistant tool:read',
+      'process[done] steps=1: assistant(reasoning)',
+      'assistant(answer)',
+      'process[done] steps=1: tool:read',
       'agents: tool:subagent',
       'process[done] steps=1: tool:read',
       'agents: tool:subagent tool:subagent',

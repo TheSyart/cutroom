@@ -28,6 +28,7 @@ export type WorkspaceMediaLookup = (token: string) => {
   filePath: string
   streamable: boolean
   mimeType: string
+  identity?: string
 } | null
 
 const TOKEN = /^[0-9a-f]{32}$/
@@ -40,11 +41,20 @@ export interface ByteRange {
   end: number
 }
 
+const READ_HIGH_WATER_MARK = 256 * 1024
+
 /**
  * The first range of a `Range: bytes=…` header for a file of `size` bytes:
  * null when there is none to honour (no header, another unit, malformed:
  * the whole file), 'unsatisfiable' when it starts past the end. Chromium
  * never asks for several ranges; only the first one is served.
+ *
+ * Open-ended ranges (`bytes=start-`) MUST resolve to `size - 1` rather than
+ * being truncated to a fixed chunk: on Electron's custom `app://` protocol,
+ * Chromium's media loader treats a truncated `206` open-ended `Content-Length`
+ * as resource EOF and abruptly jumps `<video>` to `ended` once playback
+ * crosses that byte offset. Pull-driven `ReadableStream` backpressure already
+ * keeps disk reads bounded to a few megabytes on multi-GB videos.
  */
 export function parseByteRange(
   header: string | null,
@@ -70,10 +80,14 @@ function tokenOf(url: URL): string | null {
 }
 
 /** A regular file still at that exact path (no symlink put there): its size. */
-async function sizeAt(path: string): Promise<number | null> {
+async function sizeAt(path: string, identity?: string): Promise<number | null> {
   try {
     if ((await realpath(path)) !== path) return null
     const metadata = await stat(path)
+    if (
+      identity &&
+      [metadata.dev, metadata.ino, metadata.size, metadata.mtimeMs, metadata.ctimeMs].join(':') !== identity
+    ) return null
     return metadata.isFile() ? metadata.size : null
   } catch {
     return null
@@ -92,7 +106,7 @@ export async function workspaceMediaResponse(
   allowOrigin: string | null = null,
 ): Promise<Response> {
   const grant = grantOf(new URL(request.url), lookup)
-  const size = grant?.streamable ? await sizeAt(grant.absPath) : null
+  const size = grant?.streamable ? await sizeAt(grant.absPath, grant.identity) : null
   if (!grant || size === null)
     return new Response('media not found', { status: 404 })
   const file = { absPath: grant.absPath, mimeType: grant.mimeType, size }
@@ -117,9 +131,42 @@ export async function workspaceMediaResponse(
   const status = range ? 206 : 200
   if (request.method === 'HEAD' || file.size === 0)
     return new Response(null, { status, headers })
-  const body = Readable.toWeb(
-    createReadStream(file.absPath, { start, end }),
-  ) as ReadableStream<Uint8Array>
+  if (request.signal?.aborted)
+    return new Response(null, { status: 499, headers })
+  const nodeStream = createReadStream(file.absPath, {
+    start,
+    end,
+    highWaterMark: READ_HIGH_WATER_MARK,
+  })
+  const abortStream = () => {
+    if (!nodeStream.destroyed) nodeStream.destroy()
+  }
+  request.signal?.addEventListener('abort', abortStream, { once: true })
+  const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>
+  const reader = webStream.getReader()
+  void reader.closed.catch(() => undefined)
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          request.signal?.removeEventListener('abort', abortStream)
+          controller.close()
+        } else if (value) {
+          controller.enqueue(value)
+        }
+      } catch (error) {
+        request.signal?.removeEventListener('abort', abortStream)
+        abortStream()
+        controller.error(error)
+      }
+    },
+    cancel() {
+      request.signal?.removeEventListener('abort', abortStream)
+      abortStream()
+      void reader.cancel().catch(() => undefined)
+    },
+  })
   return new Response(body, { status, headers })
 }
 
@@ -154,7 +201,7 @@ export function registerWorkspaceMediaIpc(input: {
     }
     const grant = grantOf(url, input.lookup)
     if (!grant) return { ok: false, error: NOT_ALLOWED }
-    if ((await sizeAt(grant.filePath)) === null)
+    if ((await sizeAt(grant.filePath, grant.identity)) === null)
       return { ok: false, error: GONE }
     if (record.action === 'reveal') {
       input.showItemInFolder(grant.filePath)

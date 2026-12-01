@@ -6,6 +6,7 @@
 
 import type { SessionEventMap } from '../../session-log/types'
 import { GRANT_QUESTION_ID, grantOptions } from '../computer-use/grants/answer'
+import { questionOptionId } from '../questions/protocol'
 import type { UserAnswers, UserQuestionItem } from '../questions/service'
 
 export type InteractionPayload = Record<string, unknown> & {
@@ -16,6 +17,7 @@ export type InteractionPayload = Record<string, unknown> & {
 
 export const PERMISSION_QUESTION_ID = 'permission'
 export const PERMISSION_ALLOW = 'allow_once'
+export const PERMISSION_PROJECT = 'allow_project'
 export const PERMISSION_DENY = 'deny'
 export const PLAN_APPROVE_LABEL = 'Approve'
 export const PLAN_KEEP_LABEL = 'Keep planning'
@@ -62,7 +64,19 @@ export function approvalInteraction(
         header: '权限',
         question: reason,
         options: [
-          { id: PERMISSION_ALLOW, label: '允许本次' },
+          {
+            id: PERMISSION_ALLOW,
+            label: asked.offerProjectGrant ? '仅本次' : '允许本次',
+          },
+          ...(asked.offerProjectGrant
+            ? [
+                {
+                  id: PERMISSION_PROJECT,
+                  label: '本工程允许',
+                  description: '在本工程内记住此操作及其接收方。',
+                },
+              ]
+            : []),
           { id: PERMISSION_DENY, label: '拒绝' },
         ],
       },
@@ -95,21 +109,21 @@ export function decidedApprovalInteraction(
   base: InteractionPayload,
   outcome: SessionEventMap['approval/decided']['outcome'],
   time: number,
+  scope?: 'project',
 ): InteractionPayload {
-  const allowed = outcome === 'allowed-once'
   const answered = outcome === 'allowed-once' || outcome === 'rejected'
+  const option =
+    outcome === 'rejected'
+      ? { option_id: PERMISSION_DENY, choice: '拒绝' }
+      : scope === 'project'
+        ? { option_id: PERMISSION_PROJECT, choice: '本工程允许' }
+        : { option_id: PERMISSION_ALLOW, choice: '允许本次' }
   return {
     ...base,
     status: answered ? 'answered' : 'cancelled',
     updated_at: time,
     answers: answered
-      ? {
-          [PERMISSION_QUESTION_ID]: {
-            option_id: allowed ? PERMISSION_ALLOW : PERMISSION_DENY,
-            choice: allowed ? '允许本次' : '拒绝',
-            freeform: '',
-          },
-        }
+      ? { [PERMISSION_QUESTION_ID]: { ...option, freeform: '' } }
       : {},
   }
 }
@@ -119,17 +133,23 @@ function uiQuestions(
 ): Array<Record<string, unknown>> {
   return questions.map((question) => ({
     id: question.id,
+    ...(question.narrativeReview ? { narrativeReview: question.narrativeReview } : {}),
     header: question.header ?? '',
     question:
       question.detail === undefined
         ? question.question
         : `${question.question}\n\n${question.detail}`,
     options: (question.options ?? []).map((option) => ({
+      id: questionOptionId(option),
+      ...(option.targetIds ? { target_ids: option.targetIds } : {}),
       label: option.label,
       ...(option.description === undefined
         ? {}
         : { description: option.description }),
     })),
+    ...(question.selectionMode
+      ? { selection_mode: question.selectionMode }
+      : {}),
     ...(question.multiSelect === true ? { multi_select: true } : {}),
   }))
 }
@@ -290,6 +310,10 @@ export function answeredQuestionInteraction(
   const uiAnswers: Record<string, unknown> = {}
   for (const [id, answer] of Object.entries(answers)) {
     uiAnswers[id] = {
+      selected: [...answer.selected],
+      ...(answer.selectedOptionIds
+        ? { selected_option_ids: [...answer.selectedOptionIds] }
+        : {}),
       choice: answer.selected.join(', '),
       freeform: answer.custom ?? '',
     }

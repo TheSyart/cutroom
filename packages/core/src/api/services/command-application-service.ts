@@ -53,9 +53,10 @@ export interface CommandApplicationServiceDeps {
   /** The Skills a start-page draft's session will see (no session yet). */
   skillsForDraft(draft: CommandDraftSession): SkillInfoPayload[]
   sessionBusy(sessionId: string): boolean
-  /** `host.compactNow(sessionId)`. */
+  /** `host.compactNow(sessionId, sourceCommandId)`. */
   compact(
     sessionId: string,
+    sourceCommandId?: string,
   ): Promise<{ compacted: boolean; shadowedTokenCount?: number }>
   /** `host.stop(sessionId)`: true when a running turn was cancelled. */
   stop(sessionId: string): boolean
@@ -169,7 +170,7 @@ export class CoreCommandApplicationService {
       })
     }
     if (name === 'compact') {
-      const result = await this.deps.compact(sessionId)
+      const result = await this.deps.compact(sessionId, invocationId)
       return result.compacted
         ? completed(context, 'compacted', '当前会话已压缩并保留摘要。', {
             result,

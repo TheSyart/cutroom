@@ -1,12 +1,18 @@
 <script setup lang="ts">
 /** A prepared playback slot. The next slot stays hidden and muted until promoted. */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { VideoAsset, VideoClip } from '@emperor/core/editing'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
+import type {
+  MotionPipCrop,
+  MotionPipFocus,
+  VideoAsset,
+  VideoClip,
+} from '@emperor/core/editing'
 import {
   editingMediaTarget,
   useMediaAddress,
 } from '../workspace/useFileAddress'
 import { invokeCore } from '../../api/backend'
+import CameraBlurBackdrop from './CameraBlurBackdrop.vue'
 import { sourceTimeAt } from './editingViewModel'
 import { useEditMediaSource } from './useEditMediaSource'
 
@@ -23,18 +29,28 @@ const props = defineProps<{
   playbackInProgress: boolean
   active: boolean
   audioOnly: boolean
+  muteAudio?: boolean
+  previewHeight?: 540 | 720 | 1080
   seekRevision: number
+  retryRevision?: number
   zIndex: number
+  camera?: { transform?: CSSProperties; window?: CSSProperties; source?: CSSProperties }
+  cameraBlur?: { width: number; height: number; sigma: number }
+  pipCrop?: {
+    sourceCrop: Required<MotionPipCrop>
+    focus: Required<MotionPipFocus>
+  } | null
 }>()
 const emit = defineEmits<{
   error: [message: string]
   ready: [ready: boolean]
 }>()
 const element = ref<HTMLMediaElement | null>(null)
+const still = ref<HTMLImageElement | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
 const source = useEditMediaSource(
-  () => ({ sessionId: props.sessionId, asset: props.asset }),
+  () => ({ sessionId: props.sessionId, asset: props.asset, height: props.previewHeight }),
   'playback',
   // Only preserve a source that already has a decoded frame.
   () => props.playbackInProgress && !loading.value,
@@ -79,34 +95,130 @@ const localTime = computed(() =>
     : 0,
 )
 const targetTime = computed(() => sourceTimeAt(props.clip, localTime.value))
-const transformStyle = computed(() => ({
-  objectFit: props.fit,
-  transform: `translate(${props.clip.transform.x}%, ${props.clip.transform.y}%) scale(${props.clip.transform.scale})`,
-}))
+const transformStyle = computed(() => {
+  if (props.pipCrop) {
+    const { sourceCrop, focus } = props.pipCrop
+    const usableW = Math.max(0.15, 1 - sourceCrop.left - sourceCrop.right)
+    const usableH = Math.max(0.15, 1 - sourceCrop.top - sourceCrop.bottom)
+    const cropScale = Math.max(1 / usableW, 1 / usableH) * focus.zoom
+    const originX = (sourceCrop.left + usableW * focus.x) * 100
+    const originY = (sourceCrop.top + usableH * focus.y) * 100
+    return {
+      objectFit: 'cover' as const,
+      objectPosition: `${originX.toFixed(1)}% ${originY.toFixed(1)}%`,
+      transformOrigin: `${originX.toFixed(1)}% ${originY.toFixed(1)}%`,
+      transform: `scale(${cropScale.toFixed(4)})`,
+    }
+  }
+  return {
+    objectFit: props.fit,
+    transform: `translate(${props.clip.transform.x}%, ${props.clip.transform.y}%) scale(${props.clip.transform.scale})`,
+  }
+})
 const leadSeconds = 0.13
 const startAllowance = 0.05
-const firstFrameTimeoutMs = 10_000
+const firstFrameTimeoutMs = 15_000
 let wanted: number | null = null
+let seekTarget: number | null = null
+let seekRetries = 0
+let loadedImagePath = ''
 let pendingPlay: Promise<void> | undefined
 let initialized = false
 let lastNudge = 0
 let warming = false
+let settleCheckTimer: ReturnType<typeof setTimeout> | null = null
+let settleCheckAttempts = 0
+let grantProbeInFlight = false
+let lastGrantTouch = Date.now()
+
+function clearSettleCheck(): void {
+  if (settleCheckTimer !== null) {
+    clearTimeout(settleCheckTimer)
+    settleCheckTimer = null
+  }
+  settleCheckAttempts = 0
+}
+
+const MAX_SETTLE_CHECK_ATTEMPTS = 120
+const SETTLE_CHECK_INTERVAL_MS = 120
+const GRANT_STUCK_PROBE_ATTEMPT = 10
+const GRANT_IDLE_CHECK_MS = 8 * 60_000
+
+async function probeExpiredGrant(): Promise<void> {
+  if (grantProbeInFlight || loadFailed.value) return
+  const currentUrl = media.url.value
+  if (
+    !currentUrl.startsWith('app://workspace-media/') ||
+    typeof fetch !== 'function'
+  )
+    return
+  grantProbeInFlight = true
+  try {
+    const response = await fetch(currentUrl, { method: 'HEAD' })
+    if (media.url.value !== currentUrl) return
+    if (response.status === 404) {
+      await media.failed()
+    } else if (response.ok) {
+      lastGrantTouch = Date.now()
+    }
+  } catch {
+    // Ignore non-HTTP transport errors (e.g. unit test jsdom fetch); normal error/timeout paths handle genuine failures.
+  } finally {
+    grantProbeInFlight = false
+  }
+}
+
+function scheduleSettleCheck(): void {
+  if (
+    settleCheckTimer !== null ||
+    settleCheckAttempts >= MAX_SETTLE_CHECK_ATTEMPTS
+  )
+    return
+  settleCheckAttempts += 1
+  settleCheckTimer = setTimeout(() => {
+    settleCheckTimer = null
+    const mediaElement = element.value
+    if (!mediaElement || !loading.value || loadFailed.value) {
+      clearSettleCheck()
+      return
+    }
+    if (mediaElement.readyState >= 2 && !mediaElement.seeking) {
+      settlePosition()
+      return
+    }
+    if (props.active && settleCheckAttempts === GRANT_STUCK_PROBE_ATTEMPT)
+      void probeExpiredGrant()
+    if (settleCheckAttempts < MAX_SETTLE_CHECK_ATTEMPTS) scheduleSettleCheck()
+  }, SETTLE_CHECK_INTERVAL_MS)
+}
 
 function preheatTime(): number {
   return Math.max(0, props.clip.sourceIn - props.clip.speed * leadSeconds)
 }
 
+function clampToMedia(mediaElement: HTMLMediaElement, time: number): number {
+  const safe = Math.max(0, time)
+  if (Number.isFinite(mediaElement.duration) && mediaElement.duration > 0)
+    return Math.min(safe, mediaElement.duration)
+  return safe
+}
+
 function shouldPlay(): boolean {
-  return props.active ? props.playing : warming && props.playbackInProgress
+  return props.active ? props.playing : warming && props.playing
 }
 
 function ready(value: boolean) {
   loading.value = !value
-  if (value) loadFailed.value = false
+  if (value) {
+    clearSettleCheck()
+    loadFailed.value = false
+    lastGrantTouch = Date.now()
+  }
   emit('ready', value)
 }
 
 function failLoad(reason: string) {
+  clearSettleCheck()
   ready(false)
   loadFailed.value = true
   emit('error', `无法加载素材「${props.asset.displayName}」：${reason}`)
@@ -120,8 +232,12 @@ function applyGain(mediaElement: HTMLMediaElement): void {
     props.clip.volume *
     (fadeIn ? Math.min(1, localTime.value / fadeIn) : 1) *
     (fadeOut ? Math.min(1, (duration - localTime.value) / fadeOut) : 1)
-  mediaElement.muted = !props.active || props.clip.muted
+  mediaElement.muted = !props.active || props.clip.muted || Boolean(props.muteAudio)
 }
+
+watch(() => props.muteAudio, () => {
+  if (element.value) applyGain(element.value)
+}, { flush: 'sync' })
 
 function settlePosition(): void {
   const mediaElement = element.value
@@ -130,20 +246,47 @@ function settlePosition(): void {
     media.state.value !== 'ready' ||
     mediaElement.readyState < 1 ||
     mediaElement.seeking
-  )
+  ) {
+    if (
+      mediaElement &&
+      loading.value &&
+      !loadFailed.value &&
+      (wanted !== null || seekTarget !== null)
+    )
+      scheduleSettleCheck()
     return
+  }
   if (wanted !== null) {
-    const target = wanted
+    const target = clampToMedia(mediaElement, wanted)
     wanted = null
-    if (Math.abs(mediaElement.currentTime - target) > 0.001) {
+    seekRetries = 0
+    if (Math.abs(mediaElement.currentTime - target) > 0.015) {
+      seekTarget = target
       mediaElement.currentTime = target
+      scheduleSettleCheck()
       return
     }
+    seekTarget = null
+  } else if (seekTarget !== null) {
+    const expected = clampToMedia(mediaElement, seekTarget)
+    if (Math.abs(mediaElement.currentTime - expected) > 0.15) {
+      if (seekRetries < 2) {
+        seekRetries += 1
+        mediaElement.currentTime = expected
+        scheduleSettleCheck()
+        return
+      }
+    }
+    seekTarget = null
   }
   if (mediaElement.readyState >= 2) {
     ready(true)
     media.loaded()
     void syncPlay()
+  } else if (loading.value && !loadFailed.value) {
+    // After a paused seek, Chromium may paint the frame (`readyState === 2`)
+    // one tick after `seeked` without firing `canplay` (which requires >= 3).
+    scheduleSettleCheck()
   }
 }
 
@@ -153,9 +296,20 @@ function position(time = props.active ? targetTime.value : preheatTime()) {
   if (mediaElement) mediaElement.pause()
   warming = false
   wanted = time
+  seekTarget = null
+  seekRetries = 0
   initialized = true
   ready(false)
   settlePosition()
+}
+
+function realign(playhead = props.playhead): void {
+  if (props.asset.kind === 'image' || !props.active) return
+  const local = Math.max(
+    0,
+    Math.min(props.end - props.start, playhead - props.start),
+  )
+  position(sourceTimeAt(props.clip, local))
 }
 
 async function syncPlay() {
@@ -217,12 +371,33 @@ function alignForCut(): void {
   if (props.active || loading.value || !elementNow) return
   const distance =
     (elementNow.currentTime - props.clip.sourceIn) / props.clip.speed
-  if (distance < -0.016 || distance > 0.024) position(props.clip.sourceIn)
+  if (distance < -0.045 || distance > 0.065) position(props.clip.sourceIn)
+}
+
+function ensurePlaying(): void {
+  const mediaElement = element.value
+  if (
+    !mediaElement ||
+    !shouldPlay() ||
+    loading.value ||
+    !mediaElement.paused ||
+    mediaElement.ended ||
+    pendingPlay
+  )
+    return
+  void syncPlay()
 }
 
 function clockTime(): number | null {
   const mediaElement = element.value
-  if (!props.active || !mediaElement || loading.value || mediaElement.seeking)
+  if (
+    !props.active ||
+    !mediaElement ||
+    wanted !== null ||
+    seekTarget !== null ||
+    loading.value ||
+    mediaElement.seeking
+  )
     return null
   if (mediaElement.ended) return props.end
   if (mediaElement.paused) return null
@@ -232,7 +407,11 @@ function clockTime(): number | null {
   )
 }
 
-function applyDrift(master: boolean): void {
+function applyDrift(
+  master: boolean,
+  currentPlayhead = props.playhead,
+  calibrated = false,
+): void {
   const mediaElement = element.value
   const clock = clockTime()
   if (!mediaElement || !props.playing || clock === null) return
@@ -241,15 +420,17 @@ function applyDrift(master: boolean): void {
       mediaElement.playbackRate = props.clip.speed
     return
   }
-  const difference = props.playhead - clock
-  if (Math.abs(difference) > 0.25 && performance.now() - lastNudge > 500) {
+  const difference = currentPlayhead - clock
+  const seekThreshold = calibrated ? 0.075 : 0.25
+  const seekInterval = calibrated ? 225 : 500
+  if (Math.abs(difference) > seekThreshold && performance.now() - lastNudge > seekInterval) {
     lastNudge = performance.now()
-    position()
+    realign(currentPlayhead)
   } else {
     const correction =
-      Math.abs(difference) < 0.018
+      Math.abs(difference) < (calibrated ? 0.012 : 0.018)
         ? 0
-        : Math.max(-0.07, Math.min(0.07, difference * 0.8))
+        : Math.max(-0.07, Math.min(0.07, difference * (calibrated ? 1.8 : 0.8)))
     mediaElement.playbackRate = Math.max(
       0.0625,
       props.clip.speed * (1 + correction),
@@ -263,8 +444,29 @@ function onLoaded() {
 }
 
 function onWaiting() {
-  if (element.value && element.value.readyState < 2 && !loadFailed.value)
+  const mediaElement = element.value
+  if (!mediaElement || loadFailed.value) return
+  if (mediaElement.readyState >= 2) {
+    if (loading.value && !mediaElement.seeking) settlePosition()
+    return
+  }
+  if ((props.active && props.playing) || shouldPlay()) {
     ready(false)
+    scheduleSettleCheck()
+  }
+}
+
+function onStalled() {
+  const mediaElement = element.value
+  if (!mediaElement || loadFailed.value) return
+  if (mediaElement.readyState >= 2) {
+    if (loading.value && !mediaElement.seeking) settlePosition()
+    return
+  }
+  if (props.active && props.playing) {
+    ready(false)
+    scheduleSettleCheck()
+  }
 }
 
 async function onError() {
@@ -274,21 +476,50 @@ async function onError() {
   failLoad(media.failure.value || '文件或编码不可用')
 }
 
+function onImageLoad() {
+  loadedImagePath = props.asset.path
+  ready(true)
+}
+
 watch(
   () => media.url.value,
   () => {
+    clearSettleCheck()
     initialized = false
     wanted = null
+    seekTarget = null
+    seekRetries = 0
+    loadedImagePath = ''
     loadFailed.value = false
+    lastGrantTouch = Date.now()
     ready(false)
   },
 )
 watch(
-  [loading, loadFailed, source.pending, source.path, media.url],
-  ([waiting, failed, preparing, path], _, onCleanup) => {
-    if (!waiting || failed || preparing || !path) return
+  [
+    () => props.active,
+    loading,
+    loadFailed,
+    source.pending,
+    source.path,
+    media.url,
+  ],
+  ([active, waiting, failed, preparing, path], _, onCleanup) => {
+    if (!active || !waiting || failed || preparing || !path) return
     const timer = setTimeout(() => {
-      if (!source.recover()) failLoad('读取预览超时，请检查素材后重试')
+      const mediaElement = element.value
+      // Never report timeout when Chromium already has a decoded frame on screen.
+      if (mediaElement && mediaElement.readyState >= 2) {
+        ready(true)
+        media.loaded()
+        void syncPlay()
+        return
+      }
+      void (async () => {
+        if (await media.failed()) return
+        if (source.recover()) return
+        failLoad('读取预览超时，请检查素材后重试')
+      })()
     }, firstFrameTimeoutMs)
     onCleanup(() => clearTimeout(timer))
   },
@@ -298,10 +529,36 @@ watch(
   () => [props.seekRevision, props.editKey],
   () => {
     if (props.asset.kind === 'image') {
-      if (props.editKey && !loading.value) ready(true)
+      if (
+        props.editKey &&
+        !loading.value &&
+        loadedImagePath === props.asset.path &&
+        media.state.value === 'ready'
+      )
+        ready(true)
       return
     }
     position()
+  },
+)
+watch(
+  () => props.retryRevision,
+  (rev, prev) => {
+    if (!rev || rev === prev) return
+    clearSettleCheck()
+    initialized = false
+    wanted = null
+    seekTarget = null
+    seekRetries = 0
+    loadedImagePath = ''
+    loadFailed.value = false
+    ready(false)
+    source.reload()
+    media.reload()
+    if (props.asset.kind !== 'image' && element.value) {
+      element.value.load()
+      position()
+    }
   },
 )
 watch(
@@ -312,9 +569,16 @@ watch(
     props.clip.id,
     props.clip.volume,
     props.clip.muted,
+    props.muteAudio,
     props.clip.speed,
   ],
   () => {
+    if (
+      props.active &&
+      props.playing &&
+      Date.now() - lastGrantTouch >= GRANT_IDLE_CHECK_MS
+    )
+      void probeExpiredGrant()
     if (!props.active && !props.playbackInProgress && warming) position()
     else void syncPlay()
   },
@@ -353,17 +617,30 @@ watch(
     if (!active) return
     void nextTick(() => {
       // A prepared adjacent clip already sits at its in-point. A direct seek
-      // into the middle of a newly activated slot still needs positioning.
-      if (!element.value || !initialized || props.playing) return
-      if (Math.abs(element.value.currentTime - targetTime.value) > 0.06)
+      // or out-of-sync cut into a newly activated slot still needs positioning.
+      if (!element.value || !initialized) return
+      const tolerance = props.playing ? 0.12 : 0.06
+      if (
+        Math.abs(element.value.currentTime - targetTime.value) /
+          props.clip.speed >
+        tolerance
+      )
         position()
     })
   },
 )
 onBeforeUnmount(() => {
+  clearSettleCheck()
   element.value?.pause()
 })
-defineExpose({ clockTime, applyDrift, warmStandby, alignForCut })
+defineExpose({
+  clockTime,
+  applyDrift,
+  warmStandby,
+  alignForCut,
+  ensurePlaying,
+  realign,
+})
 </script>
 
 <template>
@@ -375,46 +652,85 @@ defineExpose({ clockTime, applyDrift, warmStandby, alignForCut })
     "
     :style="{ zIndex }"
   >
-    <audio
-      v-if="(audioOnly || asset.kind === 'audio') && media.url.value"
-      ref="element"
-      :src="media.url.value"
-      preload="auto"
-      @loadedmetadata="onLoaded"
-      @loadeddata="onLoaded"
-      @seeked="settlePosition"
-      @canplay="settlePosition"
-      @waiting="onWaiting"
-      @stalled="onWaiting"
-      @error="onError"
+    <CameraBlurBackdrop
+      v-if="cameraBlur && active && !audioOnly"
+      :media="asset.kind === 'image' ? still : element"
+      :playing="playing"
+      :plate="cameraBlur"
     />
-    <video
-      v-else-if="asset.kind === 'video' && media.url.value"
-      ref="element"
-      :src="media.url.value"
-      crossorigin="anonymous"
-      :style="transformStyle"
-      preload="auto"
-      playsinline
-      @loadedmetadata="onLoaded"
-      @loadeddata="onLoaded"
-      @seeked="settlePosition"
-      @canplay="settlePosition"
-      @waiting="onWaiting"
-      @stalled="onWaiting"
-      @error="onError"
-    />
-    <img
-      v-else-if="asset.kind === 'image' && media.url.value"
-      :src="media.url.value"
-      :alt="asset.displayName"
-      crossorigin="anonymous"
-      :style="transformStyle"
-      @load="ready(true)"
-      @error="onError"
-    />
-    <span v-if="active && loading && !loadFailed" class="layer-status"
-      >{{ source.pending.value ? '正在准备预览' : '正在加载' }}
+    <div class="clip-picture" :style="camera?.window">
+      <div class="clip-picture" :style="camera?.transform">
+        <div class="clip-picture" :style="camera?.source">
+          <audio
+            v-if="
+              (audioOnly || asset.kind === 'audio') &&
+              media.state.value === 'ready' &&
+              media.url.value
+            "
+            ref="element"
+            :src="media.url.value"
+            preload="auto"
+            @loadedmetadata="onLoaded"
+            @loadeddata="onLoaded"
+            @seeked="settlePosition"
+            @canplay="settlePosition"
+            @canplaythrough="settlePosition"
+            @playing="settlePosition"
+            @progress="loading ? settlePosition() : undefined"
+            @timeupdate="loading ? settlePosition() : undefined"
+            @waiting="onWaiting"
+            @stalled="onStalled"
+            @error="onError"
+          />
+          <video
+            v-else-if="
+              asset.kind === 'video' &&
+              media.state.value === 'ready' &&
+              media.url.value
+            "
+            ref="element"
+            :src="media.url.value"
+            crossorigin="anonymous"
+            :style="transformStyle"
+            preload="auto"
+            playsinline
+            @loadedmetadata="onLoaded"
+            @loadeddata="onLoaded"
+            @seeked="settlePosition"
+            @canplay="settlePosition"
+            @canplaythrough="settlePosition"
+            @playing="settlePosition"
+            @progress="loading ? settlePosition() : undefined"
+            @timeupdate="loading ? settlePosition() : undefined"
+            @waiting="onWaiting"
+            @stalled="onStalled"
+            @error="onError"
+          />
+          <img
+            v-else-if="
+              asset.kind === 'image' &&
+              media.state.value === 'ready' &&
+              media.url.value
+            "
+            :src="media.url.value"
+            ref="still"
+            :alt="asset.displayName"
+            crossorigin="anonymous"
+            :style="transformStyle"
+            @load="onImageLoad"
+            @error="onError"
+          />
+        </div>
+      </div>
+    </div>
+    <span
+      v-if="active && !loadFailed && (source.pending.value || loading)"
+      class="layer-status"
+      >{{
+        source.pending.value
+          ? '正在后台生成流畅预览（导出仍用原片）'
+          : '正在加载'
+      }}
       {{ asset.displayName }}</span
     >
   </div>
@@ -423,11 +739,19 @@ defineExpose({ clockTime, applyDrift, warmStandby, alignForCut })
 <style scoped>
 .layer-status {
   position: absolute;
-  inset: auto auto 8px 8px;
-  background: #000b;
-  color: white;
-  padding: 2px 6px;
-  font-size: var(--fs-xxs);
+  top: var(--space-2-5);
+  left: var(--space-2-5);
+  max-width: calc(100% - var(--space-5));
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2-5);
+  border: 0.5px solid rgb(var(--media-overlay-fg) / 0.14);
+  border-radius: var(--r-full);
+  background: rgb(var(--media-overlay-bg) / 0.78);
+  color: rgb(var(--media-overlay-fg));
+  font-size: var(--fs-xxxs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(var(--backdrop-blur));
 }
 .preview-layer {
   position: absolute;
@@ -437,6 +761,7 @@ defineExpose({ clockTime, applyDrift, warmStandby, alignForCut })
   justify-content: center;
   pointer-events: none;
 }
+.clip-picture { position: absolute; inset: 0; }
 .preview-layer[data-preview-active='false'] {
   opacity: 0;
 }

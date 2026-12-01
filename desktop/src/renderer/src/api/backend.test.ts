@@ -6,6 +6,7 @@ import {
   invokeCore,
   onCoreEvent,
   openPath,
+  revealVideoExport,
 } from './backend'
 
 const g = globalThis as unknown as { window?: unknown }
@@ -69,6 +70,21 @@ describe('with an injected Core IPC bridge', () => {
     await cancelVideoExport(owner)
     expect(progress).toEqual([24])
     expect(sent).toEqual([request, 'off', owner])
+  })
+
+  it('sends a cloneable export identity when revealing a video from reactive state', async () => {
+    const owner = { sessionId: 's', projectId: 'p', runId: 'export-1' }
+    const received: unknown[] = []
+    g.window = {
+      emperor: {
+        revealVideoExport: async (value: unknown) => {
+          received.push(structuredClone(value))
+          return { ok: true }
+        },
+      },
+    }
+    await revealVideoExport(new Proxy(owner, {}))
+    expect(received).toEqual([owner])
   })
 
   it('throws safe Core IPC errors instead of returning them as successful payloads', async () => {

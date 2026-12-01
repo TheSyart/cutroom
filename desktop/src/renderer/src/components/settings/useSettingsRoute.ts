@@ -20,6 +20,9 @@ export function settingsQuery(
 ): LocationQuery {
   const next: LocationQuery = { ...query }
   delete next.settings
+  delete next.settingsOrigin
+  if (section === 'plans' && query.settings === 'images')
+    next.settingsOrigin = 'images'
   delete next.page
   if (query.settings === 'skills' && section !== 'skills') delete next.skill
   if (section) {

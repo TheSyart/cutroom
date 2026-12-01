@@ -11,46 +11,24 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { HarnessError } from '../../llm/error'
+import {
+  type UserAnswers,
+  type UserQuestionItem,
+  type UserQuestionIntent,
+  normalizeQuestions,
+  validateQuestionAnswers,
+  UserQuestionError,
+} from './protocol'
 import type { RepairContributor, RepairStep } from '../../session-log/store'
 import type { Agent } from '../agent/agent'
 
-/** One selectable answer offered to the user. */
-export interface UserQuestionOption {
-  label: string
-  description?: string
-}
-
-/** One question in a request. */
-export interface UserQuestionItem {
-  /** Stable caller-provided id, echoed in the answer. */
-  id: string
-  question: string
-  /** Optional short heading/group label. */
-  header?: string
-  /** Optional supporting detail (e.g. the plan markdown of a plan review). */
-  detail?: string
-  options?: UserQuestionOption[]
-  /** Whether more than one option may be selected (default single-select). */
-  multiSelect?: boolean
-}
-
-/**
- * A caller-declared presentation intent. It changes presentation only, never
- * the answer encoding: `approve` names the option label that approves.
- */
-export interface UserQuestionIntent {
-  kind: 'plan-review'
-  approve: string
-}
-
-export interface UserAnswerItem {
-  selected: string[]
-  custom?: string
-}
-
-/** Answers keyed by question id. */
-export type UserAnswers = Record<string, UserAnswerItem>
+export type {
+  UserAnswerItem,
+  UserAnswers,
+  UserQuestionIntent,
+  UserQuestionItem,
+  UserQuestionOption,
+} from './protocol'
 
 export type UserQuestionOutcome =
   | { outcome: 'answered'; answers: UserAnswers }
@@ -96,7 +74,7 @@ declare module '../../session-log/types' {
   }
 }
 
-export class UserQuestionError extends HarnessError {}
+export { UserQuestionError } from './protocol'
 
 /** Thrown by an answerer when the user dismissed the question (outcome `cancelled`). */
 export class UserQuestionDismissed extends Error {
@@ -126,56 +104,6 @@ export const questionRepair: RepairContributor = {
         }) as RepairStep,
     )
   },
-}
-
-function copyQuestion(question: UserQuestionItem): UserQuestionItem {
-  return {
-    id: question.id,
-    question: question.question,
-    ...(question.header === undefined ? {} : { header: question.header }),
-    ...(question.detail === undefined ? {} : { detail: question.detail }),
-    ...(question.options === undefined
-      ? {}
-      : {
-          options: question.options.map((o) => ({
-            label: o.label,
-            ...(o.description === undefined
-              ? {}
-              : { description: o.description }),
-          })),
-        }),
-    ...(question.multiSelect === undefined
-      ? {}
-      : { multiSelect: question.multiSelect }),
-  }
-}
-
-/** Keep only well-formed answers to asked questions; `undefined` when the reply is not an answer map. */
-function sanitizeAnswers(
-  raw: unknown,
-  questions: readonly UserQuestionItem[],
-): UserAnswers | undefined {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
-    return undefined
-  const record = raw as Record<string, unknown>
-  const answers: UserAnswers = {}
-  for (const question of questions) {
-    if (!Object.hasOwn(record, question.id)) continue
-    const item = record[question.id]
-    if (typeof item !== 'object' || item === null) continue
-    const { selected, custom } = item as {
-      selected?: unknown
-      custom?: unknown
-    }
-    const labels = Array.isArray(selected)
-      ? selected.filter((s): s is string => typeof s === 'string')
-      : []
-    answers[question.id] = {
-      selected: labels,
-      ...(typeof custom === 'string' ? { custom } : {}),
-    }
-  }
-  return answers
 }
 
 export class UserQuestionService {
@@ -226,7 +154,7 @@ export class UserQuestionService {
     if (!session.hasOpenTurn())
       throw new Error('userQuestions.ask() outside an open turn')
     const id = randomUUID()
-    const questions = request.questions.map(copyQuestion)
+    const questions = normalizeQuestions(request.questions)
     session.append('question/asked', {
       id,
       ...(request.callId === undefined ? {} : { callId: request.callId }),
@@ -258,10 +186,16 @@ export class UserQuestionService {
       .then(() => answerer({ ...request, questions, id }))
       .then(
         (raw) => {
-          const answers = sanitizeAnswers(raw, questions)
-          return answers === undefined
-            ? { outcome: 'unavailable' as const }
-            : { outcome: 'answered' as const, answers }
+          try {
+            return {
+              outcome: 'answered' as const,
+              answers: validateQuestionAnswers(questions, raw),
+            }
+          } catch (error) {
+            if (error instanceof UserQuestionError)
+              return { outcome: 'unavailable' as const }
+            throw error
+          }
         },
         (error: unknown) =>
           error instanceof UserQuestionDismissed

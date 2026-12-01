@@ -61,14 +61,23 @@ function matches(option: ProviderOption, query: string): boolean {
 }
 
 /**
- * The providers in picker order, filtered by `query`. Providers outside
- * the four named groups appear under 更多 (found by search too).
+ * The providers in picker order, filtered by `query`. Subscription OAuth and
+ * official CLI bridge providers are surfaced in their own dedicated panels so
+ * they never appear inside the API Key grid. Providers outside the four named
+ * groups appear under 更多 (found by search too).
  */
 export function providerGroups(
   options: readonly ProviderOption[],
   query: string,
 ): ProviderPickerGroup[] {
-  const byName = new Map(options.map((option) => [option.name, option]))
+  const apiKeyOptions = options.filter(
+    (option) =>
+      !option.isOauth &&
+      !option.isCliBridge &&
+      option.accessKind !== 'subscription' &&
+      option.accessKind !== 'cli_bridge',
+  )
+  const byName = new Map(apiKeyOptions.map((option) => [option.name, option]))
   const placed = new Set<string>()
   const groups: ProviderPickerGroup[] = []
   for (const group of PROVIDER_GROUPS) {
@@ -80,7 +89,7 @@ export function providerGroups(
     if (visible.length)
       groups.push({ key: group.key, label: group.label, options: visible })
   }
-  const rest = options.filter(
+  const rest = apiKeyOptions.filter(
     (option) => !placed.has(option.name) && matches(option, query),
   )
   if (rest.length) groups.push({ key: 'more', label: '更多', options: rest })
@@ -361,8 +370,8 @@ export interface EntryDraft {
   } | null
 }
 
-const UNKNOWN_CLOUD = { context: 128_000, output: 8_192 }
-const UNKNOWN_LOCAL = { context: 32_768, output: 4_096 }
+const UNKNOWN_CLOUD = { context: 1_000_000, output: 32_768 }
+const UNKNOWN_LOCAL = { context: 65_536, output: 8_192 }
 
 function known(
   model: DiscoveredModel,

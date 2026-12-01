@@ -94,8 +94,7 @@ describe('the data file inventory', () => {
     for (const file of CORE_FILES.filter((file) =>
       [
         'installation.json',
-        'settings.json',
-        'model_config.json',
+        'cutroom.config.json',
         'sessions/index.json',
       ].includes(file.path),
     )) {

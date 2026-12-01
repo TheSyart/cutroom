@@ -5,6 +5,8 @@ const time = z.number().nonnegative()
 const frame = z.number().int().nonnegative()
 const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('clip'), id }).strict(),
+  z.object({ kind: z.literal('camera'), id }).strict(),
+  z.object({ kind: z.literal('annotation'), id }).strict(),
   z.object({ kind: z.literal('subtitle'), id }).strict(),
   z.object({ kind: z.literal('track'), id }).strict(),
   z.object({ kind: z.literal('subtitle-track') }).strict(),

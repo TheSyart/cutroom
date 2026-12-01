@@ -13,7 +13,11 @@
 // list when a todo fact moves, context usage when an assistant row's usage
 // or a request fact moves, the plan summary when a plan row, the todos or
 // the order move.
-import type { RequestContext, TodoItem } from '@emperor/core/runtime-contract'
+import type {
+  RequestContext,
+  TodoBoardPayload,
+  TodoItem,
+} from '@emperor/core/runtime-contract'
 import {
   ConversationAssembler,
   deepEqual,
@@ -47,6 +51,7 @@ export const EMPTY_CHAT_SNAPSHOT: ChatSnapshot = {
   running: false,
   turnStatus: null,
   todos: EMPTY_TODOS,
+  todoBoard: null,
   contextUsage: null,
   timeline: EMPTY_TIMELINE,
   planSummary: null,
@@ -140,6 +145,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
   private readonly planKeys = new Set<string>()
   private order: readonly string[] = EMPTY_KEYS
   private todos: readonly TodoItem[] = EMPTY_TODOS
+  private todoBoard: TodoBoardPayload | null = null
   private contextUsage: ContextUsage | null = null
   private turnStatus: ChatSnapshot['turnStatus'] = null
   private timeline: ConversationTimeline = EMPTY_TIMELINE
@@ -258,15 +264,19 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
   }
 
   private refreshTodos(): void {
-    let todos: ConversationViewNode | undefined
+    let latest: ConversationViewNode | undefined
     for (const fact of this.facts.values())
       if (
         fact.kind === 'fact:todos' &&
-        (todos === undefined || fact.anchorSeq > todos.anchorSeq)
+        (latest === undefined || fact.anchorSeq > latest.anchorSeq)
       )
-        todos = fact
-    const next = (todos?.data as readonly TodoItem[] | undefined) ?? EMPTY_TODOS
-    if (next !== this.todos) this.todos = next
+        latest = fact
+    const payload = latest?.data as TodoBoardPayload | undefined
+    const nextTodos = payload?.todos ?? EMPTY_TODOS
+    const nextBoard: TodoBoardPayload | null =
+      payload && payload.todos.length > 0 ? payload : null
+    if (nextTodos !== this.todos) this.todos = nextTodos
+    if (nextBoard !== this.todoBoard) this.todoBoard = nextBoard
   }
 
   private refreshUsage(): void {
@@ -356,6 +366,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
       running: this.turnStatus !== null,
       turnStatus: this.turnStatus,
       todos: this.todos,
+      todoBoard: this.todoBoard,
       contextUsage: this.contextUsage,
       timeline: this.timeline,
       planSummary: this.plan,

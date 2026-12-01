@@ -175,7 +175,7 @@ describe('tool registry titles and summaries', () => {
         },
       },
     )
-    expect(row(answered).summary).toBe('已回答 1/1 · Which?')
+    expect(row(answered).summary).toBe('a')
     const cancelled = tool(
       'ask_user_question',
       args,

@@ -12,12 +12,15 @@ import {
   captionFrame,
   captionLayout,
   resolveCaptionStyle,
+  visibleCaptionCues,
   CAPTION_FPS,
   CAPTION_HEIGHT,
   CAPTION_SAFE_X,
   CAPTION_SAFE_Y,
   CAPTION_WIDTH,
 } from './caption-layout'
+import { resolveCanvasSize } from './canvas-size'
+import { MOTION_FPS } from './motion-constants'
 import type { DraftReviewIssue, VideoProject } from './types'
 
 export interface CaptionReview {
@@ -27,10 +30,18 @@ export interface CaptionReview {
   issues: DraftReviewIssue[]
 }
 
-const WIDTH = 640
-const HEIGHT = 360
-const ROW = WIDTH * 6
-const FRAME = ROW * HEIGHT
+const MAX_SAMPLE_EDGE = 640
+
+function sampleDimensions(canvas: { width: number; height: number }): {
+  width: number
+  height: number
+} {
+  const longEdge = Math.max(canvas.width, canvas.height, 1)
+  const scale = MAX_SAMPLE_EDGE / longEdge
+  const width = Math.max(64, Math.round((canvas.width * scale) / 2) * 2)
+  const height = Math.max(64, Math.round((canvas.height * scale) / 2) * 2)
+  return { width, height }
+}
 
 function sampleFilter(frames: number[]): string {
   if (frames.length === 1) return `eq(n,${frames[0]})`
@@ -49,20 +60,26 @@ function luminance(frame: Buffer, offset: number): number {
     linear[frame[offset + 2]!]! * 0.0722
   )
 }
-function inspectFrame(frame: Buffer, inkColor: number[]) {
-  const mask = WIDTH * 3
-  let left = WIDTH,
-    top = HEIGHT,
+function inspectFrame(
+  frame: Buffer,
+  inkColor: number[],
+  sampleW: number,
+  sampleH: number,
+) {
+  const row = sampleW * 6
+  const mask = sampleW * 3
+  let left = sampleW,
+    top = sampleH,
     right = -1,
     bottom = -1
   let edge = 0,
     readable = 0,
     opaque = 0,
     matchingInk = 0
-  const neighbors = [-ROW, ROW, -3, 3]
-  for (let y = 2; y < HEIGHT - 2; y++) {
-    for (let x = 2; x < WIDTH - 2; x++) {
-      const pixel = y * ROW + x * 3
+  const neighbors = [-row, row, -3, 3]
+  for (let y = 2; y < sampleH - 2; y++) {
+    for (let x = 2; x < sampleW - 2; x++) {
+      const pixel = y * row + x * 3
       if (frame[pixel + mask]! < 130) continue
       left = Math.min(left, x)
       top = Math.min(top, y)
@@ -109,7 +126,14 @@ export async function reviewCaptionFrames(
   ffmpeg: string,
   signal?: AbortSignal,
 ): Promise<CaptionReview> {
-  const cues = [...project.subtitles].sort((a, b) => a.start - b.start)
+  const rawCues = [...project.subtitles].sort((a, b) => a.start - b.start)
+  const hiddenIntervals = (project.motionScenes ?? [])
+    .filter((scene) => scene.hideProjectCaptions)
+    .map((scene) => ({
+      start: scene.startFrame / MOTION_FPS,
+      end: (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+    }))
+  const cues = visibleCaptionCues(rawCues, hiddenIntervals)
   const result: CaptionReview = {
     total: cues.length,
     checked: 0,
@@ -117,10 +141,16 @@ export async function reviewCaptionFrames(
     issues: [],
   }
   if (!cues.length) return result
+  const canvas = resolveCanvasSize(project.canvas)
+  const { width: sampleW, height: sampleH } = sampleDimensions(canvas)
+  const frameBytes = sampleW * 6 * sampleH
+  const safeX =
+    (Math.round((CAPTION_SAFE_X * canvas.width) / CAPTION_WIDTH) * sampleW) /
+    canvas.width
+  const safeY =
+    (Math.round((CAPTION_SAFE_Y * canvas.height) / CAPTION_HEIGHT) * sampleH) /
+    canvas.height
   const style = resolveCaptionStyle(project.captionStyle)
-  const inkColor = [1, 3, 5].map((start) =>
-    Number.parseInt(style.color.slice(start, start + 2), 16),
-  )
   const samples = new Map<number, typeof cues>()
   const add = (cue: (typeof cues)[number], code: string, message: string) => {
     result.issues.push({
@@ -136,7 +166,8 @@ export async function reviewCaptionFrames(
   for (const cue of cues) {
     const first = captionFrame(cue.start)
     const last = captionFrame(cue.end) - 1
-    const layout = captionLayout(cue.text, style)
+    const style = resolveCaptionStyle(project.captionStyle, cue.style)
+    const layout = captionLayout(cue.text, style, canvas)
     if (style.fontSize < 48)
       add(cue, 'caption_small', '字幕字号低于 1080p 可读性基准（48 px）。')
     if (layout.lines.length > 2)
@@ -173,15 +204,18 @@ export async function reviewCaptionFrames(
   if (!frames.length) return result
   const staging = await createEditingStaging(tmpdir())
   const work = staging.path
-  const frame = Buffer.allocUnsafe(FRAME)
+  const frame = Buffer.allocUnsafe(frameBytes)
   let filled = 0,
     index = 0
   try {
-    await writeFile(join(work, 'mask.ass'), captionAss(cues, style, true))
+    await writeFile(
+      join(work, 'mask.ass'),
+      captionAss(rawCues, style, true, canvas, hiddenIntervals),
+    )
     const graph = [
       `[0:v]select='${sampleFilter(frames)}',split[rendered][blank]`,
-      `[rendered]scale=${WIDTH}:${HEIGHT},format=rgb24[view]`,
-      `[blank]drawbox=x=0:y=0:w=iw:h=ih:c=black:t=fill,subtitles=mask.ass,scale=${WIDTH}:${HEIGHT},format=rgb24[mask]`,
+      `[rendered]scale=${sampleW}:${sampleH},format=rgb24[view]`,
+      `[blank]drawbox=x=0:y=0:w=iw:h=ih:c=black:t=fill,subtitles=mask.ass,scale=${sampleW}:${sampleH},format=rgb24[mask]`,
       '[view][mask]hstack=inputs=2[inspection]',
     ].join(';')
     const filterFile = join(work, 'filters.txt')
@@ -226,14 +260,16 @@ export async function reviewCaptionFrames(
                 frame,
                 filled,
                 offset,
-                offset + FRAME - filled,
+                offset + frameBytes - filled,
               )
               offset += written
               filled += written
-              if (filled !== FRAME) continue
+              if (filled !== frameBytes) continue
               const matched = samples.get(frames[index++]!) ?? []
-              const pixels = inspectFrame(frame, inkColor)
               for (const cue of matched) {
+                const { color } = resolveCaptionStyle(project.captionStyle, cue.style)
+                const inkColor = [1, 3, 5].map(start => Number.parseInt(color.slice(start, start + 2), 16))
+                const pixels = inspectFrame(frame, inkColor, sampleW, sampleH)
                 result.checked++
                 if (
                   pixels.right < 0 ||
@@ -242,12 +278,10 @@ export async function reviewCaptionFrames(
                 )
                   add(cue, 'caption_missing', '实际渲染帧没有匹配的字幕字形。')
                 else if (
-                  pixels.left < (CAPTION_SAFE_X * WIDTH) / CAPTION_WIDTH - 3 ||
-                  pixels.right >
-                    WIDTH - (CAPTION_SAFE_X * WIDTH) / CAPTION_WIDTH + 3 ||
-                  pixels.top < (CAPTION_SAFE_Y * HEIGHT) / CAPTION_HEIGHT - 5 ||
-                  pixels.bottom >
-                    HEIGHT - (CAPTION_SAFE_Y * HEIGHT) / CAPTION_HEIGHT + 5
+                  pixels.left < safeX - 3 ||
+                  pixels.right > sampleW - safeX + 3 ||
+                  pixels.top < safeY - 5 ||
+                  pixels.bottom > sampleH - safeY + 5
                 )
                   add(cue, 'caption_overflow', '渲染字幕越过安全区。')
                 else if (

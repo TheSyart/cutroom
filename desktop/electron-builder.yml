@@ -14,6 +14,10 @@ files:
   - package.json
   - '!node_modules{,/**/*}'
 extraResources:
+  - from: ../assets/brand/outro
+    to: brand-outro
+    filter:
+      - '*.png'
   - from: build/icon.png
     to: icon.png
   - from: ../templates

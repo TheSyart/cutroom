@@ -10,6 +10,11 @@ export const OFFLOADED_IMAGE_TEXT =
 /** Model-facing stand-in for an image whose attachment was cleared. */
 export const CLEARED_IMAGE_TEXT = '[附件已清除]'
 
+export const PREVIOUS_FRAME_TEXT =
+  '[该帧已在前序步骤中呈现，为节省上下文此处省略原图；除非草稿版本更新，请勿重复读取。]'
+export const OTHER_RECIPIENT_FRAME_TEXT =
+  '[该关键帧仅授权给原模型路由，切换模型后已隐藏。]'
+
 /** Stable text shown to a model that cannot accept images. */
 export function textOnlyImageText(ref: ImageAttachmentRef): string {
   return `[image omitted because this model accepts text only; attachment ${ref.attachmentId}]`
@@ -53,26 +58,31 @@ function mapImages(
   return next ?? (blocks as ContentBlock[])
 }
 
-/** Approved editing frames may go only to the chosen model's immediate reply. */
+/** Share at most the latest four tool steps in the current user turn. Parallel calls count as one step. */
 export function projectRecipientImages(
   messages: readonly Message[],
   permittedScope: string | undefined,
 ): Message[] {
   let boundary = messages.length - 1
+  let toolSteps = 0
   while (boundary >= 0) {
     const message = messages[boundary]!
-    if (message.role === 'assistant' || message.source.kind === 'user') break
+    if (message.source.kind === 'user') break
+    if (
+      message.role === 'assistant' &&
+      message.content.some((block) => block.type === 'tool-call') &&
+      ++toolSteps === 4
+    )
+      break
     boundary -= 1
   }
   return messages.map((message, index) => {
     const canSend = index > boundary && message.source.kind === 'tool'
     const content = mapImages(message.content, (image) => {
       if (image.recipientScope === undefined) return undefined
-      if (canSend && image.recipientScope === permittedScope) return undefined
-      return {
-        type: 'text',
-        text: '[关键帧授权仅适用于已确认的模型与当前分析请求。]',
-      }
+      if (image.recipientScope !== permittedScope)
+        return { type: 'text', text: OTHER_RECIPIENT_FRAME_TEXT }
+      return canSend ? undefined : { type: 'text', text: PREVIOUS_FRAME_TEXT }
     })
     return content === message.content ? message : { ...message, content }
   })
@@ -116,14 +126,16 @@ export function projectClearedImages(
 
 /**
  * One message with every image (nested tool-result images included)
- * replaced by {@link OFFLOADED_IMAGE_TEXT}: how a logged `image/offload`
- * projects its node (KRN-05).
+ * replaced by a budget placeholder: how a logged `image/offload` projects its node.
  */
 export function offloadMessageImages<T extends Message>(message: T): T {
   if (!contentHasImage(message.content)) return message
-  const content = mapImages(message.content, () => ({
+  const content = mapImages(message.content, (image) => ({
     type: 'text',
-    text: OFFLOADED_IMAGE_TEXT,
+    text:
+      image.recipientScope === undefined
+        ? OFFLOADED_IMAGE_TEXT
+        : PREVIOUS_FRAME_TEXT,
   }))
   return { ...message, content }
 }
@@ -164,10 +176,16 @@ export function offloadRequestImages(
   if (remove === 0) return [...messages]
   let remaining = remove
   return messages.map((message) => {
-    const content = mapImages(message.content, () => {
+    const content = mapImages(message.content, (image) => {
       if (remaining <= 0) return undefined
       remaining -= 1
-      return { type: 'text', text: OFFLOADED_IMAGE_TEXT }
+      return {
+        type: 'text',
+        text:
+          image.recipientScope === undefined
+            ? OFFLOADED_IMAGE_TEXT
+            : PREVIOUS_FRAME_TEXT,
+      }
     })
     return content === message.content ? message : { ...message, content }
   })

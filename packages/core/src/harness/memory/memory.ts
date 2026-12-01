@@ -22,7 +22,6 @@ import type { SessionEntry } from '../../sessions/store'
 import type { Agent } from '../agent/agent'
 import type { PreStepMiddleware } from '../agent/middleware'
 import type { ApprovalService } from '../approval/service'
-import type { SandboxMode } from '../sandbox/policy'
 import { defineTool, ToolError, type ToolDefinition } from '../tools/definition'
 
 export const MEMORY_PRODUCER = 'memory'
@@ -40,10 +39,8 @@ export interface MemoryDeps {
   projects: ProjectStore
   /** Session index entry for an agent (mode/project binding). */
   sessionEntry(agent: Agent): SessionEntry | null
-  /** The calling agent's permission mode (danger-full-access skips the ask). */
-  permissionMode?(agent: Agent): SandboxMode
   /** Asks the user before the first long-term memory write of a session. */
-  approval?: Pick<ApprovalService, 'request'>
+  approval: Pick<ApprovalService, 'request'>
 }
 
 function clip(text: string): string {
@@ -58,7 +55,10 @@ interface MemorySnapshot {
   project?: { id: string; name: string; content: string }
 }
 
-function snapshot(deps: MemoryDeps, agent: Agent): MemorySnapshot {
+function snapshot(
+  deps: Omit<MemoryDeps, 'approval'>,
+  agent: Agent,
+): MemorySnapshot {
   const entry = deps.sessionEntry(agent)
   const projectId = entry?.mode === 'build' ? entry.project_id : null
   let project: MemorySnapshot['project']
@@ -114,7 +114,9 @@ function lastDigest(session: Session): string | undefined {
 }
 
 /** Pre-step middleware entering the memory baseline when it changed. Root agents only. */
-export function memoryMiddleware(deps: MemoryDeps): PreStepMiddleware {
+export function memoryMiddleware(
+  deps: Omit<MemoryDeps, 'approval'>,
+): PreStepMiddleware {
   return ({ agent, messages, step }) => {
     if (step !== 1 || agent.owner !== undefined) return undefined
     const current = snapshot(deps, agent)
@@ -143,26 +145,19 @@ export function memoryMiddleware(deps: MemoryDeps): PreStepMiddleware {
 
 /** `memory_edit`: edit MEMORY.md, USER.md, or the Build project's memory. */
 export function createMemoryTool(deps: MemoryDeps): ToolDefinition {
-  /** Sessions whose user already allowed long-term memory writes. */
-  const allowed = new Set<string>()
   const confirmFirstWrite = async (
     agent: Agent,
     context: { callId: string; signal: AbortSignal },
   ): Promise<void> => {
-    if (deps.approval === undefined || deps.permissionMode === undefined) return
-    if (deps.permissionMode(agent) === 'danger-full-access') return
-    if (allowed.has(agent.session.id)) return
     const outcome = await deps.approval.request({
       agent,
       toolName: 'memory_edit',
       callId: context.callId,
       reason: 'write to long-term memory (asked once per session)',
+      rememberMemoryWrite: true,
       signal: context.signal,
     })
-    if (outcome === 'allowed-once') {
-      allowed.add(agent.session.id)
-      return
-    }
+    if (outcome === 'allowed-once') return
     throw new ToolError(
       outcome === 'rejected'
         ? 'the user declined the long-term memory write'

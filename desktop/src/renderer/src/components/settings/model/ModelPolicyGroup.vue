@@ -121,7 +121,7 @@ async function save(): Promise<void> {
 
 <template>
   <SettingsGroup
-    title="执行与成本策略"
+    title="执行策略"
     description="默认不会自动切换模型；改动立即生效。"
     data-testid="model-policy"
   >

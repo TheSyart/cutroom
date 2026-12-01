@@ -127,7 +127,11 @@ export function resolveParser(query: ParserQuery): ModelListParser {
   )
     return catalogOnlyParser()
 
-  if (host === 'generativelanguage.googleapis.com') return geminiNativeParser()
+  if (
+    query.protocol === 'google-genai' ||
+    host === 'generativelanguage.googleapis.com'
+  )
+    return geminiNativeParser()
 
   if (query.protocol === 'anthropic') {
     if (host === 'api.anthropic.com') return anthropicParser({ official: true })

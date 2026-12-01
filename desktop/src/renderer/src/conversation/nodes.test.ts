@@ -365,6 +365,26 @@ describe('assistant streaming', () => {
 })
 
 describe('interruption', () => {
+  it('keeps a stopped hypothesis separate from the next step in live and replayed history', () => {
+    const log = new LogBuilder()
+    log.add('turn/start', { turn: 1 })
+    log.add('step/start', { turn: 1, step: 1 })
+    log.chunk(1, 1, { type: 'text-delta', index: 0, text: '初步推测' })
+    log.add('step/end', { turn: 1, step: 1 })
+    log.add('step/start', { turn: 1, step: 2 })
+    log.message(1, 2, [{ type: 'text', text: '复核结论' }])
+    log.add('step/end', { turn: 1, step: 2 })
+    log.add('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    expect(
+      describeNodes(replay(log.events).snapshot).filter((row) =>
+        row.startsWith('assistant['),
+      ),
+    ).toEqual([
+      'assistant[interrupted]: text=初步推测',
+      'assistant[settled]: text=复核结论',
+    ])
+    expectConverges(log)
+  })
   it('freezes the partial assistant and running tools when the turn aborts', () => {
     const log = new LogBuilder()
     log.add('turn/start', { turn: 1 })

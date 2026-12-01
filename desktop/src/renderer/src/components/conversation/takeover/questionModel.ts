@@ -9,6 +9,7 @@ import {
 } from './approvalModel'
 
 export interface AskAnswerDraft {
+  selectedOptionIds?: string[]
   optionId?: string
   choice?: string
   freeform?: string
@@ -35,6 +36,38 @@ export interface AskHistoryPresentation {
 export interface AskFreeformPresentation {
   label: string
   placeholder: string
+}
+
+export interface AskPromptParts {
+  headline: string
+  detail: string
+}
+
+/**
+ * Split a long/multi-paragraph question (such as a multi-scene motion proposal
+ * whose markdown `detail` was appended after a blank line) into a concise
+ * pinned headline and a scrollable/expandable detail body so the choice list
+ * and submit bar are never pushed off-screen.
+ */
+export function splitQuestionPrompt(rawQuestion: string): AskPromptParts {
+  const text = String(rawQuestion || '').trim()
+  if (!text) return { headline: '', detail: '' }
+
+  const blankBreak = /\r?\n[ \t]*\r?\n/.exec(text)
+  if (blankBreak && blankBreak.index > 0) {
+    const headline = text.slice(0, blankBreak.index).trim()
+    const detail = text.slice(blankBreak.index + blankBreak[0].length).trim()
+    if (headline && detail) return { headline, detail }
+  }
+
+  const lines = text.split(/\r?\n/)
+  if (lines.length >= 4 && text.length > 140) {
+    const headline = (lines[0] || '').trim()
+    const detail = lines.slice(1).join('\n').trim()
+    if (headline && detail) return { headline, detail }
+  }
+
+  return { headline: text, detail: '' }
 }
 
 export function activeAskInteraction(
@@ -71,8 +104,9 @@ export function askFreeformPresentation(
 ): AskFreeformPresentation {
   if (!profileOnboarding) {
     return {
-      label: '否，请告知 Agent 如何调整',
-      placeholder: '补充说明，或用这条内容替代上面的选项',
+      label: '自定义补充（可选）',
+      placeholder:
+        '输入你的想法或自定义要求（可直接输入，也可与上方选项组合提交）',
     }
   }
   return {
@@ -87,25 +121,22 @@ export function toggleAskOption(
   question: ControlQuestion,
   option: ControlQuestion['options'][number],
 ): void {
+  const key = (item: ControlQuestion['options'][number]) =>
+    item.id ?? item.label
+  const picked = new Set(draft.selectedOptionIds ?? [])
   if (question.multi_select) {
-    const selected = new Set(draft.selected || [])
-    if (selected.has(option.label)) selected.delete(option.label)
-    else selected.add(option.label)
-    const ordered = question.options
-      .map((item) => item.label)
-      .filter((label) => selected.has(label))
-    draft.selected = ordered
-    draft.choice = ordered.join(', ')
-    draft.optionId = ''
-    return
+    if (picked.has(key(option))) picked.delete(key(option))
+    else picked.add(key(option))
+  } else {
+    const clear = picked.has(key(option))
+    picked.clear()
+    if (!clear) picked.add(key(option))
   }
-  if (draft.choice === option.label) {
-    draft.choice = ''
-    draft.optionId = ''
-    return
-  }
-  draft.choice = option.label
-  draft.optionId = option.id || ''
+  const ordered = question.options.filter((item) => picked.has(key(item)))
+  draft.selectedOptionIds = ordered.map(key)
+  draft.selected = ordered.map((item) => item.label)
+  draft.choice = draft.selected.join(', ')
+  draft.optionId = question.multi_select ? '' : ordered[0]?.id || ''
 }
 
 export function askOptionActive(
@@ -113,6 +144,8 @@ export function askOptionActive(
   question: ControlQuestion,
   option: ControlQuestion['options'][number],
 ): boolean {
+  if (draft.selectedOptionIds)
+    return draft.selectedOptionIds.includes(option.id ?? option.label)
   if (question.multi_select)
     return (draft.selected || []).includes(option.label)
   return draft.choice === option.label
@@ -125,24 +158,29 @@ export function askSubmitLabel(index: number, total: number): string {
 export function toPlainAskAnswers(
   questions: ControlQuestion[] = [],
   drafts: AskAnswerDrafts = {},
-): Record<
-  string,
-  { option_id?: string; choice: string; freeform: string; selected?: string[] }
-> {
-  const out: Record<
-    string,
-    {
-      option_id?: string
-      choice: string
-      freeform: string
-      selected?: string[]
-    }
-  > = {}
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = Object.create(null)
   for (const question of questions) {
     const draft = drafts[question.id] || {}
     const choice = String(draft.choice || '').trim()
     const freeform = String(draft.freeform || '').trim()
     if (!choice && !freeform) continue
+    if (question.options.every((item) => Boolean(item.id))) {
+      const picked =
+        draft.selectedOptionIds ??
+        (draft.optionId
+          ? [draft.optionId]
+          : question.options
+              .filter((option) =>
+                (draft.selected ?? [choice]).includes(option.label),
+              )
+              .map((option) => option.id!))
+      out[question.id] = {
+        selected_option_ids: [...picked],
+        ...(freeform ? { custom: freeform } : {}),
+      }
+      continue
+    }
     const optionId = String(draft.optionId || '').trim()
     out[question.id] = {
       ...(optionId ? { option_id: optionId } : {}),
@@ -253,8 +291,10 @@ function answerSummaries(
 function answerValue(raw: unknown): string {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const obj = raw as Record<string, unknown>
-    const choice = String(obj.choice || '').trim()
-    const freeform = String(obj.freeform || '').trim()
+    const choice = Array.isArray(obj.selected)
+      ? obj.selected.filter((value) => typeof value === 'string').join('、')
+      : String(obj.choice || '').trim()
+    const freeform = String(obj.custom ?? obj.freeform ?? '').trim()
     return [choice, freeform].filter(Boolean).join(' · ')
   }
   return String(raw || '').trim()
@@ -272,14 +312,29 @@ export function seedAskDrafts(
     if (!existing || typeof existing !== 'object' || Array.isArray(existing))
       continue
     const data = existing as Record<string, unknown>
-    draft.choice = String(data.choice || '')
-    draft.optionId = String(data.option_id || data.optionId || '')
-    draft.freeform = String(data.freeform || '')
-    if (question.multi_select)
-      draft.selected = draft.choice
-        .split(/\s*,\s*/)
-        .filter((label) =>
-          question.options.some((option) => option.label === label),
-        )
+    draft.freeform = String(data.custom ?? data.freeform ?? '')
+    const choice = String(data.choice ?? '')
+    const receiptIds = Array.isArray(data.selected_option_ids)
+      ? data.selected_option_ids
+      : undefined
+    const labels = Array.isArray(data.selected)
+      ? data.selected
+      : question.options.some((option) => option.label === choice)
+        ? [choice]
+        : question.multi_select
+          ? choice.split(/\s*,\s*/)
+          : [choice]
+    if (!receiptIds && !choice && !Array.isArray(data.selected)) continue
+    const selected = question.options.filter((option) =>
+      receiptIds
+        ? option.id && receiptIds.includes(option.id)
+        : labels.includes(option.label),
+    )
+    draft.selectedOptionIds = selected.map(
+      (option) => option.id ?? option.label,
+    )
+    draft.selected = selected.map((option) => option.label)
+    draft.choice = draft.selected.join(', ')
+    draft.optionId = question.multi_select ? '' : selected[0]?.id || ''
   }
 }

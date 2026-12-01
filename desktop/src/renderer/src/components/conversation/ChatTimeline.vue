@@ -32,6 +32,7 @@
  * and light it up for a moment (「回到列表 ↑」).
  */
 import Button from '../ui/Button.vue'
+import { imageViewer } from '../ui/imageViewer'
 import Spinner from '../ui/Spinner.vue'
 import {
   computed,
@@ -63,6 +64,9 @@ import ProvisionalUserBubble from './nodes/ProvisionalUserBubble.vue'
 import ConversationLoading from './ConversationLoading.vue'
 import ProcessGroup from './nodes/ProcessGroup.vue'
 import SubagentGroup from './nodes/SubagentGroup.vue'
+import GeneratedImageReply from './nodes/GeneratedImageReply.vue'
+import type { ImageProject } from './generatedImages'
+import type { ChatSendPayload } from '../../types'
 import {
   processExpansionKey,
   rowIndexOf,
@@ -71,7 +75,8 @@ import {
   type TimelineRow,
 } from './processModel'
 import type { TimelineAgents } from './subagentRows'
-import type { MessageReference, ProvisionalPrompt } from '../../types'
+import type { AttachmentRef, MessageReference, ProvisionalPrompt } from '../../types'
+import { editTaskSummaries } from './editTaskSummary'
 import { isAtBottom, turnStatusLabel } from './timelineModel'
 
 const props = withDefaults(
@@ -79,17 +84,28 @@ const props = withDefaults(
     sessionId: string
     rootSessionId?: string
     store?: ConversationStore
+    imageProject?: ImageProject | null
+    missingImageIds?: string[]
+    editRun?: { runId: string; state: string; deliveredAt?: number } | null
+    editTaskBusy?: boolean
+    imageRetryDisabled?: boolean
     /** Messages inserted into the running turn, not in the log yet (BUG-07). */
     provisional?: ProvisionalPrompt[]
   }>(),
-  { store: undefined, rootSessionId: undefined, provisional: () => [] },
+  { store: undefined, rootSessionId: undefined, provisional: () => [], missingImageIds: () => [] },
 )
 const emit = defineEmits<{
   inspect: [callId: string]
   'open-subagent': [sessionId: string]
-  'edit-message': [text: string, references?: readonly MessageReference[]]
+  'edit-message': [
+    text: string,
+    references?: readonly MessageReference[],
+    attachments?: readonly AttachmentRef[],
+  ]
   'first-visible': [key: string | null]
   agents: [state: TimelineAgents]
+  'image-generating': [running: boolean]
+  'retry-images': [payload: ChatSendPayload]
 }>()
 
 const expansion = createExpansionStore()
@@ -134,16 +150,18 @@ provideChatContext({
   actions: {
     inspect: (callId) => emit('inspect', callId),
     openSubagent: (sessionId) => emit('open-subagent', sessionId),
-    editMessage: (text, refs) =>
-      refs?.length
-        ? emit('edit-message', text, refs)
-        : emit('edit-message', text),
+    editMessage: (text, refs, attachments) => {
+      if (attachments?.length) emit('edit-message', text, refs, attachments)
+      else if (refs?.length) emit('edit-message', text, refs)
+      else emit('edit-message', text)
+    },
     holdRow,
   },
   expansion,
   sessionId: () => props.sessionId,
   rootSessionId: () => props.rootSessionId ?? props.sessionId,
   hoverTurn: () => hoverTurn.value,
+  editorTask: () => ({ enabled: props.imageProject != null, summaries: editorSummaries.value }),
   agentRows: {
     observe: observeAgents,
     highlighted: () => highlightedAgents.value,
@@ -172,6 +190,9 @@ onBeforeUnmount(() => scope?.stop())
 
 const order = computed(() => handle.value?.order.value ?? [])
 const snapshot = computed(() => handle.value?.snapshot.value)
+const editorSummaries = computed(() => props.imageProject && snapshot.value
+  ? editTaskSummaries(snapshot.value, !!props.editTaskBusy, props.editRun)
+  : new Map<number, number>())
 const windowState = computed(() => handle.value?.window.value)
 
 // Rows are rebuilt per published snapshot (one pass over the order) and
@@ -183,15 +204,24 @@ const rows = computed<readonly TimelineRow[]>(() => {
   if (current === undefined) return (previousRows = [])
   previousRows = timelineRowsOf(
     current,
-    { showSystemSteps: preferences.value.showSystemSteps },
+    { showSystemSteps: preferences.value.showSystemSteps, inlineImages: !!props.imageProject },
     previousRows,
   )
   return previousRows
 })
-const rowIndex = computed(() => rowIndexOf(rows.value))
+const renderedRows = computed<readonly TimelineRow[]>(() =>
+  rows.value.filter((row) => {
+    if (row.kind !== 'node') return true
+    const node = snapshot.value?.nodes.get(row.id)
+    // Omit empty turn tails so DynamicScroller never reserves min-item-size ghost gaps.
+    if (node?.kind !== 'turnTail') return true
+    return node.data.closingText !== null && (!props.imageProject || editorSummaries.value.has(node.data.turn))
+  }),
+)
+const rowIndex = computed(() => rowIndexOf(renderedRows.value))
 const itemCache = new WeakMap<TimelineRow, { id: string; row: TimelineRow }>()
 const items = computed(() =>
-  rows.value.map((row) => {
+  renderedRows.value.map((row) => {
     let item = itemCache.get(row)
     if (item === undefined) {
       item = { id: row.id, row }
@@ -211,6 +241,13 @@ watch(
   { immediate: true },
 )
 const running = computed(() => handle.value?.running.value === true)
+const imageGenerating = computed(() => rows.value.some((row) =>
+  row.kind === 'images' && row.members.some((key) => {
+    const node = snapshot.value?.nodes.get(key)
+    return node?.kind === 'tool' && node.data.status === 'running'
+  }),
+))
+watch(imageGenerating, (active) => emit('image-generating', active), { immediate: true })
 const liveProcess = computed(() =>
   rows.value.some((row) => row.kind === 'process' && row.live),
 )
@@ -254,7 +291,25 @@ const nextFrame: (callback: () => void) => unknown =
     : (callback) => setTimeout(callback, 16)
 let anchor: PagingAnchor | null = null
 
+// While reading an original, streamed replies can grow behind the viewer. Keep
+// the reader's scroll position, including if they opened the viewer at the bottom.
+const viewerOpen = computed(() => imageViewer.value?.owner === props.sessionId)
+watch(
+  viewerOpen,
+  (open) => {
+    if (open) {
+      anchor = null
+      following.value = false
+    } else if (scroller.value) {
+      observedTop = scroller.value.scrollTop
+      following.value = isAtBottom(scroller.value)
+    }
+  },
+  { flush: 'sync' },
+)
+
 function pinToBottom(): void {
+  if (viewerOpen.value) return
   const el = scroller.value
   if (el === null) return
   el.scrollTop = el.scrollHeight
@@ -327,6 +382,7 @@ function loadOlder(): void {
 }
 
 function onScroll(): void {
+  if (viewerOpen.value) return
   const el = scroller.value
   if (el === null) return
   const floor = Math.max(0, el.scrollHeight - el.clientHeight)
@@ -381,8 +437,9 @@ function reportFirstVisible(): void {
 /** Open the folded group (process, subagents) holding node `key`. */
 function openGroupOf(key: string): void {
   const index = rowIndex.value.get(key)
-  const row = index === undefined ? undefined : rows.value[index]
+  const row = index === undefined ? undefined : renderedRows.value[index]
   if (row === undefined || row.kind === 'node' || row.id === key) return
+  if (row.kind === 'images') return
   if (row.kind === 'agents') {
     expansion.set(row.id, true)
     return
@@ -407,7 +464,7 @@ function scrollToKey(key: string): boolean {
   openGroupOf(key)
   following.value = false
   anchor = { key, top: REVEAL_OFFSET, until: Date.now() + 1500, reveal: true }
-  const row = findRow(key) ?? findRow(rows.value[index]?.id ?? key)
+  const row = findRow(key) ?? findRow(renderedRows.value[index]?.id ?? key)
   if (row !== null) {
     el.scrollTop += rowTop(row, el) - REVEAL_OFFSET
     observedTop = el.scrollTop
@@ -438,7 +495,8 @@ function revealCall(callId: string): boolean {
  * bar's 「回到列表 ↑」). False when the row is not in the loaded window.
  */
 function revealAgents(id: string): boolean {
-  if (rows.value[rowIndex.value.get(id) ?? -1]?.kind !== 'agents') return false
+  if (renderedRows.value[rowIndex.value.get(id) ?? -1]?.kind !== 'agents')
+    return false
   if (!scrollToKey(id)) return false
   highlightedAgents.value = id
   clearTimeout(highlightTimer)
@@ -579,6 +637,12 @@ defineExpose({ scrollToBottom, scrollToKey, revealCall, revealAgents })
                   :handle="handle"
                   :row="item.row"
                 />
+                <GeneratedImageReply
+                  v-else-if="item.row.kind === 'images' && imageProject"
+                  :handle="handle" :row="item.row" :session-id="sessionId"
+                  :project="imageProject" :missing="missingImageIds" :retry-disabled="!!imageRetryDisabled"
+                  @retry="emit('retry-images', $event)"
+                />
                 <ChatNodeSeat
                   v-else
                   :handle="handle"
@@ -598,7 +662,7 @@ defineExpose({ scrollToBottom, scrollToKey, revealCall, revealAgents })
           />
         </div>
         <TurnStatus
-          v-if="running && !liveProcess"
+          v-if="running && !liveProcess && !imageGenerating"
           :label="statusLabel"
           :started-at="snapshot?.turnStatus?.startedAt ?? null"
         />

@@ -8,6 +8,12 @@ import {
   type PersistenceAdapter,
   type SnapshotCodec,
 } from '../store/persistence'
+import {
+  cutroomConfigPath,
+  hasCutroomConfig,
+  mutateCutroomConfigRaw,
+  readCutroomConfigRaw,
+} from './cutroom-config-io'
 
 export type { BrowserPreferences }
 
@@ -177,6 +183,23 @@ export function normalizeUpdatePreferences(value: unknown): UpdatePreferences {
   }
 }
 
+export interface EditingWorkspacePreferences {
+  defaultProjectsDir: string | null
+}
+
+export function defaultEditingWorkspacePreferences(): EditingWorkspacePreferences {
+  return { defaultProjectsDir: null }
+}
+
+export function normalizeEditingWorkspacePreferences(
+  value: unknown,
+): EditingWorkspacePreferences {
+  const data = objectOrEmpty(value)
+  return {
+    defaultProjectsDir: validDownloadDirectory(data.defaultProjectsDir),
+  }
+}
+
 /**
  * `settings.json` preferences. Retired keys from the old kernel
  * (`permissions.rules`, `workspace.fileCheckpoints` / `workspace.gitRewind`,
@@ -189,24 +212,34 @@ export interface LocalConfig {
   prompt: PromptPreferences
   browser: BrowserPreferences
   webTools: WebToolPreferences
+  mediaTools: { imageGeneration: boolean }
   sessions: SessionPreferences
   taskBudget: TaskBudgetSettings
   updates: UpdatePreferences
+  editing: EditingWorkspacePreferences
 }
 
 /**
  * What a save takes: a missing `browser`, `webTools`, `sessions`,
- * `taskBudget` or `updates` writes its defaults.
+ * `taskBudget`, `updates` or `editing` writes its defaults.
  */
 export type LocalConfigInput = Omit<
   LocalConfig,
-  'browser' | 'webTools' | 'sessions' | 'taskBudget' | 'updates'
+  | 'browser'
+  | 'webTools'
+  | 'mediaTools'
+  | 'sessions'
+  | 'taskBudget'
+  | 'updates'
+  | 'editing'
 > & {
   browser?: BrowserPreferences
   webTools?: WebToolPreferences
+  mediaTools?: LocalConfig['mediaTools']
   sessions?: SessionPreferences
   taskBudget?: TaskBudgetSettings
   updates?: UpdatePreferences
+  editing?: EditingWorkspacePreferences
 }
 
 export function defaultWebToolPreferences(): WebToolPreferences {
@@ -279,9 +312,11 @@ function defaultLocalConfig(): LocalConfig {
     prompt: { profile: 'technical' },
     browser: defaultBrowserPreferences(),
     webTools: defaultWebToolPreferences(),
+    mediaTools: { imageGeneration: true },
     sessions: defaultSessionPreferences(),
     taskBudget: defaultTaskBudgetSettings(),
     updates: defaultUpdatePreferences(),
+    editing: defaultEditingWorkspacePreferences(),
   }
 }
 
@@ -328,9 +363,11 @@ export function parseLocalConfig(
     },
     browser,
     webTools: normalizeWebToolPreferences(data.webTools),
+    mediaTools: { imageGeneration: data.mediaTools?.imageGeneration !== false },
     sessions: normalizeSessionPreferences(data.sessions),
     taskBudget: normalizeTaskBudgetSettings(data.taskBudget),
     updates: normalizeUpdatePreferences(data.updates),
+    editing: normalizeEditingWorkspacePreferences(data.editing),
   }
 }
 
@@ -371,10 +408,33 @@ export function localConfigPath(root: string): string {
   return join(resolve(root), LOCAL_CONFIG_FILE)
 }
 
+function projectLocalConfigFromCutroom(
+  raw: Record<string, unknown> | null,
+): LocalConfig {
+  if (!raw) return defaultLocalConfig()
+  const prefs = objectOrEmpty(raw.preferences)
+  const webSearch = objectOrEmpty(raw.webSearch)
+  const imageGeneration = objectOrEmpty(raw.imageGeneration)
+  return parseLocalConfig({
+    ...prefs,
+    editing: raw.editing,
+    webTools: {
+      webFetch: prefs.webFetch,
+      webSearch: webSearch.enabled,
+    },
+    mediaTools: {
+      imageGeneration: imageGeneration.enabled,
+    },
+  })
+}
+
 export async function loadLocalConfig(
   root: string,
   opts: { preserveCorrupt?: boolean } & LocalConfigPersistenceOptions = {},
 ): Promise<LocalConfig> {
+  if (!opts.persistenceAdapter && hasCutroomConfig(root)) {
+    return projectLocalConfigFromCutroom(await readCutroomConfigRaw(root))
+  }
   const path = localConfigPath(root)
   if (opts.preserveCorrupt !== false)
     return (
@@ -396,7 +456,6 @@ export async function saveLocalConfig(
   config: LocalConfigInput,
   opts: LocalConfigPersistenceOptions = {},
 ): Promise<string> {
-  const path = localConfigPath(root)
   const payload: LocalConfig = {
     webui: {
       host: config.webui.host,
@@ -412,10 +471,49 @@ export async function saveLocalConfig(
     },
     browser: normalizeBrowserPreferences(config.browser),
     webTools: normalizeWebToolPreferences(config.webTools),
+    mediaTools: {
+      imageGeneration: config.mediaTools?.imageGeneration !== false,
+    },
     sessions: normalizeSessionPreferences(config.sessions),
     taskBudget: normalizeTaskBudgetSettings(config.taskBudget),
     updates: normalizeUpdatePreferences(config.updates),
+    editing: normalizeEditingWorkspacePreferences(config.editing),
   }
+  if (!opts.persistenceAdapter && hasCutroomConfig(root)) {
+    await mutateCutroomConfigRaw(root, (doc) => {
+      const existingPrefs = objectOrEmpty(doc.preferences)
+      const nextPrefs: Record<string, unknown> = {
+        webui: payload.webui,
+        desktopPet: payload.desktopPet,
+        prompt: payload.prompt,
+        browser: payload.browser,
+        webFetch: payload.webTools.webFetch,
+        sessions: payload.sessions,
+        taskBudget: payload.taskBudget,
+        updates: payload.updates,
+      }
+      if ('enabledPlugins' in existingPrefs) {
+        nextPrefs.enabledPlugins = existingPrefs.enabledPlugins
+      }
+      doc.preferences = nextPrefs
+      doc.editing = {
+        ...objectOrEmpty(doc.editing),
+        defaultProjectsDir: payload.editing.defaultProjectsDir,
+      }
+      doc.webSearch = {
+        ...objectOrEmpty(doc.webSearch),
+        provider: 'deepseek',
+        enabled: payload.webTools.webSearch,
+      }
+      doc.imageGeneration = {
+        ...objectOrEmpty(doc.imageGeneration),
+        enabled: payload.mediaTools.imageGeneration,
+      }
+      return doc
+    })
+    return cutroomConfigPath(root)
+  }
+  const path = localConfigPath(root)
   const shared = await sharedSettings(path, opts.persistenceAdapter)
   await localConfigSnapshot(path, opts.persistenceAdapter).write({
     ...shared,

@@ -234,6 +234,12 @@ export const APP_VERSION_CHANNEL = 'emperor:app-version'
 
 /** Renderer → main: the native folder picker; answers the path or null. */
 export const SELECT_DIRECTORY_CHANNEL = 'emperor:select-directory'
+export const PROJECT_DELETE_CHANNEL = 'cutroom:project:delete'
+
+export type ProjectDeleteResult =
+  | { status: 'deleted' }
+  | { status: 'cancelled' }
+  | { status: 'failed'; message: string }
 
 export const MOTION_FRAME_CHANNEL = 'video-edit-agent:motion-frame'
 
@@ -242,6 +248,8 @@ export const VIDEO_EXPORT_CHANNEL = 'video-edit-agent:export'
 export const VIDEO_EXPORT_CANCEL_CHANNEL = 'video-edit-agent:export-cancel'
 
 export const VIDEO_EXPORT_PROGRESS_CHANNEL = 'video-edit-agent:export-progress'
+
+export const VIDEO_EXPORT_REVEAL_CHANNEL = 'video-edit-agent:export-reveal'
 
 export interface VideoExportOwner {
   sessionId: string
@@ -264,14 +272,42 @@ export function matchesVideoExport(
 
 export interface VideoExportProgress extends VideoExportOwner {
   percent: number
+  phase?: 'preparing' | 'motion' | 'encoding' | 'audio'
+  elapsedMs?: number
+  etaMs?: number | null
+}
+
+export interface VideoExportOptions {
+  directory?: string
+  filename?: string
+  exportVideo?: boolean
+  brandOutro?: boolean
+  resolutionPreset?: 'canvas' | '720p' | '1080p' | '2k' | '4k'
+  format?: 'mp4' | 'mov'
+  codec?: 'h264' | 'hevc'
+  quality?: 'standard' | 'recommended' | 'high'
+  fps?: 24 | 25 | 30 | 50 | 60
+  exportAudio?: boolean
+  audioFormat?: 'mp3' | 'wav' | 'm4a'
+  coverPath?: string
 }
 
 export interface VideoExportRequest extends VideoExportOwner {
   expectedRevision: number
+  options?: VideoExportOptions
 }
 
 export type VideoExportResponse =
-  | { kind: 'done'; path: string; duration: number; revision: number }
+  | {
+      kind: 'done'
+      path: string
+      duration: number
+      bodyDuration?: number
+      brandOutro?: boolean
+      revision: number
+      audioPath?: string
+      sizeBytes?: number
+    }
   | { kind: 'cancelled' }
   | { kind: 'failed'; message: string }
 
@@ -347,7 +383,11 @@ export type OpenPathTarget =
   | {
       kind: 'diagnostic'
       /** `logs-path`: the folder of main.log and core.log (REL-01). */
-      rowId: 'global-state-root' | 'active-project-path' | 'logs-path'
+      rowId:
+        | 'global-state-root'
+        | 'active-project-path'
+        | 'logs-path'
+        | 'cutroom-config'
       /** The session the Diagnostics page was opened from (its project row). */
       sessionId?: string | null
     }
@@ -369,3 +409,12 @@ export type RemoteImageResult =
 export const APP_MENU_COMMAND_CHANNEL = 'emperor:menu:command'
 
 export type AppMenuCommand = 'open-settings'
+
+export const MONITOR_FRAME_CHANNEL = 'emperor:editing:monitor-frame'
+
+/** Renderer → main: query or toggle native OS fullscreen on the main window. */
+export const WINDOW_FULLSCREEN_CHANNEL = 'emperor:window:fullscreen'
+
+/** Main → renderer: notifies when the main window enters or leaves OS fullscreen. */
+export const WINDOW_FULLSCREEN_CHANGE_CHANNEL =
+  'emperor:window:fullscreen-change'

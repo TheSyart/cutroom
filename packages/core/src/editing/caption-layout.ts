@@ -6,7 +6,21 @@ export const CAPTION_FPS = 30
 export const CAPTION_SAFE_X = 154
 export const CAPTION_SAFE_Y = 76
 export const CAPTION_FONT = 'Hiragino Sans GB'
+
+export interface CaptionCanvasSize {
+  width: number
+  height: number
+}
+
+export interface CaptionHiddenInterval {
+  start: number
+  end: number
+}
+
 export const defaultCaptionStyle: Required<CaptionStyle> = {
+  fontFamily: CAPTION_FONT,
+  bold: false,
+  align: 'center',
   fontSize: 54,
   color: '#ffffff',
   position: 'bottom',
@@ -18,8 +32,15 @@ export const defaultCaptionStyle: Required<CaptionStyle> = {
 
 export function resolveCaptionStyle(
   style?: CaptionStyle,
+  override?: Partial<CaptionStyle>,
 ): Required<CaptionStyle> {
-  return { ...defaultCaptionStyle, ...style }
+  return { ...defaultCaptionStyle, ...style, ...override }
+}
+
+function resolveCaptionMargins(canvas: CaptionCanvasSize) {
+  const safeX = Math.round((CAPTION_SAFE_X * canvas.width) / CAPTION_WIDTH)
+  const safeY = Math.round((CAPTION_SAFE_Y * canvas.height) / CAPTION_HEIGHT)
+  return { safeX, safeY }
 }
 
 function glyphEm(character: string): number {
@@ -30,10 +51,18 @@ function glyphEm(character: string): number {
 }
 
 /** Explicit wrapping shared by the preview and libass. Render review measures the actual glyphs. */
-export function captionLayout(text: string, style: Required<CaptionStyle>) {
+export function captionLayout(
+  text: string,
+  style: Required<CaptionStyle>,
+  canvas: CaptionCanvasSize = { width: CAPTION_WIDTH, height: CAPTION_HEIGHT },
+) {
+  const { safeX, safeY } = resolveCaptionMargins(canvas)
   const paddingX = Math.ceil(style.fontSize * 0.24) + style.outlineWidth
   const paddingY = Math.ceil(style.fontSize * 0.16) + style.outlineWidth
-  const limit = CAPTION_WIDTH - 2 * (CAPTION_SAFE_X + paddingX)
+  const limit = Math.max(
+    style.fontSize * 4,
+    canvas.width - 2 * (safeX + paddingX),
+  )
   const lines: string[] = []
   for (const paragraph of text.replace(/\r\n?/g, '\n').split('\n')) {
     let line = ''
@@ -71,7 +100,7 @@ export function captionLayout(text: string, style: Required<CaptionStyle>) {
     ),
   )
   const width = Math.min(
-    CAPTION_WIDTH - 2 * CAPTION_SAFE_X,
+    Math.max(style.fontSize * 4, canvas.width - 2 * safeX),
     Math.ceil(textWidth + paddingX * 2),
   )
   const height = Math.ceil(lines.length * style.fontSize * 1.16 + paddingY * 2)
@@ -80,11 +109,16 @@ export function captionLayout(text: string, style: Required<CaptionStyle>) {
     width,
     height,
     paddingY,
-    x: Math.floor((CAPTION_WIDTH - width) / 2),
-    y:
-      style.position === 'top'
-        ? CAPTION_SAFE_Y
-        : CAPTION_HEIGHT - CAPTION_SAFE_Y - height,
+    paddingX,
+    safeX,
+    safeY,
+    x:
+      style.align === 'left'
+        ? safeX
+        : style.align === 'right'
+          ? canvas.width - safeX - width
+          : Math.floor((canvas.width - width) / 2),
+    y: style.position === 'top' ? safeY : canvas.height - safeY - height,
   }
 }
 
@@ -114,62 +148,131 @@ function literal(line: string) {
     .replace(/}/g, '\\}')
 }
 
+/** Subtract hidden intervals (e.g. motion scenes with hideProjectCaptions) from subtitle cues. */
+export function visibleCaptionCues(
+  cues: readonly SubtitleCue[],
+  hidden: readonly CaptionHiddenInterval[] = [],
+): SubtitleCue[] {
+  if (!hidden.length) return [...cues]
+  const sorted = [...hidden]
+    .filter((interval) => interval.end > interval.start)
+    .sort((a, b) => a.start - b.start)
+  const out: SubtitleCue[] = []
+  for (const cue of cues) {
+    let slices: Array<{ start: number; end: number }> = [
+      { start: cue.start, end: cue.end },
+    ]
+    for (const block of sorted) {
+      slices = slices.flatMap((slice) => {
+        if (block.end <= slice.start || block.start >= slice.end) return [slice]
+        const next: Array<{ start: number; end: number }> = []
+        if (block.start > slice.start + 0.05)
+          next.push({ start: slice.start, end: block.start })
+        if (block.end < slice.end - 0.05)
+          next.push({ start: block.end, end: slice.end })
+        return next
+      })
+    }
+    for (const [index, slice] of slices.entries()) {
+      out.push({
+        ...cue,
+        id: slices.length === 1 ? cue.id : `${cue.id}-${index}`,
+        start: slice.start,
+        end: slice.end,
+        text: cue.text,
+      })
+    }
+  }
+  return out
+}
+
 /** The mask shares precisely the caption placement, but emits only white glyph ink. */
 export function captionAss(
   cues: readonly SubtitleCue[],
   input?: CaptionStyle,
   mask = false,
+  canvas: CaptionCanvasSize = { width: CAPTION_WIDTH, height: CAPTION_HEIGHT },
+  hidden: readonly CaptionHiddenInterval[] = [],
 ): string {
-  const style = resolveCaptionStyle(input)
-  const ink = assColour(mask ? '#ffffff' : style.color)
-  const outline = assColour(style.outlineColor)
-  const box = assColour(style.backgroundColor, style.backgroundOpacity)
-  const margin = CAPTION_SAFE_Y
-  const styleRow = (
-    name: string,
-    color: string,
-    border: string,
-    thickness: number,
-    align: number,
-  ) =>
-    `Style: ${name},${CAPTION_FONT},${style.fontSize},${color},${color},${border},&H00000000,0,0,0,0,100,100,0,0,1,${thickness},0,${align},${CAPTION_SAFE_X},${CAPTION_SAFE_X},${margin},1`
+  const { safeX, safeY } = resolveCaptionMargins(canvas)
+  const cuesToDraw = visibleCaptionCues(cues, hidden)
+  const styles = new Map<
+    string,
+    { name: string; style: Required<CaptionStyle> }
+  >()
+  function assStyle(override?: Partial<CaptionStyle>) {
+    const style = resolveCaptionStyle(input, override)
+    const key = JSON.stringify(style)
+    let entry = styles.get(key)
+    if (!entry) {
+      entry = { name: styles.size ? String(styles.size) : '', style }
+      styles.set(key, entry)
+    }
+    return entry
+  }
+  assStyle()
+  const entries = cuesToDraw.map((cue) => ({ cue, ...assStyle(cue.style) }))
+  const styleRows = Array.from(styles.values()).flatMap(({ name, style }) => {
+    const ink = assColour(mask ? '#ffffff' : style.color)
+    const box = assColour(style.backgroundColor, style.backgroundOpacity)
+    const horizontal = { left: 1, center: 2, right: 3 }[style.align]
+    const align = horizontal + (style.position === 'top' ? 6 : 0)
+    const row = (
+      label: string,
+      color: string,
+      border: string,
+      thickness: number,
+      alignment: number,
+    ) =>
+      `Style: ${label}${name},${style.fontFamily},${style.fontSize},${color},${color},${border},&H00000000,${style.bold ? -1 : 0},0,0,0,100,100,0,0,1,${thickness},0,${alignment},${safeX},${safeX},${safeY},1`
+    return [
+      row(
+        'Caption',
+        ink,
+        assColour(style.outlineColor),
+        mask ? 0 : style.outlineWidth,
+        align,
+      ),
+      row('Back', box, box, 0, 7),
+    ]
+  })
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
-    `PlayResX: ${CAPTION_WIDTH}`,
-    `PlayResY: ${CAPTION_HEIGHT}`,
+    `PlayResX: ${canvas.width}`,
+    `PlayResY: ${canvas.height}`,
     'WrapStyle: 2',
     'ScaledBorderAndShadow: yes',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    styleRow(
-      'Caption',
-      ink,
-      outline,
-      mask ? 0 : style.outlineWidth,
-      style.position === 'top' ? 8 : 2,
-    ),
-    styleRow('Back', box, box, 0, 7),
+    ...styleRows,
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ]
-  for (const cue of cues) {
+  for (const { cue, style, name } of entries) {
     const { start, end, text } = cue
     const timing = `${assTime(start)},${assTime(end)}`
-    const layout = captionLayout(text, style)
+    const layout = captionLayout(text, style, canvas)
     if (!mask && style.backgroundOpacity > 0) {
       const { x, y, width, height } = layout
       header.push(
-        `Dialogue: 0,${timing},Back,,0,0,0,,{\\an7\\pos(${x},${y})\\p1}m 0 0 l ${width} 0 ${width} ${height} 0 ${height}{\\p0}`,
+        `Dialogue: 0,${timing},Back${name},,0,0,0,,{\\an7\\pos(${x},${y})\\p1}m 0 0 l ${width} 0 ${width} ${height} 0 ${height}{\\p0}`,
       )
     }
     const padding = style.backgroundOpacity > 0 ? layout.paddingY : 0
+    const alignPad = style.backgroundOpacity > 0 ? layout.paddingX : 0
+    const x =
+      style.align === 'left'
+        ? safeX + alignPad
+        : style.align === 'right'
+          ? canvas.width - safeX - alignPad
+          : canvas.width / 2
     const y =
       style.position === 'top'
-        ? margin + padding
-        : CAPTION_HEIGHT - margin - padding
+        ? safeY + padding
+        : canvas.height - safeY - padding
     header.push(
-      `Dialogue: 1,${timing},Caption,,0,0,0,,{\\pos(${CAPTION_WIDTH / 2},${y})}${layout.lines.map(literal).join('\\N')}`,
+      `Dialogue: 1,${timing},Caption${name},,0,0,0,,{\\pos(${x},${y})}${layout.lines.map(literal).join('\\N')}`,
     )
   }
   return header.join('\n')

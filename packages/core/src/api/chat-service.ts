@@ -7,6 +7,11 @@
  */
 
 import { EmperorError } from '../errors'
+import {
+  activeEntry,
+  resolveModelAuthMode,
+} from '../config/model-config'
+import type { CliBridgeCoordinator } from '../bridge/cli-bridge-coordinator'
 import { DRAFT_SESSION_PREFIX } from '../sessions/constants'
 import { InvalidSessionError } from '../harness/host/scope'
 import { fallbackSessionTitle, sanitizeSessionTitle } from '../sessions/title'
@@ -92,6 +97,7 @@ export interface QueuedPromptRecord {
   source: string | null
   uiHidden: boolean
   attachmentIds: string[]
+  attachments?: Record<string, unknown>[]
   requestedSkills: Array<{ name: string; source?: string }>
   /** Chips in `displayContent` (the rich composer). */
   references?: MessageReference[]
@@ -112,7 +118,10 @@ export class ChatService {
   /** Client draft id → the session created for it (FIX-13 D2). */
   private readonly draftSessions = new Map<string, string>()
 
-  constructor(private readonly host: HarnessHost) {}
+  constructor(
+    private readonly host: HarnessHost,
+    private readonly cliBridge?: CliBridgeCoordinator,
+  ) {}
 
   async submit(input: MainlineSubmitInput): Promise<MainlineSubmitResult> {
     const source = String(input.source ?? 'chat').trim() || 'chat'
@@ -180,7 +189,13 @@ export class ChatService {
             if (event.session_id === sessionId) await emit(event)
           })
     try {
-      const result = await this.host.submit({
+      const currentEntry = activeEntry(this.host.kept.modelConfig)
+      const useCliBridge =
+        Boolean(this.cliBridge) &&
+        Boolean(currentEntry) &&
+        resolveModelAuthMode(currentEntry!) === 'external_cli'
+
+      const submitPayload = {
         sessionId,
         content: modelContent,
         displayContent,
@@ -197,7 +212,16 @@ export class ChatService {
         delivery: input.delivery ?? 'queue',
         signal: input.signal ?? null,
         unconsumed: input.unconsumed ?? null,
-      })
+      }
+
+      if (!useCliBridge && this.cliBridge) {
+        // Switching back to a local Agent model: cleanly reclaim any idle CLI worker.
+        this.cliBridge.disposeSession(sessionId)
+      }
+
+      const result = useCliBridge
+        ? await this.cliBridge!.submitTurn(submitPayload, currentEntry!)
+        : await this.host.submit(submitPayload)
       replyResolve(result.content)
       return {
         turnId: result.turnId,
@@ -346,6 +370,7 @@ export class ChatService {
         attachmentIds: attachments
           .map((item) => String(item.id ?? ''))
           .filter(Boolean),
+        ...(attachments.length ? { attachments } : {}),
         requestedSkills: [],
         ...(Array.isArray(meta.references) && meta.references.length > 0
           ? { references: meta.references as MessageReference[] }

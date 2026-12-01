@@ -25,6 +25,53 @@ import type { Session } from '../../session-log/session'
 import { deriveEventMessage, isSurfaceEvent } from '../../session-log/surface'
 import type { EpochHeader, SessionEvent } from '../../session-log/types'
 
+function hasScopedImages(blocks: readonly ContentBlock[]): boolean {
+  for (const block of blocks) {
+    if (block.type === 'image' && block.recipientScope !== undefined)
+      return true
+    if (block.type === 'tool-result' && hasScopedImages(block.content))
+      return true
+  }
+  return false
+}
+
+function hasToolCalls(blocks: readonly ContentBlock[]): boolean {
+  return blocks.some((block) => block.type === 'tool-call')
+}
+
+/**
+ * Index in `nodes` after which `tool/result` recipient-scoped images remain live
+ * (mirrors `projectRecipientImages` in `llm/content.ts`: latest 4 tool steps of
+ * the current user turn). Nodes at `index <= boundary` have scoped images
+ * replaced by `PREVIOUS_FRAME_TEXT` before reaching the provider.
+ */
+export function recipientImageBoundaryIndex(
+  nodes: ReadonlyArray<{ seq: number }>,
+  events: readonly SessionEvent[],
+): number {
+  let boundary = nodes.length - 1
+  let toolSteps = 0
+  while (boundary >= 0) {
+    const ev = events[nodes[boundary]!.seq]
+    if (!ev) {
+      boundary -= 1
+      continue
+    }
+    const msg = deriveEventMessage(ev)
+    if (msg) {
+      if (msg.source.kind === 'user') break
+      if (
+        msg.role === 'assistant' &&
+        hasToolCalls(msg.content) &&
+        ++toolSteps === 4
+      )
+        break
+    }
+    boundary -= 1
+  }
+  return boundary
+}
+
 const BLOCK_OVERHEAD = 4
 export const ROLE_OVERHEAD = 4
 /** Weight of the newest usage sample in the session's calibration. */
@@ -137,6 +184,8 @@ interface FoldState {
   surfaceTokens: number
   anchor: Anchor | undefined
   offloaded: Set<number>
+  /** Surface node seqs containing recipient-scoped images (video contact sheets / frames). */
+  scopedImageSeqs: Set<number>
   calibration: number
   samples: number
 }
@@ -224,6 +273,7 @@ export class TokenMeter {
         surfaceTokens: 0,
         anchor: undefined,
         offloaded: new Set(),
+        scopedImageSeqs: new Set(),
         calibration: 1,
         samples: 0,
       }
@@ -237,13 +287,38 @@ export class TokenMeter {
     return state
   }
 
-  private nodeTokens(state: FoldState, event: SessionEvent): number {
+  private nodeTokens(
+    state: FoldState,
+    event: SessionEvent,
+    stripScopedImages = false,
+  ): number {
     const message = deriveEventMessage(event)
     if (message === null) return 0
+    const offloaded = state.offloaded.has(event.seq) || stripScopedImages
     return estimateMessage(
-      state.offloaded.has(event.seq) ? offloadMessageImages(message) : message,
+      offloaded ? offloadMessageImages(message) : message,
       state.pricing,
     )
+  }
+
+  private reconcileScopedImages(
+    state: FoldState,
+    events: readonly SessionEvent[],
+  ): void {
+    if (state.scopedImageSeqs.size === 0) return
+    const boundary = recipientImageBoundaryIndex(state.nodes, events)
+    for (let idx = 0; idx < state.nodes.length; idx += 1) {
+      const node = state.nodes[idx]!
+      if (!state.scopedImageSeqs.has(node.seq)) continue
+      const source = events[node.seq]
+      if (!source) continue
+      const isLiveTool = idx > boundary && source.type === 'tool/result'
+      const nextTokens = this.nodeTokens(state, source, !isLiveTool)
+      if (nextTokens !== node.tokens) {
+        state.surfaceTokens += nextTokens - node.tokens
+        node.tokens = nextTokens
+      }
+    }
   }
 
   private fold(
@@ -265,6 +340,10 @@ export class TokenMeter {
       return
     }
     if (!isSurfaceEvent(event)) return
+    const derived = deriveEventMessage(event)
+    if (derived && hasScopedImages(derived.content)) {
+      state.scopedImageSeqs.add(event.seq)
+    }
     const tokens = this.nodeTokens(state, event)
     if (event.surfaceOp === 'append') {
       state.nodes.push({ seq: event.seq, tokens })
@@ -278,10 +357,14 @@ export class TokenMeter {
           seq: event.seq,
           tokens,
         })
+        for (const r of removed) state.scopedImageSeqs.delete(r.seq)
         state.surfaceTokens +=
           tokens - removed.reduce((sum, node) => sum + node.tokens, 0)
       }
     }
+    // Keep recipient-scoped video frame prices aligned with `projectRecipientImages`
+    // BEFORE anchoring assistant usage so EMA calibration never sees phantom frames.
+    this.reconcileScopedImages(state, events)
     if (event.type === 'assistant/message') {
       const usage = event.data.usage
       const estimated = estimateHeader(state.header) + state.surfaceTokens

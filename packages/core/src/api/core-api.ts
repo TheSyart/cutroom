@@ -1,8 +1,49 @@
+import { ProjectCoverService } from '../editing/cover-service'
+import type { CliBridgeStatus } from '../bridge/types'
+import { ImageGenerationService } from '../media/image-gen/service'
+import { GptSubscriptionImageBackend } from '../media/image-gen/gpt-subscription-backend'
+import { GeminiSubscriptionImageBackend } from '../media/image-gen/gemini-subscription-backend'
+import type {
+  ImageGenerationBackend,
+  SubscriptionImageProvider,
+} from '../media/image-gen/types'
+import type { ImageGenerationConfigStore } from '../config/image-generation-config'
+import {
+  describeCutroomConfig,
+  updateCutroomConfig,
+  type CutroomConfigPatch,
+  type CutroomConfigSummary,
+} from '../config/cutroom-config'
+import type { SessionContextBreakdown } from '../harness/compaction/context-breakdown'
 import { timelineLayout } from '../editing/timeline'
 /** Desktop facade for Cutroom projects, conversations, model configuration and editing resources. */
 import { realpathSync, statSync } from 'node:fs'
+import { mkdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { EmperorError } from '../errors'
+
+function previewMimeType(file: string): string {
+  switch (extname(file).toLowerCase()) {
+    case '.mp4':
+      return 'video/mp4'
+    case '.m4a':
+      return 'audio/mp4'
+    case '.wav':
+      return 'audio/wav'
+    case '.mp3':
+      return 'audio/mpeg'
+    case '.png':
+      return 'image/png'
+    case '.webp':
+      return 'image/webp'
+    case '.gif':
+      return 'image/gif'
+    default:
+      return 'image/jpeg'
+  }
+}
 
 import { DRAFT_SESSION_PREFIX } from '../sessions/constants'
 import type { SubmittedReference } from '../harness/host/message-references'
@@ -53,7 +94,16 @@ import {
   CoreSessionDefaultsService,
   type SessionDefaults,
 } from './services/session-defaults-service'
-import type { SessionPermission } from '../config/local-config'
+import {
+  loadLocalConfig,
+  saveLocalConfig,
+  type SessionPermission,
+} from '../config/local-config'
+import type {
+  WebSearchConfigPayload,
+  WebSearchConfigUpdateInput,
+  WebSearchTestResult,
+} from '../config/web-search-config'
 
 import { CoreMemoryService } from './services/memory-service'
 import {
@@ -61,6 +111,9 @@ import {
   type ModelConnectionInput,
   type ModelDiscoveryInput,
 } from './services/model-service'
+import { CodexSubscriptionAuth } from '../auth/codex-subscription-auth'
+import { CliBridgeCoordinator } from '../bridge/cli-bridge-coordinator'
+import type { CliBridgeProviderId } from '../config/model-config'
 import { CoreSkillService } from './services/skill-service'
 
 import { logger } from '../util/log'
@@ -112,12 +165,14 @@ import type {
 type Dict = Record<string, unknown>
 
 export interface CoreApiCreateOptions extends HarnessHostOptions {
+  imageGenerationBackends?: Record<
+    SubscriptionImageProvider,
+    ImageGenerationBackend
+  >
   renderMotionFrame?: import('../editing/motion-export').RenderMotionFrame
-  validateMotionFrame?(
-    scene: import('../editing/motion').MotionScene,
-    frame: number,
-    signal?: AbortSignal,
-  ): Promise<void>
+  renderPipAssets?: import('../editing/motion-export').RenderPipAssets
+  validateMotionFrame?: import('../editing/project-store').VideoProjectServiceOptions['validateMotionFrame']
+  inspectMotionScene?: import('../editing/project-store').VideoProjectServiceOptions['inspectMotionScene']
   /**
    * Desktop: the original Agent Home whose saved DeepSeek models are imported
    * once into this profile. Null/absent: no import.
@@ -135,6 +190,8 @@ export interface CoreApiCreateOptions extends HarnessHostOptions {
   previewTools?: PreviewToolRunner | null
   /** Test hook: the platform the preview converters believe they are on. */
   previewPlatform?: NodeJS.Platform
+  /** Desktop host callback to open an OAuth authorize URL in the system browser. */
+  openExternal?: (url: string) => void | Promise<void>
 }
 
 export interface CoreRuntimeEventPayload {
@@ -194,6 +251,13 @@ export interface CoreTaskRecord {
   result?: string | null
 }
 
+export interface VideoWorkspaceConfig {
+  configuredDir: string | null
+  effectiveDir: string
+  defaultDir: string
+  source: 'config' | 'env' | 'default'
+}
+
 export class CoreApi {
   readonly root: string
 
@@ -204,6 +268,8 @@ export class CoreApi {
   readonly attachmentStore: AttachmentStore
 
   readonly chatService: ChatService
+  readonly codexAuth: CodexSubscriptionAuth
+  readonly cliBridge: CliBridgeCoordinator
 
   readonly configService: CoreConfigService
 
@@ -217,6 +283,9 @@ export class CoreApi {
 
   readonly workspaceFilesService: WorkspaceFilesService
 
+  private readonly geminiImages?: GeminiSubscriptionImageBackend
+  private readonly imageService: ImageGenerationService
+  readonly videoCover: ProjectCoverService
   readonly videoProject: VideoProjectService
 
   readonly videoAnalysis: VideoAnalysisService
@@ -230,6 +299,7 @@ export class CoreApi {
   private readonly previewConverter: PreviewConverter
 
   private closePromise?: Promise<void>
+  private prewarmTimer?: ReturnType<typeof setTimeout>
 
   readonly sessionApplicationService: CoreSessionApplicationService
 
@@ -242,6 +312,7 @@ export class CoreApi {
   readonly commandPlatform: CommandPlatform
 
   private readonly renderMotionFrame?: CoreApiCreateOptions['renderMotionFrame']
+  private readonly renderPipAssets?: CoreApiCreateOptions['renderPipAssets']
 
   private constructor(
     root: string,
@@ -249,12 +320,35 @@ export class CoreApi {
     opts: CoreApiCreateOptions,
   ) {
     this.renderMotionFrame = opts.renderMotionFrame
+    this.renderPipAssets = opts.renderPipAssets
     this.root = resolve(root)
     this.host = host
     const kept = host.kept
     this.paths = kept.paths
     this.attachmentStore = host.attachments
-    this.chatService = new ChatService(host)
+    this.codexAuth = new CodexSubscriptionAuth(this.paths.stateRoot, {
+      sealer: kept.secretSealer,
+      openExternal: opts.openExternal,
+    })
+    this.cliBridge = new CliBridgeCoordinator({
+      stateRoot: this.paths.stateRoot,
+      host,
+      hasActiveEditRun: async (sessionId) => {
+        if (!this.videoEditRunService) return false
+        try {
+          const runs = await this.videoEditRunService
+          if (runs.isRunning(sessionId)) return true
+          const status = await runs.status(sessionId)
+          return Boolean(
+            status &&
+            !['delivered', 'cancelled', 'paused'].includes(status.state),
+          )
+        } catch {
+          return false
+        }
+      },
+    })
+    this.chatService = new ChatService(host, this.cliBridge)
     this.configService = new CoreConfigService(
       this.paths.stateRoot,
       {},
@@ -267,6 +361,8 @@ export class CoreApi {
     this.modelService = new CoreModelService(this.paths.stateRoot, {
       sealer: kept.secretSealer,
       refreshModelConfig: () => host.refreshModelConfig(),
+      codexAuth: this.codexAuth,
+      cliBridge: this.cliBridge,
     })
     this.memoryService = new CoreMemoryService({
       stateRoot: this.paths.stateRoot,
@@ -366,17 +462,27 @@ export class CoreApi {
     })
     this.videoProject = new VideoProjectService({
       stateRoot: this.paths.stateRoot,
-      grantPreview: ({ sessionId, file, source }) =>
+      defaultProjectsRoot: async () =>
+        (await this.getVideoWorkspaceConfig()).effectiveDir,
+      renameSession: (sessionId, title) => {
+        kept.sessionStore.rename(sessionId, title)
+      },
+      grantPreview: ({ sessionId, file, source, identity }) =>
         workspaceMediaUrl(
-          this.mediaGrants.grant({
-            sessionId,
-            absPath: file,
-            filePath: source,
-            streamable: true,
-            mimeType: file.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg',
-          }).token,
+          this.mediaGrants.grant(
+            {
+              sessionId,
+              absPath: file,
+              filePath: source,
+              streamable: true,
+              mimeType: previewMimeType(file),
+              ...(identity ? { identity } : {}),
+            },
+            { sliding: true, ttlMs: 30 * 60_000 },
+          ).token,
         ),
       validateMotionFrame: opts.validateMotionFrame,
+      inspectMotionScene: opts.inspectMotionScene,
       getSession: (sessionId) => kept.sessionStore.get(sessionId),
       analysis: this.videoAnalysis,
       editRuns: () => this.videoEditRuns(),
@@ -393,6 +499,25 @@ export class CoreApi {
           session_id: sessionId,
           revision: project.revision,
           totalDuration: timelineLayout(project).totalDuration,
+        }),
+      onImportProgress: (event) =>
+        host.emitHost({
+          event: 'video_project_import_progress',
+          session_id: event.sessionId,
+          import_id: event.importId,
+          phase: event.phase,
+          completed: event.completed,
+          total: event.total,
+          current_file: event.currentFile,
+          copied_bytes: event.copiedBytes,
+          total_bytes: event.totalBytes,
+        }),
+      onSpeechSetupProgress: (event) =>
+        host.emitHost({
+          event: 'video_speech_setup_progress',
+          stage: event.stage,
+          percent: event.percent,
+          message: event.message,
         }),
       onAnalysisProgress: (event) =>
         host.emitHost({
@@ -414,7 +539,36 @@ export class CoreApi {
         host.agentFor(sessionId)
       },
     })
-    host.installVideoProjectTools(this.videoProject)
+    const imageBackends = opts.imageGenerationBackends ?? {
+      gpt_subscription: new GptSubscriptionImageBackend(this.codexAuth),
+      gemini_subscription: new GeminiSubscriptionImageBackend(),
+    }
+    if (
+      imageBackends.gemini_subscription instanceof
+      GeminiSubscriptionImageBackend
+    )
+      this.geminiImages = imageBackends.gemini_subscription
+    kept.imageGenerationConfig.configureProbe((provider) =>
+      imageBackends[provider].getStatus(),
+    )
+    this.imageService = new ImageGenerationService({
+      projects: this.videoProject,
+      config: () => kept.imageGenerationConfig.describe(),
+      backends: imageBackends,
+      onProjectChanged: (sessionId, project) =>
+        host.emitHost({
+          event: 'video_project_changed',
+          session_id: sessionId,
+          revision: project.revision,
+          totalDuration: timelineLayout(project).totalDuration,
+        }),
+    })
+    this.videoCover = new ProjectCoverService(this.videoProject, this.imageService,
+      ({ sessionId, projectId }) => host.emitHost({
+        event: 'video_cover_changed', session_id: sessionId, project_id: projectId,
+      }),
+    )
+    host.installVideoProjectTools(this.videoProject, this.imageService, this.videoCover)
     this.sessionTransitionService = new SessionTransitionService({
       stateRoot: this.paths.stateRoot,
       sessions: kept.sessionStore,
@@ -455,7 +609,8 @@ export class CoreApi {
         host
           .queuedPrompts(sessionId)
           .some((prompt) => prompt.state === 'queued'),
-      compact: (sessionId) => host.compactNow(sessionId),
+      compact: (sessionId, sourceCommandId) =>
+        host.compactNow(sessionId, sourceCommandId),
       stop: (sessionId) => host.stop(sessionId),
       activateModel: async (entryId, sessionId) =>
         await this.model.activate({ entryId }, { sessionId }),
@@ -507,10 +662,24 @@ export class CoreApi {
   }
   static async create(opts: CoreApiCreateOptions): Promise<CoreApi> {
     const root = resolve(opts.root)
-    const host = opts.host ?? (await HarnessHost.create(opts))
+    let codexAuthRef: CodexSubscriptionAuth | null = null
+    const host =
+      opts.host ??
+      (await HarnessHost.create({
+        ...opts,
+        resolveOAuthToken:
+          opts.resolveOAuthToken ??
+          (async (_provider, refreshOpts) => {
+            if (!codexAuthRef) {
+              throw new Error('GPT 订阅 OAuth 认证服务尚未就绪')
+            }
+            return codexAuthRef.getAccessToken(refreshOpts)
+          }),
+      }))
     let api: CoreApi | null = null
     try {
       api = new CoreApi(root, host, opts)
+      codexAuthRef = api.codexAuth
       if (opts.legacyModelHome) {
         try {
           const imported = await importLegacyDeepSeek({
@@ -526,12 +695,175 @@ export class CoreApi {
         }
       }
       await api.sessionTransitionService.recover()
+      // Warm subscription & CLI bridge status caches in the background after boot
+      // so opening Settings › 套餐 renders immediately without cold probe latency.
+      if (!process.env.VITEST) {
+        const instance = api
+        const timer = setTimeout(() => {
+          void instance.model
+            .getAccessOverview({ forceRefresh: false, mode: 'full' })
+            .catch(() => undefined)
+        }, 800)
+        timer.unref?.()
+        instance.prewarmTimer = timer
+      }
       return api
     } catch (error) {
       if (api) await api.close().catch(() => {})
       else await host.close().catch(() => {})
       throw error
     }
+  }
+
+  private async updateImageAccounts(
+    bridges: readonly CliBridgeStatus[] = [],
+    force = false,
+  ) {
+    for (const bridge of bridges) {
+      this.geminiImages?.observeAccountState(
+        bridge.id,
+        bridge.accountState === 'not_installed'
+          ? 'signed_out'
+          : bridge.accountState,
+      )
+    }
+    await this.host.kept.imageGenerationConfig.refresh(force)
+  }
+  private imagePreview(
+    result: Awaited<ReturnType<ImageGenerationService['generate']>>,
+  ) {
+    const { thumbnail, assetId, provider, width, height, revisedPrompt } =
+      result
+    return {
+      assetId,
+      provider,
+      width,
+      height,
+      revisedPrompt,
+      thumbnail: {
+        mimeType: thumbnail.mime,
+        data: Buffer.from(thumbnail.bytes).toString('base64'),
+        width: thumbnail.width,
+        height: thumbnail.height,
+      },
+    }
+  }
+  readonly imageGeneration = {
+    getConfig: () => this.host.kept.imageGenerationConfig.describe(),
+    setConfig: (input: Parameters<ImageGenerationConfigStore['update']>[0]) =>
+      this.host.kept.imageGenerationConfig.update(input),
+    test: async (input?: { sessionId?: string }) =>
+      this.imagePreview(
+        await this.imageService.generate(
+          {
+            sessionId: input?.sessionId,
+            prompt:
+              '电影剪辑台，石墨色金属控制台与暖金侧光，简洁构图，无文字。',
+          },
+          { mutationSource: 'user-ui' },
+        ),
+      ),
+    redraw: async (input: {
+      sessionId: string
+      assetId: string
+      expectedRevision: number
+    }) => this.imagePreview(await this.imageService.redraw(input)),
+  }
+  get webSearch(): {
+    getConfig: () => WebSearchConfigPayload
+    setConfig: (
+      input: WebSearchConfigUpdateInput,
+    ) => Promise<WebSearchConfigPayload>
+    test: (input?: {
+      apiKey?: string | null
+      query?: string
+    }) => Promise<WebSearchTestResult>
+  } {
+    return {
+      getConfig: () => this.host.kept.webSearchConfig.describe(),
+      setConfig: (input) => this.host.kept.webSearchConfig.update(input),
+      test: (input) => this.host.kept.webSearchConfig.test(input),
+    }
+  }
+
+  async isEditingProjectBusy(projectPath: string): Promise<boolean> {
+    const sessions = this.sessions
+      .list()
+      .filter(
+        (session) =>
+          session.project_path && resolve(session.project_path) === projectPath,
+      )
+    const runs = await this.videoEditRunService
+    return sessions.some(
+      (session) =>
+        this.host.isBusy(session.id) ||
+        this.cliBridge.isRunning(session.id) ||
+        runs?.isRunning(session.id),
+    )
+  }
+
+  async getVideoWorkspaceConfig(): Promise<VideoWorkspaceConfig> {
+    const defaultDir =
+      this.paths.stateRootSource === 'default'
+        ? join(homedir(), '.cutroom', 'projects')
+        : join(this.paths.stateRoot, 'user-projects')
+    const config = await loadLocalConfig(this.paths.stateRoot)
+    const configuredDir = config.editing.defaultProjectsDir
+    if (configuredDir) {
+      return {
+        configuredDir,
+        effectiveDir: configuredDir,
+        defaultDir,
+        source: 'config',
+      }
+    }
+    const envRaw = process.env.CUTROOM_PROJECTS_DIR?.trim()
+    if (envRaw && isAbsolute(envRaw)) {
+      return {
+        configuredDir: null,
+        effectiveDir: resolve(envRaw),
+        defaultDir,
+        source: 'env',
+      }
+    }
+    return {
+      configuredDir: null,
+      effectiveDir: defaultDir,
+      defaultDir,
+      source: 'default',
+    }
+  }
+
+  async setVideoWorkspaceConfig(input: {
+    defaultProjectsDir: string | null
+  }): Promise<VideoWorkspaceConfig> {
+    let nextDir: string | null = null
+    if (input.defaultProjectsDir !== null) {
+      const trimmed = input.defaultProjectsDir.trim()
+      if (!trimmed || !isAbsolute(trimmed)) {
+        throw new EmperorError(
+          '默认工作区路径必须是绝对路径。',
+          'invalid_project_path',
+        )
+      }
+      nextDir = resolve(trimmed)
+      const info = await stat(nextDir).catch(() => null)
+      if (info && !info.isDirectory()) {
+        throw new EmperorError(
+          '所选路径不是有效文件夹。',
+          'invalid_project_path',
+        )
+      }
+      if (!info) {
+        await mkdir(nextDir, { recursive: true })
+      }
+    }
+    const config = await loadLocalConfig(this.paths.stateRoot)
+    await saveLocalConfig(this.paths.stateRoot, {
+      ...config,
+      editing: { defaultProjectsDir: nextDir },
+    })
+    return this.getVideoWorkspaceConfig()
   }
 
   flushAll(): void {
@@ -544,6 +876,12 @@ export class CoreApi {
 
   close(): Promise<void> {
     this.closePromise ??= (async () => {
+      if (this.prewarmTimer) {
+        clearTimeout(this.prewarmTimer)
+        this.prewarmTimer = undefined
+      }
+      this.codexAuth.cancelLogin()
+      await this.cliBridge.close().catch(() => {})
       await this.videoEditRunService?.then(
         (runs) => runs.dispose(),
         () => undefined,
@@ -569,26 +907,30 @@ export class CoreApi {
     const view: ViewScope = { sessionId: activeSessionId }
     const sessionDiagnostics = kept.sessionStore.diagnostics()
     const route = this.host.llm.activeRoute()
+    const modelConfig = await this.model.getConfig()
+    const currentModel = modelConfig.current
     const replay =
       activeSessionId && kept.sessionStore.get(activeSessionId)
         ? this.runtime.replay({ sessionId: activeSessionId })
         : { events: [], latestSeq: 0 }
+    if (activeSessionId) this.cliBridge.bindActiveSession(activeSessionId)
     return {
       app: 'Cutroom',
       /** The session this bootstrap describes: the one the UI shows (null: none). */
       sessionId: activeSessionId,
       sessionIndexSource: sessionDiagnostics.sessionIndexSource,
       repairedSessions: sessionDiagnostics.repairedSessions,
-      model: route?.modelId ?? '',
-      provider: route?.catalogProvider ?? '',
-      providerLabel: route?.displayName ?? '',
+      model: route?.modelId ?? currentModel?.modelId ?? '',
+      provider: route?.catalogProvider ?? currentModel?.provider ?? '',
+      providerLabel:
+        route?.displayName ?? currentModel?.effectiveDisplayName ?? '',
       tools: this.skills.tools(view),
       ...(() => {
         const catalog = this.skills.list({ sessionId: activeSessionId })
         return { skills: catalog.skills, invalidSkills: catalog.invalid }
       })(),
       memory: this.memory.get(view),
-      modelConfig: await this.model.getConfig(),
+      modelConfig,
       control: this.control.get(activeSessionId),
       context_used: kept.tokenTracker.lastInputTokensValue(),
       unarchivedHistory: this.memoryService.historyPayload(),
@@ -609,6 +951,7 @@ export class CoreApi {
         installPrecisionEditing({
           host: this.host,
           renderMotionFrame: this.renderMotionFrame,
+          renderPipAssets: this.renderPipAssets,
           projects: this.videoProject,
           analysis: this.videoAnalysis,
           stateRoot: this.paths.stateRoot,
@@ -679,7 +1022,9 @@ export class CoreApi {
     ) => {
       const sessionId = String(opts.sessionId ?? '').trim()
       if (!sessionId) throw new SessionRequiredError('chat.stopRuntime')
-      const cancelled = this.host.stop(sessionId) ? 1 : 0
+      const stoppedHost = this.host.stop(sessionId) ? 1 : 0
+      const stoppedCli = this.cliBridge.stop(sessionId) ? 1 : 0
+      const cancelled = stoppedHost + stoppedCli
       return { cancelled, active: this.activeTaskInfos() }
     },
     /**
@@ -864,6 +1209,82 @@ export class CoreApi {
     probeConnection: async (body: ModelConnectionInput) =>
       this.modelService.probeConnection(body),
     test: async (body: Dict): Promise<Dict> => this.modelService.test(body),
+    // ── Tri-mode access: GPT Codex subscription & Official CLI bridge ──
+    getCodexStatus: () => this.modelService.getCodexStatus(),
+    getAccessOverview: async (opts?: {
+      forceRefresh?: boolean
+      mode?: 'fast' | 'full'
+    }) => {
+      const overview = await this.modelService.getAccessOverview(opts)
+      // Keep image generation accounts in sync without blocking Settings › 套餐.
+      if (opts?.mode !== 'fast') {
+        void this.updateImageAccounts(
+          overview.cliBridges,
+          Boolean(opts?.forceRefresh),
+        ).catch(() => undefined)
+      }
+      return overview
+    },
+    startCodexLogin: async (
+      input: { method?: 'browser' | 'device_code' } = {},
+    ) => this.modelService.startCodexLogin(input.method ?? 'browser'),
+    cancelCodexLogin: async () => this.modelService.cancelCodexLogin(),
+    useLocalCodex: async () => {
+      const result = await this.modelService.useLocalCodex()
+      void this.updateImageAccounts([], true).catch(() => undefined)
+      return result
+    },
+    disconnectCodex: async () => {
+      const result = await this.modelService.disconnectCodex()
+      void this.updateImageAccounts([], true).catch(() => undefined)
+      return result
+    },
+    syncCodexModels: async (input: {
+      modelIds?: string[]
+      activateModelId?: string | null
+    }) => this.modelService.syncCodexModels(input),
+    refreshCliBridges: async () => {
+      const result = await this.modelService.refreshCliBridges()
+      void this.updateImageAccounts(result, true).catch(() => undefined)
+      return result
+    },
+    startCliSignIn: async (input: { id: CliBridgeProviderId }) =>
+      this.modelService.startCliSignIn(input.id),
+    saveCliModels: async (input: {
+      cli: CliBridgeProviderId
+      models: Array<{
+        slug: string
+        name?: string
+        reasoningEffort?: string | null
+      }>
+      activateSlug?: string | null
+    }) => this.modelService.saveCliModels(input),
+    setExternalCliMcp: async (input: {
+      id: CliBridgeProviderId
+      enabled: boolean
+    }) => this.modelService.setExternalCliMcp(input.id, input.enabled),
+  }
+
+  readonly cutroomConfig = {
+    get: (): Promise<CutroomConfigSummary> =>
+      describeCutroomConfig(this.paths.stateRoot, this.root),
+    update: async (
+      patch: CutroomConfigPatch,
+    ): Promise<CutroomConfigSummary> => {
+      const next = await updateCutroomConfig(
+        this.paths.stateRoot,
+        patch,
+        this.root,
+      )
+      if (patch.compaction) {
+        this.host.refreshCompactionConfig(next.compaction)
+      }
+      if (patch.editing?.defaultProjectsDir !== undefined) {
+        const local = await loadLocalConfig(this.paths.stateRoot)
+        this.host.kept.localConfig = local
+      }
+      return next
+    },
   }
 
   readonly control = {
@@ -884,22 +1305,36 @@ export class CoreApi {
     },
     answerInteraction: async (
       id: string,
-      answers: Dict,
-      _opts: Dict = {},
+      answers: UiAnswers,
+      opts: Dict = {},
+      view?: ViewScope,
     ): Promise<Dict> =>
-      this.settleInteraction(id, () =>
-        this.host.answerInteraction(id, answers as UiAnswers),
+      this.settleInteraction(id, opts, view, () =>
+        this.host.answerInteraction(id, answers),
       ),
     commentPlan: async (
       id: string,
       comment: string,
-      _opts: Dict = {},
+      opts: Dict = {},
+      view?: ViewScope,
     ): Promise<Dict> =>
-      this.settleInteraction(id, () => this.host.commentPlan(id, comment)),
-    approvePlan: async (id: string, _opts: Dict = {}): Promise<Dict> =>
-      this.settleInteraction(id, () => this.host.approvePlan(id)),
-    cancelInteraction: async (id: string): Promise<Dict> =>
-      this.settleInteraction(id, () => this.host.cancelInteraction(id)),
+      this.settleInteraction(id, opts, view, () =>
+        this.host.commentPlan(id, comment),
+      ),
+    approvePlan: async (
+      id: string,
+      opts: Dict = {},
+      view?: ViewScope,
+    ): Promise<Dict> =>
+      this.settleInteraction(id, opts, view, () => this.host.approvePlan(id)),
+    cancelInteraction: async (
+      id: string,
+      opts: Dict = {},
+      view?: ViewScope,
+    ): Promise<Dict> =>
+      this.settleInteraction(id, opts, view, () =>
+        this.host.cancelInteraction(id),
+      ),
   }
 
   readonly sessions = {
@@ -948,6 +1383,18 @@ export class CoreApi {
       this.sessionApplicationService.purgeExpiredDeleted(now),
     activate: (sessionId: string) =>
       this.sessionApplicationService.activate(sessionId),
+    /** Live calibrated per-category context breakdown for composer tooltip & compact CTA. */
+    contextBreakdown: (input: {
+      sessionId: string
+    }): SessionContextBreakdown => {
+      const sessionId = this.requireReadableLogSession(
+        input.sessionId,
+        'sessions.contextBreakdown',
+      )
+      return this.host.measureContextBreakdown(sessionId, {
+        isBusyExtra: this.cliBridge.isRunning(sessionId),
+      })
+    },
     /** One message-boundary page of a session's raw log, sanitized for the wire. */
     history: (input: {
       sessionId: string
@@ -1130,23 +1577,33 @@ export class CoreApi {
      * either way it names the file to 用默认应用打开 and 在访达中显示.
      */
     mediaUrl: async (input: FilePreviewInput): Promise<{ url: string }> => {
+      if (input.source === 'project') {
+        const url = await this.videoProject.linkedVideoMediaUrl(
+          input.sessionId,
+          input.path,
+        )
+        if (url) return { url }
+      }
       const { preview, media } = await this.enrichedPreview(input)
       if (preview.kind === 'directory')
         throw new WorkspaceOperationError(
           'workspace_media_unsupported',
           '这个位置是目录，没有可以显示的内容。',
         )
-      const grant = this.mediaGrants.grant({
-        absPath: media?.path ?? preview.path,
-        filePath: preview.path,
-        streamable: media !== null,
-        sessionId: input.source === 'attachment' ? '' : input.sessionId,
-        // An attachment carries the mime it was saved with.
-        mimeType:
-          media && /^(?:video|audio|image)\//.test(media.mimeType)
-            ? media.mimeType
-            : 'application/octet-stream',
-      })
+      const grant = this.mediaGrants.grant(
+        {
+          absPath: media?.path ?? preview.path,
+          filePath: preview.path,
+          streamable: media !== null,
+          sessionId: input.source === 'attachment' ? '' : input.sessionId,
+          // An attachment carries the mime it was saved with.
+          mimeType:
+            media && /^(?:video|audio|image)\//.test(media.mimeType)
+              ? media.mimeType
+              : 'application/octet-stream',
+        },
+        media !== null ? { sliding: true } : undefined,
+      )
       return { url: workspaceMediaUrl(grant.token) }
     },
     /** Electron main only (not an operation): the file behind a media token. */
@@ -1383,6 +1840,7 @@ export class CoreApi {
     if (entry === null)
       throw new InvalidSessionError(`unknown session ${sessionId}`, sessionId)
     this.focusedSessionId = sessionId
+    this.cliBridge.bindActiveSession(sessionId)
     return entry
   }
 
@@ -1419,10 +1877,29 @@ export class CoreApi {
     ).id
   }
 
-  private settleInteraction(id: string, action: () => void): Dict {
+  private settleInteraction(
+    id: string,
+    opts: Dict,
+    view: ViewScope | undefined,
+    action: () => void,
+  ): Dict {
     const sessionId = this.host.pending.sessionOf(id) ?? null
     if (sessionId === null)
-      throw new CoreMutationGuardError(409, `interaction ${id} is not pending`)
+      throw new CoreMutationGuardError(
+        409,
+        `interaction ${id} is not pending`,
+        'interaction_not_pending',
+      )
+    if (
+      (view && view.sessionId !== sessionId) ||
+      (opts.sessionId !== undefined && opts.sessionId !== sessionId)
+    ) {
+      throw new CoreMutationGuardError(
+        409,
+        '这张卡片属于另一个会话，请返回原工程后再作答。',
+        'mutation_conflict',
+      )
+    }
     action()
     const result: Dict = {
       interactionId: id,

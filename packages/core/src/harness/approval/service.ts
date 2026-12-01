@@ -1,8 +1,8 @@
 /**
  * Approval service (ported from dsh-user-approval).
  *
- * Policy `ask` delegates to the answerer (the desktop UI), `never` rejects
- * deterministically. Every question is audited on the session log as an
+ * Interactive escalation and media decisions follow the session policy.
+ * The human question service handles creative sign-off. Each request is audited as an
  * `approval/asked` + `approval/decided` pair inside the open turn. The
  * question blocks the tool call until answered; aborting the call settles it
  * `cancelled`. A missing or throwing answerer fails closed (`unavailable`).
@@ -16,12 +16,21 @@ import type { SessionEvent } from '../../session-log/types'
 import type { Agent } from '../agent/agent'
 import type { SystemPromptAssembler } from '../prompt/assembler'
 import type { ApprovalOutcome } from '../tools/registry'
+import { effectiveSandboxMode, type SandboxMode } from '../sandbox/policy'
+import type { ProjectMediaGrants, ProjectMediaScope } from './project-media'
 
 export type { ApprovalOutcome } from '../tools/registry'
-export type ApprovalPolicy = 'ask' | 'never'
-export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ['ask', 'never']
-const OUTCOMES: readonly ApprovalOutcome[] = [
+export type ApprovalPolicy = 'ask' | 'auto-allow' | 'deny'
+export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = [
+  'ask',
+  'auto-allow',
+  'deny',
+]
+type RecordedPolicy = ApprovalPolicy | 'never'
+export type ApprovalAnswer = ApprovalOutcome | 'allowed-project'
+const OUTCOMES: readonly ApprovalAnswer[] = [
   'allowed-once',
+  'allowed-project',
   'rejected',
   'cancelled',
   'unavailable',
@@ -36,37 +45,58 @@ declare module '../../session-log/types' {
       reason?: string
       /** What the ask is for; `edit` is a project change, not a sandbox escalation. */
       risk?: 'escalation' | 'edit' | 'disclosure'
+      offerProjectGrant?: boolean
+      automatic?: boolean
     }
-    'approval/decided': { id: string; outcome: ApprovalOutcome }
-    'approval/policy': { policy: ApprovalPolicy; source?: 'delegation' }
+    'approval/decided': {
+      id: string
+      outcome: ApprovalOutcome
+      grantScope?: 'project'
+    }
+    'approval/policy': { policy: RecordedPolicy; source?: 'delegation' }
   }
 }
 
-const NEVER_SENTENCE =
-  'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
-const ASK_SENTENCE =
-  'Approval policy: ask. Operations that require approval ask the user; without an available answerer, the request fails closed.'
+const POLICY_TEXT: Record<ApprovalPolicy, string> = {
+  ask: 'Approval policy: ask. Operations that require approval ask the user; without an available answerer, the request fails closed.',
+  'auto-allow':
+    'Approval policy: auto-allow. Interactive full-access sessions allow sandbox escalation and project media operations automatically. Editorial proposals still require user review.',
+  deny: 'Approval policy: deny. Actions requiring security approval or project media disclosure are rejected automatically. Do not request sandbox escalation.',
+}
+
+export function normalizeApprovalPolicy(
+  data: SessionEvent<'approval/policy'>['data'],
+  sandbox: SandboxMode | null | undefined,
+): ApprovalPolicy {
+  if (data.source === 'delegation') return 'deny'
+  if (data.policy === 'never' || data.policy === 'auto-allow')
+    return sandbox === 'danger-full-access' ? 'auto-allow' : 'deny'
+  return data.policy === 'ask' ? 'ask' : 'deny'
+}
 
 export interface ApprovalRequest {
   readonly agent: Agent
   readonly toolName: string
   readonly callId?: string
   readonly reason?: string
-  readonly risk?: 'escalation' | 'edit' | 'disclosure'
+  readonly risk?: 'escalation' | 'disclosure'
+  readonly projectMedia?: ProjectMediaScope
+  readonly rememberMemoryWrite?: boolean
   readonly signal?: AbortSignal
 }
 
 /** Host-side answerer (UI). Receives the audit id so it can key the pending question. */
 export type ApprovalAnswerer = (
-  request: ApprovalRequest & { id: string },
-) => Promise<ApprovalOutcome>
+  request: ApprovalRequest & { id: string; offerProjectGrant?: boolean },
+) => Promise<ApprovalAnswer>
 
 export function effectiveApprovalPolicy(
   events: readonly SessionEvent[],
 ): ApprovalPolicy | undefined {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]!
-    if (event.type === 'approval/policy') return event.data.policy
+    if (event.type === 'approval/policy')
+      return normalizeApprovalPolicy(event.data, effectiveSandboxMode(events))
   }
   return undefined
 }
@@ -95,7 +125,13 @@ export const approvalRepair: RepairContributor = {
 export class ApprovalService {
   private answerer: ApprovalAnswerer | undefined
 
-  constructor(private readonly defaultPolicy: ApprovalPolicy = 'ask') {}
+  private readonly memoryWrites = new WeakSet<Session>()
+
+  constructor(
+    private readonly defaultPolicy: ApprovalPolicy = 'ask',
+    private readonly projectGrants?: ProjectMediaGrants,
+    private readonly rejectUnattended?: (request: ApprovalRequest) => boolean,
+  ) {}
 
   install(prompt: SystemPromptAssembler): () => void {
     return prompt.context({
@@ -104,9 +140,7 @@ export class ApprovalService {
       text: ({ agent }) =>
         agent === undefined
           ? ''
-          : this.effectivePolicy(agent.session) === 'never'
-            ? NEVER_SENTENCE
-            : ASK_SENTENCE,
+          : POLICY_TEXT[this.effectivePolicy(agent.session)],
     })
   }
 
@@ -115,7 +149,14 @@ export class ApprovalService {
   }
 
   effectivePolicy(session: Session): ApprovalPolicy {
-    return effectiveApprovalPolicy(session.events) ?? this.defaultPolicy
+    if (session.header.origin === 'subagent') return 'deny'
+    return (
+      effectiveApprovalPolicy(session.events) ??
+      normalizeApprovalPolicy(
+        { policy: this.defaultPolicy },
+        effectiveSandboxMode(session.events),
+      )
+    )
   }
 
   /** Record a policy switch on the log (no model notice). */
@@ -125,7 +166,7 @@ export class ApprovalService {
     source?: 'delegation',
   ): void {
     if (!APPROVAL_POLICIES.includes(policy))
-      throw new TypeError('approval policy must be one of "ask" or "never"')
+      throw new TypeError('approval policy must be ask, auto-allow, or deny')
     session.append('approval/policy', {
       policy,
       ...(source === undefined ? {} : { source }),
@@ -151,44 +192,115 @@ export class ApprovalService {
     if (!session.hasOpenTurn())
       throw new Error('approval.request() outside an open turn')
     const id = randomUUID()
+    let automatic: ApprovalOutcome | undefined
+    try {
+      automatic = await this.standingDecision(request)
+    } catch {
+      automatic = 'unavailable'
+    }
     session.append('approval/asked', {
       id,
       toolName: request.toolName,
       ...(request.callId === undefined ? {} : { callId: request.callId }),
       ...(request.reason === undefined ? {} : { reason: request.reason }),
       ...(request.risk === undefined ? {} : { risk: request.risk }),
+      ...(automatic ? { automatic: true } : {}),
+      ...(request.projectMedia && this.projectGrants
+        ? { offerProjectGrant: true }
+        : {}),
     })
-    const outcome = await this.decide(request, session, id)
+    let outcome: ApprovalAnswer
+    try {
+      outcome = automatic ?? (await this.ask(request, id))
+    } catch {
+      outcome = request.signal?.aborted ? 'cancelled' : 'unavailable'
+    }
+    if (request.signal?.aborted) outcome = 'cancelled'
+    else if (
+      (outcome === 'allowed-once' || outcome === 'allowed-project') &&
+      this.effectivePolicy(session) === 'deny'
+    )
+      outcome = 'rejected'
+    if (outcome === 'allowed-project') {
+      session.append('approval/decided', {
+        id,
+        outcome: 'allowed-once',
+        grantScope: 'project',
+      })
+      return 'allowed-once'
+    }
     session.append('approval/decided', { id, outcome })
     return outcome
   }
 
-  private async decide(
+  private async standingDecision(
     request: ApprovalRequest,
-    session: Session,
-    id: string,
-  ): Promise<ApprovalOutcome> {
-    const signal = request.signal
+  ): Promise<ApprovalOutcome | undefined> {
+    const { agent, signal, projectMedia, toolName } = request
     if (signal?.aborted) return 'cancelled'
-    if (this.effectivePolicy(session) === 'never') return 'rejected'
+    if (agent.owner !== undefined || this.rejectUnattended?.(request))
+      return 'rejected'
+    const policy = this.effectivePolicy(agent.session)
+    if (policy === 'deny') return 'rejected'
+    if (this.answerer === undefined) return 'unavailable'
+    if (policy === 'auto-allow') return 'allowed-once'
+    if (request.rememberMemoryWrite && this.memoryWrites.has(agent.session))
+      return 'allowed-once'
+    if (
+      projectMedia &&
+      (await this.projectGrants?.has(projectMedia, toolName))
+    ) {
+      if (signal?.aborted) return 'cancelled'
+      return this.effectivePolicy(agent.session) === 'deny'
+        ? 'rejected'
+        : 'allowed-once'
+    }
+    return undefined
+  }
+
+  private async ask(
+    request: ApprovalRequest,
+    id: string,
+  ): Promise<ApprovalAnswer> {
+    const { signal, projectMedia, toolName } = request
+    if (signal?.aborted) return 'cancelled'
     const answerer = this.answerer
-    if (answerer === undefined) return 'unavailable'
-    const answer: Promise<ApprovalOutcome> = Promise.resolve()
-      .then(() => answerer({ ...request, id }))
+    if (!answerer) return 'unavailable'
+    const answer: Promise<ApprovalAnswer> = Promise.resolve()
+      .then(() =>
+        answerer({
+          ...request,
+          id,
+          offerProjectGrant: Boolean(projectMedia && this.projectGrants),
+        }),
+      )
       .then(
         (outcome) => (OUTCOMES.includes(outcome) ? outcome : 'unavailable'),
         () => 'unavailable' as const,
       )
-    if (signal === undefined) return answer
-    return new Promise<ApprovalOutcome>((resolve) => {
-      const onAbort = (): void => {
-        resolve('cancelled')
-      }
-      signal.addEventListener('abort', onAbort, { once: true })
-      void answer.then((outcome) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(outcome)
-      })
-    })
+    const outcome =
+      signal === undefined
+        ? await answer
+        : await new Promise<ApprovalAnswer>((resolve) => {
+            const onAbort = (): void => {
+              resolve('cancelled')
+            }
+            signal.addEventListener('abort', onAbort, { once: true })
+            if (signal.aborted) onAbort()
+            void answer.then((outcome) => {
+              signal.removeEventListener('abort', onAbort)
+              resolve(outcome)
+            })
+          })
+    if (signal?.aborted) return 'cancelled'
+    if (this.effectivePolicy(request.agent.session) === 'deny')
+      return 'rejected'
+    if (outcome === 'allowed-project') {
+      if (!projectMedia || !this.projectGrants) return 'unavailable'
+      await this.projectGrants.remember(projectMedia, toolName, signal)
+    }
+    if (outcome === 'allowed-once' && request.rememberMemoryWrite)
+      this.memoryWrites.add(request.agent.session)
+    return outcome
   }
 }

@@ -1,3 +1,4 @@
+import { motionIntensitySchema } from './motion-intensity'
 import { z } from 'zod'
 
 import { MAX_MOTION_FRAME } from './motion-constants'
@@ -6,6 +7,8 @@ export const motionFrameSchema = z.number().int().min(0).max(MAX_MOTION_FRAME)
 const id = z.string().trim().min(1).max(128)
 const name = z.string().trim().min(1).max(256)
 const finite = z.number().finite()
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/)
+
 const bounds = z
   .object({
     x: finite,
@@ -15,18 +18,233 @@ const bounds = z
   })
   .strict()
 
+export const motionModeSchema = z.enum([
+  'overlay',
+  'stage',
+  'stage_pip',
+  'fullscreen',
+])
+export type MotionMode = z.infer<typeof motionModeSchema>
+export type NormalizedMotionMode = 'overlay' | 'stage' | 'stage_pip'
+
+export const motionObjectLayerSchema = z.enum([
+  'backdrop',
+  'stage',
+  'foreground',
+])
+export type MotionObjectLayer = z.infer<typeof motionObjectLayerSchema>
+
+export const motionCueSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-zA-Z0-9_-]+$/),
+    localTime: finite.nonnegative().max(86_400),
+    assetId: id.optional(),
+    sourceTime: finite.nonnegative().max(86_400).optional(),
+    subtitleId: id.optional(),
+    label: name.optional(),
+  })
+  .strict()
+export type MotionCue = z.infer<typeof motionCueSchema>
+
+export const motionEnterPresetSchema = z
+  .object({
+    kind: z.enum([
+      'fade-up',
+      'fade-down',
+      'slide-left',
+      'slide-right',
+      'wipe-right',
+      'wipe-up',
+      'scale-pop',
+      'stamp',
+    ]),
+    at: z.union([
+      finite.nonnegative().max(86_400),
+      z.string().trim().min(1).max(64),
+    ]),
+    duration: finite.positive().max(10).optional(),
+    distance: finite.min(0).max(600).optional(),
+  })
+  .strict()
+export type MotionEnterPreset = z.infer<typeof motionEnterPresetSchema>
+
+export const motionExitPresetSchema = z
+  .object({
+    kind: z.enum(['fade', 'fade-down', 'slide-left']),
+    at: z.union([
+      finite.nonnegative().max(86_400),
+      z.string().trim().min(1).max(64),
+    ]),
+    duration: finite.positive().max(10).optional(),
+  })
+  .strict()
+export type MotionExitPreset = z.infer<typeof motionExitPresetSchema>
+
 export const motionObjectSchema = z
   .object({
     id,
     name,
     html: z.string().max(512_000),
-    draw: z.string().max(512_000),
+    draw: z.string().max(512_000).default(''),
     bounds,
+    layer: motionObjectLayerSchema.optional(),
+    cues: z.array(motionCueSchema).max(128).optional(),
+    enter: motionEnterPresetSchema.optional(),
+    exit: motionExitPresetSchema.optional(),
     markers: z
       .array(z.object({ frame: motionFrameSchema, label: name }).strict())
       .max(2048),
   })
   .strict()
+
+export const motionPipCropSchema = z
+  .object({
+    top: finite.min(0).max(0.6).optional(),
+    bottom: finite.min(0).max(0.6).optional(),
+    left: finite.min(0).max(0.6).optional(),
+    right: finite.min(0).max(0.6).optional(),
+  })
+  .strict()
+  .superRefine((crop, ctx) => {
+    if ((crop.top ?? 0) + (crop.bottom ?? 0) >= 0.85)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['bottom'],
+        message: '人像上下裁切总和不能超过 85%。',
+      })
+    if ((crop.left ?? 0) + (crop.right ?? 0) >= 0.85)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['right'],
+        message: '人像左右裁切总和不能超过 85%。',
+      })
+  })
+export type MotionPipCrop = z.infer<typeof motionPipCropSchema>
+
+export const motionPipFocusSchema = z
+  .object({
+    x: finite.min(0).max(1),
+    y: finite.min(0).max(1),
+    zoom: finite.min(1).max(2.5).optional(),
+  })
+  .strict()
+export type MotionPipFocus = z.infer<typeof motionPipFocusSchema>
+
+export const motionPipPresetSchema = z.enum([
+  'right-portrait',
+  'corner-card',
+  'circle',
+  'custom',
+])
+export type MotionPipPreset = z.infer<typeof motionPipPresetSchema>
+
+export const motionPipPlacementSchema = z.enum([
+  'right',
+  'left',
+  'bottom-right',
+  'bottom-left',
+  'top-right',
+  'top-left',
+  'custom',
+])
+export type MotionPipPlacement = z.infer<typeof motionPipPlacementSchema>
+
+export const motionPipTransitionSchema = z
+  .object({
+    kind: z.enum(['morph', 'scale-fade', 'slide', 'cut']),
+    inFrames: z.number().int().min(0).max(45),
+    outFrames: z.number().int().min(0).max(45),
+  })
+  .strict()
+export type MotionPipTransition = z.infer<typeof motionPipTransitionSchema>
+
+export const motionPipFramingSegmentSchema = z
+  .object({
+    startFrame: motionFrameSchema,
+    focus: motionPipFocusSchema,
+    sourceCrop: motionPipCropSchema.optional(),
+  })
+  .strict()
+export type MotionPipFramingSegment = z.infer<
+  typeof motionPipFramingSegmentSchema
+>
+
+export const motionPipSchema = z
+  .object({
+    preset: motionPipPresetSchema,
+    placement: motionPipPlacementSchema.optional(),
+    x: finite.min(0).max(1).optional(),
+    y: finite.min(0).max(1).optional(),
+    width: finite.min(0.1).max(0.55).optional(),
+    height: finite.min(0.1).max(0.92).optional(),
+    sourceCrop: motionPipCropSchema.optional(),
+    focus: motionPipFocusSchema.optional(),
+    framingSegments: z.array(motionPipFramingSegmentSchema).max(64).optional(),
+    borderRadius: finite.min(0).max(540).optional(),
+    borderWidth: finite.min(0).max(12).optional(),
+    borderColor: hexColor.optional(),
+    shadow: z.boolean().optional(),
+    transition: motionPipTransitionSchema.optional(),
+  })
+  .strict()
+export type MotionPipSpec = z.infer<typeof motionPipSchema>
+
+export const motionAssetRefSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-zA-Z0-9_-]+$/),
+    assetId: id,
+    sourceTime: finite.nonnegative().max(86_400).optional(),
+  })
+  .strict()
+export type MotionAssetRef = z.infer<typeof motionAssetRefSchema>
+
+export const motionDesignBriefSchema = z
+  .object({
+    look: z.string().trim().min(1).max(128),
+    palette: z.array(hexColor).min(1).max(12),
+    subject: id.optional(),
+    holds: z
+      .array(
+        z
+          .object({
+            startFrame: motionFrameSchema,
+            endFrame: motionFrameSchema,
+            reason: name,
+          })
+          .strict()
+          .refine(
+            (hold) => hold.endFrame > hold.startFrame,
+            '停留结束帧必须晚于开始帧。',
+          ),
+      )
+      .max(64)
+      .optional(),
+    beats: z
+      .array(
+        z
+          .object({
+            frame: motionFrameSchema,
+            cue: z.string().trim().min(1).max(200),
+            action: z.string().trim().min(1).max(300),
+            subject: id.optional(),
+          })
+          .strict(),
+      )
+      .max(64)
+      .optional(),
+  })
+  .strict()
+export type MotionDesignBrief = z.infer<typeof motionDesignBriefSchema>
 
 const playbackSchema = z
   .object({
@@ -59,11 +277,20 @@ export const motionSceneSchema = z
     /** First validated preview sample on the scene's local frame clock. */
     posterFrame: z.number().int().nonnegative().optional(),
     version: z.number().int().positive(),
-    mode: z.enum(['overlay', 'fullscreen']),
+    mode: motionModeSchema,
+    motionIntensity: motionIntensitySchema.optional(),
     objects: z.array(motionObjectSchema).min(1).max(256),
     story: z.string().max(32_768),
     anchor: anchorSchema.optional(),
     playback: playbackSchema.optional(),
+    pip: motionPipSchema.optional(),
+    style: z.string().max(64_000).optional(),
+    defs: z.string().max(64_000).optional(),
+    background: z.string().trim().min(1).max(512).optional(),
+    hideProjectCaptions: z.boolean().optional(),
+    assets: z.array(motionAssetRefSchema).max(32).optional(),
+    cues: z.array(motionCueSchema).max(128).optional(),
+    designBrief: motionDesignBriefSchema.optional(),
   })
   .strict()
   .superRefine((scene, ctx) => {
@@ -82,7 +309,24 @@ export const motionSceneSchema = z
         path: ['objects'],
         message: '动效场景内的对象 ID 必须唯一。',
       })
+    if (scene.mode === 'stage_pip' && !scene.pip)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pip'],
+        message: '主动画加人像小窗模式（stage_pip）需要提供 pip 参数。',
+      })
+    if (
+      scene.assets &&
+      new Set(scene.assets.map((asset) => asset.key)).size !==
+        scene.assets.length
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['assets'],
+        message: '动效素材引用 key 必须唯一。',
+      })
   })
+
 export type MotionScene = z.infer<typeof motionSceneSchema>
 export type MotionObject = z.infer<typeof motionObjectSchema>
 export type MotionAnchor = z.infer<typeof anchorSchema>

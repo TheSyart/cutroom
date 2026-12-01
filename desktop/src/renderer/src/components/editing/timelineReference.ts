@@ -3,11 +3,13 @@ import {
   motionTimelineFrame,
   timelineLayout,
   timelineClipsAt,
+  listCameraClips,
   type VideoProject,
   type MotionScene,
   type TimelineReferenceTarget,
   type TimelineSnapshot,
 } from '@emperor/core/editing'
+import { cameraLabel } from './cameraLabel'
 import { formatTimecode, sourceTimeAt } from './editingViewModel'
 
 type Detail = Pick<
@@ -59,9 +61,17 @@ export function timelineTargetDetail(
           }
         : null
     }
+    case 'camera': {
+      const camera = listCameraClips(project).find(item => item.id === target.id)
+      return camera ? {name:cameraLabel(project,camera), start:camera.start, end:camera.end} : null
+    }
+    case 'annotation': {
+      const box=project.annotations?.find(item=>item.id===target.id && item.kind==='box')
+      return box ? {name:'画面框选',start:box.start,end:box.end} : null
+    }
     case 'motion': {
       const scene = scenes.find((item) => item.id === target.id)
-      if (!scene || scene.anchor?.status === 'lost') return null
+      if (!scene || (target.objectId && scene.anchor?.status === 'lost')) return null
       const object = scene.objects.find((item) => item.id === target.objectId)
       if (target.objectId !== undefined && !object) return null
       const marker = object?.markers.find(

@@ -40,6 +40,7 @@ import { onMenuCommand } from './api/backend'
 import { core } from './api/http'
 
 import { useBootstrap } from './composables/useBootstrap'
+import { useModelAccess } from './composables/useModelAccess'
 import { useNotifications } from './composables/useNotifications'
 import { useRuntime } from './composables/useRuntime'
 import { useSession } from './composables/useSession'
@@ -89,6 +90,7 @@ const bootstrap = useBootstrap(showToast, {
 })
 const sessionStore = useSession()
 const editingWorkspace = useEditingWorkspace()
+const modelAccess = useModelAccess()
 const notifications = useNotifications()
 const { boot, loading, error, loadBootstrap, refreshMemory } = bootstrap
 
@@ -173,6 +175,7 @@ onMounted(async () => {
     connectSocket,
   })
   startupDone.value = true
+  modelAccess.prewarm()
   await loadCommands()
 })
 
@@ -238,6 +241,9 @@ async function loadCommands(): Promise<void> {
 }
 
 async function resolveCommandSessionId(): Promise<string> {
+  if (route.name === 'editor' && editingWorkspace.state.sessionId) {
+    return editingWorkspace.state.sessionId
+  }
   const current = sessionStore.backendSessionId()
   if (current) return current
   const draftId = sessionId.value

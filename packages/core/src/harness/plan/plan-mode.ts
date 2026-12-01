@@ -11,6 +11,10 @@
  */
 
 import { z } from 'zod'
+import {
+  editingExecutionSchema,
+  type EditingExecution,
+} from '../../editing/approved-plan'
 import { contextMessage, type UserMessage } from '../../llm/message'
 import type { Session } from '../../session-log/session'
 import type { SessionEvent } from '../../session-log/types'
@@ -63,6 +67,9 @@ export type PlanReviewer = (request: {
   plan: string
   title: string | undefined
   signal: AbortSignal
+  exitPlan?: true
+  narrativeReview?: import('../../editing/narrative-review-types').NarrativeReview
+  execution?: EditingExecution
 }) => Promise<PlanReviewOutcome>
 
 export function firstHeading(plan: string): string | undefined {
@@ -207,13 +214,18 @@ export class PlanModeController {
       category: 'planning',
       description: EXIT_DESCRIPTION,
       input: z.object({
+        execution: editingExecutionSchema
+          .optional()
+          .describe(
+            'For an editing project, optionally include the exact next treatment or motion tool name and complete arguments. These details are shown to the user for approval.',
+          ),
         plan: z
           .string()
           .describe(
             'The complete plan, as markdown, starting with a # heading that names it.',
           ),
       }),
-      execute: async ({ plan }, context) => {
+      execute: async ({ plan, execution }, context) => {
         const agent = context.agent
         if (agent === undefined)
           throw new ToolError(
@@ -233,6 +245,8 @@ export class PlanModeController {
           callId: context.callId,
           plan,
           title,
+          exitPlan: true,
+          execution,
           signal: context.signal,
         })
         switch (outcome.kind) {

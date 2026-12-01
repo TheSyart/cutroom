@@ -61,10 +61,15 @@ export interface AppContext {
   sendInteractionAnswer: (
     interactionId: string,
     answers: Record<string, unknown>,
-  ) => boolean
-  sendPlanComment: (interactionId: string, comment: string) => boolean
-  approvePlan: (interactionId: string) => boolean
-  cancelInteraction: (interactionId: string) => boolean
+    owner?: string,
+  ) => Promise<boolean>
+  sendPlanComment: (
+    interactionId: string,
+    comment: string,
+    owner?: string,
+  ) => Promise<boolean>
+  approvePlan: (interactionId: string, owner?: string) => Promise<boolean>
+  cancelInteraction: (interactionId: string, owner?: string) => Promise<boolean>
   stopActive: () => Promise<boolean>
   /** Resolves `true` once the message or command was accepted. */
   submitFromComposer: (payload: string | ChatSendPayload) => Promise<boolean>

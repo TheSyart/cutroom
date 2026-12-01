@@ -1,4 +1,6 @@
+import { EmperorError } from '../errors'
 import type { TranscriptSegment } from './analysis/captions'
+import { detectSpeechIssues } from './speech-cleanup'
 import type { VideoProject } from './types'
 
 interface Range {
@@ -10,7 +12,13 @@ export interface SpeechAnchor extends Range {
   text: string
 }
 export interface SpeechAuditIssue extends Range {
-  code: 'speech_repeat' | 'speech_false_start' | 'speech_missing'
+  code:
+    | 'speech_repeat'
+    | 'speech_false_start'
+    | 'speech_missing'
+    | 'speech_long_pause'
+    | 'speech_filler'
+    | 'subtitle_audio_mismatch'
   severity: 'warning' | 'error'
   message: string
   remove?: Range
@@ -190,15 +198,171 @@ export function findSpeechDisfluencies(
     })
     if (kept !== b) i++
   }
+  // Complement clause-level checks with token-level intra-clause stutter,
+  // misspoken self-correction, cross-period retake, and dead-air detection
+  // whenever word-level tokens are available.
+  if (transcript.tokens && transcript.tokens.length > 0) {
+    const tokenIssues = detectSpeechIssues(transcript, duration)
+    for (const item of tokenIssues) {
+      if (item.confidence !== 'high') continue
+      if (item.kind === 'filler') continue
+      const overlaps = issues.some(
+        (existing) =>
+          existing.start < item.cutRange.end + 0.15 &&
+          existing.end > item.cutRange.start - 0.15,
+      )
+      if (overlaps) continue
+      const code: SpeechAuditIssue['code'] =
+        item.kind === 'long_pause'
+          ? 'speech_long_pause'
+          : item.kind === 'sentence_repeat'
+            ? 'speech_repeat'
+            : 'speech_false_start'
+      issues.push({
+        code,
+        severity: 'error',
+        start: item.sourceStart,
+        end: item.sourceEnd,
+        message: item.message,
+        remove: item.cutRange,
+      })
+    }
+    issues.sort((x, y) => x.start - y.start)
+  }
   return issues
+}
+
+// Treat punctuation as a clause boundary except inside a number or model version.
+const clauseBoundary = /(?:[。！？；、!?;：:\n]|(?<!\d)[.,]|[.,](?!\d))+/u
+function normalizeQuote(text: string) {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(clauseBoundary)
+    .join('')
+    .replace(/[^\p{L}\p{N}.,]/gu, '')
+}
+
+/** Verify against host-supplied source ASR, never model-supplied timestamps or text. */
+export function verifyRetakeAnchor(
+  before: SpeechAnchor,
+  cleanStart: number,
+  words: readonly TranscriptSegment[],
+) {
+  const invalid = () =>
+    new EmperorError(
+      '请提供原锚点内干净重说段的首词时间；须有词级转写证明重复或口误，且完整保留原句。',
+      'speech_anchor_evidence_required',
+    )
+  if (!(cleanStart > before.start && cleanStart < before.end)) throw invalid()
+  const span = words
+    .filter(
+      (w) =>
+        w.end > before.start &&
+        w.start < before.end &&
+        w.end > w.start &&
+        normalize(w.text),
+    )
+    .sort((a, b) => a.start - b.start)
+  const index = span.findIndex((w) => Math.abs(w.start - cleanStart) <= 0.015)
+  if (index < 1 || span[index - 1]!.end > span[index]!.start + 0.015)
+    throw invalid()
+  const removedText = span
+    .slice(0, index)
+    .map((w) => w.text)
+    .join('')
+  const keptText = span
+    .slice(index)
+    .map((w) => w.text)
+    .join('')
+    .trim()
+  const approved = normalizeQuote(before.text),
+    clean = normalizeQuote(keptText)
+  const prefix = normalizeQuote(removedText).replace(
+    /(?:不对|说错了|讲错了|重来|再来一次)+$/u,
+    '',
+  )
+  let shared = 0
+  while (shared < prefix.length && prefix[shared] === clean[shared]) shared++
+  const repeated =
+    shared >= 2 &&
+    (shared === prefix.length || (shared >= 3 && prefix.length - shared <= 2))
+  if (
+    !repeated ||
+    clean.length < 3 ||
+    !(
+      approved === clean ||
+      (approved === normalizeQuote(removedText) + clean &&
+        (prefix === clean ||
+          /(?:不对|说错了|讲错了|重来|再来一次)$/u.test(
+            normalize(removedText),
+          )))
+    ) ||
+    keptText.length > 500 ||
+    span[0]!.start < before.start - 0.02 ||
+    span.at(-1)!.end > before.end + 0.02
+  )
+    throw invalid()
+  return {
+    before,
+    after: { ...before, start: span[index]!.start, text: keptText },
+    removedText,
+  }
+}
+
+function renderedClauses(
+  segments: readonly TranscriptSegment[],
+  duration: number,
+) {
+  const groups: string[] = []
+  let end = -Infinity
+  for (const segment of [...segments].sort((a, b) => a.start - b.start)) {
+    if (
+      segment.end <= segment.start ||
+      segment.start < 0 ||
+      segment.end > duration + 0.1
+    )
+      continue
+    if (segment.start - end > 0.8) groups.push('')
+    groups[groups.length - 1] += ' ' + segment.text.trim()
+    end = Math.max(end, segment.end)
+  }
+  return groups.map((text) =>
+    text
+      .normalize('NFKC')
+      .split(clauseBoundary)
+      .map(normalizeQuote)
+      .filter(Boolean),
+  )
+}
+
+/** Use whole, adjacent clauses so a negated or partial quote cannot satisfy a protected statement. */
+function hasRenderedQuote(groups: string[][], quote: string): boolean {
+  if (quote.length < 3) return false
+  return groups.some((clauses) =>
+    clauses.some((_, index) => {
+      let phrase = ''
+      for (
+        let i = index;
+        i < clauses.length && phrase.length < quote.length;
+        i++
+      ) {
+        phrase += clauses[i]
+        if (!quote.startsWith(phrase)) return false
+      }
+      return phrase === quote
+    }),
+  )
 }
 
 export function findMissingSpeechAnchors(
   project: VideoProject,
   anchors: readonly SpeechAnchor[],
   duration: number,
+  rendered: readonly TranscriptSegment[] = [],
 ): SpeechAuditIssue[] {
   const issues: SpeechAuditIssue[] = []
+  const clauses = renderedClauses(rendered, duration)
   for (const source of anchors) {
     if (!(source.end > source.start)) continue
     const visible = project.clips
@@ -237,9 +401,11 @@ export function findMissingSpeechAnchors(
         time = clip.timelineStart + (pos - clip.sourceIn) / clip.speed
       }
     }
+    const core = normalizeQuote(source.text)
+    const heard = hasRenderedQuote(clauses, core)
     issues.push({
       code: 'speech_missing',
-      severity: 'error',
+      severity: heard ? 'warning' : 'error',
       source,
       start: time,
       end: time,
@@ -248,7 +414,8 @@ export function findMissingSpeechAnchors(
         source.text +
         '”有 ' +
         missing.toFixed(2) +
-        ' 秒未被有声片段覆盖。',
+        ' 秒未被有声片段覆盖。' +
+        (heard ? '成片音轨转写中已找到完整原句。' : ''),
     })
   }
   return issues

@@ -1,5 +1,19 @@
+import {
+  coverBindingSchema,
+  coverGenerateSchema,
+  coverRetrySchema,
+  coverSelectionSchema,
+  coverExportSchema,
+} from '../editing/cover-brief'
+import {
+  cutroomConfigUpdateSchema,
+} from '../config/cutroom-config'
+import { imageGenerationUpdate } from '../config/image-generation-config'
+import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
 import { analysisConfigSchema } from '../editing/analysis/config'
+import { motionIntensitySchema } from '../editing/motion-intensity'
+import { projectResolutionPresetSchema } from '../editing/project-manifest'
 
 import type { CoreApi } from './core-api'
 import {
@@ -7,6 +21,7 @@ import {
   videoProjectMetadataInputSchema,
   videoProjectMutateInputSchema,
   videoProjectOpenInputSchema,
+  videoProjectReconnectInputSchema,
   videoProjectRelinkInputSchema,
   videoProjectRemoveMissingAssetInputSchema,
   videoProjectRevisionInputSchema,
@@ -15,6 +30,7 @@ import {
   videoProjectFramesInputSchema,
 } from '../editing/types'
 import { timelineSnapshotSchema } from '../editing/timeline-reference'
+import { playbackHeightSchema, previewQualitySchema } from '../editing/preview-quality'
 import { SessionRequiredError, type ViewScope } from '../harness/host/scope'
 import {
   MAX_MESSAGE_REFERENCES,
@@ -22,6 +38,46 @@ import {
 } from '../harness/host/message-references'
 import { SKILL_NAME, SKILL_NAME_MAX_LENGTH } from '../skills/name'
 import { isDraftSessionId } from '../sessions/constants'
+
+const projectSettingsPatchSchema = z
+  .object({
+    resolution: z
+      .object({
+        preset: projectResolutionPresetSchema.optional(),
+        width: z.number().int().min(1).max(32_768).optional(),
+        height: z.number().int().min(1).max(32_768).optional(),
+      })
+      .strict()
+      .optional(),
+    fps: z
+      .union([
+        z.literal(24),
+        z.literal(25),
+        z.literal(30),
+        z.literal(50),
+        z.literal(60),
+      ])
+      .optional(),
+    audioSampleRate: z.union([z.literal(44_100), z.literal(48_000)]).optional(),
+    defaultExport: z
+      .object({
+        codec: z.enum(['h264', 'hevc']).optional(),
+        quality: z.enum(['standard', 'recommended', 'high']).optional(),
+        format: z.enum(['mp4', 'mov']).optional(),
+        resolutionPreset: z
+          .enum(['canvas', '720p', '1080p', '2k', '4k'])
+          .optional(),
+        exportVideo: z.boolean().optional(),
+        brandOutro: z.boolean().optional(),
+        exportAudio: z.boolean().optional(),
+        audioFormat: z.enum(['mp3', 'wav', 'm4a']).optional(),
+      })
+      .strict()
+      .optional(),
+    motionEnabled: z.boolean().optional(),
+    motionIntensity: motionIntensitySchema.optional(),
+  })
+  .strict()
 
 const dictSchema = z.record(z.string(), z.unknown())
 const idSchema = z.string().trim().min(1)
@@ -136,7 +192,14 @@ const booleanLikeSchema = z
   .nullable()
   .optional()
 
-const modelProtocolSchema = z.enum(['openai', 'anthropic'])
+const modelProtocolSchema = z.enum([
+  'openai',
+  'anthropic',
+  'openai-codex',
+  'google-genai',
+  'cli-bridge',
+])
+const cliBridgeProviderSchema = z.enum(['antigravity_cli', 'gemini_cli'])
 const modelCapabilityOverridesSchema = z
   .object({
     toolCall: z.boolean().optional(),
@@ -369,8 +432,31 @@ const modelProfilePreviewSchema = z
   })
   .strict()
 
+// The old renderer assembles a generic dictionary. Keep its TS call signature while
+// checking the actual wire fields at the IPC boundary.
+const controlAnswersSchema = z
+  .record(
+    z.string(),
+    z.union([
+      z.string(),
+      z
+        .object({
+          selected_option_ids: z.array(z.string()).optional(),
+          custom: z.string().optional(),
+          option_id: z.string().optional(),
+          selected: z.array(z.string()).optional(),
+          choice: z.string().optional(),
+          freeform: z.string().optional(),
+          background: z.boolean().optional(),
+        })
+        .strict(),
+    ]),
+  )
+  .transform((answers): Record<string, unknown> => answers)
+
 const controlResumeSchema = z
   .object({
+    sessionId: sessionLogIdSchema.optional(),
     clientMessageId: nullableStringSchema,
     turnId: nullableStringSchema,
     displayContent: nullableStringSchema,
@@ -767,21 +853,38 @@ export const CORE_OPERATION_REGISTRY = {
     (api, [input], ctx) => api.config.save(input, viewOf(ctx, 'config.save')),
   ),
   'control.answerInteraction': operation(
-    z.tuple([idSchema, dictSchema, controlResumeSchema.optional()]),
-    (api, [id, answers, options]) =>
-      api.control.answerInteraction(id, answers, options),
+    z.tuple([idSchema, controlAnswersSchema, controlResumeSchema.optional()]),
+    (api, [id, answers, options], ctx) =>
+      api.control.answerInteraction(
+        id,
+        answers,
+        options,
+        viewOf(ctx, 'control.answerInteraction'),
+      ),
   ),
   'control.approvePlan': operation(
     z.tuple([idSchema, controlResumeSchema.optional()]),
-    (api, [id, options]) => api.control.approvePlan(id, options),
+    (api, [id, options], ctx) =>
+      api.control.approvePlan(id, options, viewOf(ctx, 'control.approvePlan')),
   ),
-  'control.cancelInteraction': operation(z.tuple([idSchema]), (api, [id]) =>
-    api.control.cancelInteraction(id),
+  'control.cancelInteraction': operation(
+    z.tuple([idSchema, controlResumeSchema.optional()]),
+    (api, [id, options], ctx) =>
+      api.control.cancelInteraction(
+        id,
+        options,
+        viewOf(ctx, 'control.cancelInteraction'),
+      ),
   ),
   'control.commentPlan': operation(
     z.tuple([idSchema, z.string(), controlResumeSchema.optional()]),
-    (api, [id, comment, options]) =>
-      api.control.commentPlan(id, comment, options),
+    (api, [id, comment, options], ctx) =>
+      api.control.commentPlan(
+        id,
+        comment,
+        options,
+        viewOf(ctx, 'control.commentPlan'),
+      ),
   ),
   'control.get': operation(
     z.tuple([nullableStringSchema]),
@@ -960,6 +1063,97 @@ export const CORE_OPERATION_REGISTRY = {
     ]),
     (api, [input]) => api.model.test(input),
   ),
+  'cutroomConfig.get': operation(z.tuple([]), (api) => api.cutroomConfig.get()),
+  'cutroomConfig.update': operation(
+    z.tuple([cutroomConfigUpdateSchema]),
+    (api, [patch]) => api.cutroomConfig.update(patch),
+  ),
+  'model.getCodexStatus': operation(z.tuple([]), (api) =>
+    api.model.getCodexStatus(),
+  ),
+  'model.getAccessOverview': operation(
+    z.tuple([
+      z
+        .object({
+          forceRefresh: z.boolean().optional(),
+          mode: z.enum(['fast', 'full']).optional(),
+        })
+        .strict()
+        .optional(),
+    ]),
+    (api, [options]) => api.model.getAccessOverview(options),
+  ),
+  'model.startCodexLogin': operation(
+    z.tuple([
+      z
+        .object({
+          method: z.enum(['browser', 'device_code']).optional(),
+        })
+        .strict()
+        .optional(),
+    ]),
+    (api, [input]) => api.model.startCodexLogin(input ?? {}),
+  ),
+  'model.cancelCodexLogin': operation(z.tuple([]), (api) =>
+    api.model.cancelCodexLogin(),
+  ),
+  'model.useLocalCodex': operation(z.tuple([]), (api) =>
+    api.model.useLocalCodex(),
+  ),
+  'model.disconnectCodex': operation(z.tuple([]), (api) =>
+    api.model.disconnectCodex(),
+  ),
+  'model.syncCodexModels': operation(
+    z.tuple([
+      z
+        .object({
+          modelIds: z.array(z.string().trim().min(1)).max(32).optional(),
+          activateModelId: z.string().trim().min(1).nullable().optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.model.syncCodexModels(input),
+  ),
+  'model.refreshCliBridges': operation(z.tuple([]), (api) =>
+    api.model.refreshCliBridges(),
+  ),
+  'model.startCliSignIn': operation(
+    z.tuple([z.object({ id: cliBridgeProviderSchema }).strict()]),
+    (api, [input]) => api.model.startCliSignIn(input),
+  ),
+  'model.saveCliModels': operation(
+    z.tuple([
+      z
+        .object({
+          cli: cliBridgeProviderSchema,
+          models: z
+            .array(
+              z
+                .object({
+                  slug: z.string().trim().max(256),
+                  name: z.string().trim().max(256).optional(),
+                  reasoningEffort: z.string().trim().nullable().optional(),
+                })
+                .strict(),
+            )
+            .max(32),
+          activateSlug: z.string().trim().max(256).nullable().optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.model.saveCliModels(input),
+  ),
+  'model.setExternalCliMcp': operation(
+    z.tuple([
+      z
+        .object({
+          id: cliBridgeProviderSchema,
+          enabled: z.boolean(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.model.setExternalCliMcp(input),
+  ),
   'projects.list': operation(z.tuple([]), (api) => api.projects.list()),
   'projects.resolve': operation(z.tuple([z.string()]), (api, [path]) =>
     api.projects.resolve(path),
@@ -971,6 +1165,13 @@ export const CORE_OPERATION_REGISTRY = {
   ),
   'sessions.activate': operation(z.tuple([idSchema]), (api, [id]) =>
     api.sessions.activate(id),
+  ),
+  'sessions.contextBreakdown': operation(
+    z.tuple([sessionRefSchema]),
+    (api, [input], ctx) =>
+      api.sessions.contextBreakdown(
+        withSession(input, ctx, 'sessions.contextBreakdown'),
+      ),
   ),
   'sessions.children': operation(z.tuple([sessionRefSchema]), (api, [input]) =>
     api.sessions.children(input),
@@ -1151,6 +1352,110 @@ export const CORE_OPERATION_REGISTRY = {
     ]),
     (api, [input]) => api.tools.readResult(input),
   ),
+  'videoProject.listSummaries': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({
+            projectPaths: z
+              .array(z.string().min(1).max(4096))
+              .max(100)
+              .optional(),
+            includeWorkspace: z.boolean().optional(),
+          })
+          .strict(),
+      ]),
+    ]),
+    async (api, args) => {
+      const requested = args[0]?.projectPaths ?? []
+      const includeWorkspace = args[0]?.includeWorkspace ?? true
+      const known = api.projects
+        .list()
+        .map((project) => project.project_path)
+        .filter(
+          (path): path is string =>
+            typeof path === 'string' && path.trim() !== '',
+        )
+      const discovered = includeWorkspace
+        ? await api.videoProject.discoverDefaultWorkspaceProjects()
+        : []
+      const ordered: string[] = []
+      const seenRaw = new Set<string>()
+      const seenCanonical = new Set<string>()
+      for (const candidate of [...requested, ...known, ...discovered]) {
+        const trimmed = candidate.trim()
+        if (!trimmed || seenRaw.has(trimmed)) continue
+        const canonical = await realpath(trimmed).catch(() => trimmed)
+        if (seenCanonical.has(canonical)) continue
+        seenRaw.add(trimmed)
+        seenCanonical.add(canonical)
+        ordered.push(trimmed)
+        if (ordered.length >= 100) break
+      }
+      return api.videoProject.listSummaries(ordered)
+    },
+  ),
+  'videoProject.create': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({
+            name: z.string().trim().min(1).max(200).optional(),
+            parentDir: z.string().min(1).max(4096).optional(),
+            settings: projectSettingsPatchSchema.optional(),
+          })
+          .strict(),
+      ]),
+    ]),
+    (api, args) => api.videoProject.create(args[0]),
+  ),
+  'videoProject.rename': operation(
+    z.tuple([
+      z
+        .object({
+          sessionId: z.string().min(1).max(256).optional(),
+          projectPath: z.string().min(1).max(4096).optional(),
+          expectedRevision: z.number().int().nonnegative(),
+          name: z.string().trim().min(1).max(200),
+        })
+        .strict()
+        .refine(
+          (value) => Boolean(value.sessionId || value.projectPath),
+          'sessionId or projectPath is required',
+        ),
+    ]),
+    (api, [input]) => api.videoProject.rename(input),
+  ),
+  'videoProject.workspaceConfig': operation(z.tuple([]), (api) =>
+    api.getVideoWorkspaceConfig(),
+  ),
+  'videoProject.setWorkspaceConfig': operation(
+    z.tuple([
+      z
+        .object({
+          defaultProjectsDir: z.string().min(1).max(4096).nullable(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.setVideoWorkspaceConfig(input),
+  ),
+  'videoProject.getManifest': operation(
+    z.tuple([z.object({ sessionId: z.string().min(1).max(256) }).strict()]),
+    (api, [input]) => api.videoProject.getProjectManifest(input.sessionId),
+  ),
+  'videoProject.updateSettings': operation(
+    z.tuple([
+      z
+        .object({
+          sessionId: z.string().min(1).max(256),
+          settings: projectSettingsPatchSchema,
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.videoProject.updateProjectSettings(input),
+  ),
   'videoProject.open': operation(
     z.tuple([videoProjectOpenInputSchema]),
     async (api, [input]) => {
@@ -1179,6 +1484,15 @@ export const CORE_OPERATION_REGISTRY = {
   'videoProject.motionSettings': operation(
     z.tuple([z.object({ sessionId: z.string().min(1).max(256) }).strict()]),
     (api, [input]) => api.videoProject.motionSettings(input),
+  ),
+  'videoProject.setMotionIntensity': operation(
+    z.tuple([
+      z.object({
+        sessionId: z.string().min(1).max(256),
+        motionIntensity: motionIntensitySchema,
+      }).strict(),
+    ]),
+    (api, [input]) => api.videoProject.setMotionIntensity(input),
   ),
   'videoProject.setMotionEnabled': operation(
     z.tuple([
@@ -1232,13 +1546,18 @@ export const CORE_OPERATION_REGISTRY = {
         input.active,
       ),
   ),
+  'videoProject.previewQuality': operation(
+    z.tuple([z.object({ sessionId: idSchema, quality: previewQualitySchema.optional() }).strict()]),
+    (api, [input]) => api.videoProject.previewQuality(input),
+  ),
   'videoProject.previewMedia': operation(
     z.tuple([
       z
         .object({
           sessionId: idSchema,
           assetId: idSchema,
-          kind: z.enum(['playback', 'poster']),
+          kind: z.enum(['playback', 'poster', 'source']),
+          height: playbackHeightSchema.optional(),
           posterTime: z.number().nonnegative().max(86400).optional(),
           posterEnd: z.number().nonnegative().max(86400).optional(),
           force: z.boolean().optional(),
@@ -1263,6 +1582,10 @@ export const CORE_OPERATION_REGISTRY = {
     z.tuple([z.object({ sessionId: idSchema }).strict()]),
     (api, [input]) => api.videoProject.editRunStatus(input),
   ),
+  'videoProject.masterAudio': operation(
+    z.tuple([z.object({ sessionId: idSchema, runId: z.string().uuid().optional() }).strict()]),
+    (api, [input]) => api.videoProject.masterAudio(input),
+  ),
   'videoProject.editRunDraft': operation(
     z.tuple([
       z
@@ -1278,14 +1601,29 @@ export const CORE_OPERATION_REGISTRY = {
           sessionId: idSchema,
           runId: z.string().uuid().optional(),
           action: z.enum(['cancel', 'resume', 'restore', 'adopt']),
+          expectedRevision: z.number().int().nonnegative().optional(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          (input) =>
+            input.action !== 'adopt' ||
+            (input.runId && input.expectedRevision !== undefined),
+          {
+            message: '采用草稿需要刚审阅的任务及工程版本。',
+          },
+        ),
     ]),
     (api, [input]) => api.videoProject.editRunAction(input),
   ),
   'videoProject.importAssets': operation(
-    z.tuple([videoProjectImportInputSchema]),
+    z.tuple([
+      videoProjectImportInputSchema.required({ expectedRevision: true }),
+    ]),
     (api, [input]) => api.videoProject.importAssets(input),
+  ),
+  'videoProject.reconnectLinkedVideos': operation(
+    z.tuple([videoProjectReconnectInputSchema]),
+    (api, [input]) => api.videoProject.reconnectLinkedVideos(input),
   ),
   'videoProject.relinkAsset': operation(
     z.tuple([videoProjectRelinkInputSchema]),
@@ -1321,9 +1659,79 @@ export const CORE_OPERATION_REGISTRY = {
     z.tuple([analysisConfigSchema]),
     (api, [input]) => api.videoProject.setAnalysisConfig(input),
   ),
+  'videoProject.speechHardwareAdvice': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([z.object({ force: z.boolean().optional() }).strict()]),
+    ]),
+    (api, args) => api.videoProject.speechHardwareAdvice(args[0]?.force),
+  ),
+  'videoProject.installLocalSpeech': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({
+            tier: z.enum(['0.6b', '1.7b']).optional(),
+            mirror: z.enum(['official', 'hf-mirror']).optional(),
+            components: z
+              .array(z.enum(['runtime', 'asr', 'tts']))
+              .min(1)
+              .max(3)
+              .optional(),
+          })
+          .strict(),
+      ]),
+    ]),
+    (api, args) => api.videoProject.installLocalSpeech(args[0]),
+  ),
+  'videoProject.cancelLocalSpeechInstall': operation(z.tuple([]), (api) =>
+    api.videoProject.cancelLocalSpeechInstall(),
+  ),
+  'videoProject.previewTts': operation(
+    z.tuple([
+      z
+        .object({
+          text: z.string().trim().min(1).max(300),
+          voice: z.string().trim().min(1).max(128).optional(),
+          language: z.enum(['auto', 'zh', 'en']).optional(),
+          instruct: z.string().trim().min(1).max(300).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.videoProject.previewTts(input),
+  ),
+  'videoProject.generateVoiceover': operation(
+    z.tuple([
+      z
+        .object({
+          expectedRevision: z.number().int().nonnegative().optional(),
+          sessionId: z.string().min(1).max(256),
+          text: z.string().trim().min(1).max(2000),
+          voice: z.string().trim().min(1).max(128).optional(),
+          language: z.enum(['auto', 'zh', 'en']).optional(),
+          instruct: z.string().trim().min(1).max(300).optional(),
+          insertAtTime: z
+            .number()
+            .finite()
+            .nonnegative()
+            .max(86_400)
+            .optional(),
+          trackId: z.string().trim().min(1).max(128).optional(),
+          addSubtitle: z.boolean().optional(),
+          displayName: z.string().trim().min(1).max(160).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.videoProject.generateVoiceover(input),
+  ),
   'videoProject.transcribe': operation(
     z.tuple([videoProjectTranscribeInputSchema]),
     (api, [input]) => api.videoProject.transcribe(input),
+  ),
+  'videoProject.waveform': operation(
+    z.tuple([videoProjectTranscriptInputSchema]),
+    (api, [input]) => api.videoProject.waveform(input),
   ),
   'videoProject.transcript': operation(
     z.tuple([videoProjectTranscriptInputSchema]),
@@ -1332,6 +1740,81 @@ export const CORE_OPERATION_REGISTRY = {
   'videoProject.inspectFrames': operation(
     z.tuple([videoProjectFramesInputSchema]),
     (api, [input]) => api.videoProject.inspectFrames(input),
+  ),
+  'videoCover.get': operation(z.tuple([coverBindingSchema]), (api, [input]) =>
+    api.videoCover.get(input),
+  ),
+  'videoCover.generate': operation(
+    z.tuple([coverGenerateSchema]),
+    (api, [input]) => api.videoCover.generate(input),
+  ),
+  'videoCover.retry': operation(z.tuple([coverRetrySchema]), (api, [input]) =>
+    api.videoCover.retry(input),
+  ),
+  'videoCover.setMain': operation(
+    z.tuple([coverSelectionSchema]),
+    (api, [input]) => api.videoCover.setMain(input),
+  ),
+  'videoCover.export': operation(z.tuple([coverExportSchema]), (api, [input]) =>
+    api.videoCover.export(input),
+  ),
+  'imageGeneration.getConfig': operation(z.tuple([]), (api) =>
+    api.imageGeneration.getConfig(),
+  ),
+  'imageGeneration.setConfig': operation(
+    z.tuple([imageGenerationUpdate]),
+    (api, [input]) => api.imageGeneration.setConfig(input),
+  ),
+  'imageGeneration.test': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({ sessionId: z.string().trim().min(1).max(128).optional() })
+          .strict(),
+      ]),
+    ]),
+    (api, args) => api.imageGeneration.test(args[0]),
+  ),
+  'imageGeneration.redraw': operation(
+    z.tuple([
+      z
+        .object({
+          sessionId: z.string().trim().min(1).max(128),
+          assetId: z.string().trim().min(1).max(128),
+          expectedRevision: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.imageGeneration.redraw(input),
+  ),
+  'webSearch.getConfig': operation(z.tuple([]), (api) =>
+    api.webSearch.getConfig(),
+  ),
+  'webSearch.setConfig': operation(
+    z.tuple([
+      z
+        .object({
+          enabled: z.boolean().optional(),
+          apiKey: z.string().trim().max(4096).nullable().optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.webSearch.setConfig(input),
+  ),
+  'webSearch.test': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({
+            apiKey: z.string().trim().max(4096).nullable().optional(),
+            query: z.string().trim().min(1).max(200).optional(),
+          })
+          .strict(),
+      ]),
+    ]),
+    (api, args) => api.webSearch.test(args[0]),
   ),
 } as const
 

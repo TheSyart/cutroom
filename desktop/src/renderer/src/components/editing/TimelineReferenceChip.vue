@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Captions, Clock3, Film, Layers2, Spline } from 'lucide-vue-next'
+import { Captions, Clock3, Film, Layers2, Spline, Video, X } from 'lucide-vue-next'
 import { motionFrameAt, type TimelineChip } from '@emperor/core/editing'
+import { formatTimecode } from './editingViewModel'
+import IconButton from '../ui/IconButton.vue'
 import LinkButton from '../ui/LinkButton.vue'
 import AssetThumbnail from './AssetThumbnail.vue'
 import MotionImage from './MotionImage.vue'
 import { useEditingWorkspace } from './editingStore'
 
-const props = defineProps<{ reference: TimelineChip }>()
+const props = defineProps<{ reference: TimelineChip; removable?: boolean }>()
+const emit = defineEmits<{ remove: [] }>()
 const workspace = useEditingWorkspace()
 const snapshot = computed(() => props.reference.timeline)
 const reason = computed(() => workspace.referenceUnavailable(snapshot.value))
@@ -39,11 +42,26 @@ const icon = computed(() => {
       return Layers2
     case 'clip':
       return Film
+    case 'camera':
+      return Video
+    case 'annotation':
     case 'motion':
       return Spline
     default:
       return Clock3
   }
+})
+const time = computed(() => {
+  const { start, end } = snapshot.value
+  return start === end
+    ? formatTimecode(start)
+    : formatTimecode(start) + '–' + formatTimecode(end)
+})
+const title = computed(() => {
+  const suffix = ' · ' + time.value
+  return props.reference.label.endsWith(suffix)
+    ? props.reference.label.slice(0, -suffix.length)
+    : props.reference.label
 })
 const description = computed(() =>
   [
@@ -59,79 +77,103 @@ const description = computed(() =>
 )
 </script>
 <template>
-  <LinkButton
-    type="button"
-    class="timeline-reference"
-    data-kind="timeline"
-    :data-target="snapshot.target.kind"
-    :aria-label="description"
-    :title="description"
-    :aria-disabled="Boolean(reason)"
-    @mousedown.prevent
-    @keydown.stop
-    @click.stop="workspace.revealTimelineReference(snapshot)"
-  >
-    <span v-if="asset" class="poster"
-      ><AssetThumbnail
-        :asset="asset"
-        :session-id="snapshot.sessionId"
-        :poster-time="snapshot.sourceIn"
-        :poster-end="asset.kind === 'audio' ? snapshot.sourceOut : undefined"
-    /></span>
-    <span v-else-if="scene" class="poster"
-      ><MotionImage
-        :scene="scene"
-        :frame="motionFrameAt(scene, snapshot.start) ?? scene.sourceInFrame"
-        :width="96"
-    /></span>
-    <component :is="icon" v-else :size="14" aria-hidden="true" />
-    <span class="caption">
-      <span class="label">{{ reference.label }}</span>
-      <span v-if="snapshot.excerpt" class="excerpt">{{
-        snapshot.excerpt
-      }}</span>
-      <span v-if="reason" class="excerpt">{{ reason }}</span>
-    </span>
-  </LinkButton>
+  <span class="timeline-attachment">
+    <LinkButton
+      type="button"
+      class="timeline-reference"
+      data-kind="timeline"
+      :data-target="snapshot.target.kind"
+      :aria-label="description"
+      :title="description"
+      :aria-disabled="Boolean(reason)"
+      @mousedown.prevent
+      @click.stop="workspace.revealTimelineReference(snapshot)"
+    >
+      <span v-if="asset" class="poster"
+        ><AssetThumbnail
+          :asset="asset"
+          :session-id="snapshot.sessionId"
+          :poster-time="snapshot.sourceIn"
+          :poster-end="asset.kind === 'audio' ? snapshot.sourceOut : undefined"
+      /></span>
+      <span v-else-if="scene" class="poster"
+        ><MotionImage
+          :scene="scene"
+          :frame="motionFrameAt(scene, snapshot.start) ?? scene.sourceInFrame"
+          :width="96"
+      /></span>
+      <span v-else class="poster type-icon"
+        ><component :is="icon" :size="16" aria-hidden="true"
+      /></span>
+      <span class="caption">
+        <span class="label">{{ title }}</span>
+        <span class="time">{{ time }}</span>
+        <span v-if="snapshot.excerpt" class="excerpt">{{
+          snapshot.excerpt
+        }}</span>
+        <span v-if="reason" class="excerpt">{{ reason }}</span>
+      </span>
+    </LinkButton>
+    <IconButton
+      v-if="removable"
+      class="timeline-remove"
+      size="xs"
+      :label="'移除' + reference.label"
+      @click.stop="emit('remove')"
+      ><X :size="12"
+    /></IconButton>
+  </span>
 </template>
 <style scoped>
+.timeline-attachment {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  background: rgb(var(--editor-panel));
+  border: 0.5px solid var(--stroke-2);
+  border-radius: var(--r-sm);
+}
 .timeline-reference {
   display: inline-flex;
-  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
-  vertical-align: middle;
-  margin: 1px 2px;
-  padding: 2px var(--space-1);
-  max-width: min(100%, 245px);
-  border-radius: var(--r-xs);
-  border: 0.5px solid rgb(var(--accent) / 0.28);
-  background: rgb(var(--accent) / 0.09);
-  color: rgb(var(--text-1));
-  cursor: pointer;
-  font: inherit;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-1-5);
+  color: rgb(var(--editor-text));
   text-align: left;
 }
-.timeline-reference:focus-visible {
-  outline: 2px solid rgb(var(--accent));
+.timeline-reference:hover:not(:disabled) {
+  text-decoration: none;
+  color: rgb(var(--editor-accent));
 }
 .timeline-reference[aria-disabled='true'] {
-  color: rgb(var(--text-3));
+  color: rgb(var(--editor-muted));
   cursor: default;
 }
 .poster {
-  width: 34px;
-  height: 24px;
+  width: 37px;
+  height: 29px;
   flex: none;
   overflow: hidden;
   border-radius: var(--r-xs);
 }
+.type-icon {
+  display: grid;
+  place-items: center;
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
 .caption {
   min-width: 0;
-  display: inline-flex;
+  max-width: 146px;
+  display: flex;
   flex-direction: column;
-  line-height: 1.35;
+  line-height: 1.25;
 }
 .label,
+.time,
 .excerpt {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -139,10 +181,15 @@ const description = computed(() =>
 }
 .label {
   font-size: var(--fs-xxs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
+.time,
 .excerpt {
-  color: rgb(var(--text-2));
+  color: rgb(var(--editor-muted));
   font-size: var(--fs-xxxs);
+}
+.timeline-remove {
+  align-self: flex-start;
+  margin: var(--space-0-5);
 }
 </style>

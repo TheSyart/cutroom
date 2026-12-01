@@ -152,8 +152,8 @@ describe('stageHomeBackup', () => {
     const folder = await stage(home)
     const files = relativeFiles(folder)
     expect(files).toContain(BACKUP_MANIFEST)
+    expect(files).toContain('home/cutroom.config.json')
     expect(files).toContain('home/settings.json')
-    expect(files).toContain('home/model_config.json')
     expect(files.some((file) => file.startsWith('home/sessions/'))).toBe(true)
     for (const never of [
       'home/computer-use/secrets/local.key',

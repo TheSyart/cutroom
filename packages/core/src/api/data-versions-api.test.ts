@@ -61,7 +61,7 @@ function quarantined(home: string, files: string[]): string[] {
   )
 }
 
-describe('settings.json from a newer Emperor (2)', () => {
+describe('cutroom.config.json from a newer Cutroom (2)', () => {
   it('is read but never rewritten, and the settings page is told', async () => {
     const root = tmp('emperor-rel03-settings-')
     const home = join(root, 'home')
@@ -70,8 +70,8 @@ describe('settings.json from a newer Emperor (2)', () => {
     await first.close()
     apis.splice(0)
 
-    bump(home, 'settings.json', 'version', 99)
-    const before = snapshot(home, ['settings.json'])
+    bump(home, 'cutroom.config.json', 'schemaVersion', 99)
+    const before = snapshot(home, ['cutroom.config.json'])
 
     const api = await open(home)
     // What this build understands is still read.
@@ -80,13 +80,13 @@ describe('settings.json from a newer Emperor (2)', () => {
       api.sessions.setDefaults({ permission: 'workspace-write' }, VIEW),
     ).rejects.toThrow(NEWER_FILE_MESSAGE)
 
-    expect(snapshot(home, ['settings.json'])).toEqual(before)
-    expect(quarantined(home, ['settings.json'])).toEqual([])
+    expect(snapshot(home, ['cutroom.config.json'])).toEqual(before)
+    expect(quarantined(home, ['cutroom.config.json'])).toEqual([])
 
     const report = await invokeCoreOperation(api, 'storage.versions', [])
     expect(report.files).toContainEqual(
       expect.objectContaining({
-        path: 'settings.json',
+        path: 'cutroom.config.json',
         state: 'newer',
         version: 99,
         supported: 1,

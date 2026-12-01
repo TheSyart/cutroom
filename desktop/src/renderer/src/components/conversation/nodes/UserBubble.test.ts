@@ -2,9 +2,11 @@
 // UI-S13: the line under a user message names a delivery only when it
 // means something to the reader — 运行中插入 and 定时任务 — and never shows
 // the raw source value (`chat`).
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, type App } from 'vue'
 import type { UserChatData, UserChatNode } from '../../../conversation/types'
+import { provideChatContext, createExpansionStore } from '../chatContext'
+import { imageViewer, closeImageViewer } from '../../ui/imageViewer'
 import UserBubble from './UserBubble.vue'
 
 let app: App | undefined
@@ -70,4 +72,90 @@ describe('UserBubble source line (UI-S13)', () => {
   it('names a message the scheduler sent', async () => {
     expect(await sourceLine({ source: 'scheduler' })).toBe('定时任务')
   })
+})
+
+it('restores legacy timeline spans in the tray, inline skills in the body, and original files on edit', async () => {
+  const text = '留【片】删【片】 /review'
+  const references = [
+    {
+      kind: 'timeline' as const,
+      id: 'ref-1',
+      label: '片',
+      start: 5,
+      end: 8,
+      timeline: {
+        sessionId: 'session',
+        projectId: 'project',
+        projectName: '影片',
+        revision: 3,
+        target: { kind: 'subtitle' as const, id: 'sub-1' },
+        start: 2,
+        end: 3,
+        excerpt: '对白',
+      },
+    },
+    {
+      kind: 'skill' as const,
+      id: 'review',
+      label: 'Review',
+      start: 9,
+      end: 16,
+    },
+  ]
+  const attachments = [
+    {
+      id: 'att_2026-11_12345678',
+      name: '参考图.png',
+      mime: 'image/png',
+      kind: 'image',
+      size: 20,
+    },
+    {
+      id: 'att_2026-11_abcdef12',
+      name: '分镜.txt',
+      mime: 'text/plain',
+      kind: 'text',
+      size: 32,
+    },
+  ]
+  const editMessage = vi.fn()
+  element = document.createElement('div')
+  document.body.append(element)
+  app = createApp({
+    setup() {
+      provideChatContext({
+        sessionId: () => 'session',
+        expansion: createExpansionStore(),
+        actions: { editMessage, inspect() {}, openSubagent() {} },
+      })
+      return () =>
+        h(UserBubble, { node: node({ text, references, attachments }) })
+    },
+  })
+  app.mount(element)
+  const tray = element.querySelector('.message-attachments')!
+  const body = element.querySelector('.user-text')!
+  expect(tray.nextElementSibling).toBe(body)
+  expect(
+    tray.querySelector('[data-kind=timeline]')?.getAttribute('title'),
+  ).toContain('对白')
+  expect(body.querySelector('[data-kind=timeline]')).toBeNull()
+  expect(body.textContent).toBe('留【片】删 Review')
+  expect(body.querySelector('[data-kind=skill]')).toBeTruthy()
+  expect(tray.querySelector('.attach-file-open')?.textContent).toBe('分镜.txt')
+  const photo = tray.querySelector<HTMLButtonElement>(
+    '.attach-preview-trigger',
+  )!
+  photo.click()
+  expect(imageViewer.value).toMatchObject({
+    owner: 'session',
+    trigger: photo,
+    index: 0,
+    items: [{ name: '参考图.png' }],
+  })
+  closeImageViewer()
+  element
+    .querySelector<HTMLButtonElement>('[aria-label="编辑后重新发送"]')!
+    .click()
+  expect(editMessage).toHaveBeenCalledWith(text, references, attachments)
 })

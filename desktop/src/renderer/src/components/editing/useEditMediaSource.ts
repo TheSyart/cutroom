@@ -7,20 +7,23 @@ type Target = {
   asset: VideoAsset
   posterTime?: number
   posterEnd?: number
+  height?: 540 | 720 | 1080
 }
 type Kind = 'poster' | 'playback'
 type Prepared = { path: string; proxy: boolean }
 const preparing = new Map<string, Promise<Prepared>>()
-const recentProxies = new Map<string, { path: string; expires: number }>()
+const recentProxies = new Map<string, string>()
 
-function sourceKey({ sessionId, asset }: Target) {
+function sourceKey({ sessionId, asset, height }: Target) {
   return JSON.stringify([
     sessionId,
     asset.id,
     asset.path,
+    asset.linkedSource,
     asset.duration,
     asset.width,
     asset.height,
+    height,
   ])
 }
 
@@ -30,10 +33,12 @@ function prepare(target: Target, kind: Kind, force: boolean) {
     sessionId,
     asset.id,
     asset.path,
+    asset.linkedSource,
     kind,
     force,
     target.posterTime,
     target.posterEnd,
+    target.height,
   ])
   let pending = preparing.get(key)
   if (!pending) {
@@ -42,6 +47,7 @@ function prepare(target: Target, kind: Kind, force: boolean) {
       assetId: asset.id,
       kind,
       force,
+      ...(target.height !== undefined ? { height: target.height } : {}),
       ...(target.posterEnd !== undefined
         ? { posterEnd: target.posterEnd }
         : {}),
@@ -55,6 +61,16 @@ function prepare(target: Target, kind: Kind, force: boolean) {
   return pending
 }
 
+const COLD_PROXY_CHECK_WAIT_MS = 250
+
+function needsProxyCheckFirst(asset: VideoAsset): boolean {
+  if (asset.kind !== 'video') return false
+  const lower = asset.path.toLowerCase()
+  const nonMp4 = !lower.endsWith('.mp4')
+  const highRes = Math.max(asset.width ?? 0, asset.height ?? 0) > 1920
+  return nonMp4 || highRes
+}
+
 export function useEditMediaSource(
   target: () => Target | null,
   kind: Kind,
@@ -63,19 +79,31 @@ export function useEditMediaSource(
   const path = ref('')
   const pending = ref(false)
   const failure = ref('')
+  const isProxy = ref(false)
   let generation = 0
-  let usedProxy = false
   let forced = false
   let preparedPath = ''
+  let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 
-  async function load(force = false) {
+  function clearFallbackTimer(): void {
+    if (fallbackTimer !== null) {
+      clearTimeout(fallbackTimer)
+      fallbackTimer = null
+    }
+  }
+
+  async function load(force = false, keepCurrent = false) {
     const current = target()
     const version = ++generation
-    path.value = ''
+    clearFallbackTimer()
+    if (!keepCurrent) path.value = ''
     preparedPath = ''
     failure.value = ''
     pending.value = false
-    if (!current) return
+    if (!current) {
+      isProxy.value = false
+      return
+    }
     if (
       current.asset.kind !== 'video' &&
       !(
@@ -84,48 +112,72 @@ export function useEditMediaSource(
         current.posterTime !== undefined
       )
     ) {
+      isProxy.value = false
       path.value = current.asset.path
       return
     }
     const key = sourceKey(current)
-    if (kind === 'playback' && !force) {
+    const deferRawFallback =
+      kind === 'playback' && !force && needsProxyCheckFirst(current.asset)
+    if (kind === 'playback' && !force && !keepCurrent) {
       const recent = recentProxies.get(key)
-      usedProxy = Boolean(recent && recent.expires > Date.now())
-      path.value = usedProxy ? recent!.path : current.asset.path
+      if (recent) {
+        isProxy.value = true
+        path.value = recent
+      } else if (deferRawFallback) {
+        isProxy.value = false
+        // Wait briefly for disk-cached proxy resolution before feeding a multi-GB
+        // raw MOV/4K source to <video> on cold open.
+        fallbackTimer = setTimeout(() => {
+          fallbackTimer = null
+          if (version === generation && !path.value)
+            path.value = current.asset.path
+        }, COLD_PROXY_CHECK_WAIT_MS)
+      } else {
+        isProxy.value = false
+        path.value = current.asset.path
+      }
     }
     pending.value = true
     try {
       const result = await prepare(current, kind, force)
+      if (version !== generation) return
+      clearFallbackTimer()
       if (kind === 'playback' && result.proxy) {
-        if (recentProxies.size >= 32)
+        if (recentProxies.size >= 64)
           recentProxies.delete(recentProxies.keys().next().value!)
-        recentProxies.set(key, {
-          path: result.path,
-          expires: Date.now() + 300_000,
-        })
+        recentProxies.set(key, result.path)
       }
       if (version !== generation) return
-      if (
+      const canDeferSwap =
         kind === 'playback' &&
         !force &&
         result.proxy &&
+        Boolean(path.value) &&
         preserveCurrentPlayback()
-      )
+      if (canDeferSwap) {
         preparedPath = result.path
-      else {
-        usedProxy = result.proxy
+      } else {
+        isProxy.value = result.proxy
         path.value = result.path
       }
     } catch (error) {
       if (version !== generation) return
+      clearFallbackTimer()
       if (kind === 'playback' && !force) {
         recentProxies.delete(key)
-        usedProxy = false
-        path.value = current.asset.path
-      } else
+        if (!keepCurrent) {
+          isProxy.value = false
+          path.value = current.asset.path
+        }
+      } else {
         failure.value = error instanceof Error ? error.message : String(error)
+      }
     } finally {
-      if (version === generation) pending.value = false
+      if (version === generation) {
+        clearFallbackTimer()
+        pending.value = false
+      }
     }
   }
 
@@ -134,22 +186,26 @@ export function useEditMediaSource(
     if (kind !== 'playback' || forced || current?.asset.kind !== 'video')
       return false
     forced = true
-    if (usedProxy) {
-      recentProxies.delete(sourceKey(current))
-      generation++
-      usedProxy = false
-      pending.value = false
-      path.value = current.asset.path
-      return true
-    }
     if (preparedPath) {
-      usedProxy = true
+      isProxy.value = true
       path.value = preparedPath
       preparedPath = ''
       return true
     }
+    // Re-prepare / re-verify proxy rather than downgrading a heavy 4K/HEVC asset
+    // back to its unplayable raw original.
+    recentProxies.delete(sourceKey(current))
     void load(true)
     return true
+  }
+
+  function reload(): void {
+    const current = target()
+    forced = false
+    preparedPath = ''
+    isProxy.value = false
+    if (current) recentProxies.delete(sourceKey(current))
+    void load(false)
   }
 
   watch(
@@ -161,6 +217,7 @@ export function useEditMediaSource(
             current.asset.id,
             current.asset.kind,
             current.asset.path,
+            current.asset.linkedSource,
             current.asset.width,
             current.asset.height,
             current.posterTime,
@@ -170,19 +227,24 @@ export function useEditMediaSource(
     },
     () => {
       forced = false
-      usedProxy = false
+      isProxy.value = false
       void load()
     },
     { immediate: true },
   )
+  watch(() => target()?.height, () => {
+    forced = false
+    void load(false, Boolean(path.value))
+  })
   watch(preserveCurrentPlayback, (preserve) => {
     if (preserve || !preparedPath) return
-    usedProxy = true
+    isProxy.value = true
     path.value = preparedPath
     preparedPath = ''
   })
   onBeforeUnmount(() => {
+    clearFallbackTimer()
     generation++
   })
-  return { path, pending, failure, recover }
+  return { path, pending, failure, isProxy, recover, reload }
 }

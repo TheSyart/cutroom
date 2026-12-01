@@ -25,12 +25,19 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   validation_error: '输入不符合要求，请检查后重试。',
   invalid_core_arguments: '这次请求的参数不正确，请刷新后重试。',
   invalid_edit: '这个剪辑操作无效，请检查片段范围和参数。',
+  narrative_preview_required: '请先预演当前版本的结构剪辑，再提交确认。',
+  narrative_confirmation_required: '这版结构剪辑还需要你确认。',
+  narrative_confirmation_unavailable: '暂时无法显示结构确认卡，请稍后重试。',
+  narrative_review_declined: '结构剪辑尚未确认，可以修改剪法后再提交。',
+  narrative_repair_required: '候选稿中有需要修复的剪口，请修复后重新预演。',
   motion_anchor_lost: '动效绑定的片段已移除，请重新选择片段。',
   motion_renderer_unavailable: '动效预览暂时无法绘制，请重试。',
   timeline_reference_session_mismatch: '此时间线引用属于其他工程，请重新添加。',
   project_not_initialized: '这个文件夹还没有剪辑工程，请先初始化。',
   project_migration_blocked: '工程数据迁移受阻，已保留原文件。请查看详情。',
   project_invalid: '剪辑工程无效或已损坏，请检查工程文件。',
+  invalid_project_path: '项目或默认工作区路径无效，请选择有效的文件夹。',
+  invalid_project_name: '项目名称不能为空，且不能超过 200 个字符。',
   revision_conflict: '工程已在其他位置更新，请重新加载后再编辑。',
   analysis_unavailable: '媒体分析服务不可用，请重启应用后重试。',
   analysis_cancelled: '媒体分析已取消。',
@@ -50,14 +57,50 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   preview_source_changed: '素材已更新，请重新生成预览。',
   preview_unavailable: '无法生成兼容预览。',
   draft_visual_coverage_required: '请先回看当前试渲染的全部画面。',
+  speech_anchor_evidence_required:
+    '找不到证明此次重说的词级转写，请核对源素材和干净起点。',
+  speech_anchor_missing: '找不到此范围的原声保护锚点，请重新读取本次复检结果。',
   draft_generation_conflict: '草稿已更新，请重新读取后再编辑。',
   secret_store_unavailable: '本机密钥存储不可用，无法保存 API Key。',
-  edit_run_fun_asr_required: '请先在「媒体分析」配置阿里云 Fun-ASR API Key。',
+  edit_run_fun_asr_required:
+    '请先在「设置 › 媒体与转写」配置阿里云 Fun-ASR API Key。',
+  edit_run_local_speech_required:
+    '请先在「设置 › 媒体与转写」一键安装本地开源 Qwen3 语音套件。',
   fun_asr_key_missing: '请在设置中重新填写阿里云北京 API Key。',
   fun_asr_failed: '阿里云 Fun-ASR 请求失败，请检查设置后重试。',
   fun_asr_timeout: '阿里云 Fun-ASR 转写超时。',
   fun_asr_account_unavailable:
     '阿里云拒绝了转写请求，请检查账户余额与服务状态。',
+  SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT: '订阅额度已用完或套餐暂不支持生图。',
+  invalid_generated_image: '生成结果无法读取为图片，请重试。',
+  invalid_image_reference: '参考图不可用，请重新选择工程内的图片。',
+  subscription_image_auth_required:
+    '订阅授权已失效，请在「设置 › 套餐」重新登录。',
+  subscription_image_content_policy:
+    '订阅服务拒绝了这次生成请求，请调整图片描述。',
+  subscription_image_unavailable:
+    '没有可用的订阅生图通道，请在「设置 › 套餐」检查连接。',
+  image_generation_disabled: '订阅生图已关闭，可在「设置 › 生图」开启。',
+  image_generation_unavailable:
+    '当前没有已连接的生图订阅，请在「设置 › 套餐」完成登录。',
+  image_generation_failed: '订阅生图失败，请查看服务返回的信息后重试。',
+  image_generation_metadata_missing: '素材缺少原始生成记录，无法重绘。',
+  image_reference_changed: '工程中的参考图已变化，请重新选择。',
+  subscription_image_provider_error: '订阅服务暂时无法生成图片，请稍后重试。',
+  web_search_key_missing: '请先在「设置 › 网络搜索」中填写 DeepSeek API Key。',
+  web_search_test_failed: 'DeepSeek 联网搜索测试失败，请检查密钥与网络。',
+  tts_invalid_input: '配音文案不能为空。',
+  tts_failed: '语音配音合成失败，请检查语音设置与网络或本地模型状态。',
+  tts_cancelled: '语音配音合成已取消。',
+  local_speech_install_busy: '本地语音模型正在安装中，请稍候。',
+  local_speech_python_missing:
+    '未检测到 Python 3 或 uv，请先安装 Python 3.10+ 或 uv。',
+  local_speech_install_failed:
+    '本地语音环境或权重下载失败，可尝试切换国内镜像重试。',
+  local_speech_cancelled: '本地语音任务已取消。',
+  local_speech_not_installed:
+    '尚未安装本地开源 Qwen3 语音套件，请先在「媒体与语音」中点击一键安装。',
+  local_speech_failed: '本地开源 Qwen3 语音模型运行失败，请查看设置状态。',
   edit_run_asset_missing: '请先重新定位时间线上的离线素材。',
   edit_run_ffmpeg_required: '自主精剪需要本机 FFmpeg 和 ffprobe。',
   edit_run_whisper_required:
@@ -80,9 +123,11 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   empty_video_project: '请先添加需要导出的片段。',
   invalid_audio: '这个音频素材没有可用的音轨，请检查文件。',
   media_check_failed: '无法检查媒体，请检查素材与 FFmpeg 后重试。',
+  master_peak_exceeded: '编码后的真峰值超过工程上限，请检查混音设置后重试。',
   export_cancelled: '导出已取消。',
   export_failed: '视频导出失败，请检查素材和 FFmpeg。',
   ffprobe_missing: '未找到 ffprobe，请安装包含 ffprobe 的 FFmpeg。',
+  invalid_export_options: '请至少选择视频导出或音频导出。',
   invalid_export_destination: '请选择有效的 MP4 导出位置。',
   replacement_too_short:
     '替换视频太短，无法覆盖当前和可撤销片段所需的时间范围。',
@@ -99,6 +144,9 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   model_provider_permanent:
     '模型请求失败，请检查模型 ID、API 地址和提供方配置。',
   model_provider_unknown: '模型调用失败，请检查模型配置或稍后重试。',
+  cli_bridge_busy: '官方 CLI 桥接会话正在处理上一轮请求，请稍候再试。',
+  cli_bridge_edit_run_conflict:
+    '当前会话正在执行自主精剪任务，请等待完成或切换至本地模型后再继续。',
   SESSION_REQUIRED: '请先打开一个会话再试。',
   invalid_session: '会话不存在或已被删除。',
   interaction_not_pending: '这个问题已经回答过或已失效。',

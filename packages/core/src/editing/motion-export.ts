@@ -1,13 +1,38 @@
 import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { MOTION_FPS, motionFrameAt, type MotionScene } from './motion'
+import {
+  MOTION_FPS,
+  motionFrameAt,
+  type MotionCanvasSize,
+  type MotionScene,
+  type ResolvedPipRect,
+} from './motion'
+
+export type MotionLayerFilter = 'all' | 'under-pip' | 'over-pip'
+
+export interface RenderMotionFrameOptions {
+  canvas?: MotionCanvasSize
+  layerFilter?: MotionLayerFilter
+  assets?: Record<string, string>
+}
 
 export type RenderMotionFrame = (
   scene: MotionScene,
   localFrame: number,
   signal?: AbortSignal,
+  options?: RenderMotionFrameOptions,
 ) => Promise<Uint8Array>
+
+export interface RenderedPipAssets {
+  maskPng: Uint8Array
+  framePng: Uint8Array
+}
+
+export type RenderPipAssets = (
+  rect: ResolvedPipRect,
+  signal?: AbortSignal,
+) => Promise<RenderedPipAssets>
 
 /** Encode the alpha layer sequentially. Pipe backpressure bounds memory for long scenes. */
 export async function renderMotionLayer(
@@ -17,6 +42,7 @@ export async function renderMotionLayer(
   render: RenderMotionFrame,
   signal?: AbortSignal,
   progress?: (completed: number) => void,
+  options?: RenderMotionFrameOptions,
 ): Promise<void> {
   signal?.throwIfAborted()
   const child = spawn(
@@ -60,7 +86,7 @@ export async function renderMotionLayer(
       signal?.throwIfAborted()
       const local = motionFrameAt(scene, (scene.startFrame + i) / MOTION_FPS)
       if (local === null) throw new Error('请先重新绑定此动效的原声。')
-      yield await render(scene, local, signal)
+      yield await render(scene, local, signal, options)
       progress?.(i + 1)
     }
   }

@@ -14,6 +14,7 @@ const props = withDefaults(
     asset: VideoAsset
     sessionId: string
     fit?: 'cover' | 'contain'
+    filmstrip?: boolean
     posterTime?: number
     posterEnd?: number
   }>(),
@@ -56,21 +57,32 @@ const showFallback = computed(
 
 <template>
   <span ref="host" class="asset-thumbnail" :data-fit="fit">
-    <Music
+    <span
       v-if="
         asset.kind === 'audio' &&
         (posterTime === undefined || showFallback || !media.url.value)
       "
-      aria-label="音频素材"
-      :size="20"
-    />
+      class="fallback audio-fallback"
+    >
+      <Music aria-label="音频素材" :size="20" />
+    </span>
     <template v-else-if="!showFallback && media.url.value">
       <img
         :src="media.url.value"
         :alt="asset.displayName"
         loading="lazy"
+        draggable="false"
+        :class="{ 'filmstrip-source': filmstrip }"
         @load="media.loaded"
         @error="media.failed"
+      />
+      <span
+        v-if="filmstrip"
+        class="filmstrip"
+        aria-hidden="true"
+        :style="{
+          backgroundImage: 'url(' + JSON.stringify(media.url.value) + ')',
+        }"
       />
     </template>
     <span v-else class="fallback" aria-hidden="true">
@@ -88,12 +100,22 @@ const showFallback = computed(
   height: 100%;
   overflow: hidden;
   background: rgb(var(--editor-panel-raised));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
 }
 img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.filmstrip-source {
+  opacity: 0;
+}
+.filmstrip {
+  position: absolute;
+  inset: 0;
+  background-size: auto 100%;
+  background-repeat: repeat-x;
 }
 [data-fit='contain'] img {
   object-fit: contain;
@@ -104,5 +126,13 @@ img {
   width: 100%;
   height: 100%;
   color: rgb(var(--editor-muted));
+}
+.audio-fallback {
+  background: radial-gradient(
+    circle at center,
+    rgb(var(--editor-audio) / 0.18),
+    rgb(var(--editor-panel-raised))
+  );
+  color: rgb(var(--editor-audio));
 }
 </style>

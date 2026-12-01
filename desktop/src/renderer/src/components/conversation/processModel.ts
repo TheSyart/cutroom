@@ -28,6 +28,7 @@ import type {
   ToolChatData,
 } from '../../conversation/types'
 import { formatRunDuration } from './chatFormat'
+import { isImageGenerationCall } from './generatedImages'
 import { isDelegationCall } from './subagentRows'
 import { isCutroomTool, toolView } from './tools/registry'
 import { partialJsonObject, truncate } from './tools/toolModel'
@@ -92,7 +93,14 @@ export interface AgentsRow {
   readonly members: readonly string[]
 }
 
-export type TimelineRow = NodeRow | ProcessRow | AgentsRow
+/** Original images from all generation calls of this reply, in call order. */
+export interface GeneratedImagesRow {
+  readonly kind: 'images'
+  readonly id: string
+  readonly turn: number
+  readonly members: readonly string[]
+}
+export type TimelineRow = NodeRow | ProcessRow | AgentsRow | GeneratedImagesRow
 
 export interface TimelineRowsInput {
   readonly order: readonly string[]
@@ -102,6 +110,7 @@ export interface TimelineRowsInput {
   readonly openTurn: number | null
   /** 设置 › 常规 › 开发者 › 显示系统步骤. */
   readonly showSystemSteps: boolean
+  readonly inlineImages?: boolean
 }
 
 // ── steps ─────────────────────────────────────────────────────────────
@@ -240,7 +249,7 @@ function continuedTurns(
 /** Rows of one snapshot (see {@link timelineRows}). */
 export function timelineRowsOf(
   snapshot: Pick<ChatSnapshot, 'order' | 'nodes' | 'timeline' | 'turnStatus'>,
-  options: { readonly showSystemSteps: boolean },
+  options: { readonly showSystemSteps: boolean; readonly inlineImages?: boolean },
   previous?: readonly TimelineRow[],
 ): readonly TimelineRow[] {
   return timelineRows(
@@ -250,6 +259,7 @@ export function timelineRowsOf(
       timeline: snapshot.timeline,
       openTurn: snapshot.turnStatus?.turn ?? null,
       showSystemSteps: options.showSystemSteps,
+      inlineImages: options.inlineImages,
     },
     previous,
   )
@@ -280,6 +290,7 @@ export function timelineRows(
     groupsPerTurn.set(turn, ordinal + 1)
     let steps = 0
     for (const member of members) steps += memberSteps(member, nodes)
+    if (input.inlineImages && !steps && !live) return
     const location = input.timeline.turns.get(turn)
     const first = members[0]
     const woke = ordinal === 0 ? continued.get(turn) : undefined
@@ -354,7 +365,7 @@ export function timelineRows(
         )
       } else grouped.push(member)
     })
-    const segments = liftSubagents(grouped, nodes)
+    const segments = liftSegments(grouped, nodes, input.inlineImages === true)
     segments.forEach((segment, index) => {
       if (segment.kind === 'process')
         emitGroup(
@@ -392,13 +403,57 @@ export function timelineRows(
   // Calls written after the turn's last visible row (a steering prompt...).
   if (preparing.length > 0) flush(true, true)
 
-  return stabilize(finish(rows, input), previous)
+  return stabilize(finish(input.inlineImages ? groupImages(rows, nodes) : rows, input), previous)
+}
+
+function groupImages(rows: TimelineRow[], nodes: ReadonlyMap<string, ChatNode>): TimelineRow[] {
+  const byTurn = new Map<number, string[]>()
+  return rows.flatMap((row): TimelineRow[] => {
+    const node = row.kind === 'node' ? nodes.get(row.id) : undefined
+    if (node?.kind !== 'tool' || !isImageGenerationCall(node.data)) return [row]
+    const turn = node.data.turn
+    const existing = byTurn.get(turn)
+    if (existing) {
+      existing.push(node.key)
+      return []
+    }
+    const members = [node.key]
+    byTurn.set(turn, members)
+    return [{ kind: 'images', id: `images:${turn}`, turn, members }]
+  })
 }
 
 type Segment =
   | { readonly kind: 'process'; readonly members: ProcessMember[] }
   | { readonly kind: 'agents'; readonly members: string[] }
   | { readonly kind: 'words'; readonly row: NodeRow }
+
+/**
+ * Important user-facing milestone/interaction tools (plans, editorial
+ * treatments, motion proposals, and questions) always render on their own
+ * standalone row outside collapsed tool bursts.
+ */
+const STANDALONE_INTERACTION_TOOLS = new Set([
+  'ask_user_question',
+  'exit_plan_mode',
+  'video_propose_treatment',
+  'video_motion_propose',
+])
+
+function standaloneToolAt(
+  member: ProcessMember | undefined,
+  nodes: ReadonlyMap<string, ChatNode>,
+  inlineImages: boolean,
+): string | null {
+  if (member?.kind !== 'node') return null
+  const node = nodes.get(member.key)
+  if (node?.kind !== 'tool') return null
+  return STANDALONE_INTERACTION_TOOLS.has(node.data.name) ||
+    (inlineImages && isImageGenerationCall(node.data)) ||
+    node.data.question !== undefined
+    ? node.key
+    : null
+}
 
 function delegationAt(
   member: ProcessMember | undefined,
@@ -412,39 +467,39 @@ function delegationAt(
 }
 
 /**
- * A step whose words lead straight into the subagents it sends out, and
- * that called nothing else: its words stand above them (UI-S14).
+ * Any assistant step with visible text/image narration stays visible in the
+ * main conversation stream; its reasoning stays folded in the adjacent tool
+ * burst (Codex-style flow: only tool bursts collapse).
  */
-function dispatchWords(
-  members: readonly ProcessMember[],
-  index: number,
+function narrationAt(
+  member: ProcessMember | undefined,
   nodes: ReadonlyMap<string, ChatNode>,
 ): AssistantChatNode | null {
-  const member = members[index]
   if (member?.kind !== 'node' || member.reasoningOnly) return null
   const node = nodes.get(member.key)
   if (node?.kind !== 'assistant' || !hasAnswer(node)) return null
-  const calls = node.data.blocks.filter((block) => block.kind === 'tool-call')
-  if (
-    calls.length === 0 ||
-    !calls.every((block) => isDelegationCall({ name: block.name }))
-  )
-    return null
-  const next = delegationAt(members[index + 1], nodes)
-  return next?.step === `${node.data.turn}:${node.data.step}` ? node : null
+  return node
 }
 
 /**
- * Split a process run at the subagents it sent out: adjacent starting calls
- * of one step become one `agents` segment, the steps around them stay
- * process segments (UI-S14).
+ * Split a process run at visible assistant narration, subagent dispatches, and
+ * standalone user-facing plan/question milestones: adjacent routine tool/thinking
+ * steps stay compact collapsible `process` segments, while every Agent text
+ * message and important confirmation row stays visible in the main flow.
  */
-function liftSubagents(
+function liftSegments(
   members: ProcessMember[],
   nodes: ReadonlyMap<string, ChatNode>,
+  inlineImages: boolean,
 ): Segment[] {
-  // Most runs start no subagent: one pass, nothing to split.
-  if (!members.some((member) => delegationAt(member, nodes) !== null))
+  if (
+    !members.some(
+      (member) =>
+        delegationAt(member, nodes) !== null ||
+        narrationAt(member, nodes) !== null ||
+        standaloneToolAt(member, nodes, inlineImages) !== null,
+    )
+  )
     return [{ kind: 'process', members }]
   const segments: Segment[] = []
   let chunk: ProcessMember[] = []
@@ -458,7 +513,7 @@ function liftSubagents(
       segments.push({ kind: 'agents', members: agents.members })
     agents = null
   }
-  members.forEach((member, index) => {
+  members.forEach((member) => {
     const delegation = delegationAt(member, nodes)
     if (delegation !== null && member.kind === 'node') {
       if (agents?.step === delegation.step) agents.members.push(member.key)
@@ -470,7 +525,16 @@ function liftSubagents(
       return
     }
     closeAgents()
-    const words = dispatchWords(members, index, nodes)
+    const standalone = standaloneToolAt(member, nodes, inlineImages)
+    if (standalone !== null) {
+      closeChunk()
+      segments.push({
+        kind: 'words',
+        row: { kind: 'node', id: standalone },
+      })
+      return
+    }
+    const words = narrationAt(member, nodes)
     if (words !== null) {
       const thinking = reasoningSteps(words) > 0
       if (thinking)
@@ -514,7 +578,7 @@ function finish(rows: TimelineRow[], input: TimelineRowsInput): TimelineRow[] {
         nodes.get(next.id)?.kind === 'turnTail'
       return closing ? { ...row, closing: true } : row
     }
-    if (row.kind === 'agents' || row.live) return row
+    if (row.kind !== 'process' || row.live) return row
     const location = input.timeline.turns.get(row.turn)
     let endedAt: number | null = null
     if (
@@ -528,7 +592,7 @@ function finish(rows: TimelineRow[], input: TimelineRowsInput): TimelineRow[] {
       const key =
         next?.kind === 'node'
           ? next.id
-          : next?.kind === 'agents'
+          : next?.kind === 'agents' || next?.kind === 'images'
             ? next.members[0]
             : undefined
       const node = key === undefined ? undefined : nodes.get(key)
@@ -565,7 +629,7 @@ export function rowIndexOf(rows: readonly TimelineRow[]): Map<string, number> {
       for (const member of row.members)
         if (member.kind === 'node' && !index.has(member.key))
           index.set(member.key, position)
-    if (row.kind === 'agents')
+    if (row.kind === 'agents' || row.kind === 'images')
       for (const key of row.members)
         if (!index.has(key)) index.set(key, position)
   })
@@ -575,7 +639,7 @@ export function rowIndexOf(rows: readonly TimelineRow[]): Map<string, number> {
 /** The chat node a row stands for in `order` (the scrubber's first-visible). */
 export function rowNodeKey(row: TimelineRow): string {
   if (row.kind === 'node') return row.id
-  if (row.kind === 'agents') return row.members[0] ?? row.id
+  if (row.kind === 'agents' || row.kind === 'images') return row.members[0] ?? row.id
   return row.members[0]?.key ?? row.id
 }
 

@@ -7,14 +7,17 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises'
+import type { VideoClip } from './types'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  captionTermChecks,
   currentObservedSourceIds,
   readSourceNotes,
   saveSourceNotes,
   sourceFileFingerprint,
+  sourceNoteInputSchema,
 } from './source-notes'
 
 let root: string
@@ -48,6 +51,73 @@ describe('project-local source notes', () => {
       },
     ],
   }
+
+  it('checks verified spellings against captions in the retained note interval, including legacy model names', async () => {
+    await saveSourceNotes('project', root, [
+      {
+        ...original,
+        observation: '演示 27B 模型',
+        properNames: ['千问', 'H20', '7B'],
+      },
+    ])
+    const marks = { 'take-a': 'original-a', 'take-b': 'original-b' }
+    const clips = [
+      {
+        id: 'c',
+        assetId: 'take-a',
+        sourceIn: 12,
+        sourceOut: 16,
+        timelineStart: 3,
+        speed: 2,
+      },
+    ] as VideoClip[]
+    const cues = [
+      { start: 3, end: 5, text: '千问 H200 17B 模型' },
+      { start: 6, end: 8, text: '27B' },
+    ]
+    const check = await captionTermChecks('project', root, marks, clips, cues)
+    expect(check.items).toEqual([
+      { term: 'H20', assetId: 'take-a', start: 3, end: 5 },
+      { term: '7B', assetId: 'take-a', start: 3, end: 5 },
+      { term: '27B', assetId: 'take-a', start: 3, end: 5 },
+    ])
+    expect(
+      (
+        await captionTermChecks(
+          'project',
+          root,
+          { ...marks, 'take-a': 'replacement' },
+          clips,
+          cues,
+        )
+      ).count,
+    ).toBe(0)
+  })
+
+  it('names missing observation fields and identifies the required evidence receipt', () => {
+    const missing = sourceNoteInputSchema.safeParse({})
+    expect(missing.error?.issues.map((issue) => issue.path[0])).toEqual(
+      expect.arrayContaining([
+        'assetId',
+        'start',
+        'end',
+        'provenance',
+        'observation',
+      ]),
+    )
+    expect(missing.error?.message).toContain('完整素材 ID')
+    const evidence = sourceNoteInputSchema.safeParse({
+      assetId: 'a',
+      start: 0,
+      end: 1,
+      provenance: 'observed',
+      observation: '开场口播',
+    })
+    expect(evidence.error?.issues[0]).toMatchObject({
+      path: ['evidence'],
+      message: expect.stringContaining('id 和 kind'),
+    })
+  })
 
   it('stores evidence and provenance in the project root, with idempotent concurrent saves', async () => {
     await Promise.all([
@@ -139,6 +209,16 @@ describe('project-local source notes', () => {
       ]),
     ).rejects.toThrow()
     await saveSourceNotes('project', root, [
+      {
+        ...original,
+        start: 0,
+        end: 8,
+        speechHighlights: [
+          { start: 7.76, end: 8.68, text: '跨越分页边界的原声摘录。' },
+        ],
+      },
+    ])
+    await saveSourceNotes('project', root, [
       original,
       { ...original, start: 20, end: 22, speechHighlights: undefined },
     ])
@@ -154,8 +234,8 @@ describe('project-local source notes', () => {
       { 'take-a': 'original-a', 'take-b': 'original-b' },
       { limit: 1, offset: 1 },
     )
-    expect(first).toMatchObject({ notes: [{ start: 12 }], hasMore: true })
-    expect(second).toMatchObject({ notes: [{ start: 20 }], hasMore: false })
+    expect(first).toMatchObject({ notes: [{ start: 0 }], hasMore: true })
+    expect(second).toMatchObject({ notes: [{ start: 12 }], hasMore: true })
   })
 
   it('finds a current observation after stale records and includes stills at source time zero', async () => {

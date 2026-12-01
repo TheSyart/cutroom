@@ -346,6 +346,11 @@ export type RuntimeEvent = RuntimeEventEnvelope &
         unavailable?: boolean
       }
     | {
+        event: 'video_cover_changed'
+        session_id: string
+        project_id: string
+      }
+    | {
         event: 'video_motion_work'
         session_id: string
         work: import('../editing/motion-authoring').MotionWork
@@ -367,9 +372,26 @@ export type RuntimeEvent = RuntimeEventEnvelope &
     | {
         /** A Video Edit Agent tool asked the editor to select a clip / seek. */
         event: 'video_project_focus'
+        runId?: string
+        generation?: number
+        cameraId?: string
+        subtitleId?: string
+        panel?: 'subtitles' | 'params'
+        auditionEnd?: number
         session_id: string
         clipId?: string
         time?: number
+      }
+    | {
+        event: 'video_project_import_progress'
+        session_id: string
+        import_id: string
+        phase: 'copying' | 'finalizing'
+        completed: number
+        total: number
+        current_file: string
+        copied_bytes: number
+        total_bytes: number
       }
     | {
         /** Local media analysis (whisper / frame extraction) made progress. */

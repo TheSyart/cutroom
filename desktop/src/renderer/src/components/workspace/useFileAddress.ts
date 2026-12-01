@@ -81,8 +81,8 @@ export function useMediaAddress(
     generation += 1
     retried = false
     failure.value = ''
+    url.value = ''
     if (!target()) {
-      url.value = ''
       state.value = 'ready'
       return
     }
@@ -91,6 +91,10 @@ export function useMediaAddress(
     if (next === null) return
     url.value = next
     state.value = 'ready'
+  }
+
+  function reload(): void {
+    void load()
   }
 
   /** A load failed: true when a new address is being tried. */
@@ -122,7 +126,7 @@ export function useMediaAddress(
     generation += 1
   })
 
-  return { url, state, failure, failed, loaded }
+  return { url, state, failure, failed, loaded, reload }
 }
 
 export function useFileActions(target: () => FilePreviewInput) {

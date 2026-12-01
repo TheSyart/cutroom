@@ -16,7 +16,17 @@ export interface ModelAvailability {
   entryName: string | null
 }
 
-export function modelAvailability(config: ModelConfig): ModelAvailability {
+export interface ExternalAccessAvailability {
+  /** Whether GPT Codex subscription OAuth credentials are currently usable. */
+  codexSignedIn?: boolean
+  /** Whether a given CLI bridge (`antigravity_cli` / `gemini_cli`) is ready. */
+  cliBridgeReady?: Readonly<Record<string, { installed: boolean; signedIn: boolean }>>
+}
+
+export function modelAvailability(
+  config: ModelConfig,
+  access?: ExternalAccessAvailability,
+): ModelAvailability {
   if (!config.models.length) {
     return unavailable('还没有可用模型。请先配置模型后再开始对话。', null, null)
   }
@@ -59,6 +69,56 @@ export function modelAvailability(config: ModelConfig): ModelAvailability {
       spec?.name || providerName,
       entryName,
     )
+  }
+  const authMode =
+    entry.authMode ??
+    (entry.protocol === 'openai-codex'
+      ? 'oauth'
+      : entry.protocol === 'cli-bridge'
+        ? 'external_cli'
+        : 'api_key')
+  if (authMode === 'oauth') {
+    if (access && access.codexSignedIn === false) {
+      return unavailable(
+        `模型条目「${entryName || mainModelId}」需要登录 GPT 订阅账号。请前往「设置 › 套餐」完成 OpenAI Codex 授权。`,
+        spec?.name || providerName,
+        entryName,
+      )
+    }
+    return {
+      usable: true,
+      code: null,
+      message: '已连接 GPT 订阅',
+      action: null,
+      provider: spec?.name || providerName,
+      entryName,
+    }
+  }
+  if (authMode === 'external_cli') {
+    const cliKey = entry.cliBridge?.cli ?? spec?.name ?? providerName ?? ''
+    const status = access?.cliBridgeReady?.[cliKey]
+    if (status && !status.installed) {
+      return unavailable(
+        `未检测到 ${spec?.displayName || cliKey}，请先在本机安装对应官方 CLI 后再使用。`,
+        spec?.name || providerName,
+        entryName,
+      )
+    }
+    if (status && !status.signedIn) {
+      return unavailable(
+        `${spec?.displayName || cliKey} 尚未登录。请前往「设置 › 套餐」或终端完成登录后重试。`,
+        spec?.name || providerName,
+        entryName,
+      )
+    }
+    return {
+      usable: true,
+      code: null,
+      message: '官方 CLI 桥接已就绪',
+      action: null,
+      provider: spec?.name || providerName,
+      entryName,
+    }
   }
   if (
     !spec?.isLocal &&

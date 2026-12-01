@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto'
+import { retimeCameraClips, retainedSceneSpan, trimMainCamerasToProgram, type CameraSceneLineage } from './camera-retime'
+import { assertCameraTrack, editCamera } from './camera-commands'
 import { EmperorError } from '../errors'
 import {
   MOTION_FPS,
   anchorSourceAt,
   clipContainsAnchor,
   reconcileMotionAnchor,
+  retimeMotionSceneCues,
   sliceMotionScene,
   type MotionClipFragment,
   type MotionLineage,
@@ -14,9 +16,16 @@ import {
   clipTimelineDuration,
   MIN_CLIP_SECONDS,
   minSplitTimelineOffset,
+  motionDurationToProjectEnd,
+  planAssetPlacement,
+  trackHasRoom,
   timelineLayout,
-} from './timeline'
-import { videoProjectSchema, videoProjectCommandSchema } from './types'
+} from './timeline-layout'
+import {
+  CANVAS_ASPECT_PRESETS,
+  videoProjectSchema,
+  videoProjectCommandSchema,
+} from './types'
 import type {
   SubtitleCue,
   VideoAsset,
@@ -31,6 +40,9 @@ export interface VideoProjectCommandResult {
   selectedClipId?: string | null
   selectedSubtitleId?: string | null
   selectedMotionSceneId?: string | null
+  selectedCameraClipId?: string | null
+  /** Global ripples in the timeline coordinates before the command, sorted left to right. */
+  removedTimelineRanges?: { start: number; end: number }[]
   /** Intersected cues are removed even when none of their duration survives. */
   removedSubtitleIds?: string[]
   /** Surviving post-edit time intervals of removed cues. */
@@ -98,13 +110,8 @@ function assertPlacement(
   ignoreClipId?: string,
 ): void {
   if (!Number.isFinite(start) || start < 0) invalid('片段开始时间无效。')
-  const end = start + duration
-  for (const other of project.clips) {
-    if (other.id === ignoreClipId || other.trackId !== trackId) continue
-    const item = clipInterval(other)
-    if (start < item.end - EPSILON && end > item.start + EPSILON)
-      invalid('同一轨道的片段不能重叠，请换一条轨道或移动位置。')
-  }
+  if (!trackHasRoom(project.clips, trackId, start, duration, ignoreClipId))
+    invalid('同一轨道的片段不能重叠，请换一条轨道或移动位置。')
 }
 
 function newClip(
@@ -252,7 +259,315 @@ function rippleDeleteRange(
       }))
       .filter((item) => item.end > item.start)
 
-  return { project, removedSubtitleIds, retimeSubtitles }
+  return {
+    project,
+    removedTimelineRanges: [{ start, end }],
+    removedSubtitleIds,
+    retimeSubtitles,
+  }
+}
+
+function coalesceAdjacentSubtitles(subtitles: SubtitleCue[]): SubtitleCue[] {
+  const sorted = [...subtitles].sort((a, b) => a.start - b.start)
+  const out: SubtitleCue[] = []
+  for (const cue of sorted) {
+    const prev = out.at(-1)
+    if (
+      prev &&
+      cue.start - prev.end <= 0.08 &&
+      prev.text.trim() === cue.text.trim() &&
+      JSON.stringify(prev.style ?? null) === JSON.stringify(cue.style ?? null)
+    ) {
+      prev.end = Math.max(prev.end, cue.end)
+    } else {
+      out.push(cue)
+    }
+  }
+  return out
+}
+
+function assembleRoughCut(
+  project: VideoProject,
+  command: Extract<VideoProjectCommand, { type: 'assembleRoughCut' }>,
+  createId: IdFactory,
+): VideoProjectCommandResult {
+  const targetTrack = command.trackId
+    ? trackFor(project, command.trackId)
+    : mainTrack(project)
+  const fade = command.fadeSeconds ?? 0.02
+  const allowNonLinear = command.allowNonLinear === true
+
+  const lastOutByAsset = new Map<string, number>()
+  const intervalsByAsset = new Map<
+    string,
+    Array<{ start: number; end: number }>
+  >()
+  const built: VideoClip[] = []
+  let cursor = 0
+
+  for (let i = 0; i < command.beats.length; i++) {
+    const beat = command.beats[i]!
+    const asset = assetFor(project, beat.assetId)
+    if ((targetTrack.kind === 'audio') !== (asset.kind === 'audio'))
+      invalid('轨道类型与素材类型不匹配。')
+    if (asset.kind === 'image') {
+      if (beat.sourceIn !== 0) invalid('图片片段的源入点必须为 0。')
+    } else {
+      if (asset.duration === null || beat.sourceOut > asset.duration + EPSILON)
+        invalid(`片段「${beat.label ?? asset.displayName}」超出素材时长。`)
+    }
+    if (beat.sourceOut - beat.sourceIn < MIN_CLIP_SECONDS - EPSILON)
+      invalid(`片段「${beat.label ?? asset.displayName}」时长小于 0.1 秒。`)
+
+    if (!allowNonLinear && asset.kind !== 'image') {
+      const prevOut = lastOutByAsset.get(asset.id)
+      if (prevOut !== undefined && beat.sourceIn < prevOut - 1e-4)
+        invalid(
+          `粗剪节拍禁止倒序跳接（${asset.displayName}：${prevOut.toFixed(2)}s → ${beat.sourceIn.toFixed(2)}s）。如需倒叙，请设置 allowNonLinear: true。`,
+        )
+      const seen = intervalsByAsset.get(asset.id) ?? []
+      if (
+        seen.some(
+          (r) =>
+            Math.min(r.end, beat.sourceOut) - Math.max(r.start, beat.sourceIn) >
+            0.05,
+        )
+      )
+        invalid(`同一源素材区间不能在粗剪中重复使用（${asset.displayName}）。`)
+      seen.push({ start: beat.sourceIn, end: beat.sourceOut })
+      intervalsByAsset.set(asset.id, seen)
+      lastOutByAsset.set(asset.id, beat.sourceOut)
+    }
+
+    const clip: VideoClip = {
+      id: createId(),
+      trackId: targetTrack.id,
+      assetId: asset.id,
+      timelineStart: cursor,
+      sourceIn: beat.sourceIn,
+      sourceOut: beat.sourceOut,
+      speed: 1,
+      volume: 1,
+      muted: false,
+      transform: { scale: 1, x: 0, y: 0 },
+    }
+    const dur = clipTimelineDuration(clip)
+    const prevBeat = i > 0 ? command.beats[i - 1] : undefined
+    const contiguousPrev =
+      prevBeat !== undefined &&
+      prevBeat.assetId === beat.assetId &&
+      Math.abs(beat.sourceIn - prevBeat.sourceOut) <= 0.05
+    if (fade > 0 && i > 0 && !contiguousPrev) {
+      const maxFade = Math.min(fade, dur * 0.35)
+      if (maxFade >= 0.005) {
+        clip.fadeIn = maxFade
+        const prevClip = built.at(-1)
+        if (prevClip) {
+          const prevMax = Math.min(fade, clipTimelineDuration(prevClip) * 0.35)
+          if (prevMax >= 0.005) prevClip.fadeOut = Math.max(prevClip.fadeOut ?? 0, prevMax)
+        }
+      }
+    }
+    built.push(clip)
+    cursor += dur
+  }
+
+  project.clips = [
+    ...project.clips.filter((c) => c.trackId !== targetTrack.id),
+    ...built,
+  ]
+  if (targetTrack.index === 0) {
+    project.subtitles = []
+  }
+  return {
+    project,
+    selectedClipId: built[0]?.id ?? null,
+  }
+}
+
+function cutSourceRanges(
+  current: VideoProject,
+  command: Extract<VideoProjectCommand, { type: 'cutSourceRanges' }>,
+  createId: IdFactory,
+): VideoProjectCommandResult {
+  const asset = assetFor(current, command.assetId)
+  if (asset.kind === 'image') invalid('批量源时间删减只能用于视频或音频素材。')
+
+  const guard = command.guardSeconds ?? 0.025
+  const fade = command.fadeSeconds ?? 0.02
+
+  // Apply inward breath guard and merge overlapping source deletion ranges.
+  const guardedSource = command.ranges
+    .map(({ start, end }) => {
+      const span = end - start
+      const effectiveGuard = Math.min(guard, span * 0.25)
+      return {
+        start: start + effectiveGuard,
+        end: end - effectiveGuard,
+      }
+    })
+    .filter((r) => r.end - r.start > 0.015)
+    .sort((a, b) => a.start - b.start)
+
+  const mergedSource: Array<{ start: number; end: number }> = []
+  for (const r of guardedSource) {
+    const prev = mergedSource.at(-1)
+    if (prev && r.start <= prev.end + 0.02) {
+      prev.end = Math.max(prev.end, r.end)
+    } else {
+      mergedSource.push({ start: r.start, end: r.end })
+    }
+  }
+
+  // Project source deletion intervals onto timeline intervals of clips referencing `assetId`.
+  const targetClips = current.clips.filter(
+    (clip) => clip.assetId === command.assetId,
+  )
+  const timelineDeletes: Array<{ start: number; end: number }> = []
+
+  for (const clip of targetClips) {
+    const clipStartTl = clip.timelineStart
+    const clipEndTl = clipStartTl + clipTimelineDuration(clip)
+    const clipCuts: Array<{ start: number; end: number }> = []
+    const minimum = (MIN_CLIP_SECONDS - EPSILON) / clip.speed
+    for (const src of mergedSource) {
+      const sIn = Math.max(clip.sourceIn, src.start)
+      const sOut = Math.min(clip.sourceOut, src.end)
+      if (sOut <= sIn) continue
+      let tlStart = clipStartTl + (sIn - clip.sourceIn) / clip.speed
+      let tlEnd = clipStartTl + (sOut - clip.sourceIn) / clip.speed
+      // Snap near clip boundaries so we never leave invalid < MIN_CLIP_SECONDS slivers.
+      if (tlStart - clipStartTl < minimum) tlStart = clipStartTl
+      if (clipEndTl - tlEnd < minimum) tlEnd = clipEndTl
+      const previous = clipCuts.at(-1)
+      if (previous && tlStart - previous.end < minimum)
+        previous.end = Math.max(previous.end, tlEnd)
+      else clipCuts.push({ start: tlStart, end: tlEnd })
+    }
+    timelineDeletes.push(...clipCuts)
+  }
+
+  if (!timelineDeletes.length) {
+    return {
+      project: structuredClone(current),
+      removedTimelineRanges: [],
+      removedSubtitleIds: [],
+      retimeSubtitles: [],
+    }
+  }
+
+  // Only union overlapping project intervals. A legal retained gap depends on its source speed.
+  timelineDeletes.sort((a, b) => a.start - b.start)
+  const mergedTl: Array<{ start: number; end: number }> = []
+  for (const cut of timelineDeletes) {
+    const prev = mergedTl.at(-1)
+    if (prev && cut.start <= prev.end + EPSILON) {
+      prev.end = Math.max(prev.end, cut.end)
+    } else {
+      mergedTl.push({ start: cut.start, end: cut.end })
+    }
+  }
+
+  // Execute ripples from right to left so earlier timeline coordinates stay invariant.
+  let working = structuredClone(current)
+  const removedSubtitleIds: string[] = []
+  let retimeSubtitles: Array<{ start: number; end: number }> = []
+  const spliceTimelinePoints: number[] = []
+
+  for (let i = mergedTl.length - 1; i >= 0; i--) {
+    const { start, end } = mergedTl[i]!
+    const { totalDuration } = timelineLayout(working)
+    const clampedStart = Math.max(0, Math.min(start, totalDuration))
+    const clampedEnd = Math.max(clampedStart, Math.min(end, totalDuration))
+    if (clampedEnd <= clampedStart) continue
+    const before = working
+    const stepLineage: MotionLineage = new Map()
+    const stepCmd: Extract<VideoProjectCommand, { type: 'rippleDeleteRange' }> =
+      {
+        type: 'rippleDeleteRange',
+        start: clampedStart,
+        end: clampedEnd,
+      }
+    const stepResult = rippleDeleteRange(
+      structuredClone(before),
+      stepCmd,
+      createId,
+      stepLineage,
+    )
+    const sceneLineage: CameraSceneLineage = new Map()
+    if (before.motionScenes?.length) {
+      retimeMotionScenes(
+        before,
+        stepResult.project,
+        stepCmd,
+        stepLineage,
+        createId,
+        sceneLineage,
+      )
+    }
+    retimeCameraClips(before, stepResult.project, stepCmd, stepLineage, sceneLineage, createId)
+    const removedDur = clampedEnd - clampedStart
+    // Shift previously recorded right-side splice points and retime ranges leftward.
+    for (let p = 0; p < spliceTimelinePoints.length; p++) {
+      if (spliceTimelinePoints[p]! >= clampedEnd)
+        spliceTimelinePoints[p]! -= removedDur
+      else if (spliceTimelinePoints[p]! > clampedStart)
+        spliceTimelinePoints[p] = clampedStart
+    }
+    spliceTimelinePoints.push(clampedStart)
+    retimeSubtitles = retimeSubtitles
+      .map((r) => ({
+        start:
+          r.start <= clampedStart
+            ? r.start
+            : r.start <= clampedEnd
+              ? clampedStart
+              : r.start - removedDur,
+        end:
+          r.end <= clampedStart
+            ? r.end
+            : r.end <= clampedEnd
+              ? clampedStart
+              : r.end - removedDur,
+      }))
+      .filter((r) => r.end > r.start)
+    if (stepResult.removedSubtitleIds?.length)
+      removedSubtitleIds.push(...stepResult.removedSubtitleIds)
+    if (stepResult.retimeSubtitles?.length)
+      retimeSubtitles.push(...stepResult.retimeSubtitles)
+    working = stepResult.project
+  }
+
+  // Apply short audio micro-fades on newly formed splice edges to avoid clicks/pops.
+  if (fade > 0 && spliceTimelinePoints.length > 0) {
+    for (const clip of working.clips) {
+      if (clip.assetId !== command.assetId) continue
+      const dur = clipTimelineDuration(clip)
+      const clipEnd = clip.timelineStart + dur
+      const maxFade = Math.min(fade, dur * 0.35)
+      if (maxFade < 0.005) continue
+      if (
+        spliceTimelinePoints.some(
+          (pt) => pt > 0.01 && Math.abs(pt - clip.timelineStart) < 0.015,
+        )
+      ) {
+        clip.fadeIn = Math.max(clip.fadeIn ?? 0, maxFade)
+      }
+      if (spliceTimelinePoints.some((pt) => Math.abs(pt - clipEnd) < 0.015)) {
+        clip.fadeOut = Math.max(clip.fadeOut ?? 0, maxFade)
+      }
+    }
+  }
+
+  working.subtitles = coalesceAdjacentSubtitles(working.subtitles)
+  if (working.motionScenes?.length) retimeMotionSceneCues(working)
+
+  return {
+    project: working,
+    removedTimelineRanges: mergedTl,
+    removedSubtitleIds: [...new Set(removedSubtitleIds)],
+    retimeSubtitles,
+  }
 }
 
 export function assertValidVideoProject(
@@ -324,6 +639,9 @@ export function assertValidVideoProject(
       if (!clip || !clipContainsAnchor(clip, scene.anchor.sourceTime))
         fail('动效锚点必须属于对应片段的源时间范围。')
     }
+    for (const ref of scene.assets ?? []) {
+      if (!assets.has(ref.assetId)) fail('动效引用了不存在的素材。')
+    }
   }
   const annotationIds = new Set<string>()
   for (const a of project.annotations ?? []) {
@@ -339,8 +657,12 @@ export function assertValidVideoProject(
   const zooms = (project.annotations ?? [])
     .filter((a) => a.kind === 'zoom')
     .sort((a, b) => a.start - b.start)
-  if (zooms.some((a, i) => i > 0 && a.start < zooms[i - 1]!.end))
-    fail('同一时刻只能有一个放大区域。')
+  for (let i = 1; i < zooms.length; i++) {
+    const previous = zooms[i - 1]!, next = zooms[i]!
+    if (next.start < previous.end)
+      fail(`同一时刻只能有一个放大区域。镜头 ${previous.id} [${previous.start}, ${previous.end}) 秒与 ${next.id} [${next.start}, ${next.end}) 秒冲突。`)
+  }
+  assertCameraTrack(project, fail)
   const subtitleIds = new Set<string>()
   let previousEnd = 0
   for (const cue of project.subtitles) {
@@ -355,14 +677,27 @@ export function assertValidVideoProject(
 export function applyVideoProjectCommand(
   current: VideoProject,
   command: VideoProjectCommand,
-  createId: IdFactory = randomUUID,
+  createId: IdFactory = () => globalThis.crypto.randomUUID(),
 ): VideoProjectCommandResult {
   const parsed = videoProjectCommandSchema.safeParse(command)
   if (!parsed.success) invalid('剪辑命令的参数无效。')
   const lineage: MotionLineage = new Map()
   const result = applyCommand(current, parsed.data, createId, lineage)
-  if (current.motionScenes?.length)
-    retimeMotionScenes(current, result.project, parsed.data, lineage, createId)
+  const cmd = parsed.data
+  const legacyCamera = (cmd.type === 'addAnnotation' && cmd.annotation.kind === 'zoom') ||
+    (cmd.type === 'deleteAnnotation' && current.annotations?.some(a => a.id === cmd.annotationId && a.kind === 'zoom'))
+  if (result.selectedCameraClipId === undefined && !legacyCamera) {
+    const sceneLineage: CameraSceneLineage = new Map()
+    if (current.motionScenes?.length && cmd.type !== 'cutSourceRanges')
+      retimeMotionScenes(current, result.project, cmd, lineage, createId, sceneLineage)
+    retimeCameraClips(current, result.project, cmd, lineage, sceneLineage, createId, result.selectedMotionSceneId)
+    if (result.project.motionScenes?.length && cmd.type !== 'cutSourceRanges')
+      retimeMotionSceneCues(result.project)
+    trimMainCamerasToProgram(result.project)
+  } else if (result.selectedCameraClipId) {
+    // A camera edit neither moves source time nor changes another scene's authored cue precision.
+    trimMainCamerasToProgram(result.project, result.selectedCameraClipId)
+  }
   assertValidVideoProject(result.project, 'invalid_edit')
   return result
 }
@@ -374,8 +709,15 @@ function applyCommand(
   lineage: MotionLineage,
 ): VideoProjectCommandResult {
   const project = structuredClone(current)
+  if (command.type === 'addCameraClip' || command.type === 'updateCameraClip' ||
+      command.type === 'deleteCameraClip' || command.type === 'convertLegacyZoom')
+    return editCamera(project, command, createId)
   if (command.type === 'rippleDeleteRange')
     return rippleDeleteRange(project, command, createId, lineage)
+  if (command.type === 'cutSourceRanges')
+    return cutSourceRanges(current, command, createId)
+  if (command.type === 'assembleRoughCut')
+    return assembleRoughCut(project, command, createId)
   if (command.type === 'upsertMotionScene') {
     const scenes = (project.motionScenes ??= [])
     const index = scenes.findIndex((s) => s.id === command.scene.id)
@@ -384,6 +726,11 @@ function applyCommand(
     return { project, selectedMotionSceneId: command.scene.id }
   }
   if ('sceneId' in command) return editMotionScene(project, command, createId)
+  if (command.type === 'setMasterLoudness') {
+    if (command.settings) project.masterLoudness = { ...command.settings }
+    else delete project.masterLoudness
+    return { project }
+  }
   if (command.type === 'setCaptionStyle') {
     project.captionStyle = command.style
     return { project }
@@ -404,7 +751,13 @@ function applyCommand(
     if (index < 0) invalid('找不到这条标注。')
     if (command.type === 'deleteAnnotation')
       project.annotations!.splice(index, 1)
-    else
+    else if (project.annotations![index]!.kind === 'zoom' && command.annotation.kind === 'zoom') {
+      const annotation = { ...command.annotation, id: command.annotationId }
+      if (annotation.x + annotation.width > 1 + EPSILON || annotation.y + annotation.height > 1 + EPSILON)
+        invalid('标注范围无效。')
+      project.annotations![index] = annotation
+      return editCamera(project, { type: 'convertLegacyZoom', annotationId: annotation.id }, createId)
+    } else
       project.annotations![index] = {
         ...command.annotation,
         id: command.annotationId,
@@ -415,22 +768,38 @@ function applyCommand(
     if (command.fit !== undefined) project.canvas.fit = command.fit
     if (command.background !== undefined)
       project.canvas.background = command.background
+    if (command.aspectRatio !== undefined) {
+      project.canvas.aspectRatio = command.aspectRatio
+      const preset = CANVAS_ASPECT_PRESETS[command.aspectRatio]
+      if (command.width === undefined) project.canvas.width = preset.width
+      if (command.height === undefined) project.canvas.height = preset.height
+    }
+    if (command.width !== undefined) project.canvas.width = command.width
+    if (command.height !== undefined) project.canvas.height = command.height
+    if (command.backdrop !== undefined)
+      project.canvas.backdrop = command.backdrop
     return { project }
   }
   if (command.type === 'addClip') {
     const asset = assetFor(project, command.assetId)
-    let track = command.trackId
+    const placement = command.placement && planAssetPlacement(project, asset, command)
+    let track = placement
+      ? project.tracks.find(item => item.id === placement.trackId)
+      : command.trackId
       ? trackFor(project, command.trackId)
       : asset.kind === 'audio'
         ? project.tracks.find((t) => t.kind === 'audio')
         : mainTrack(project)
     if (!track) {
       if (project.tracks.length >= 8) invalid('轨道数量已达上限。')
+      // Older manifests may use sparse track indexes, up to the schema maximum of 7.
+      if (project.tracks.some(item => item.index === 7))
+        project.tracks.sort((a, b) => a.index - b.index).forEach((item, i) => { item.index = i })
       track = {
         id: createId(),
-        kind: 'audio',
+        kind: placement?.kind ?? 'audio',
         index: Math.max(...project.tracks.map((t) => t.index)) + 1,
-        name: '音频',
+        name: placement?.name ?? '音频',
       }
       project.tracks.push(track)
     }
@@ -519,6 +888,8 @@ function applyCommand(
     cue.start = next.start
     cue.end = next.end
     cue.text = next.text
+    if (command.style === null) delete cue.style
+    else if (command.style) cue.style = { ...cue.style, ...command.style }
     project.subtitles = sortAndValidateSubtitles(project.subtitles)
     return { project, selectedSubtitleId: cue.id }
   }
@@ -671,22 +1042,13 @@ function applyCommand(
       return { project, selectedClipId: right.id }
     }
     case 'deleteClip': {
-      const before = clipInterval(clip)
       project.clips.splice(index, 1)
-      for (const other of project.clips) {
-        if (other.trackId !== clip.trackId) continue
-        if (other.timelineStart >= before.end - EPSILON)
-          other.timelineStart = Math.max(
-            0,
-            other.timelineStart - before.duration,
-          )
-      }
       const sameTrack = project.clips
         .filter((item) => item.trackId === clip.trackId)
         .sort((a, b) => a.timelineStart - b.timelineStart)
       const next =
         sameTrack.find(
-          (item) => item.timelineStart >= before.start - EPSILON,
+          (item) => item.timelineStart >= clip.timelineStart - EPSILON,
         ) ??
         sameTrack.at(-1) ??
         null
@@ -719,7 +1081,7 @@ function applyCommand(
       if (command.volume !== undefined) clip.volume = command.volume
       if (command.muted !== undefined) clip.muted = command.muted
       if (command.transform !== undefined)
-        clip.transform = structuredClone(command.transform)
+        Object.assign(clip.transform, command.transform)
       return { project, selectedClipId: clip.id }
     }
   }
@@ -778,17 +1140,23 @@ function editMotionScene(
           anchorSourceAt(clip, scene.startFrame) - scene.anchor.sourceTime
       break
     case 'trimMotionScene': {
+      const durationFrames = command.extendToProjectEnd
+        ? motionDurationToProjectEnd(
+            project,
+            command.startFrame,
+            command.durationFrames,
+          )
+        : command.durationFrames
       const next = sliceMotionScene(
         scene,
         command.startFrame,
-        command.startFrame + command.durationFrames,
+        command.startFrame + durationFrames,
         clip,
       )
       if (next.sourceInFrame !== command.sourceInFrame && next.playback) {
         delete next.playback.phase
         next.playback.endFrame =
-          command.sourceInFrame +
-          command.durationFrames * (next.playback.rate ?? 1)
+          command.sourceInFrame + durationFrames * (next.playback.rate ?? 1)
       }
       next.sourceInFrame = command.sourceInFrame
       scenes[index] = next
@@ -810,6 +1178,13 @@ function editMotionScene(
       }
       scenes.splice(index, 1, left, right)
       return { project, selectedMotionSceneId: right.id }
+    }
+    case 'updateMotionPip': {
+      if (scene.mode !== 'stage_pip')
+        invalid('只有「主动画 + 人像小窗」场景支持调整人像小窗配置。')
+      scene.pip = command.pip
+      scene.version++
+      break
     }
   }
   return { project, selectedMotionSceneId: scene.id }
@@ -853,6 +1228,7 @@ function retimeMotionScenes(
   command: VideoProjectCommand,
   lineage: MotionLineage,
   createId: IdFactory,
+  sceneLineage: CameraSceneLineage,
 ): void {
   if (!('clipId' in command) && command.type !== 'rippleDeleteRange') return
   const globalCut =
@@ -891,7 +1267,7 @@ function retimeMotionScenes(
         Math.max(0, scene.startFrame - globalCut.end)
       return [bound]
     }
-    return rippleMotionSlices(
+    const piecesAfterCut = rippleMotionSlices(
       scene,
       globalCut.start,
       globalCut.end,
@@ -912,5 +1288,8 @@ function retimeMotionScenes(
       }
       return result
     })
+    if (current.cameraClips?.length)
+      sceneLineage.set(scene.id, piecesAfterCut.map(part => retainedSceneSpan(scene, part)))
+    return piecesAfterCut
   })
 }

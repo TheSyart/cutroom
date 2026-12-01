@@ -1,14 +1,20 @@
 import { ref } from 'vue'
 import { cancelVideoExport, exportVideo } from '../../api/backend'
 import type {
+  VideoExportOptions,
   VideoExportOwner,
+  VideoExportProgress,
   VideoExportResponse,
 } from '../../../../shared/ipc-contract'
 
-interface EditorExportState {
+export interface EditorExportState {
   owner: VideoExportOwner
   percent: number | null
   cancelling: boolean
+  options?: VideoExportOptions
+  phase?: VideoExportProgress['phase']
+  elapsedMs?: number
+  etaMs?: number | null
   result?: VideoExportResponse
 }
 
@@ -19,16 +25,26 @@ export async function startEditorExport(
   sessionId: string,
   projectId: string,
   expectedRevision: number,
+  options?: VideoExportOptions,
 ): Promise<void> {
   if (editorExport.value && !editorExport.value.result) return
   const owner = { sessionId, projectId, runId: crypto.randomUUID() }
-  editorExport.value = { owner, percent: null, cancelling: false }
+  editorExport.value = {
+    owner,
+    percent: null,
+    cancelling: false,
+    ...(options ? { options } : {}),
+  }
   const job = editorExport.value
   try {
     job.result = await exportVideo(
-      { ...owner, expectedRevision },
-      (percent) => {
-        if (!job.result && !job.cancelling) job.percent = percent
+      { ...owner, expectedRevision, ...(options ? { options } : {}) },
+      (percent, meta) => {
+        if (job.result || job.cancelling) return
+        job.percent = percent
+        if (meta?.phase !== undefined) job.phase = meta.phase
+        if (meta?.elapsedMs !== undefined) job.elapsedMs = meta.elapsedMs
+        if (meta?.etaMs !== undefined) job.etaMs = meta.etaMs
       },
     )
   } catch (error) {
@@ -52,4 +68,11 @@ export async function cancelEditorExport(
     job.cancelling = false
     throw error
   }
+}
+
+export function clearFinishedEditorExport(owner?: VideoExportOwner): void {
+  const job = editorExport.value
+  if (!job || !job.result) return
+  if (owner && job.owner.runId !== owner.runId) return
+  editorExport.value = null
 }

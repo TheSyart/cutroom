@@ -13,6 +13,13 @@ const mock = vi.hoisted(() => ({
   refreshMotion: vi.fn(async () => undefined),
   refreshDraft: vi.fn(async () => undefined),
   applyAgentFocus: vi.fn(),
+  selectEffect: vi.fn(),
+  selectView: vi.fn(),
+  setPlayhead: vi.fn(),
+  applyPreviewQuality: vi.fn(),
+  setPreviewQuality: vi.fn(async () => undefined),
+  closeSubtitleModal: vi.fn(),
+  openSubtitleModal: vi.fn(),
   mutate: vi.fn(async () => undefined),
   deleteSelection: vi.fn(async () => undefined),
   togglePlayback: vi.fn(),
@@ -33,6 +40,7 @@ vi.mock('./editingStore', () => ({
         Boolean(mock.state.selectedClipId) && !mock.state.selectionProtected,
     ),
     displayProject: computed(() => mock.state.project),
+    offlineLinkedAssets: computed(() => []),
     draftAvailable: computed(() => Boolean(mock.state.draft?.generation)),
   }),
 }))
@@ -47,6 +55,7 @@ vi.mock('./EditorPreview.vue', async () => {
     }),
   }
 })
+vi.mock('./SubtitleDetailPanel.vue', () => ({default: {template:'<div data-testid="subtitle-details" />'}}))
 vi.mock('./EditorInspector.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -189,11 +198,19 @@ describe('editor page', () => {
         revision: 9,
         assets: [{ id: 'a', displayName: '口播', path: 'assets/voice.wav' }],
         clips: [{ id: 'c', trackId: 'main', timelineStart: 0, assetId: 'a' }],
+        tracks: [{ id: 'main', name: '主画面' }],
         subtitles: [{ id: 't', start: 0, text: '已有字幕' }],
       },
     }
     await mount()
     expect(root.textContent).toContain('审片 · 只读查看')
+    const sections = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-disclosure-row]'),
+    )
+    sections.find((el) => el.textContent?.includes('时间线片段'))!.click()
+    sections.find((el) => el.textContent?.includes('工程字幕'))!.click()
+    await nextTick()
+    expect(root.textContent).toContain('主画面 · 00:00.00 · 口播')
     expect(root.textContent).toContain('已有字幕')
     expect(root.textContent).toContain('重新打开')
     expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
@@ -206,9 +223,8 @@ describe('editor page', () => {
     expect(root.querySelector('.sidebar-root')).toBeNull()
     expect(root.querySelector('.editor-tool-rail')).toBeNull()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-project-menu"]'),
-    ).not.toBeNull()
+    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
     expect(root.textContent).toContain('剪辑工作台')
   })
 
@@ -244,6 +260,16 @@ describe('editor page', () => {
       clipId: 'clip',
     })
     expect(mock.applyAgentFocus).toHaveBeenCalledWith({ clipId: 'clip' })
+    listener({
+      event: 'video_project_focus',
+      session_id: 'session-1',
+      cameraId: 'opening-zoom',
+      time: 2,
+    })
+    await vi.waitFor(() => {
+      expect(mock.selectEffect).toHaveBeenCalledWith({ kind: 'camera', id: 'opening-zoom' })
+      expect(mock.setPlayhead).toHaveBeenCalledWith(2)
+    })
     const modal = document.createElement('div')
     modal.setAttribute('aria-modal', 'true')
     root.append(modal)
@@ -323,12 +349,15 @@ describe('editor page', () => {
       const coverage = root.querySelector(
         '[data-testid="editor-draft-coverage"]',
       )
-      expect(coverage?.querySelector('summary')?.textContent).toContain(
+      expect(coverage?.querySelector('button')?.textContent).toContain(
         '素材已读 60%',
       )
-      expect(coverage?.querySelector('li')?.textContent).toContain(
-        '00:10.00–00:12.00',
-      )
+      coverage?.querySelector('button')?.click()
+      await nextTick()
+      expect(
+        document.querySelector('[aria-label="素材与草稿审阅进度"] li')
+          ?.textContent,
+      ).toContain('00:10.00–00:12.00')
       listener({
         event: 'video_edit_draft_changed',
         session_id: 'second-session',
@@ -376,9 +405,19 @@ describe('editor page', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     toggle.click()
     await nextTick()
+    const preview = element('[data-testid="preview"]')
     element('#editor-properties-tab').click()
     await nextTick()
-    element('#editor-chat-tab').click()
+    key(element('#editor-properties-tab'), 'ArrowRight')
+    await nextTick()
+    expect(element('#editor-subtitles-tab').getAttribute('aria-selected')).toBe('true')
+    expect(element('#editor-subtitles-panel').querySelector('[data-testid="subtitle-details"]')).not.toBeNull()
+    key(element('#editor-subtitles-tab'), 'ArrowRight')
+    await nextTick()
+    expect(element('#editor-cover-tab').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(element('#editor-cover-tab'))
+    expect(element('[data-testid="preview"]')).toBe(preview)
+    key(element('#editor-cover-tab'), 'ArrowRight')
     await nextTick()
     expect(element('[data-testid="agent-dock"]')).toBe(dock)
     expect(dock.scrollTop).toBe(75)

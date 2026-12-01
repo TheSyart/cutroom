@@ -468,7 +468,11 @@ describe('v1 migration', () => {
         agents: { defaults: { model: 'old' } },
         models: [
           { name: 'old', provider: 'BEDROCK', mainModelId: 'claude-old' },
-          { name: 'oauth', provider: 'openai-codex', mainModelId: 'codex-old' },
+          {
+            name: 'copilot',
+            provider: 'github-copilot',
+            mainModelId: 'copilot-old',
+          },
         ],
       }),
       'utf8',

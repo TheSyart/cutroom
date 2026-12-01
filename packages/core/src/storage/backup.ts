@@ -90,6 +90,7 @@ const CATEGORIES: readonly Category[] = [
     description: '设置、模型、MCP、Hooks 与子智能体设置',
     optional: false,
     roots: files(
+      'cutroom.config.json',
       'settings.json',
       'model_config.json',
       'mcp_config.json',
@@ -280,9 +281,8 @@ function writeJson(path: string, value: unknown): void {
 /** Plain secrets in the copied configs: sealed, or dropped when it cannot. */
 function sealCopies(home: string, sealer: SecretSealer | null): void {
   const usable = sealer?.available ? sealer : null
-  const models = readJson(join(home, 'model_config.json'))
-  if (models && Array.isArray(models.models)) {
-    models.models = models.models.map((entry: unknown) => {
+  const sealModelEntries = (entries: unknown[]) =>
+    entries.map((entry: unknown) => {
       const record = entry as Record<string, unknown>
       const key = record?.apiKey
       if (typeof key !== 'string' || !key || isSealedSecret(key)) return entry
@@ -296,6 +296,21 @@ function sealCopies(home: string, sealer: SecretSealer | null): void {
       }
       return { ...record, apiKey: sealed }
     })
+  const cutroom = readJson(join(home, 'cutroom.config.json'))
+  if (
+    cutroom &&
+    cutroom.models &&
+    typeof cutroom.models === 'object' &&
+    !Array.isArray(cutroom.models) &&
+    Array.isArray((cutroom.models as Record<string, unknown>).entries)
+  ) {
+    const modelsSection = cutroom.models as Record<string, unknown>
+    modelsSection.entries = sealModelEntries(modelsSection.entries as unknown[])
+    writeJson(join(home, 'cutroom.config.json'), cutroom)
+  }
+  const models = readJson(join(home, 'model_config.json'))
+  if (models && Array.isArray(models.models)) {
+    models.models = sealModelEntries(models.models)
     writeJson(join(home, 'model_config.json'), models)
   }
   const mcp = readJson(join(home, 'mcp_config.json'))

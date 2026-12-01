@@ -21,6 +21,44 @@ export function capturePreviewFrame(
   ctx.fillStyle = getComputedStyle(monitor).backgroundColor
   ctx.fillRect(bounds.x, bounds.y, bounds.width, bounds.height)
 
+  function parseObjectPosition(value: string): [number, number] {
+    const parts = value.trim().split(/\s+/)
+    const toRatio = (token: string | undefined, fallback: number): number => {
+      if (!token) return fallback
+      if (token === 'left' || token === 'top') return 0
+      if (token === 'right' || token === 'bottom') return 1
+      if (token === 'center') return 0.5
+      if (token.endsWith('%')) {
+        const parsed = Number.parseFloat(token)
+        if (Number.isFinite(parsed))
+          return Math.max(0, Math.min(1, parsed / 100))
+      }
+      return fallback
+    }
+    return [toRatio(parts[0], 0.5), toRatio(parts[1], 0.5)]
+  }
+
+  function roundedRectPath(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    radius: number,
+  ): void {
+    const r = Math.max(0, Math.min(radius, w / 2, h / 2))
+    ctx!.beginPath()
+    if (r <= 0) {
+      ctx!.rect(x, y, w, h)
+      return
+    }
+    ctx!.moveTo(x + r, y)
+    ctx!.arcTo(x + w, y, x + w, y + h, r)
+    ctx!.arcTo(x + w, y + h, x, y + h, r)
+    ctx!.arcTo(x, y + h, x, y, r)
+    ctx!.arcTo(x, y, x + w, y, r)
+    ctx!.closePath()
+  }
+
   function drawMedia(el: HTMLVideoElement | HTMLImageElement) {
     const video = el instanceof HTMLVideoElement
     if (video ? el.readyState < 2 || el.seeking : !el.complete)
@@ -29,26 +67,53 @@ export function capturePreviewFrame(
     const height = video ? el.videoHeight : el.naturalHeight
     if (!width || !height) throw new Error('当前帧尚未解码。')
     const box = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
     const ratio =
-      getComputedStyle(el).objectFit === 'cover'
+      style.objectFit === 'cover'
         ? Math.max(box.width / width, box.height / height)
         : Math.min(box.width / width, box.height / height)
-    const w = width * ratio,
-      h = height * ratio
+    const w = width * ratio
+    const h = height * ratio
+    const [posX, posY] = parseObjectPosition(style.objectPosition || '50% 50%')
     ctx!.save()
     ctx!.beginPath()
     ctx!.rect(box.x, box.y, box.width, box.height)
     ctx!.clip()
     ctx!.drawImage(
       el,
-      box.x + (box.width - w) / 2,
-      box.y + (box.height - h) / 2,
+      box.x + (box.width - w) * posX,
+      box.y + (box.height - h) * posY,
       w,
       h,
     )
     ctx!.restore()
   }
 
+  function drawMotionStack(selector: string) {
+    for (const scene of monitor.querySelectorAll<HTMLElement>(selector)) {
+      const bitmap = scene.querySelector('img')
+      if (!bitmap) throw new Error('动效帧正在绘制，请稍后重试。')
+      drawMedia(bitmap)
+    }
+  }
+
+  // Paint in true DOM stacking order: under-pip backdrop -> picture-stack (with
+  // PiP clip/border-radius/opacity) -> over-pip / standard motion layers.
+  drawMotionStack('.motion-stack.motion-under-pip .motion-image')
+
+  const pictureStack = monitor.querySelector<HTMLElement>('.picture-stack')
+  ctx.save()
+  if (pictureStack) {
+    const psStyle = getComputedStyle(pictureStack)
+    const psOpacity = Number.parseFloat(psStyle.opacity)
+    if (Number.isFinite(psOpacity)) ctx.globalAlpha = psOpacity
+    if (psStyle.overflow === 'hidden' || psStyle.overflow === 'clip') {
+      const psBox = pictureStack.getBoundingClientRect()
+      const psRadius = Number.parseFloat(psStyle.borderTopLeftRadius) || 0
+      roundedRectPath(psBox.x, psBox.y, psBox.width, psBox.height, psRadius)
+      ctx.clip()
+    }
+  }
   const layers = [
     ...monitor.querySelectorAll<HTMLElement>('[data-preview-active="true"]'),
   ].sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex))
@@ -58,13 +123,9 @@ export function capturePreviewFrame(
     )
     if (media) drawMedia(media)
   }
-  for (const scene of monitor.querySelectorAll<HTMLElement>(
-    '.motion-stack .motion-image',
-  )) {
-    const bitmap = scene.querySelector('img')
-    if (!bitmap) throw new Error('动效帧正在绘制，请稍后重试。')
-    drawMedia(bitmap)
-  }
+  ctx.restore()
+
+  drawMotionStack('.motion-stack:not(.motion-under-pip) .motion-image')
   for (const annotation of monitor.querySelectorAll<HTMLElement>(
     '.annotation-box',
   )) {

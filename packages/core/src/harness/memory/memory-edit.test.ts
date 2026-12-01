@@ -3,7 +3,8 @@
 // writing long-term memory outside danger-full-access.
 import { describe, expect, it, vi } from 'vitest'
 import type { Agent } from '../agent/agent'
-import type { ApprovalOutcome } from '../approval/service'
+import { ApprovalService, type ApprovalOutcome } from '../approval/service'
+import { Session } from '../../session-log/session'
 import { ToolRegistry } from '../tools/registry'
 import { createMemoryTool, type MemoryDeps } from './memory'
 
@@ -16,6 +17,15 @@ function setup(
 ) {
   let memory = options.memory ?? ''
   const request = vi.fn(async () => options.outcome ?? 'allowed-once')
+  const approval = new ApprovalService()
+  approval.setAnswerer(request)
+  const session = new Session({ version: 0, id: 's1', createdAt: 0 })
+  session.append('sandbox/mode', { mode: options.mode ?? 'workspace-write' })
+  approval.record(
+    session,
+    options.mode === 'danger-full-access' ? 'auto-allow' : 'ask',
+  )
+  session.append('turn/start', { turn: 1 })
   const deps: MemoryDeps = {
     memory: {
       readMemory: () => memory,
@@ -27,15 +37,14 @@ function setup(
     } as unknown as MemoryDeps['memory'],
     projects: {} as MemoryDeps['projects'],
     sessionEntry: () => null,
-    permissionMode: () => options.mode ?? 'workspace-write',
-    approval: { request },
+    approval,
   }
   const tools = new ToolRegistry()
   tools.register(createMemoryTool(deps))
   const agent = {
     id: 's1',
     owner: undefined,
-    session: { id: 's1' },
+    session,
   } as unknown as Agent
   const call = async (args: Record<string, unknown>) => {
     const result = await tools.execute({
@@ -50,7 +59,7 @@ function setup(
       .join('')
     return { isError: result.isError, text }
   }
-  return { call, request, memory: () => memory }
+  return { call, request, memory: () => memory, approval, session }
 }
 
 describe('memory_edit', () => {
@@ -99,6 +108,16 @@ describe('memory_edit', () => {
     await call({ target: 'memory', new_string: 'works in Rust' })
     expect(request).toHaveBeenCalledTimes(1)
     expect(memory()).toBe('likes tea\n\nworks in Rust')
+  })
+
+  it('honors deny after remembering an allowed memory write', async () => {
+    const { call, memory, approval, session } = setup()
+    await call({ target: 'memory', new_string: 'likes tea' })
+    approval.record(session, 'deny')
+    expect(
+      (await call({ target: 'memory', new_string: 'second write' })).isError,
+    ).toBe(true)
+    expect(memory()).toBe('likes tea')
   })
 
   it('writes nothing when the user declines', async () => {

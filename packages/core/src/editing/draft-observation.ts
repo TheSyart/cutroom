@@ -30,9 +30,24 @@ export const draftChangeSchema = z.object({
   clipIds: z.array(z.string()),
   subtitleIds: z.array(z.string()),
   motionSceneIds: z.array(z.string()).optional(),
+  cameraClipIds: z.array(z.string()).optional(),
   trackIds: z.array(z.string()),
   time: seconds,
 })
+
+export function equalsTimeline(a: VideoProject, b: VideoProject): boolean {
+  const timeline = ({
+    name: _name,
+    assets: _assets,
+    createdAt: _created,
+    updatedAt: _updated,
+    revision: _rev,
+    precisionCommitId: _receipt,
+    lastMutation: _mutation,
+    ...fields
+  }: VideoProject) => fields
+  return JSON.stringify(timeline(a)) === JSON.stringify(timeline(b))
+}
 
 export function mergeRanges(ranges: readonly VisualRange[]): VisualRange[] {
   const merged: VisualRange[] = []
@@ -161,16 +176,24 @@ function changes<T extends { id: string }>(
 export function applyDraftCommands(
   base: VideoProject,
   commands: readonly VideoProjectCommand[],
+  remapCaptions?: (before:VideoProject,after:VideoProject) => VideoProject['subtitles'],
 ) {
   let project = base
   const selected: string[] = []
   let retimeSubtitles: VisualRange[] = []
   for (const command of commands) {
+    const before = project
     const applied = applyVideoProjectCommand(project, command)
     project = applied.project
+    if (remapCaptions && before.subtitles.length && command.type==='assembleRoughCut' &&
+      (!command.trackId || before.tracks.some(t => t.index===0 && t.id===command.trackId))) {
+      project.subtitles=remapCaptions(before,project)
+    }
     if (applied.selectedClipId) selected.push(applied.selectedClipId)
-    if (command.type === 'rippleDeleteRange') {
-      const { start, end } = command
+    // Earlier deletion coordinates remain valid when the rightmost ripple is applied first.
+    for (const { start, end } of [
+      ...(applied.removedTimelineRanges ?? []),
+    ].reverse()) {
       const map = (time: number) =>
         time <= start ? time : Math.max(start, time - (end - start))
       retimeSubtitles = retimeSubtitles.map((cue) => ({
@@ -183,6 +206,7 @@ export function applyDraftCommands(
   const clips = changes(base.clips, project.clips)
   const subtitles = changes(base.subtitles, project.subtitles)
   const tracks = changes(base.tracks, project.tracks)
+  const cameras = changes(base.cameraClips ?? [], project.cameraClips ?? [])
   const annotations = changes(base.annotations ?? [], project.annotations ?? [])
   const scenes = changes(base.motionScenes ?? [], project.motionScenes ?? [])
   const times = [
@@ -199,7 +223,7 @@ export function applyDraftCommands(
         current?.timelineStart ?? Infinity,
       ),
     ),
-    ...[...subtitles, ...annotations].map(({ previous, current }) =>
+    ...[...subtitles, ...annotations, ...cameras].map(({ previous, current }) =>
       Math.min(previous?.start ?? Infinity, current?.start ?? Infinity),
     ),
   ]
@@ -215,6 +239,7 @@ export function applyDraftCommands(
     retimeSubtitles: mergeRanges(retimeSubtitles),
     change: {
       clipIds: ids(clips),
+      ...(cameras.length ? { cameraClipIds: ids(cameras) } : {}),
       ...(scenes.length ? { motionSceneIds: ids(scenes) } : {}),
       subtitleIds: ids(subtitles),
       trackIds: [

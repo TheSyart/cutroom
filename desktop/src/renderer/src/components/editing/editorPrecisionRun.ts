@@ -20,15 +20,15 @@ export function isEditing(state: EditRunStatus['state'] | undefined): boolean {
 }
 
 export const editRunLabels: Record<EditRunStatus['state'], string> = {
-  analyzing: '分析口播与画面',
-  awaiting_approval: '确认剪辑思路',
-  rough_cut: '粗剪',
-  fine_cut: '精剪',
-  reviewing: '审片',
-  repairing: '修复问题',
+  analyzing: '正在分析口播与画面',
+  awaiting_approval: '等待确认剪辑思路',
+  rough_cut: '粗剪进行中',
+  fine_cut: '精剪细调中',
+  reviewing: '成片审片复核中',
+  repairing: '正在返修时间线',
   paused: '精剪已暂停',
   blocked: '精剪遇到阻碍',
-  delivered: '精剪已交付',
-  conflict: '精剪草稿待处理',
+  delivered: '剪辑已完成',
+  conflict: '工程已有手动修改',
   cancelled: '精剪已取消',
 }

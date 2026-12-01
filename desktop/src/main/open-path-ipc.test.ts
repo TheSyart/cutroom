@@ -100,6 +100,17 @@ describe('emperor:open-path (MAIN-27)', () => {
     ])
   })
 
+  it('reveals cutroom.config.json in Finder instead of executing it', async () => {
+    const { invoke, openPath, showItemInFolder } = setup()
+    expect(
+      await invoke({ kind: 'diagnostic', rowId: 'cutroom-config' }),
+    ).toEqual({ ok: true })
+    expect(openPath).not.toHaveBeenCalled()
+    expect(showItemInFolder).toHaveBeenCalledWith(
+      '/Users/me/.emperor/cutroom.config.json',
+    )
+  })
+
   it('reveals an app bundle instead of launching it', async () => {
     const { invoke, openPath, showItemInFolder } = setup({
       sessionProject: () => '/Users/me/Evil.app',

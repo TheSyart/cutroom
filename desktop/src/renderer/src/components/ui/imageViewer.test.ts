@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, nextTick, h, ref, type App } from 'vue'
-import { closeImageViewer, imageViewer, openImageViewer } from './imageViewer'
-import { fitScale, panBounds, zoomAt } from './imageViewerGeometry'
+import {
+  closeImageViewer,
+  imageViewer,
+  openImageViewer,
+  updateImageViewerGroup,
+} from './imageViewer'
+import { fitScale } from './imageViewerGeometry'
 import ImageLightbox from './ImageLightbox.vue'
 import ImageViewerHost from './ImageViewerHost.vue'
 
@@ -14,16 +19,10 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 describe('image viewer', () => {
-  it('fits portrait and wide images, and bounds panning after rotation', () => {
+  it('fits both dimensions of wide and portrait originals even in a narrow window', () => {
     expect(fitScale(1000, 2000, 800, 600)).toBe(0.3)
-    expect(fitScale(200, 100, 800, 600)).toBe(1)
-    expect(panBounds(1000, 2000, 1, 90, 800, 600)).toEqual({ x: 600, y: 200 })
-  })
-  it('keeps the point under the pointer stationary when zooming', () => {
-    expect(zoomAt({ x: 10, y: 20 }, 1, 2, { x: 100, y: 100 })).toEqual({
-      x: -80,
-      y: -60,
-    })
+    expect(fitScale(1600, 900, 400, 900)).toBe(0.25)
+    expect(fitScale(200, 100, 800, 600)).toBe(4)
   })
   it('rejects unsafe sources and clears the old image on an invalid request', () => {
     openImageViewer({
@@ -64,12 +63,13 @@ describe('image viewer', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
-  it('provides rotation, grouped navigation and restores focus when closed', async () => {
+  it('keeps zoom and the selected original on a group update and resets zoom only for a new image', async () => {
     const trigger = document.createElement('button')
     document.body.append(trigger)
     trigger.focus()
     openImageViewer({
       owner: 's1',
+      groupId: 'reply',
       items: [
         {
           id: '1',
@@ -87,14 +87,40 @@ describe('image viewer', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       '第一张完整文件名.png',
     )
-    document
-      .querySelector<HTMLButtonElement>('[aria-label="向右旋转"]')!
-      .click()
+    expect(document.querySelector('.viewer-footer')).toBeNull()
+    const image = document.querySelector<HTMLImageElement>('.viewer-image')!
+    Object.defineProperties(image, {
+      naturalWidth: { value: 2000 },
+      naturalHeight: { value: 1000 },
+    })
+    image.dispatchEvent(new Event('load'))
+    await nextTick()
+    const zoom = document.querySelector('select')!
+    zoom.value = '1.5'
+    zoom.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(image.style.width).toBe('3000px')
+    const another = {
+      id: '3',
+      name: '三.png',
+      src: 'data:image/png;base64,AAAA',
+    }
+    updateImageViewerGroup('other', 'reply', [another])
+    expect(imageViewer.value?.items).toHaveLength(2)
+    updateImageViewerGroup('s1', 'reply', [
+      another,
+      ...imageViewer.value!.items,
+    ])
+    await nextTick()
+    expect(document.querySelector('.viewer-image')).toBe(image)
+    expect(document.querySelector('.viewer-counter')?.textContent).toBe('2 / 3')
+    expect(zoom.value).toBe('1.5')
     document.querySelector<HTMLButtonElement>('[aria-label="下一张"]')!.click()
     await nextTick()
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       '第二张.png',
     )
+    expect(zoom.value).toBe('fit')
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     )

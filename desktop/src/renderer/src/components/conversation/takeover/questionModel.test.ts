@@ -124,9 +124,7 @@ describe('question takeover model', () => {
       }),
     ).toEqual({
       permission: {
-        option_id: 'allow_once',
-        choice: '允许本次',
-        freeform: '',
+        selected_option_ids: ['allow_once'],
       },
     })
   })
@@ -265,6 +263,44 @@ describe('question takeover model', () => {
     })
   })
 
+  it('round trips independent choices by ID without splitting an English comma label', () => {
+    const question: ControlQuestion = {
+      id: 'review',
+      header: '素材',
+      question: '勾选要复核的素材',
+      multi_select: true,
+      options: [
+        { id: 'audio', label: 'A, B' },
+        { id: 'clip', label: '片尾' },
+      ],
+    }
+    const drafts: askModel.AskAnswerDrafts = {}
+    askModel.seedAskDrafts(
+      drafts,
+      ask({
+        questions: [question],
+        answers: {
+          review: {
+            selected_option_ids: ['audio'],
+            selected: ['A, B'],
+            freeform: '保留原声',
+          },
+        },
+      }),
+    )
+    expect(
+      askModel.askOptionActive(drafts.review!, question, question.options[0]!),
+    ).toBe(true)
+    askModel.toggleAskOption(drafts.review!, question, question.options[1]!)
+    expect(toPlainAskAnswers([question], drafts)).toEqual({
+      review: { selected_option_ids: ['audio', 'clip'], custom: '保留原声' },
+    })
+    askModel.toggleAskOption(drafts.review!, question, question.options[0]!)
+    expect(toPlainAskAnswers([question], drafts)).toEqual({
+      review: { selected_option_ids: ['clip'], custom: '保留原声' },
+    })
+  })
+
   it('keeps single-select toggling as replace-or-clear', () => {
     const question = questions[0]!
     const draft: askModel.AskAnswerDraft = {}
@@ -296,12 +332,27 @@ describe('question takeover model', () => {
       }),
     )
     expect(drafts.stale).toBeUndefined()
-    expect(drafts.style).toEqual({
+    expect(drafts.style).toMatchObject({
       choice: '完整',
-      optionId: 'full',
+      selected: ['完整'],
       freeform: 'x',
     })
     expect(drafts.depth).toEqual({ choice: '', freeform: '' })
     expect(drafts.colors?.selected).toEqual(['red', 'blue'])
+  })
+
+  it('splits multi-paragraph prompts into concise headline and expandable detail', () => {
+    expect(askModel.splitQuestionPrompt('选择风格？')).toEqual({
+      headline: '选择风格？',
+      detail: '',
+    })
+    expect(
+      askModel.splitQuestionPrompt(
+        '是否同意按以下动效方案制作？（共 4 幕）\n\n动效建议：四处数据卡\n1. 三档额度',
+      ),
+    ).toEqual({
+      headline: '是否同意按以下动效方案制作？（共 4 幕）',
+      detail: '动效建议：四处数据卡\n1. 三档额度',
+    })
   })
 })

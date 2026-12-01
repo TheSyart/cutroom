@@ -47,10 +47,13 @@ afterEach(() => {
   reloadUiPreferences()
 })
 
-/** Open the (single) process group of the mounted timeline. */
+/** Open every folded process group of the mounted timeline. */
 async function openProcess(root: HTMLElement): Promise<void> {
-  const header = root.querySelector<HTMLElement>('[data-process-header]')
-  if (header?.getAttribute('aria-expanded') === 'false') header.click()
+  for (const header of root.querySelectorAll<HTMLElement>(
+    '[data-process-header]',
+  )) {
+    if (header.getAttribute('aria-expanded') === 'false') header.click()
+  }
   await settle()
 }
 
@@ -109,6 +112,23 @@ function mount(
 }
 
 describe('ChatTimeline over the recorded kernel log', () => {
+  it.each([false, true])('shows the original editor footer only after the entire request settles (busy=%s)', async busy => {
+    const log = loadKernelLog()
+    const root = mount('kernel', [{ id: 'kernel', events: [...log.root.events] }], {}, undefined, {
+      imageProject: { assets: [], coverSets: [] }, editTaskBusy: busy,
+    })
+    await settle()
+    const footers = root.querySelectorAll('[data-turn-tail]')
+    expect(footers).toHaveLength(busy ? 0 : 1)
+    expect(root.querySelectorAll('[data-chat-flow-kind="turnTail"]')).toHaveLength(busy ? 0 : 1)
+    if (!busy) {
+      expect(footers[0]!.hasAttribute('data-revealed')).toBe(true)
+      expect(footers[0]!.querySelector('button[aria-label="复制"]')).toBeTruthy()
+      expect(footers[0]!.querySelector('.ds-msg-caption')?.textContent).toContain('用时')
+      expect(footers[0]!.querySelector('[aria-expanded]')).toBeNull()
+    }
+  })
+
   it.each(['resolve', 'reject'] as const)(
     'shows an initial loading transition until delayed history %ss',
     async (outcome) => {
@@ -160,12 +180,16 @@ describe('ChatTimeline over the recorded kernel log', () => {
       [...root.querySelectorAll<HTMLElement>('[data-chat-flow-kind]')].map(
         (el) => el.dataset.chatFlowKind,
       )
-    // UI-S03: the finished turn's steps fold into one process row; context
-    // injections are hidden until 显示系统步骤.
+    // UI-S03: consecutive tool/thinking bursts fold into process rows while
+    // visible assistant narration and standalone ask/plan milestones stay in
+    // the main flow; context injections stay hidden until 显示系统步骤.
     // UI-S14: the subagent is a row of its own after the process.
     expect(kinds()).toEqual([
       'user',
       'process',
+      'assistant',
+      'process',
+      'tool',
       'agents',
       'assistant',
       'turnTail',
@@ -177,6 +201,8 @@ describe('ChatTimeline over the recorded kernel log', () => {
       'process',
       'retry',
       'assistant',
+      'assistant',
+      'process',
       'tool',
       'tool',
       'tool',
@@ -192,7 +218,7 @@ describe('ChatTimeline over the recorded kernel log', () => {
       el.textContent?.replace(/\s+/g, ' ').trim(),
     )
     expect(tools[0]).toContain('bash')
-    expect(tools[2]).toContain('已回答 1/1 · Which color?')
+    expect(tools[2]).toContain('blue')
     expect(
       root.querySelector('[data-tool="subagent"]')?.getAttribute('data-state'),
     ).toBe('archived')

@@ -37,8 +37,6 @@ import type {
   ModelEntry,
   ProviderOption,
 } from '../../types'
-import { Cpu } from 'lucide-vue-next'
-import Select from '../ui/Select.vue'
 import Button from '../ui/Button.vue'
 import Avatar from '../ui/Avatar.vue'
 import { DsPlus } from '../icons/ds'
@@ -47,6 +45,7 @@ import ConnectionKeyDialog from './model/ConnectionKeyDialog.vue'
 import MetadataRefreshDialog from './model/MetadataRefreshDialog.vue'
 import ModelEntryEditor from './model/ModelEntryEditor.vue'
 import ModelPolicyGroup from './model/ModelPolicyGroup.vue'
+import CutroomConfigGroup from './model/CutroomConfigGroup.vue'
 import ModelRow from './model/ModelRow.vue'
 import { modelEntryLabel, modelTestSummary } from './model/modelFormModel'
 import {
@@ -58,6 +57,7 @@ import {
 import {
   groupEntriesByProvider,
   providerCredentialState,
+  providerEndpointSummary,
   type ProviderGroup,
 } from '../../model/providerGroups'
 import { refreshAction, useSettingsHeader } from './settingsHeader'
@@ -78,7 +78,6 @@ const AddModelDialog = defineAsyncComponent(
   () => import('./model/AddModelDialog.vue'),
 )
 
-defineProps<{ editingOnly?: boolean }>()
 const ctx = useAppContext()
 
 const payload = computed<ModelConfigPayload | null>(
@@ -91,16 +90,6 @@ const providerOptions = computed<ProviderOption[]>(
   () => payload.value?.providerOptions ?? [],
 )
 const activating = ref(false)
-const currentEntry = computed(() =>
-  entries.value.find((entry) => entry.entryId === payload.value?.activeModelId),
-)
-const modelChoices = computed(() =>
-  entries.value.map((entry) => ({
-    value: entry.entryId,
-    label: modelEntryLabel(entry),
-    description: `${entry.provider} · ${entry.modelId}`,
-  })),
-)
 const groups = computed(() =>
   groupEntriesByProvider(entries.value, providerOptions.value),
 )
@@ -183,12 +172,28 @@ function cardStatus(group: ProviderGroup): {
   if (state === 'reentry') return { text: '凭据需要重新输入', tone: 'warn' }
   if (state === 'missing') return { text: '缺少 API Key', tone: 'warn' }
   const status = connectionStatus(group.entries)
+  if (state === 'oauth') {
+    if (status.text === '未测试')
+      return { text: 'GPT 订阅 · OAuth', tone: 'ok' }
+    return status
+  }
+  if (state === 'cli_bridge') {
+    if (status.text === '未测试')
+      return { text: '官方 CLI · MCP 桥接', tone: 'ok' }
+    return status
+  }
   if (state === 'keyless' && status.text === '未测试')
     return { text: '本地 · 无需 Key', tone: 'neutral' }
   return status
 }
 
+function isApiKeyGroup(group: ProviderGroup): boolean {
+  const state = providerCredentialState(group)
+  return state !== 'oauth' && state !== 'cli_bridge'
+}
+
 function cardDetail(group: ProviderGroup): string {
+  if (!isApiKeyGroup(group)) return providerEndpointSummary(group)
   const hosts = [
     ...new Set(group.entries.map((entry) => hostOf(entry.apiBase))),
   ].filter(Boolean)
@@ -233,23 +238,28 @@ function openConnection(
 
 function cardMenu(group: ProviderGroup) {
   const lead = group.entries[0]!
+  const items = isApiKeyGroup(group)
+    ? [
+        {
+          id: 'change-key',
+          label: '更换 Key',
+          onSelect: () => openConnection('key', group.label, connectionOf(lead)),
+        },
+        {
+          id: 'edit-address',
+          label: '编辑地址',
+          onSelect: () =>
+            openConnection('address', group.label, connectionOf(lead)),
+        },
+        {
+          id: 'refresh-metadata',
+          label: '刷新模型资料',
+          onSelect: () => openConnection('refresh', group.label, group.entries),
+        },
+      ]
+    : []
   return [
-    {
-      id: 'change-key',
-      label: '更换 Key',
-      onSelect: () => openConnection('key', group.label, connectionOf(lead)),
-    },
-    {
-      id: 'edit-address',
-      label: '编辑地址',
-      onSelect: () =>
-        openConnection('address', group.label, connectionOf(lead)),
-    },
-    {
-      id: 'refresh-metadata',
-      label: '刷新模型资料',
-      onSelect: () => openConnection('refresh', group.label, group.entries),
-    },
+    ...items,
     {
       id: 'delete-provider',
       label: '删除供应商',
@@ -470,7 +480,7 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
 </script>
 
 <template>
-  <SettingsSection>
+  <SettingsSection intro="为剪辑助手选择模型，设置模型切换策略。">
     <EmptyState v-if="!payload" title="正在读取模型配置…" variant="inline" />
     <template v-else>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -493,27 +503,6 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
           </li>
         </ul>
       </Notice>
-
-      <div
-        v-if="entries.length"
-        class="current-model"
-        data-testid="current-model"
-      >
-        <span class="current-icon"><Cpu :size="20" aria-hidden="true" /></span>
-        <div class="current-copy">
-          <label for="settings-current-model">当前模型</label>
-          <span v-if="currentEntry">{{ currentEntry.modelId }}</span>
-        </div>
-        <Select
-          id="settings-current-model"
-          aria-label="切换当前模型"
-          :model-value="payload.activeModelId ?? undefined"
-          :options="modelChoices"
-          placeholder="选择模型"
-          :disabled="activating"
-          @update:model-value="(value) => value && activate(value)"
-        />
-      </div>
 
       <SettingsGroup
         variant="stack"
@@ -554,6 +543,7 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
           </template>
           <template #actions>
             <Button
+              v-if="isApiKeyGroup(group)"
               size="sm"
               variant="secondary"
               :aria-label="`管理 ${group.label} 的模型`"
@@ -573,6 +563,8 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
               :key="entry.entryId"
               :entry="entry"
               :active="entry.entryId === payload.activeModelId"
+              :activating="activating"
+              @activate="activate(entry.entryId)"
               :editing="editing === entry.entryId"
               :highlight="highlight.has(entry.entryId)"
               :testing="testing.has(entry.entryId)"
@@ -607,10 +599,10 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
       </SettingsGroup>
 
       <ModelPolicyGroup
-        v-if="!editingOnly"
         :payload="payload"
         @updated="applyPayload"
       />
+      <CutroomConfigGroup />
       <AddModelDialog
         v-if="dialogOpen"
         :key="dialogKey"
@@ -645,45 +637,6 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
 </template>
 
 <style scoped>
-.current-model {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border-radius: var(--radius-card);
-  background: rgb(var(--editor-accent-soft));
-}
-.current-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-row);
-  background: rgb(var(--editor-accent) / 0.13);
-  color: rgb(var(--editor-accent));
-}
-.current-copy {
-  display: grid;
-  flex: 1 1 130px;
-  gap: var(--space-0-5);
-  min-width: 0;
-}
-.current-copy label {
-  color: rgb(var(--editor-text));
-  font-size: var(--fs-s);
-  font-weight: var(--weight-semibold);
-}
-.current-copy span {
-  color: rgb(var(--editor-muted));
-  overflow-wrap: anywhere;
-  font: var(--font-code-small);
-}
-.current-model :deep(.ds-select) {
-  max-width: 100%;
-}
-
 .notice,
 .list-error {
   margin: 0 0 var(--space-1);

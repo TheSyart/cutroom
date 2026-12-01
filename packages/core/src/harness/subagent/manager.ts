@@ -400,7 +400,7 @@ export class SubagentManager {
       this.deps.sandbox.resolve({ session: parent.session }).mode,
       'delegation',
     )
-    this.deps.approval.record(session, 'never', 'delegation')
+    this.deps.approval.record(session, 'deny', 'delegation')
     if (request.outputSchema !== undefined)
       this.structured.set(childId, {
         schema: request.outputSchema,

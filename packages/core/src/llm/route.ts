@@ -5,7 +5,13 @@
  */
 
 import { createHash } from 'node:crypto'
-import type { ModelEntry } from '../config/model-config'
+import {
+  resolveModelAuthMode,
+  type ModelAuthMode,
+  type ModelEntry,
+  type ModelProtocol,
+  type SubscriptionProviderId,
+} from '../config/model-config'
 import { resolveModelProfile } from '../model/profile'
 import {
   ANTHROPIC_BASE_PATH,
@@ -18,17 +24,20 @@ import { resolveRetryPolicy, type ResolvedRetryPolicy } from './retry-policy'
  * Which transport implementation serves a route: `deepseek-messages` (the
  * official DeepSeek host over the Anthropic Messages API, KRN-07),
  * `deepseek` (DeepSeek-style chat-completions: gateways, and entries that
- * keep it), `pi-ai` (everything else).
+ * keep it), `pi-ai` (everything else, including `openai-codex` and
+ * `google-genai`).
  */
 export type RouteAdapterKind = 'deepseek' | 'deepseek-messages' | 'pi-ai'
 
 export interface RouteSpec {
   /** Route key: the model entry id. */
   id: string
-  /** Catalog provider name (`deepseek`, `openai`, `anthropic`, `custom`, …). */
+  /** Catalog provider name (`deepseek`, `openai`, `openai_codex`, `gemini`, `custom`, …). */
   catalogProvider: string
   displayName: string
-  protocol: 'openai' | 'anthropic'
+  protocol: Exclude<ModelProtocol, 'cli-bridge'>
+  authMode?: Exclude<ModelAuthMode, 'external_cli'>
+  oauthProvider?: SubscriptionProviderId
   adapter: RouteAdapterKind
   /** Wire model id. */
   modelId: string
@@ -57,7 +66,14 @@ export interface RouteSpec {
 export function routeRecipientScope(route: RouteSpec): string {
   return createHash('sha256')
     .update(
-      JSON.stringify([route.id, route.adapter, route.modelId, route.baseURL]),
+      JSON.stringify([
+        route.id,
+        route.adapter,
+        route.protocol,
+        route.oauthProvider ?? null,
+        route.modelId,
+        route.baseURL,
+      ]),
     )
     .digest('hex')
 }
@@ -96,6 +112,8 @@ export function usesDeepSeekEfforts(
  * chat-completions adapter; the rest go to pi-ai.
  */
 function adapterFor(entry: ModelEntry): RouteAdapterKind {
+  if (entry.protocol === 'openai-codex' || entry.protocol === 'google-genai')
+    return 'pi-ai'
   if (entry.provider === 'deepseek' && isOfficialDeepSeekHost(entry.apiBase))
     return entry.transport === 'chat-completions'
       ? 'deepseek'
@@ -163,11 +181,24 @@ function piEffort(effort: string): string {
   return effort === 'none' ? 'off' : effort
 }
 
-/** Resolve one model entry into its route. */
+/** Resolve one local LLM model entry into its route (rejects external CLI bridges). */
 export function routeFromEntry(entry: ModelEntry): RouteSpec {
+  const authMode = resolveModelAuthMode({
+    provider: entry.provider,
+    protocol: entry.protocol ?? 'openai',
+    ...(entry.authMode ? { authMode: entry.authMode } : {}),
+  })
+  if (authMode === 'external_cli' || entry.protocol === 'cli-bridge') {
+    throw new Error(
+      `external_cli entry "${entry.entryId ?? entry.id}" cannot be routed through LlmClient`,
+    )
+  }
   const id = entry.entryId ?? entry.id
   const modelId = entry.modelId ?? entry.name
-  const protocol = entry.protocol ?? 'openai'
+  const protocol = (entry.protocol ?? 'openai') as Exclude<
+    ModelProtocol,
+    'cli-bridge'
+  >
   const profile = resolveModelProfile({
     provider: entry.provider,
     protocol,
@@ -213,10 +244,14 @@ export function routeFromEntry(entry: ModelEntry): RouteSpec {
         : adapter === 'deepseek'
           ? 'openai'
           : protocol,
+    ...(authMode !== 'api_key' ? { authMode } : {}),
+    ...(authMode === 'oauth'
+      ? { oauthProvider: entry.oauthProvider ?? 'openai_codex' }
+      : {}),
     adapter,
     modelId,
     baseURL,
-    apiKey: entry.apiKey,
+    apiKey: authMode === 'oauth' ? null : entry.apiKey,
     contextWindow: profile.contextWindowTokens,
     maxTokens: profile.maxTokens,
     vision: profile.vision,

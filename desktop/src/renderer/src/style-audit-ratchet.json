@@ -31,7 +31,6 @@
       "components/conversation/nodes/RetryRow.vue": 1,
       "components/conversation/nodes/ToolCallRow.vue": 1,
       "components/conversation/nodes/TurnFilesCard.vue": 1,
-      "components/conversation/nodes/UserBubble.vue": 1,
       "components/conversation/parts/MessageIconActions.vue": 2,
       "components/conversation/resources/ResourceCard.vue": 3,
       "components/conversation/takeover/QuestionComposer.vue": 1,
@@ -65,7 +64,7 @@
     "bare-select": {},
     "bare-textarea": {
       "components/conversation/takeover/PlanReviewPanel.vue": 1,
-      "components/conversation/takeover/QuestionComposer.vue": 2,
+      "components/conversation/takeover/QuestionComposer.vue": 1,
       "components/settings/ui/CodeEditor.vue": 1
     },
     "font-weight-bare": {},
@@ -78,13 +77,11 @@
       "components/conversation/nodes/ToolCallRow.vue": 1,
       "components/conversation/nodes/ToolCallTree.vue": 1,
       "components/conversation/nodes/TurnFilesCard.vue": 4,
-      "components/conversation/nodes/UserBubble.vue": 1,
       "components/conversation/parts/ConversationMarkdown.vue": 2,
       "components/conversation/resources/ResourceCard.vue": 1,
       "components/conversation/takeover/ApprovalPanel.vue": 1,
       "components/conversation/takeover/GrantPanel.vue": 1,
-      "components/conversation/takeover/PlanReviewPanel.vue": 2,
-      "components/conversation/takeover/QuestionComposer.vue": 4,
+      "components/conversation/takeover/QuestionComposer.vue": 1,
       "components/conversation/tools/AskQuestionView.vue": 2,
       "components/conversation/tools/ExitPlanView.vue": 2,
       "components/settings/model/ModelRow.vue": 1,
@@ -118,7 +115,6 @@
       "components/trajectory/TrajectoryTimeline.vue": 3,
       "components/trajectory/TrajectoryToolbar.vue": 1,
       "components/trajectory/TrajectoryTurnHeader.vue": 1,
-      "components/ui/ImageLightbox.vue": 1,
       "components/ui/Menu.vue": 2,
       "components/ui/Modal.vue": 1,
       "components/ui/Popover.vue": 1,
@@ -130,8 +126,7 @@
       "styles/surfaces/menus.css": 2
     },
     "icon-size": {
-      "components/settings/ui/SettingsGallery.vue": 1,
-      "components/ui/ImageLightbox.vue": 4
+      "components/settings/ui/SettingsGallery.vue": 1
     },
     "apply": {},
     "layout-transition": {},
@@ -151,7 +146,6 @@
       "components/ui/Menu.vue": 1,
       "components/ui/Modal.vue": 1,
       "components/ui/Popover.vue": 1,
-      "components/ui/Toast.vue": 1,
       "components/ui/ToastStack.vue": 1,
       "components/ui/UiGallery.vue": 3
     },

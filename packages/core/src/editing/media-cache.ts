@@ -15,7 +15,7 @@ const opaqueHash = (value: string) =>
   createHash('sha256').update(value).digest('hex')
 const kinds = new Set<string>(cacheKinds)
 const projectKey = /^[a-f0-9]{64}$/
-const mediaName = /^[a-f0-9]{64}\.(?:mp4|jpg|json)$/
+const mediaName = /^[a-f0-9]{64}\.(?:mp4|m4a|jpg|json)$/
 
 type MediaBinding = {
   sessionId: string
@@ -137,6 +137,18 @@ export class EditingMediaCache {
     return false
   }
 
+  private evictHandlesForFile(file: string): void {
+    for (const [key, id] of this.byFile) {
+      if (this.handles.get(id)?.file === file) {
+        this.byFile.delete(key)
+        this.handles.delete(id)
+      }
+    }
+    for (const [id, entry] of this.handles) {
+      if (entry.file === file) this.handles.delete(id)
+    }
+  }
+
   async usage(clear = false): Promise<CacheUsage> {
     const usage: CacheUsage = {
       bytes: 0,
@@ -181,6 +193,7 @@ export class EditingMediaCache {
             await unlink(file).catch((cause: NodeJS.ErrnoException) => {
               if (cause.code !== 'ENOENT') throw cause
             })
+            this.evictHandlesForFile(file)
             usage.removedFiles++
             usage.removedBytes += info.size
           } else {

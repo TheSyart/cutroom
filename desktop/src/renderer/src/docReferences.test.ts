@@ -61,22 +61,30 @@ describe('settings paths in the docs (test 2)', () => {
 
   it('reads the sections and the names in their components', () => {
     expect([...navigation.sections.keys()]).toEqual([
-      '剪辑模型',
+      '模型',
+      '套餐',
+      '网络搜索',
+      '生图',
       'Skills',
       '语音输入',
       '媒体与转写',
       'Token 用量',
     ])
     const media = navigation.sections.get('媒体与转写')!
-    for (const name of ['Whisper 模型', 'API Key', '媒体缓存', '清理缓存'])
+    for (const name of [
+      '语音与转写',
+      'DashScope API Key（北京地域）',
+      '媒体缓存',
+      '清理缓存',
+    ])
       expect(media.names.has(name), name).toBe(true)
   })
 
   it('accepts paths that exist and skips macOS 系统设置', () => {
     const doc = [
       '在「设置 › 媒体与转写 › 媒体缓存 › 清理缓存」里打开。',
-      '「设置 › 剪辑模型」',
-      '「设置 › 媒体与转写 › Whisper 模型」',
+      '「设置 › 模型」',
+      '「设置 › 媒体与转写 › 语音与转写」',
       '到「系统设置 › 隐私与安全性」点「仍要打开」。',
       '菜单栏「Cutroom › 偏好设置…」',
     ].join('\n')

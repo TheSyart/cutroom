@@ -8,10 +8,13 @@ import type {
   ModelEntry,
   ModelExecutionPolicy,
   ModelFallbackTrigger,
+  ModelProtocol,
   ModelTestResult,
   ResolvedModelProfile,
 } from '../../../types'
 import type { SelectOption } from '../../ui/inputTypes'
+
+export type { ModelProtocol }
 
 /**
  * One line for a model test: the latency on success, otherwise why it
@@ -30,8 +33,6 @@ export function modelTestSummary(result: ModelTestResult): string {
     : `没有按要求回答${reply}`
 }
 
-export type ModelProtocol = 'openai' | 'anthropic'
-
 export type CapabilityControl = 'auto' | 'on' | 'off'
 
 export function capabilityControlValue(
@@ -43,14 +44,21 @@ export function capabilityControlValue(
 }
 
 export function canonicalModelApiBase(
-  protocol: 'openai' | 'anthropic',
+  protocol: ModelProtocol,
   value: string,
 ): string {
   const trimmed = value.trim().replace(/\/+$/, '')
-  const resource = protocol === 'openai' ? '/chat/completions' : '/v1/messages'
-  return trimmed.toLowerCase().endsWith(resource)
-    ? trimmed.slice(0, -resource.length).replace(/\/+$/, '')
-    : trimmed
+  if (protocol === 'openai') {
+    return trimmed.toLowerCase().endsWith('/chat/completions')
+      ? trimmed.slice(0, -'/chat/completions'.length).replace(/\/+$/, '')
+      : trimmed
+  }
+  if (protocol === 'anthropic') {
+    return trimmed.toLowerCase().endsWith('/v1/messages')
+      ? trimmed.slice(0, -'/v1/messages'.length).replace(/\/+$/, '')
+      : trimmed
+  }
+  return trimmed
 }
 
 export function reasoningChoices(
@@ -77,6 +85,9 @@ export function reasoningChoices(
 export const PROTOCOL_LABELS: Record<ModelProtocol, string> = {
   openai: 'OpenAI Chat Completions',
   anthropic: 'Anthropic Messages',
+  'openai-codex': 'OpenAI Codex 订阅协议',
+  'google-genai': 'Google Gemini 原生协议',
+  'cli-bridge': '官方 CLI MCP 桥接',
 }
 
 export { PROTOCOL_SHORT_LABELS } from '../../../model/providerGroups'
@@ -170,7 +181,7 @@ export const CAPABILITY_OPTIONS: ReadonlyArray<{
 ]
 
 export const INPUT_TOKEN_PRESETS = [
-  32_000, 64_000, 128_000, 200_000, 256_000, 1_000_000,
+  64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000, 2_000_000,
 ] as const
 export const OUTPUT_TOKEN_PRESETS = [
   8_000, 16_000, 32_000, 64_000, 128_000,

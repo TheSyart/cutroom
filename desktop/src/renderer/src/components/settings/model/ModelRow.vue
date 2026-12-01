@@ -26,12 +26,14 @@ import { lifecycleNote, rowLimits } from './modelListModel'
 const props = defineProps<{
   entry: ModelEntry
   active: boolean
+  activating?: boolean
   editing: boolean
   highlight: boolean
   testing: boolean
   testSummary: string
 }>()
 const emit = defineEmits<{
+  activate: []
   test: []
   edit: []
   delete: []
@@ -62,7 +64,14 @@ const note = computed(() => lifecycleNote(props.entry))
     data-editor-host
   >
     <div class="model-line">
-      <div class="model-text">
+      <Button
+        variant="ghost"
+        class="model-text"
+        :aria-label="`选择 ${label}`"
+        :aria-pressed="active"
+        :disabled="activating"
+        @click="emit('activate')"
+      >
         <span class="model-title">
           <span class="model-name">{{ label }}</span>
           <Badge v-if="active" tone="accent">当前</Badge>
@@ -79,7 +88,7 @@ const note = computed(() => lifecycleNote(props.entry))
             testSummary
           }}</span>
         </span>
-      </div>
+      </Button>
       <div class="model-actions">
         <Button
           size="sm"
@@ -165,7 +174,18 @@ const note = computed(() => lifecycleNote(props.entry))
   min-width: 0;
 }
 
-.model-text {
+.model-line .model-text {
+  height: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  white-space: normal;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  padding: var(--space-1);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -173,6 +193,35 @@ const note = computed(() => lifecycleNote(props.entry))
   min-width: 0;
 }
 
+.model-line .model-text {
+  position: relative;
+  padding-right: var(--space-6);
+}
+.model-text::after {
+  content: '';
+  position: absolute;
+  right: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--stroke-2);
+}
+.model-text[aria-pressed='true']::after {
+  background: radial-gradient(
+    circle,
+    rgb(var(--editor-accent)) 41%,
+    transparent 45%
+  );
+  box-shadow: inset 0 0 0 1px rgb(var(--editor-accent));
+}
+.model-text:hover {
+  background: var(--surface-hover);
+}
+.model-text:focus-visible {
+  outline: 2px solid rgb(var(--focus-ring));
+}
 .model-title {
   display: flex;
   align-items: center;
@@ -230,7 +279,7 @@ const note = computed(() => lifecycleNote(props.entry))
   .model-line {
     flex-wrap: wrap;
   }
-  .model-text {
+  .model-line .model-text {
     flex-basis: 100%;
   }
   .model-actions {

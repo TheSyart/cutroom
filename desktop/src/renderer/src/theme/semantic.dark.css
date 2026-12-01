@@ -52,16 +52,18 @@
   --focus-ring: var(--gold-500); /* focus ring colour (triplet) */
   --bubble-user: 43 39 32; /* user message bubble */
 
-  /* ── Editor workspace (warm graphite and hazy blue) ── */
-  --editor-canvas: 23 22 20;
-  --editor-panel: 33 31 29;
-  --editor-panel-raised: 42 39 36;
-  --editor-line: 56 53 49;
-  --editor-accent: 154 180 213;
-  --editor-accent-soft: 49 60 73;
-  --editor-audio: 132 149 138;
-  --editor-text: 232 228 222;
-  --editor-muted: 174 169 161;
+  /* ── Editor workspace (unified warm graphite and warm film gold) ── */
+  --editor-canvas: var(--surface-canvas);
+  --editor-panel: var(--surface-base);
+  --editor-panel-raised: var(--surface-raised);
+  --editor-stage: var(--ink-0);
+  --editor-line: var(--stroke-solid);
+  --editor-accent: var(--accent);
+  --editor-accent-soft: var(--accent-soft);
+  --editor-audio: 94 179 148;
+  --editor-motion: 174 144 226;
+  --editor-text: var(--text-1);
+  --editor-muted: var(--text-2);
 
   /* ── Status ── */
   --ok: 76 195 138; /* success */

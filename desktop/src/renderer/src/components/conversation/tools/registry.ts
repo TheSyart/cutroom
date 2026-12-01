@@ -15,11 +15,13 @@ import {
   argsPreview,
   memoryTargetLabel,
   numberArg,
+  planMarkdown,
   planOutcome,
   planTitle,
   questionItems,
   resultText,
   stringArg,
+  todoItems,
   truncate,
 } from './toolModel'
 
@@ -60,10 +62,12 @@ const askUserQuestion: ToolViewSpec = {
     if (outcome === 'cancelled') return join('已取消', first)
     if (outcome === 'unavailable') return join('无法提问', first)
     if (outcome === 'answered') {
-      const answered = items.filter(
-        (item) => item.selected.length > 0 || item.custom !== undefined,
-      ).length
-      return join(`已回答 ${answered}/${items.length}`, first)
+      const answers = items
+        .map((item) =>
+          [...item.selected, ...(item.custom ? [item.custom] : [])].join('、'),
+        )
+        .filter(Boolean)
+      return answers.length ? answers.join(' ／ ') : '已回答'
     }
     if (data.status === 'running') return join('等待回答', first)
     return first ?? ''
@@ -93,11 +97,29 @@ const skill: ToolViewSpec = {
   summary: (data) => stringArg(argsOf(data), 'name') ?? '',
 }
 
+const todoWrite: ToolViewSpec = {
+  icon: DsPlan,
+  body: 'generic',
+  title: () => '剪辑进度',
+  summary: (data) => {
+    const items = todoItems(data)
+    if (!items || items.length === 0) return ''
+    const done = items.filter((item) => item.status === 'completed').length
+    const active = items.find((item) => item.status === 'in_progress')
+    return join(
+      `${done}/${items.length}`,
+      active?.content ?? (done === items.length ? '已完成' : undefined),
+    )
+  },
+}
+
 const VIDEO_COMMAND_LABEL: Readonly<Record<string, string>> = {
   addClip: '添加片段',
   trimClip: '修剪片段',
   splitClip: '拆分片段',
   deleteClip: '删除片段',
+  cutSourceRanges: '批量精剪片段',
+  rippleDeleteRange: '波纹删除区间',
   reorderClip: '调整顺序',
   updateClip: '调整片段',
   updateCanvas: '调整画面',
@@ -234,32 +256,77 @@ function editingStep(title: string): ToolViewSpec {
   return { ...generic, icon: DsEdit, title: () => title }
 }
 
+const videoTreatment: ToolViewSpec = {
+  icon: DsPlan,
+  body: 'plan',
+  title: () => '精剪方案',
+  summary: (data) => {
+    const summaryText =
+      truncate(stringArg(argsOf(data), 'summary') ?? '', 48) ||
+      planTitle(planMarkdown(data))
+    const outcome = planOutcome(data).outcome
+    return join(
+      summaryText,
+      outcome === 'waiting' ? '等待你在下方确认' : PLAN_OUTCOME_LABEL[outcome],
+    )
+  },
+}
+
+const videoMotionProposal: ToolViewSpec = {
+  icon: DsSparkle,
+  body: 'ask',
+  title: () => '动效方案',
+  summary: (data) => {
+    const headline =
+      truncate(stringArg(argsOf(data), 'title') ?? '', 44) ||
+      questionItems(data)[0]?.question
+    const outcome = data.question?.outcome
+    if (data.status === 'running') return join('等待确认', headline)
+    if (outcome === 'cancelled') return join('暂不需要', headline)
+    const result = videoResult(data)
+    if (result?.approved === true) {
+      return join(
+        result.persistent === true ? '后续直接制作' : '已同意制作',
+        headline,
+      )
+    }
+    if (result?.approved === false) return join('暂不需要', headline)
+    return askUserQuestion.summary(data)
+  },
+}
+
 const REGISTRY: Readonly<Record<string, ToolViewSpec>> = {
   memory_edit: memoryEdit,
   ask_user_question: askUserQuestion,
   exit_plan_mode: exitPlanMode,
   skill,
+  todo_write: todoWrite,
   video_project_read: videoRead,
   video_edit_preview: videoPreview,
   video_edit_apply: videoApply,
   video_edit_history: videoHistory,
   video_project_focus: videoFocus,
   video_transcribe: videoTranscribe,
+  video_speech_audit: editingStep('复检剪后原声'),
   video_inspect_frames: videoInspectFrames,
   video_start_precision_edit: editingStep('开始精剪'),
   video_analyze_workspace: editingStep('分析剪辑工程'),
   video_read_video: editingStep('查看素材'),
   video_read_evidence: editingStep('查看分析证据'),
-  video_propose_treatment: editingStep('拟定剪辑方案'),
+  video_propose_treatment: videoTreatment,
   video_stage_edit: editingStep('编排剪辑'),
   video_preview_edit: editingStep('预演精剪'),
   video_review_draft: editingStep('审看草稿'),
   video_finish_draft: editingStep('完成草稿'),
   video_read_source_notes: editingStep('查看素材笔记'),
   video_record_source_notes: editingStep('记录素材笔记'),
+  video_motion_propose: videoMotionProposal,
+  video_cover: editingStep('工程封面'),
+  video_generate_image: editingStep('生成图片'),
   video_motion_read: editingStep('查看动效'),
   video_motion_begin: editingStep('开启动效编辑'),
   video_motion_object: editingStep('编辑动效对象'),
+  video_motion_inspect: editingStep('检查动效画面'),
   video_motion_finish: editingStep('完成动效编辑'),
   video_motion_cancel: editingStep('取消动效编辑'),
 }

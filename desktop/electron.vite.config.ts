@@ -59,6 +59,17 @@ export default defineConfig({
       outDir: 'out/renderer',
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
+        output: {
+          // Project command validation is only needed when a write must be
+          // replayed. Keep its schemas with that lazy path during bundling.
+          manualChunks(id) {
+            if (
+              id.includes('/node_modules/zod/') ||
+              /\/editing\/(motion-schema|camera-schema|motion-intensity|types)\.ts$/.test(id)
+            ) return 'edit-validation'
+          },
+          onlyExplicitManualChunks: true,
+        },
       },
     },
   },

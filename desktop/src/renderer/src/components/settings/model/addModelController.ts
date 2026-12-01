@@ -27,6 +27,7 @@ import { withCoreDeadline } from '../../../api/http'
 import type {
   ModelConfigPayload,
   ModelEntry,
+  ModelProtocol,
   ProviderOption,
 } from '../../../types'
 import {
@@ -84,7 +85,7 @@ export function createAddModelController(input: {
   const query = ref('')
   const connection = reactive({
     provider: null as string | null,
-    protocol: 'openai' as 'openai' | 'anthropic',
+    protocol: 'openai' as ModelProtocol,
     apiBase: '',
     apiKey: '',
     useSavedKey: false,
@@ -124,8 +125,7 @@ export function createAddModelController(input: {
   )
   const isLocal = computed(() => Boolean(option.value?.isLocal))
   const protocols = computed(
-    () =>
-      (option.value?.protocols ?? ['openai']) as Array<'openai' | 'anthropic'>,
+    () => (option.value?.protocols ?? ['openai']) as ModelProtocol[],
   )
   /** Saved entries on the chosen provider's connection. */
   const savedEntries = computed<ModelEntry[]>(() =>
@@ -196,7 +196,7 @@ export function createAddModelController(input: {
     connection.provider = name
     connection.protocol = (found.defaultProtocol ??
       found.protocols?.[0] ??
-      'openai') as 'openai' | 'anthropic'
+      'openai') as ModelProtocol
     connection.apiBase =
       apiBase ?? found.apiBases?.[connection.protocol] ?? connection.apiBase
     connection.useSavedKey = Boolean(savedKey.value)
@@ -209,7 +209,7 @@ export function createAddModelController(input: {
     if (detected) pickProvider(detected.provider, detected.apiBase)
   }
 
-  function setProtocol(value: 'openai' | 'anthropic'): void {
+  function setProtocol(value: ModelProtocol): void {
     connection.protocol = value
     const preset = option.value?.apiBases?.[value]
     if (preset) connection.apiBase = preset
@@ -466,6 +466,14 @@ export function createAddModelController(input: {
     }
   }
 
+  const existingEntries = computed<ModelEntry[]>(
+    () => input.payload().models ?? [],
+  )
+
+  function completeExternal(result: Saved): void {
+    input.onSaved(result)
+  }
+
   async function start(): Promise<void> {
     void probeLocalServers()
     if (manage.value) {
@@ -529,6 +537,8 @@ export function createAddModelController(input: {
     setAllMaxTokens,
     save,
     start,
+    existingEntries,
+    completeExternal,
   })
 }
 

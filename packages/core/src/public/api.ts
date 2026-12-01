@@ -1,9 +1,34 @@
+export type { MotionIntensity } from '../editing/motion-intensity'
+export type { CoverSet, CoverVariant } from '../editing/cover-service'
+export type {
+  CoverBinding,
+  CoverBrief,
+  CoverReference,
+} from '../editing/cover-brief'
 export type { MessageReference } from '../harness/host/message-references'
+export type {
+  MotionBeatProbe,
+  MotionHoldSample,
+} from '../editing/motion-inspection'
 export { motionSceneSchema, motionObjectSchema } from '../editing/motion'
+export type {
+  MotionAuditIssue,
+  MotionFrameValidationResult,
+  MotionInspectionResult,
+  MotionInspectionCaption,
+} from '../editing/motion-authoring'
+export type {
+  MotionLayerFilter,
+  RenderMotionFrameOptions,
+  RenderedPipAssets,
+} from '../editing/motion-export'
 export { CoreApi } from '../api/core-api'
 export const renderVideoProject: typeof import('../editing/export').renderVideoProject =
   async (...args) =>
     (await import('../editing/export')).renderVideoProject(...args)
+export type { MasterAudioCalibration, LoudnessMeasurement } from '../editing/master-audio'
+export const calibrateProjectAudio: typeof import('../editing/master-audio').calibrateProjectAudio =
+  async (...args) => (await import('../editing/master-audio')).calibrateProjectAudio(...args)
 export type { CoreApiCreateOptions } from '../api/core-api'
 export { coreOperationKeys, invokeCoreOperation } from '../api/operations'
 export type {
@@ -40,6 +65,8 @@ export type {
   ProbeResult,
 } from '../model/discovery'
 export type {
+  ModelAccessOverviewOptions,
+  ModelAccessOverviewPayload,
   ModelConnectionInput,
   ModelDefaultsInput,
   ModelDiscoveryInput,
@@ -52,18 +79,48 @@ export type {
   ModelMetadataRefreshInput,
   RejectedModelEntryPayload,
 } from '../api/services/model-service'
+export type {
+  CodexCatalogModel,
+  CodexLoginMethod,
+  CodexSubscriptionStatus,
+} from '../auth/codex-subscription-auth'
+export type {
+  CliBridgeId,
+  CliBridgeModel,
+  CliBridgeStatus,
+  ExternalCliMcpState,
+} from '../bridge/types'
 export type { ModelTestRecord } from '../api/services/model-test-log'
 export type {
+  CliBridgeProviderId,
+  ModelAuthMode,
+  ModelCliBridgeConfig,
   ModelEntryDetected,
   ModelEntryLimits,
   ModelEntryMetadata,
   ModelEntrySampling,
   ModelMetadataField,
+  ModelProtocol,
+  SubscriptionProviderId,
 } from '../config/model-config'
 export type {
   CompactionDecision,
   DiscardedItem,
 } from '../memory/compaction-models'
+export type {
+  ContextBreakdownCategory,
+  ContextBreakdownCategoryKey,
+  ContextCompactDisabledReason,
+  ContextLastUsageSummary,
+  SessionContextBreakdown,
+} from '../harness/compaction/context-breakdown'
+export type {
+  CutroomCompactionSettings,
+  CutroomConfigMigrationReceipt,
+  CutroomConfigPatch,
+  CutroomConfigSummary,
+  CutroomModelDefaults,
+} from '../config/cutroom-config'
 export type {
   GitFileStatus,
   GitRemoteInfo,

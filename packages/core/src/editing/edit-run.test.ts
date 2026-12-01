@@ -1,4 +1,5 @@
-import { createHmac } from 'node:crypto'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHmac, randomUUID } from 'node:crypto'
 import {
   cp,
   lstat,
@@ -35,7 +36,7 @@ const treatment = {
   picture: '展示实际录屏',
 }
 
-async function fixture(withVideo = false) {
+async function fixture(withVideo: boolean | ((source: string) => void) = false) {
   const root = await mkdtemp(join(tmpdir(), 'precision-edit-test-'))
   folders.push(root)
   const sessions = new Map<string, VideoProjectSession>()
@@ -55,12 +56,13 @@ async function fixture(withVideo = false) {
   })
   const opened = await projects.open({ projectPath: root, initialize: true })
   const source = join(root, withVideo ? 'screen.mp4' : 'screen.png')
-  await writeFile(source, 'fixture image')
+  if (typeof withVideo === 'function') withVideo(source)
+  else await writeFile(source, 'fixture image')
   let { project } = await projects.importAssets({
     sessionId: opened.sessionId,
     sourcePaths: [source],
   })
-  if (withVideo)
+  if (withVideo === true)
     ({ project } = await projects.updateAssetMetadata({
       sessionId: opened.sessionId,
       assetId: project.assets[0]!.id,
@@ -95,6 +97,160 @@ async function fixture(withVideo = false) {
     service: new EditRunService(options),
   }
 }
+
+async function importTestMotionProp(
+  projects: VideoProjectService,
+  sessionId: string,
+  source: 'agent-edit' | 'user-ui' = 'agent-edit',
+) {
+  const project = await projects.inspect(sessionId)
+  const binding = {
+    projectPath: project.projectPath,
+    projectId: project.project.projectId,
+  }
+  const id = randomUUID()
+  const job = await projects.imageGenerationStaging(sessionId, binding)
+  const file = join(job, 'prop.png')
+  await writeFile(
+    file,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WBqkAAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  )
+  await projects.importAssets({
+    sessionId,
+    sourcePaths: [file],
+    source,
+    generated: {
+      ...binding,
+      id,
+      metadata: {
+        provider: 'gpt_subscription',
+        source: 'codex_cli',
+        prompt: 'isolated prop',
+        quality: 'standard',
+        aspectRatio: '1:1',
+        transparentBackground: true,
+        referenceImages: [],
+        createdAt: new Date().toISOString(),
+      },
+    },
+  })
+  return id
+}
+
+it('binds multiple generated images to an approved draft, including recovery before the image tool returned', async () => {
+  const { service, projects, sessionId, project, options } = await fixture()
+  const { runId } = await service.create(sessionId, '以道具做动效')
+  await service.propose(sessionId, recipient.scope, {
+    ...treatment,
+    motionPlan: ['生成两件透明道具'],
+  })
+  await service.decide(sessionId, runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const first = await importTestMotionProp(projects, sessionId)
+  await service.registerGeneratedMotionAsset(sessionId, first)
+  const second = await importTestMotionProp(projects, sessionId)
+  const recovered = new EditRunService(options)
+  const target = await recovered.motionTarget(sessionId, recipient.scope, true)
+  expect(target?.project.assets.map((a) => a.id)).toEqual([
+    project.assets[0]!.id,
+    first,
+    second,
+  ])
+  expect(target?.generation).toBe(1)
+  const scene = {
+    id: 'paired-props',
+    name: '道具接力',
+    mode: 'overlay' as const,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 60,
+    version: 1,
+    story: '道具交接',
+    assets: [
+      { key: 'first', assetId: first },
+      { key: 'second', assetId: second },
+    ],
+    objects: [
+      {
+        id: 'pair',
+        name: '交接',
+        html: '<img/><img/>',
+        draw: 'root.children[0].src=cm.asset("first");root.children[1].src=cm.asset("second")',
+        bounds: { x: 0, y: 0, width: 200, height: 200 },
+        markers: [],
+      },
+    ],
+  }
+  await recovered.stageMotion(
+    sessionId,
+    recipient.scope,
+    runId,
+    1,
+    scene,
+    new AbortController().signal,
+  )
+  expect(
+    (await projects.inspect(sessionId)).project.motionScenes?.[0]?.assets,
+  ).toEqual(scene.assets)
+  // Later content changes still invalidate sampled, fingerprinted motion assets.
+  const saved = await projects.inspect(sessionId)
+  await writeFile(
+    join(
+      saved.projectPath,
+      saved.project.assets.find((a) => a.id === first)!.path,
+    ),
+    'changed',
+  )
+  await expect(
+    recovered.review(sessionId, recipient.scope),
+  ).rejects.toMatchObject({ code: 'draft_asset_changed' })
+})
+
+it.each([
+  'user-image',
+  'user-edit-before-image',
+  'user-edit-after-image',
+] as const)(
+  'preserves a concurrent %s as a normal precision conflict',
+  async (change) => {
+    const { service, projects, sessionId, project } = await fixture()
+    const { runId } = await service.create(sessionId, '制作动效')
+    await service.propose(sessionId, recipient.scope, treatment)
+    await service.decide(sessionId, runId, 'allowed-once')
+    const userEdit = async () =>
+      projects.mutate({
+        sessionId,
+        expectedRevision: (await projects.inspect(sessionId)).project.revision,
+        command: { type: 'updateCanvas', background: '#976438' },
+      })
+    if (change === 'user-edit-before-image') await userEdit()
+    const id = await importTestMotionProp(
+      projects,
+      sessionId,
+      change === 'user-image' ? 'user-ui' : 'agent-edit',
+    )
+    if (change === 'user-edit-after-image') await userEdit()
+    await service.registerGeneratedMotionAsset(sessionId, id)
+    const target = await service.motionTarget(sessionId, recipient.scope, true)
+    expect(target?.project.assets.some((a) => a.id === id)).toBe(false)
+    await expect(
+      service.stage(sessionId, recipient.scope, 'rough_cut', [
+        { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+      ]),
+    ).rejects.toMatchObject({ code: 'revision_conflict' })
+    expect((await service.status(sessionId))?.state).toBe('conflict')
+    expect(
+      (await projects.inspect(sessionId)).project.assets.some(
+        (a) => a.id === id,
+      ),
+    ).toBe(true)
+  },
+)
 
 it('previews batches without saving and publishes exactly one versioned draft update per successful batch', async () => {
   const { options, projects, sessionId, project } = await fixture()
@@ -167,7 +323,7 @@ it('previews batches without saving and publishes exactly one versioned draft up
     ),
   ).rejects.toThrow()
   expect(await service.draftSnapshot(sessionId, runId)).toEqual(after)
-  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
 })
 
 it('retains fixed caption styles and requires fresh rendered evidence after repairing an occlusion', async () => {
@@ -202,6 +358,10 @@ it('retains fixed caption styles and requires fresh rendered evidence after repa
       },
     ]),
   ).rejects.toMatchObject({ code: 'caption_style_locked' })
+  const cueId = (await service.draftSnapshot(sessionId, runId))!.project.subtitles[0]!.id
+  await expect(service.preview(sessionId, scope, [
+    { type: 'updateSubtitle', subtitleId: cueId, style: { color: '#ff0000' } },
+  ])).rejects.toMatchObject({ code: 'caption_style_locked' })
   const report = await service.review(sessionId, scope)
   await service.recordReviewFrames(sessionId, scope, report.targets)
   const delivery = {
@@ -309,6 +469,12 @@ it('requires continuous source and current rendered coverage, preserving pages a
   const first = await resumed.visualTarget(sessionId, recipient.scope, {
     from: 'draft',
   })
+  await resumed.recordReviewFrames(
+    sessionId,
+    recipient.scope,
+    [0.5],
+    first.generation,
+  )
   await resumed.recordVisualCoverage(
     sessionId,
     recipient.scope,
@@ -321,9 +487,23 @@ it('requires continuous source and current rendered coverage, preserving pages a
   await resumed.stage(sessionId, recipient.scope, 'repairing', [
     { type: 'updateCanvas', background: '#ff00ff' },
   ])
+  expect(
+    await resumed.compactionState(sessionId, recipient.scope),
+  ).toMatchObject({
+    generation: first.generation + 1,
+    draftRead: [],
+    checkedFrames: [],
+    sourceCoverage: [{ assetId, read: [[1, 2]], noPicture: [[0, 1]] }],
+  })
   expect((await service.status(sessionId))?.previewPath).toBeUndefined()
   const { targets } = await resumed.review(sessionId, recipient.scope)
   await resumed.recordReviewFrames(sessionId, recipient.scope, targets)
+  expect(
+    await resumed.compactionState(sessionId, recipient.scope),
+  ).toMatchObject({
+    checkedFrames: [...targets].sort((a, b) => a - b),
+    targets,
+  })
   await expect(
     resumed.recordVisualCoverage(sessionId, recipient.scope, first, 0, 2, 0, 2),
   ).rejects.toMatchObject({ code: 'draft_generation_conflict' })
@@ -411,7 +591,7 @@ it('requires one treatment approval and commits a reviewed batch as one undo ste
       checkedTimes: [0.5],
     }),
   ).rejects.toMatchObject({ code: 'draft_not_reviewed' })
-  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
   const { targets } = await service.review(sessionId, recipient.scope)
   await service.recordReviewFrames(sessionId, recipient.scope, targets)
   const result = await service.finish(sessionId, recipient.scope, {
@@ -485,7 +665,7 @@ it('blocks delivery when the rendered voice repeats, then accepts a new checked 
       checkedTimes: rejected.targets,
     }),
   ).rejects.toMatchObject({ code: 'draft_review_failed' })
-  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
   await service.stage(sessionId, recipient.scope, 'repairing', [
     { type: 'updateCanvas', background: '#123456' },
   ])
@@ -505,7 +685,7 @@ it('blocks delivery when the rendered voice repeats, then accepts a new checked 
   expect(audits).toBe(2)
 })
 
-it('preserves simultaneous manual changes and offers the reviewed draft for adoption', async () => {
+it('syncs staged edits live onto the timeline and finishes directly without an adopt step', async () => {
   const { projects, sessionId, project, service } = await fixture()
   await service.create(sessionId, '精剪')
   const proposal = await service.propose(sessionId, recipient.scope, treatment)
@@ -513,28 +693,310 @@ it('preserves simultaneous manual changes and offers the reviewed draft for adop
   await service.stage(sessionId, recipient.scope, 'rough_cut', [
     { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
   ])
+  const afterStage = await projects.inspect(sessionId)
+  expect(afterStage.project.clips).toHaveLength(1)
   const { targets } = await service.review(sessionId, recipient.scope)
   await service.recordReviewFrames(sessionId, recipient.scope, targets)
-  const changed = await projects.mutate({
-    sessionId,
-    expectedRevision: project.revision,
-    command: { type: 'updateCanvas', background: '#aaaaaa' },
-  })
   const result = await service.finish(sessionId, recipient.scope, {
-    summary: '独立版本',
+    summary: '已实时写入时间线',
     bookmarks: [],
     checkedTimes: targets,
   })
   expect(result).toMatchObject({
-    state: 'conflict',
-    canAdopt: true,
+    state: 'delivered',
+    canAdopt: false,
+    canRestore: true,
     previewPath: expect.stringMatching(/\.mp4$/),
   })
-  expect((await projects.inspect(sessionId)).project).toEqual(changed.project)
-  await service.adopt(sessionId)
+  expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
   await service.restore(sessionId)
-  expect((await projects.inspect(sessionId)).project.canvas.background).toBe(
-    '#aaaaaa',
+  expect((await projects.inspect(sessionId)).project.clips).toEqual([])
+})
+
+async function approvedRun() {
+  const setup = await fixture()
+  const { project, projects, sessionId, service } = setup
+  const { runId } = await service.create(sessionId, '保留用户手改')
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, runId, 'allowed-once')
+  const subtitle = async (expectedRevision: number, text: string) =>
+    (
+      await projects.mutate({
+        sessionId,
+        expectedRevision,
+        command: {
+          type: 'replaceSubtitles',
+          cues: [{ start: 0, end: 2, text }],
+        },
+      })
+    ).project
+  const stage = () =>
+    service.stage(sessionId, recipient.scope, 'fine_cut', [
+      { type: 'updateCanvas', background: '#123456' },
+    ])
+  return { ...setup, runId, baseRevision: project.revision, stage, subtitle }
+}
+
+it('keeps the live edit and first staged candidate, and adopts only against the revision actually reviewed', async () => {
+  const { projects, options, sessionId, runId, baseRevision, stage, subtitle } =
+    await approvedRun()
+  const live = await subtitle(baseRevision, '用户改的第一句')
+  await expect(stage()).rejects.toMatchObject({ code: 'revision_conflict' })
+  expect((await projects.inspect(sessionId)).project).toEqual(live)
+  const reopened = new EditRunService(options)
+  expect(await reopened.status(sessionId)).toMatchObject({
+    state: 'conflict',
+    canAdopt: true,
+  })
+  expect(await reopened.draftSnapshot(sessionId, runId)).toMatchObject({
+    generation: 1,
+    state: 'conflict',
+    currentProject: live,
+    project: { subtitles: [], canvas: { background: '#123456' } },
+  })
+  await expect(
+    reopened.action(sessionId, 'adopt', runId),
+  ).rejects.toMatchObject({ code: 'revision_conflict' })
+  const editedAgain = await subtitle(live.revision, '用户又改了一次')
+  await expect(
+    reopened.action(sessionId, 'adopt', runId, live.revision),
+  ).rejects.toMatchObject({ code: 'revision_conflict' })
+  expect((await projects.inspect(sessionId)).project).toEqual(editedAgain)
+  expect(
+    await reopened.action(sessionId, 'adopt', runId, editedAgain.revision),
+  ).toMatchObject({
+    state: 'paused',
+    canResume: true,
+    revision: editedAgain.revision + 1,
+  })
+  expect((await projects.inspect(sessionId)).project).toMatchObject({
+    subtitles: [],
+    canvas: { background: '#123456' },
+  })
+  const undo = await projects.undo({
+    sessionId,
+    expectedRevision: editedAgain.revision + 1,
+  })
+  expect(undo.project.subtitles).toEqual(editedAgain.subtitles)
+})
+
+it('preserves a motion candidate when a user edits after a successful stage', async () => {
+  const { service, projects, sessionId, runId, baseRevision, stage, subtitle } =
+    await approvedRun()
+  await stage()
+  const live = await subtitle(baseRevision + 1, '用户新字幕')
+  await expect(
+    service.stageMotion(
+      sessionId,
+      recipient.scope,
+      runId,
+      1,
+      {
+        id: 'title',
+        name: '标题',
+        startFrame: 0,
+        durationFrames: 30,
+        sourceInFrame: 0,
+        version: 1,
+        mode: 'overlay',
+        story: '标题',
+        objects: [
+          {
+            id: 'label',
+            name: '标题',
+            html: '<b>标题</b>',
+            draw: 'root.style.opacity = 1',
+            markers: [],
+            bounds: { x: 0, y: 0, width: 100, height: 100 },
+          },
+        ],
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: 'revision_conflict' })
+  expect((await projects.inspect(sessionId)).project).toEqual(live)
+  expect(await service.draftSnapshot(sessionId, runId)).toMatchObject({
+    generation: 2,
+    state: 'conflict',
+    project: { motionScenes: [{ id: 'title' }] },
+  })
+})
+
+it('keeps a reviewed delivery on conflict and restores the pre-adoption user timeline', async () => {
+  const {
+    service,
+    projects,
+    sessionId,
+    project,
+    runId,
+    baseRevision,
+    subtitle,
+  } = await approvedRun()
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const { targets } = await service.review(sessionId, recipient.scope)
+  await service.recordReviewFrames(sessionId, recipient.scope, targets)
+  const live = await subtitle(baseRevision + 1, '保留这版')
+  const delivery = await service.finish(sessionId, recipient.scope, {
+    summary: '成片',
+    bookmarks: [],
+    checkedTimes: targets,
+  })
+  expect(delivery).toMatchObject({
+    state: 'conflict',
+    canAdopt: true,
+    previewPath: expect.stringMatching(/mp4$/),
+  })
+  expect((await projects.inspect(sessionId)).project).toEqual(live)
+  expect(
+    await service.action(sessionId, 'adopt', runId, live.revision),
+  ).toMatchObject({ state: 'delivered', canRestore: true })
+  await service.restore(sessionId, runId)
+  expect((await projects.inspect(sessionId)).project.subtitles).toEqual(
+    live.subtitles,
+  )
+})
+
+it('stops restart before launching a worker when a user has edited after an acknowledged stage', async () => {
+  const {
+    service,
+    options,
+    projects,
+    sessionId,
+    baseRevision,
+    stage,
+    subtitle,
+  } = await approvedRun()
+  await stage()
+  const live = await subtitle(baseRevision + 1, '重启之前的手改')
+  const turn = vi.fn(options.turn)
+  const reopened = new EditRunService({ ...options, turn })
+  expect(await reopened.status(sessionId)).toMatchObject({
+    state: 'conflict',
+    canAdopt: true,
+  })
+  expect(turn).not.toHaveBeenCalled()
+  expect((await projects.inspect(sessionId)).project).toEqual(live)
+  service.dispose()
+})
+
+it.each(['before', 'after', 'unrelated-identical'] as const)(
+  'recovers the stage across a crash %s the timeline write using its commit identity and saved candidate',
+  async (at) => {
+    const {
+      service,
+      options,
+      projects,
+      sessionId,
+      runId,
+      baseRevision,
+      stage,
+    } = await approvedRun()
+    const commit = projects.commitEditDraft.bind(projects)
+    const crash = vi
+      .spyOn(projects, 'commitEditDraft')
+      .mockImplementationOnce(async (input) => {
+        if (at === 'after') await commit(input)
+        throw new Error('interrupted at timeline write')
+      })
+    try {
+      await expect(stage()).rejects.toThrow('interrupted')
+    } finally {
+      crash.mockRestore()
+    }
+    if (at === 'unrelated-identical')
+      await projects.mutate({
+        sessionId,
+        expectedRevision: baseRevision,
+        command: { type: 'updateCanvas', background: '#123456' },
+      })
+    const reopened = new EditRunService({
+      ...options,
+      turn: async () => new Promise(() => {}),
+    })
+    try {
+      expect(await reopened.status(sessionId)).toMatchObject(
+        at === 'unrelated-identical'
+          ? { state: 'conflict', canAdopt: true }
+          : { state: 'fine_cut', revision: baseRevision + 1 },
+      )
+      expect(await reopened.draftSnapshot(sessionId, runId)).toMatchObject({
+        generation: 1,
+        project: { canvas: { background: '#123456' } },
+      })
+      expect((await projects.inspect(sessionId)).project).toMatchObject({
+        revision: baseRevision + 1,
+        canvas: { background: '#123456' },
+      })
+    } finally {
+      reopened.dispose()
+      service.dispose()
+    }
+  },
+)
+
+it('rejects adopting when the live revision changes between the review check and the locked write', async () => {
+  const { service, projects, sessionId, runId, baseRevision, subtitle, stage } =
+    await approvedRun()
+  const reviewed = await subtitle(baseRevision, '比较时的字幕')
+  await expect(stage()).rejects.toMatchObject({ code: 'revision_conflict' })
+  const write = projects.commitEditDraft.bind(projects)
+  const interleaved = vi
+    .spyOn(projects, 'commitEditDraft')
+    .mockImplementationOnce(async (input) => {
+      await subtitle(reviewed.revision, '点击采用后的另一处手改')
+      return write(input)
+    })
+  try {
+    await expect(
+      service.action(sessionId, 'adopt', runId, reviewed.revision),
+    ).rejects.toMatchObject({ code: 'revision_conflict' })
+  } finally {
+    interleaved.mockRestore()
+  }
+  expect((await projects.inspect(sessionId)).project).toMatchObject({
+    revision: reviewed.revision + 1,
+    subtitles: [{ text: '点击采用后的另一处手改' }],
+  })
+  expect(await service.status(sessionId)).toMatchObject({
+    state: 'conflict',
+    canAdopt: true,
+  })
+})
+
+it('requires fresh review evidence when recovering a delivery interrupted before its timeline check', async () => {
+  const { service, projects, options, sessionId, project, runId } =
+    await approvedRun()
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const { targets } = await service.review(sessionId, recipient.scope)
+  await service.recordReviewFrames(sessionId, recipient.scope, targets)
+  const media = await service.reviewedPath(sessionId, recipient.scope)
+  const crash = vi
+    .spyOn(projects, 'commitEditDraft')
+    .mockRejectedValueOnce(new Error('crashed before confirming delivery'))
+  try {
+    await expect(
+      service.finish(sessionId, recipient.scope, {
+        summary: '已复检',
+        bookmarks: [],
+        checkedTimes: targets,
+      }),
+    ).rejects.toThrow('crashed')
+  } finally {
+    crash.mockRestore()
+  }
+  await writeFile(media.path, 'externally changed preview')
+  const reopened = new EditRunService(options)
+  expect(await reopened.status(sessionId)).toMatchObject({
+    runId,
+    state: 'paused',
+    canResume: true,
+  })
+  expect((await projects.inspect(sessionId)).project.revision).toBe(
+    project.revision + 1,
   )
 })
 
@@ -573,6 +1035,25 @@ it('allows revision of a declined treatment before any write approval', async ()
     },
   })
   expect((await projects.inspect(sessionId)).project).toEqual(project)
+})
+
+it('recovers the unsigned proposal after an interrupted review or feedback turn', async () => {
+  const { options, sessionId, service } = await fixture()
+  const { runId } = await service.create(sessionId, '整理口播')
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.reviseProposal(sessionId, runId, '节奏再快些')
+  await service.pauseForTranscription(sessionId, '中断后恢复')
+  const reopened = new EditRunService(options)
+  expect(
+    await reopened.create(sessionId, '采用反馈重提', 'revise_treatment'),
+  ).toMatchObject({
+    runId,
+    state: 'analyzing',
+    treatment,
+  })
+  await expect(
+    reopened.stage(sessionId, recipient.scope, 'rough_cut', []),
+  ).rejects.toMatchObject({ code: 'treatment_not_approved' })
 })
 
 it('requires observed project sources and keeps user corrections with their provenance on reopen', async () => {
@@ -786,7 +1267,7 @@ it('rerenders a removed review artifact and requires reviewing new frames before
   await expect(
     service.finish(sessionId, recipient.scope, delivery),
   ).rejects.toMatchObject({ code: 'draft_not_reviewed' })
-  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
   expect(await service.review(sessionId, recipient.scope)).toMatchObject({
     attempts: first.attempts,
     checkedFrames: [],
@@ -980,7 +1461,7 @@ it('migrates an approved legacy run and its reviewed frames without changing the
     await readFile(join(projectPath, '.cutroom', foreign, 'run.json'), 'utf8'),
   ).toBe(foreignRecord)
   expect(opened.sessionId).toBe(sessionId)
-  expect(opened.project).toEqual(project)
+  expect(opened.project.clips).toHaveLength(1)
   expect(
     await readFile(join(projectPath, '.cutroom/skills/cut/SKILL.md'), 'utf8'),
   ).toBe('project skill')
@@ -1013,4 +1494,645 @@ it('migrates an approved legacy run and its reviewed frames without changing the
     }),
   ).toMatchObject({ state: 'delivered' })
   expect(await readFile(file, 'utf8')).toBe(bytes)
+})
+
+it('clamps minor duration rounding, pinpoints note errors, allows inference notes, and guides missing references', async () => {
+  const { options, sessionId, project } = await fixture(true)
+  const service = new EditRunService({
+    ...options,
+    requireVisualCoverage: true,
+    inventory: async () => [],
+  })
+  const { runId } = await service.create(sessionId, '整片精剪')
+  const assetId = project.assets[0]!.id
+  const scope = recipient.scope
+
+  await expect(
+    service.reference(sessionId, scope, '.video-edit-agent/workspace.json'),
+  ).rejects.toMatchObject({
+    code: 'edit_reference_missing',
+    message: expect.stringContaining('传 {}'),
+  })
+
+  await expect(
+    service.saveSourceNotes(sessionId, scope, [
+      {
+        assetId,
+        start: 0,
+        end: 5,
+        provenance: 'observed',
+        observation: '超出时长太多',
+      },
+    ]),
+  ).rejects.toMatchObject({
+    code: 'source_note_range_invalid',
+    message: expect.stringMatching(/notes\[0\].*2\.000s/),
+  })
+
+  await expect(
+    service.saveSourceNotes(sessionId, scope, [
+      {
+        assetId,
+        start: 0,
+        end: 1.5,
+        provenance: 'observed',
+        observation: '错误回执',
+        evidence: [{ id: 'missing-receipt-id', kind: 'frame' }],
+      },
+    ]),
+  ).rejects.toMatchObject({
+    code: 'source_note_evidence_required',
+    message: expect.stringMatching(/notes\[0\].*missing-receipt-id/),
+  })
+
+  const evidence = await service.recordSourceEvidence(
+    sessionId,
+    scope,
+    runId,
+    assetId,
+    [{ kind: 'frame', start: 0, end: 2 }],
+  )
+  // Minor rounding overshoot (2.2s vs actual 2.0s) is safely clamped to 2.0s;
+  // inference notes do not require overlapping evidence.
+  const saved = await service.saveSourceNotes(sessionId, scope, [
+    {
+      assetId,
+      start: 0,
+      end: 2.2,
+      provenance: 'observed',
+      observation: '完整镜头。',
+      evidence,
+    },
+    {
+      assetId,
+      start: 0,
+      end: 2,
+      provenance: 'inference',
+      observation: '镜头有轻度晃动，可作为备选。',
+    },
+  ])
+  expect(saved[0]!.end).toBe(2)
+  expect(saved[1]!.provenance).toBe('inference')
+})
+
+it('uses staged coverage on large multi-asset projects: proposes after sampling, blocks unviewed or excluded cuts at stage', async () => {
+  const { options, projects, sessionId } = await fixture(true)
+  const { projectPath: root } = await projects.inspect(sessionId)
+  const extraPaths: string[] = []
+  for (let index = 1; index <= 11; index++) {
+    const file = join(root, `clip-${String(index).padStart(2, '0')}.mp4`)
+    await writeFile(file, `fixture video ${index}`)
+    extraPaths.push(file)
+  }
+  let { project } = await projects.importAssets({
+    sessionId,
+    sourcePaths: extraPaths,
+  })
+  for (const asset of project.assets.slice(1)) {
+    ;({ project } = await projects.updateAssetMetadata({
+      sessionId,
+      assetId: asset.id,
+      expectedRevision: project.revision,
+      duration: 20,
+      width: 160,
+      height: 90,
+    }))
+  }
+  const service = new EditRunService({
+    ...options,
+    requireVisualCoverage: true,
+    inventory: async () => [],
+  })
+  const { runId } = await service.create(sessionId, '60秒精剪成片')
+  const scope = recipient.scope
+  const firstAsset = project.assets[0]!
+  const secondAsset = project.assets[1]!
+  const excludedAsset = project.assets[2]!
+
+  const initialSource = await service.source(sessionId, scope)
+  expect(initialSource.notesSummary).toMatchObject({
+    totalRequired: 12,
+    observedCount: 0,
+    missingCount: 12,
+    largeProject: true,
+  })
+
+  // Zero observed notes is still blocked and reports full missing count + asset IDs.
+  await expect(
+    service.propose(sessionId, scope, treatment),
+  ).rejects.toMatchObject({
+    code: 'source_notes_required',
+    message: expect.stringMatching(new RegExp(`${firstAsset.id}.*共 12 项`)),
+  })
+
+  // Record one representative observed note — large project can now propose
+  // without forcing 100% sequential 2fps reading of all 12 assets first.
+  const firstEvidence = await service.recordSourceEvidence(
+    sessionId,
+    scope,
+    runId,
+    firstAsset.id,
+    [{ kind: 'frame', start: 0, end: 2 }],
+  )
+  await service.saveSourceNotes(sessionId, scope, [
+    {
+      assetId: firstAsset.id,
+      start: 0,
+      end: 2,
+      provenance: 'observed',
+      observation: '开场代表镜头。',
+      evidence: firstEvidence,
+    },
+  ])
+  await service.propose(sessionId, scope, {
+    ...treatment,
+    excludedAssetIds: [excludedAsset.id],
+  })
+  await service.decide(sessionId, runId, 'allowed-once')
+
+  // Staging an explicitly excluded asset is blocked.
+  await expect(
+    service.stage(sessionId, scope, 'rough_cut', [
+      { type: 'addClip', assetId: excludedAsset.id, sourceIn: 0, sourceOut: 4 },
+    ]),
+  ).rejects.toMatchObject({
+    code: 'source_outside_edit_scope',
+    message: expect.stringContaining('被排除'),
+  })
+
+  // Staging an unviewed video interval is strictly blocked (never blind-cut).
+  await expect(
+    service.stage(sessionId, scope, 'rough_cut', [
+      { type: 'addClip', assetId: secondAsset.id, sourceIn: 2, sourceOut: 6 },
+    ]),
+  ).rejects.toMatchObject({
+    code: 'source_visual_coverage_required',
+    message: expect.stringContaining(secondAsset.id),
+  })
+
+  // Once the staged interval is visually read and observed, staging succeeds.
+  const target = await service.visualTarget(sessionId, scope, {
+    from: 'source',
+    assetId: secondAsset.id,
+  })
+  await service.recordVisualCoverage(sessionId, scope, target, 2, 6, 2, 6)
+  const secondEvidence = await service.recordSourceEvidence(
+    sessionId,
+    scope,
+    runId,
+    secondAsset.id,
+    [{ kind: 'frame', start: 2, end: 6 }],
+  )
+  await service.saveSourceNotes(sessionId, scope, [
+    {
+      assetId: secondAsset.id,
+      start: 2,
+      end: 6,
+      provenance: 'observed',
+      observation: '中段核心动作。',
+      evidence: secondEvidence,
+    },
+  ])
+  const staged = await service.stage(sessionId, scope, 'rough_cut', [
+    { type: 'addClip', assetId: secondAsset.id, sourceIn: 2, sourceOut: 6 },
+  ])
+  expect(staged.generation).toBe(1)
+  expect(staged.clipCount).toBe(1)
+})
+
+it('places an overlay through the precision preview, stage and workspace-read tools at the requested time', async () => {
+  const { createPrecisionTools } = await import('./precision-tools')
+  const { AttachmentStore } = await import('../attachments/store')
+  const { VideoAnalysisService } = await import('./analysis/service')
+  const { options, projects, service, sessionId, project } = await fixture()
+  const assetId = project.assets[0]!.id
+  await projects.mutate({ sessionId, expectedRevision: project.revision, command: { type: 'addClip', assetId } })
+  const { runId } = await service.create(sessionId, '在主画面第 1.5 秒叠加同一张图片，保留主轨原片。')
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, runId, 'allowed-once')
+  const tools = createPrecisionTools({ runs: service, start: vi.fn(), reviewPlan: vi.fn(),
+    attachments: new AttachmentStore(options.stateRoot), analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
+    recipient: () => recipient })
+  async function call(name: string, args: unknown) {
+    const tool: import('../harness/tools/definition').ToolDefinition = tools.find(t => t.name === name)!
+    const input = tool.parse(args)
+    return JSON.parse(String(await tool.execute(input, { callId: 'place', name, arguments: input,
+      signal: new AbortController().signal, agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+      deferContext: vi.fn(), concludeTurn: vi.fn() })))
+  }
+  const before = await call('video_analyze_workspace', {})
+  const command = { type: 'addClip', placement: 'available', timelineStart: 1.5, duration: 1,
+    assetId, trackId: before.clips[0].trackId }
+  const batch = { generation: before.generation, commands: [command] }
+  const preview = await call('video_preview_edit', batch)
+  expect(preview.tracks).toEqual(expect.arrayContaining([expect.objectContaining({index: 1, kind: 'video'})]))
+  expect((await projects.inspect(sessionId)).project.tracks).toHaveLength(1)
+  const staged = await call('video_stage_edit', { ...batch, phase: 'rough_cut' })
+  const read = await call('video_analyze_workspace', { trackIds: [staged.tracks[1].id] })
+  expect(read).toMatchObject({ generation: before.generation + 1,
+    clips: [{ trackName: '叠加 1', timelineRange: { start: 1.5, end: 2.5 } }] })
+  expect((await projects.inspect(sessionId)).project.clips.at(-1)?.id).toBe(read.clips[0].id)
+})
+
+it('coerces numeric strings in precision tool arguments while keeping pure number JSON Schema', async () => {
+  const { createPrecisionTools } = await import('./precision-tools')
+  const { VideoAnalysisService } = await import('./analysis/service')
+  const { options } = await fixture(true)
+  const tools = createPrecisionTools({
+    runs: new EditRunService(options),
+    analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
+    start: async () => {
+      throw new Error('unused')
+    },
+    reviewPlan: async () => ({ kind: 'approved' }),
+    attachments: {
+      save: () => ({ id: 'a', mime: 'image/jpeg', size: 1 }),
+    } as never,
+    recipient: () => recipient,
+  })
+  const readVideo = tools.find((tool) => tool.name === 'video_read_video')!
+  const readEvidence = tools.find(
+    (tool) => tool.name === 'video_read_evidence',
+  )!
+  expect(
+    (readVideo.parameters.properties as Record<string, { type?: string }>).end
+      ?.type,
+  ).toBe('number')
+  expect(
+    readVideo.parse({
+      from: 'source',
+      assetId: 'asset-1',
+      start: '0',
+      end: '8',
+      fps: '4',
+    }),
+  ).toMatchObject({ start: 0, end: 8, fps: 4 })
+  expect(
+    readEvidence.parse({
+      from: 'source',
+      assetId: 'asset-1',
+      times: ['0', '1.5'],
+    }),
+  ).toMatchObject({ times: [0, 1.5] })
+})
+
+it('auto-retires a stale unapproved paused run once the live timeline is directly edited while preserving revise_treatment when untouched', async () => {
+  const { options, sessionId, projects } = await fixture()
+  const service = new EditRunService(options)
+  const created = await service.create(sessionId, '去掉口误')
+  await service.propose(sessionId, recipient.scope, {
+    summary: '保留主干',
+    mustKeep: ['开头'],
+    pacing: '紧凑',
+    picture: '清晰',
+  })
+  // User rejects the proposal -> run enters paused, approved=false, generation=0
+  const paused = await service.decide(sessionId, created.runId, 'denied')
+  expect(paused.state).toBe('paused')
+  expect(paused.furthestStage).toBe(2)
+
+  // Before any live edit, status stays paused so revise_treatment still works
+  const untouched = await service.status(sessionId)
+  expect(untouched?.state).toBe('paused')
+  expect(await service.draftSnapshot(sessionId)).not.toBeNull()
+
+  // User edits the live project directly in chat (advances revision & changes timeline)
+  const live = await projects.inspect(sessionId)
+  await projects.mutate({
+    sessionId,
+    expectedRevision: live.project.revision,
+    command: {
+      type: 'replaceSubtitles',
+      cues: [{ start: 0, end: 2, text: '直接对话剪辑生成的字幕' }],
+    },
+  })
+
+  // Stale paused run auto-retires to cancelled and stops exposing stale draft coverage
+  const retired = await service.status(sessionId)
+  expect(retired?.state).toBe('cancelled')
+  expect(await service.draftSnapshot(sessionId)).toBeNull()
+  const restarted = new EditRunService(options)
+  const revised = await restarted.create(
+    sessionId,
+    '加入新字幕并重提',
+    'revise_treatment',
+  )
+  expect(revised).toMatchObject({
+    state: 'analyzing',
+    treatment: { summary: '保留主干' },
+  })
+  expect(revised.runId).not.toBe(created.runId)
+  expect(
+    (await restarted.source(sessionId, recipient.scope)).project.subtitles[0]
+      ?.text,
+  ).toBe('直接对话剪辑生成的字幕')
+  await expect(
+    restarted.stage(sessionId, recipient.scope, 'rough_cut', []),
+  ).rejects.toMatchObject({ code: 'treatment_not_approved' })
+})
+
+it('audits a verified source retake on disk, invalidates the review, and rejects an old generation', async () => {
+  const { service, sessionId, project, projects } = await fixture(true)
+  const assetId = project.assets[0]!.id
+  const { runId } = await service.create(sessionId, '保留完整原句')
+  const before = { assetId, start: 0, end: 2, text: '那由于这个应用比较复杂' }
+  await service.propose(sessionId, recipient.scope, {
+    ...treatment,
+    speechAnchors: [before],
+  })
+  const request = { runId, generation: 0, ...before, cleanStart: 0.8 }
+  const words = [
+    { start: 0, end: 0.7, text: '那由于这个硬要' },
+    { start: 0.8, end: 2, text: before.text },
+  ]
+  await expect(
+    service.adjustSpeechAnchor(sessionId, recipient.scope, request, words),
+  ).rejects.toMatchObject({ code: 'treatment_not_approved' })
+  await service.decide(sessionId, runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId },
+  ])
+  const source = await service.source(sessionId, recipient.scope)
+  const args = { ...request, generation: source.generation }
+  await service.review(sessionId, recipient.scope)
+  const { generation } = await service.adjustSpeechAnchor(
+    sessionId,
+    recipient.scope,
+    args,
+    words,
+  )
+  expect(generation).toBe(args.generation + 1)
+  expect((await service.status(sessionId))?.previewPath).toBeUndefined()
+  const receiptFile = join(
+    (await projects.inspect(sessionId)).projectPath,
+    '.cutroom/precision',
+    runId,
+    'run.json',
+  )
+  const receipt = JSON.parse(
+    JSON.parse(await readFile(receiptFile, 'utf8')).body,
+  )
+  expect(receipt.anchorAdjustments).toMatchObject([
+    { before, after: { ...before, start: 0.8 }, removedText: '那由于这个硬要' },
+  ])
+  await expect(
+    service.adjustSpeechAnchor(sessionId, recipient.scope, args, words),
+  ).rejects.toMatchObject({ code: 'draft_generation_conflict' })
+  await expect(
+    service.finish(sessionId, recipient.scope, {
+      summary: '复检',
+      bookmarks: [],
+      checkedTimes: [0],
+    }),
+  ).rejects.toMatchObject({ code: 'draft_not_reviewed' })
+})
+
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+  'skims a 32s source in one real contact sheet and resumes from the signed coverage on reopen',
+  async () => {
+    const { AttachmentStore } = await import('../attachments/store')
+    const { VideoAnalysisService } = await import('./analysis/service')
+    const { normalizeToolReturn } = await import('../harness/tools/definition')
+    const { createPrecisionTools } = await import('./precision-tools')
+    const { options, projects, sessionId, project } = await fixture((source) => {
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=black:s=160x90:r=12:d=36,drawbox=c=white:t=fill:enable=between(t\\,13.9\\,14.1)',
+        '-c:v',
+        'libx264',
+        source,
+      ])
+    })
+    const asset = project.assets[0]!
+    const { project: current } = await projects.updateAssetMetadata({
+      sessionId,
+      assetId: asset.id,
+      expectedRevision: project.revision,
+      duration: 36,
+      width: 160,
+      height: 90,
+    })
+    const settings = {
+      ...options,
+      requireVisualCoverage: true,
+      ready: async () => ({ ffmpegPath: 'ffmpeg' }),
+    }
+    const service = new EditRunService(settings)
+    const { runId } = await service.create(sessionId, '粗看全片')
+    const analysis = new VideoAnalysisService({ stateRoot: options.stateRoot })
+    const attachments = new AttachmentStore(options.stateRoot)
+    async function read(
+      runs: EditRunService,
+      mode: 'skim' | 'detail',
+      range = {},
+    ) {
+      const tool: import('../harness/tools/definition').ToolDefinition =
+        createPrecisionTools({
+          runs,
+          analysis,
+          attachments,
+          start: vi.fn(),
+          reviewPlan: vi.fn(),
+          recipient: () => recipient,
+        }).find((item) => item.name === 'video_read_video')!
+      const input = tool.parse({
+        from: 'source',
+        assetId: asset.id,
+        mode,
+        speech: false,
+        ...range,
+      })
+      const { content } = normalizeToolReturn(
+        await tool.execute(input, {
+          callId: 'skim',
+          name: tool.name,
+          arguments: input,
+          signal: new AbortController().signal,
+          agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+          deferContext: vi.fn(),
+          concludeTurn: vi.fn(),
+        }),
+      )
+      const metadata = content[0]!
+      if (metadata.type !== 'text') throw new Error('missing video metadata')
+      return {
+        info: JSON.parse(metadata.text),
+        images: content.filter((block) => block.type === 'image'),
+      }
+    }
+    const first = await read(service, 'skim')
+    expect(first.info).toMatchObject({
+      mode: 'skim',
+      fps: 0.25,
+      nextStart: 32,
+      page: { start: 0, end: 32 },
+    })
+    expect(first.images).toHaveLength(1)
+    expect(first.images[0]?.recipientScope).toBe(recipient.scope)
+    expect(
+      first.info.sheets[0].times.some(
+        (time: number) => time >= 13.9 && time <= 14.1,
+      ),
+    ).toBe(true)
+    expect(first.info.sheets[0].times.length).toBeLessThanOrEqual(16)
+    expect(
+      await service.compactionState(sessionId, recipient.scope),
+    ).toMatchObject({
+      runId,
+      generation: 0,
+      revision: current.revision,
+      sourceCoverage: [{ assetId: asset.id, read: [[0, 32]] }],
+      checkedFrames: [],
+    })
+    expect(
+      await service.compactionState(sessionId, 'changed-endpoint'),
+    ).toBeUndefined()
+    const reopened = new EditRunService(settings)
+    const tail = await read(reopened, 'skim')
+    expect(tail.info).toMatchObject({
+      page: { start: 32, end: 36 },
+      nextStart: null,
+    })
+    const done = await read(reopened, 'skim')
+    expect(done.images).toHaveLength(0)
+    expect(done.info).toMatchObject({ alreadyRead: true, nextStart: null })
+    const detail = await read(reopened, 'detail', {
+      start: 13,
+      end: 15,
+      fps: 4,
+    })
+    expect(detail.info).toMatchObject({
+      mode: 'detail',
+      fps: 4,
+      page: { start: 13, end: 15 },
+    })
+    expect(detail.images.length).toBeGreaterThan(0)
+    expect(
+      await reopened.compactionState(sessionId, recipient.scope),
+    ).toMatchObject({
+      sourceCoverage: [{ assetId: asset.id, read: [[0, 36]] }],
+    })
+  },
+  30_000,
+)
+
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('stages master loudness in a precision run and reads the encoded loudness of its current mix', async () => {
+  const { createPrecisionTools } = await import('./precision-tools')
+  const { AttachmentStore } = await import('../attachments/store')
+  const { VideoAnalysisService } = await import('./analysis/service')
+  const { options, projects, service, sessionId, project } = await fixture((source) => {
+    execFileSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:duration=2',
+      '-f', 'lavfi', '-i', 'sine=f=500:d=2', '-c:v', 'libx264', '-c:a', 'aac',
+      source,
+    ])
+  })
+  const asset = project.assets[0]!
+  await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId:asset.id}})
+  const {runId} = await service.create(sessionId,'请把整个工程设为 -21 LUFS、真峰值上限 -2 dBTP，回读成片测量。')
+  await service.propose(sessionId,recipient.scope,treatment)
+  await service.decide(sessionId,runId,'allowed-once')
+  const tools = createPrecisionTools({runs:service,start:vi.fn(),reviewPlan:vi.fn(),attachments:new AttachmentStore(options.stateRoot),analysis:new VideoAnalysisService({stateRoot:options.stateRoot}),recipient:()=>recipient})
+  async function call(name: string, args: unknown) {
+    const tool: import('../harness/tools/definition').ToolDefinition = tools.find(t=>t.name===name)!
+    const input = tool.parse(args)
+    return JSON.parse(String(await tool.execute(input,{callId:'audio',name,arguments:input,signal:new AbortController().signal,agent:{id:sessionId} as import('../harness/agent/agent').Agent,deferContext:vi.fn(),concludeTurn:vi.fn()})))
+  }
+  const before = await call('video_analyze_workspace',{})
+  expect(before.masterLoudness.targetLufs).toBe(-18.1)
+  const settings = {targetLufs:-21,truePeakDbtp:-2}
+  const batch = {generation:before.generation,commands:[{type:'setMasterLoudness',settings}]}
+  expect((await call('video_preview_edit',batch)).masterLoudness).toEqual(settings)
+  const staged = await call('video_stage_edit',{...batch,phase:'rough_cut'})
+  expect(staged.masterLoudness).toEqual(settings)
+  expect(Math.abs(staged.masterAudio.encoded.integratedLufs+21)).toBeLessThan(0.5)
+  expect(staged.masterAudio.encoded.truePeakDbtp).toBeLessThanOrEqual(-2)
+  const read = await call('video_analyze_workspace',{measureMasterAudio:true})
+  expect(read.masterAudio).toEqual(staged.masterAudio)
+  expect(read.masterLoudness).toEqual(settings)
+})
+
+it('reuses the exact host-reviewed structural treatment after reopening a signed run and rejects a different draft', async () => {
+  const {service, projects, options, project, sessionId} = await fixture(true)
+  const assetId = project.assets[0]!.id
+  const full = await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId}})
+  const {runId} = await service.create(sessionId,'保留开场、步骤与结语，预演倒叙剪法')
+  const beats = [{assetId,sourceIn:1,sourceOut:2,summary:'结语前置'}, {assetId,sourceIn:0,sourceOut:1,summary:'开场'}]
+  const proposed = {...treatment, allowNonLinear:true, beats}
+  const command = {type:'assembleRoughCut' as const,allowNonLinear:true,beats:beats.map(({assetId,sourceIn,sourceOut})=>({assetId,sourceIn,sourceOut}))}
+  const report = await service.treatmentNarrative(sessionId,recipient.scope,proposed)
+  expect(report?.reasons).toContain('开场倒叙或段落调序')
+  expect(report?.source).toMatchObject([{text:null,sourceStart:0,sourceEnd:2,audition:'#ve-source/'+assetId+'/0/2'}])
+  await service.propose(sessionId,recipient.scope,proposed)
+  await service.decide(sessionId,runId,'allowed-once',report!.proposalId)
+  expect((await projects.inspect(sessionId)).project.revision).toBe(full.project.revision)
+  const reopened = new EditRunService(options)
+  await expect(reopened.stage(sessionId,'another-recipient','rough_cut',[command],undefined,0)).rejects.toMatchObject({code:'edit_run_route_changed'})
+  const altered={...command,beats:[{...command.beats[0]!,sourceIn:1.15},command.beats[1]!]}
+  await expect(reopened.stage(sessionId,recipient.scope,'rough_cut',[altered],undefined,0)).rejects.toMatchObject({code:'narrative_preview_required'})
+  expect(await reopened.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0)).toMatchObject({generation:1})
+  await expect(reopened.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0)).rejects.toMatchObject({code:'draft_generation_conflict'})
+  expect((await projects.inspect(sessionId)).project.clips.map(c=>c.sourceIn)).toEqual([1,0])
+})
+
+it('requires an actual precision preview and releases its session lock while the structural choice is pending', async () => {
+  const {service,projects,project,sessionId} = await fixture(true)
+  const assetId=project.assets[0]!.id
+  await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId}})
+  const {runId}=await service.create(sessionId,'重新编排实录')
+  await service.propose(sessionId,recipient.scope,treatment)
+  await service.decide(sessionId,runId,'allowed-once')
+  const command={type:'assembleRoughCut' as const,allowNonLinear:true,beats:[{assetId,sourceIn:1,sourceOut:2},{assetId,sourceIn:0,sourceOut:1}]}
+  const preview=await service.preview(sessionId,recipient.scope,[command],0)
+  const id=preview.narrativeReview!.proposalId
+  await expect(service.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0,{id})).rejects.toMatchObject({code:'narrative_confirmation_required'})
+  const confirm=vi.fn(async()=>{
+    await service.stage(sessionId,recipient.scope,'fine_cut',[{type:'updateCanvas',background:'#123456'}],undefined,0)
+  })
+  await expect(service.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0,{id,confirm})).rejects.toMatchObject({code:'narrative_preview_required'})
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect((await projects.inspect(sessionId)).project.clips).toMatchObject([{sourceIn:0,sourceOut:2}])
+})
+
+it('records one-second coverage warnings for native footage in a high motion draft without claiming the film was static', async () => {
+  const { projects, service, sessionId, project } = await fixture()
+  await projects.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+  const { runId } = await service.create(sessionId, '解释流程，全片动效')
+  await service.propose(sessionId, recipient.scope, { ...treatment, motionCoverage: 'full', motionPlan: ['从输入到结果'] })
+  await service.decide(sessionId, runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const report = await service.review(sessionId, recipient.scope)
+  expect(report.motionContinuity).toMatchObject({ checkedSeconds: 2, passed: false, failedSeconds: [0, 1], frameCounts: { uncovered: 60 } })
+  expect(report.issues).toContainEqual(expect.objectContaining({
+    code: 'high_motion_continuity', start: 0, end: 2, severity: 'warning',
+  }))
+})
+
+it('uses scoped scene inspection for highlight motion at high intensity', async () => {
+  const { projects, service, sessionId, project } = await fixture()
+  await projects.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+  const { runId } = await service.create(
+    sessionId,
+    '只在指定位置制作高强度动效',
+  )
+  await service.propose(sessionId, recipient.scope, {
+    ...treatment,
+    motionCoverage: 'highlights',
+    motionPlan: ['指定片头局部'],
+  })
+  await service.decide(sessionId, runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const report = await service.review(sessionId, recipient.scope)
+  expect(report.motionContinuity).toBeUndefined()
+  expect(
+    report.issues.some((issue) => issue.code === 'high_motion_continuity'),
+  ).toBe(false)
 })

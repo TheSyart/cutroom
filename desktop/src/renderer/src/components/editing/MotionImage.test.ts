@@ -90,3 +90,72 @@ it('coalesces rapid frame requests and discards an obsolete render after a seek 
   expect(root.querySelector('img')?.dataset.motionFrame).toBe('10')
   expect(render).toHaveBeenCalledTimes(2)
 })
+
+it('lets the verified first frame of a new work revision overtake a stale paint and keeps normal playback at fitted resolution', async () => {
+  vi.stubGlobal(
+    'Image',
+    class {
+      src = ''
+      async decode() {}
+    },
+  )
+  const seq = ref(1),
+    frame = ref(19)
+  let release!: (url: string) => void
+  render
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    .mockResolvedValueOnce('verified-frame')
+    .mockResolvedValueOnce('fitted-frame')
+  const root = document.createElement('div')
+  app = createApp({
+    render: () =>
+      h(MotionImage, {
+        scene,
+        width: 1152,
+        workId: 'drawing',
+        sessionId: 'one',
+        layerFilter: 'all',
+        seq: seq.value,
+        playing: true,
+        frame: frame.value,
+        validatedFrame: seq.value === 1 ? undefined : 20,
+      }),
+  })
+  app.mount(root)
+  await nextTick()
+  expect(render).toHaveBeenCalledTimes(1)
+  seq.value = 2
+  frame.value = 20
+  await vi.waitFor(() =>
+    expect(root.querySelector('img')?.getAttribute('src')).toBe(
+      'verified-frame',
+    ),
+  )
+  expect(render.mock.calls[1]).toEqual([
+    scene,
+    20,
+    1152,
+    {
+      sessionId: 'one',
+      layerFilter: 'all',
+      validatedWorkId: 'drawing',
+    },
+  ])
+  release('obsolete')
+  frame.value = 21
+  await vi.waitFor(() =>
+    expect(root.querySelector('img')?.dataset.motionFrame).toBe('21'),
+  )
+  expect(render.mock.calls[2]).toEqual([
+    scene,
+    21,
+    1152,
+    { sessionId: 'one', layerFilter: 'all' },
+  ])
+  expect(root.querySelector('img')?.getAttribute('src')).toBe('fitted-frame')
+})

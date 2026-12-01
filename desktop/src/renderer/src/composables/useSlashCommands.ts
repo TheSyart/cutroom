@@ -86,7 +86,12 @@ export function useSlashCommands(deps: SlashCommandDeps) {
             content: String(payload.content ?? ''),
             attachments: payload.attachments ?? [],
           }
-    if (normalized.delivery) return await deps.sendMessage(normalized)
+    // Timeline snapshots are submitted with the message, including slash skill requests.
+    if (
+      normalized.delivery ||
+      normalized.references?.some((ref) => ref.kind === 'timeline')
+    )
+      return await deps.sendMessage(normalized)
     let invocation = resolveSlashInvocation(
       normalized.content,
       deps.commandDescriptors.value,

@@ -24,24 +24,102 @@ export type CoreApiLike = CoreApi
 
 export type IpcAuthorizer = (event: unknown) => void
 
+type ProjectView = { sessionId: string | null; opening?: symbol }
+const trackedProjectViews = new WeakMap<
+  CoreApiLike,
+  WeakMap<object, ProjectView>
+>()
+
+export function isProjectOpenOrOpening(
+  coreApi: CoreApiLike,
+  sender: object | undefined,
+  projectPath: string,
+): boolean {
+  if (!sender) return false
+  const view = trackedProjectViews.get(coreApi)?.get(sender)
+  return Boolean(
+    view?.opening ||
+    (view?.sessionId &&
+      coreApi.host.projectRootForSession(view.sessionId) === projectPath),
+  )
+}
+
 export function registerCoreIpc(
   ipcMain: IpcMainLike,
   coreApi: CoreApiLike,
   operationKeys: readonly CoreOperationKey[] = coreOperationKeys(),
   opts: { authorize?: IpcAuthorizer } = {},
 ): void {
+  // Older editors send the global chat view in the IPC envelope. The project
+  // actually displayed in each window supplies the owner for its control cards.
+  const projectViews = new WeakMap<object, ProjectView>()
+  trackedProjectViews.set(coreApi, projectViews)
   for (const key of [...operationKeys].sort()) {
     ipcMain.handle(channelForCoreOperation(key), async (event, ...args) => {
       try {
         opts.authorize?.(event)
         // The session the renderer shows travels with the call (KRN-01).
         const call = splitCoreCallEnvelope(args)
-        return await invokeOperation(
-          coreApi,
-          key,
-          call.args,
-          call.view === undefined ? {} : { view: call.view },
-        )
+        const sender =
+          event &&
+          typeof event === 'object' &&
+          'sender' in event &&
+          event.sender &&
+          typeof event.sender === 'object'
+            ? event.sender
+            : undefined
+        const projectView = sender ? projectViews.get(sender) : undefined
+        const opensProject =
+          key === 'videoProject.open' || key === 'videoProject.create'
+        const settling =
+          key === 'control.answerInteraction' ||
+          key === 'control.cancelInteraction' ||
+          key === 'control.approvePlan' ||
+          key === 'control.commentPlan'
+        const view =
+          settling && projectView
+            ? { sessionId: projectView.opening ? null : projectView.sessionId }
+            : call.view
+        const input = call.args[0]
+        if (
+          key === 'videoProject.leaveMotionWorkspace' &&
+          projectView &&
+          input &&
+          typeof input === 'object' &&
+          'sessionId' in input &&
+          input.sessionId === projectView.sessionId
+        ) {
+          projectView.sessionId = null
+          delete projectView.opening
+        }
+        const invoke = () =>
+          invokeOperation(
+            coreApi,
+            key,
+            call.args,
+            view === undefined ? {} : { view },
+          )
+        if (!opensProject || !sender) return await invoke()
+        const owner = projectView ?? { sessionId: null }
+        const opening = Symbol()
+        owner.opening = opening
+        projectViews.set(sender, owner)
+        try {
+          const result = await invoke()
+          if (owner.opening === opening) {
+            owner.sessionId =
+              result &&
+              typeof result === 'object' &&
+              'sessionId' in result &&
+              typeof result.sessionId === 'string' &&
+              !('readOnlyReason' in result && result.readOnlyReason)
+                ? result.sessionId
+                : null
+          }
+          return result
+        } finally {
+          if (owner.opening === opening) delete owner.opening
+        }
       } catch (error) {
         return safeIpcError(error, key)
       }

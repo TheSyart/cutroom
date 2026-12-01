@@ -246,7 +246,7 @@ describe('model.refreshMetadata (5)', () => {
       (m) => m.entryId === id,
     )!
     expect(entry.contextWindowTokens).toBe(64_000)
-    expect(entry.maxTokens).toBe(393_216)
+    expect(entry.maxTokens).toBe(32_000)
     expect(entry.metadata?.source).toBe('catalog')
     expect(entry.metadata?.userLocked).toEqual(['contextWindowTokens'])
   })

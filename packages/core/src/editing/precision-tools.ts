@@ -1,19 +1,32 @@
+import { motionIntensityLabels } from './motion-intensity'
+import { narrativeAnswerer, narrativePageSchema, narrativePreviewFields, narrativeWriteFields, requireReviewedSplices, type NarrativeReview } from './narrative-review'
+import { masterAudioReceipt } from './master-audio-receipt'
+import type { EditingExecution } from './approved-plan'
 import { z } from 'zod'
 import { imageDimensions } from '../attachments/image-dimensions'
 import type { AttachmentStore } from '../attachments/store'
 import type { Agent } from '../harness/agent/agent'
-import type { ApprovalService } from '../harness/approval/service'
 import {
   defineTool,
   ToolError,
+  type ToolDefinition,
   type ToolRunContext,
 } from '../harness/tools/definition'
 import type { ContentBlock } from '../llm/types'
 import { messageText } from '../llm/message'
 import type { PlanReviewOutcome } from '../harness/plan/plan-mode'
-import type { VideoAnalysisService } from './analysis/service'
+import type { FrameResult, VideoAnalysisService } from './analysis/service'
+import {
+  buildEvidenceSheets,
+  framesPerEvidenceSheet,
+  maxEvidenceFrames,
+} from './analysis/evidence-sheets'
 import { buildSubtitleCues, type TranscriptSegment } from './analysis/captions'
-import { readVideoSequence } from './analysis/video-sequence'
+import {
+  readVideoSequence,
+  skimFps,
+  videoPageSeconds,
+} from './analysis/video-sequence'
 import { readDraftFrames } from './draft-review'
 import {
   draftDeliverySchema,
@@ -24,10 +37,12 @@ import {
 import type { SavedEditingBrief } from './editing-brief'
 import { sourceNoteInputSchema, sourceNoteQuerySchema } from './source-notes'
 import { agentEditCommandSchema } from './agent-edit-commands'
+import { detectSpeechIssues } from './speech-cleanup'
 import { clipTimelineDuration, resolveCaptionStyle } from './timeline'
 import { queryTimeline, timelineQueryFields } from './timeline-query'
 
 export interface PrecisionToolOptions {
+  narrativeQuestions?: Pick<import('../harness/questions/service').UserQuestionService, 'ask'>
   runs: EditRunService
   analysis: VideoAnalysisService
   start(
@@ -35,22 +50,24 @@ export interface PrecisionToolOptions {
     brief: string,
     mode: 'new' | 'revise_treatment',
   ): ReturnType<EditRunService['create']>
+  carryPlan?(agent: Agent, proposal: EditingExecution): Promise<boolean>
   reviewPlan(
     agent: Agent,
     context: ToolRunContext,
     plan: string,
-  ): Promise<PlanReviewOutcome> | undefined
-  approval: Pick<ApprovalService, 'request'>
+    narrativeReview?: NarrativeReview,
+  ): Promise<PlanReviewOutcome>
   attachments: AttachmentStore
   recipient(agent: Agent): EditRecipient | null
 }
 
 const second = z.number().finite().nonnegative().max(86400)
 const id = z.string().trim().min(1).max(128)
-const previewTimes = z.array(second).min(1).max(6)
+const previewTimes = z.array(second).min(1).max(maxEvidenceFrames)
 const generation = z.number().int().nonnegative()
 const videoPage = {
-  start: second.default(0),
+  mode: z.enum(['skim', 'detail']).default('detail'),
+  start: second.optional(),
   end: second.optional(),
   fps: z.union([z.literal(2), z.literal(4), z.literal(8)]).default(2),
   speech: z.boolean().default(true),
@@ -63,6 +80,41 @@ const region = z
     (r) =>
       r.width > 0 && r.height > 0 && r.x + r.width <= 1 && r.y + r.height <= 1,
   )
+
+function coerceNumericValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed.length > 0) {
+      const parsed = Number(trimmed)
+      if (Number.isFinite(parsed)) return parsed
+    }
+  }
+  return value
+}
+
+function withNumericCoercion<A>(
+  tool: ToolDefinition<A>,
+  scalarFields: readonly string[],
+  arrayFields: readonly string[] = [],
+): ToolDefinition<A> {
+  return {
+    ...tool,
+    parse(raw: unknown): A {
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const record = { ...(raw as Record<string, unknown>) }
+        for (const key of scalarFields) {
+          if (key in record) record[key] = coerceNumericValue(record[key])
+        }
+        for (const key of arrayFields) {
+          if (Array.isArray(record[key]))
+            record[key] = record[key].map(coerceNumericValue)
+        }
+        return tool.parse(record)
+      }
+      return tool.parse(raw)
+    },
+  }
+}
 
 function setup(deps: PrecisionToolOptions, context: ToolRunContext) {
   const agent = context.agent
@@ -96,8 +148,8 @@ function imageResult(
     {
       type: 'text',
       text: JSON.stringify({
-        ...comment,
         framesInOrder: frames.map((frame) => frame.time),
+        ...comment,
       }),
     },
   ]
@@ -146,6 +198,16 @@ function approvalReason(
           `保留原声复检点：${treatment.speechAnchors.map(({ text }) => text).join(' / ')}`,
         ]
       : []),
+    ...(treatment.excludedAssetIds?.length
+      ? [`本轮排除素材：${treatment.excludedAssetIds.length} 项`]
+      : []),
+    ...(treatment.motionIntensity ? ['动效强度：' + motionIntensityLabels[treatment.motionIntensity]] : []),
+    ...(treatment.motionCoverage ? ['覆盖范围：' + (treatment.motionCoverage === 'full' ? '全片' : '指定重点段')] : []),
+    ...(treatment.motionPlan?.length
+      ? [
+          `动效编排：\n${treatment.motionPlan.map((item, i) => `  ${i + 1}. ${item}`).join('\n')}`,
+        ]
+      : []),
     ...(projectBrief
       ? [
           `这次确认会写入 editing-brief.md 第 ${projectBrief.revision} 版。\n\n${projectBrief.markdown}`,
@@ -156,6 +218,30 @@ function approvalReason(
 }
 
 export function createPrecisionTools(deps: PrecisionToolOptions) {
+  async function evidenceResult(
+    scope: string,
+    label: string,
+    frames: FrameResult[],
+    metadata: Record<string, unknown>,
+    signal: AbortSignal,
+    ffmpegPath?: string,
+  ) {
+    if (frames.length <= framesPerEvidenceSheet)
+      return imageResult(deps.attachments, scope, label, frames, metadata)
+    const executable = ffmpegPath ?? (await deps.analysis.status()).ffmpegPath
+    if (!executable) throw new ToolError('没有找到 ffmpeg。', 'ffmpeg_missing')
+    const sheets = await buildEvidenceSheets(frames, executable, signal)
+    return imageResult(deps.attachments, scope, `${label}-sheet`, sheets, {
+      ...metadata,
+      framesInOrder: frames.map((frame) => frame.time),
+      sheets: sheets.map(({ rows, columns, times }) => ({
+        rows,
+        columns,
+        times,
+      })),
+    })
+  }
+
   const start = defineTool({
     name: 'video_start_precision_edit',
     category: 'editing',
@@ -200,7 +286,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
   const analyze = defineTool({
     name: 'video_analyze_workspace',
     description:
-      'Inspect a precision edit. Call with {} for source, output and unresolved file inventory, the saved editingBrief, and draft version. Filter draft timeline with timelineStart/End, trackIds, sourceAssetIds or clipIds. Each clip has separate sourceRange and timelineRange. Select assetId and source start/end for measured audio, transcript evidence IDs and screen changes. Use includeTokens for precise cut boundaries.',
+      'Inspect a precision edit. Set measureMasterAudio=true for whole-draft LUFS, true peak, range, gain and encoded readback. Call with {} first for source, output and unresolved file inventory, notesSummary, referenceFiles, the saved editingBrief, and draft version. Only pass referencePath using an exact path from the returned referenceFiles list. Filter draft timeline with timelineStart/End, trackIds, sourceAssetIds, clipIds or cameraIds. cameraClips includes each target, interval and framing. Each clip has separate sourceRange and timelineRange. Select assetId and source start/end for measured audio, transcript evidence IDs and screen changes. Use includeTokens for precise cut boundaries.',
     category: 'editing',
     input: z
       .object({
@@ -209,13 +295,16 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         end: second.optional(),
         assetOffset: z.number().int().min(0).max(2000).default(0),
         ...timelineQueryFields,
+        measureMasterAudio: z.boolean().optional(),
         includeTokens: z.boolean().default(false),
+        narrativePage:narrativePageSchema.optional(),
         referencePath: z.string().min(1).max(1024).optional(),
       })
       .strict(),
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const { sessionId, scope, signal } = setup(deps, context)
+      if (args.narrativePage) return JSON.stringify(await deps.runs.narrativePage(sessionId,scope,args.narrativePage))
       const snapshot = await deps.runs.source(sessionId, scope)
       if (args.referencePath) {
         return JSON.stringify(
@@ -230,6 +319,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
           runId: snapshot.runId,
           generation: snapshot.generation,
           coverage: snapshot.coverage,
+          notesSummary: snapshot.notesSummary,
           editingBrief: snapshot.editingBrief,
           inventory: snapshot.inventory && {
             sourceAssetIds:
@@ -239,7 +329,19 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
           },
           transcriptionProvider: snapshot.transcriptionProvider,
           ...queryTimeline(project, args),
-          assets: project.assets.slice(args.assetOffset, args.assetOffset + 80),
+          assets: project.assets
+            .slice(args.assetOffset, args.assetOffset + 80)
+            .map(({ linkedSource, ...asset }) => ({
+              ...asset,
+              ...(linkedSource ? { storage: 'linked' } : {}),
+            })),
+          ...(args.measureMasterAudio &&
+            (await masterAudioReceipt(
+              snapshot,
+              signal,
+              (await deps.analysis.status()).ffmpegPath,
+            ))),
+          masterLoudness: project.masterLoudness ?? null,
           canvas: project.canvas,
           captionStyle: resolveCaptionStyle(project.captionStyle),
           totalAssets: project.assets.length,
@@ -251,7 +353,10 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         (item) => item.id === args.assetId,
       )
       if (!asset)
-        throw new ToolError('找不到指定工作区素材。', 'asset_not_found')
+        throw new ToolError(
+          `找不到工作区素材「${args.assetId}」。请先调用 video_analyze_workspace({}) 获取完整 UUID，切勿截断或拼接素材 ID。`,
+          'asset_not_found',
+        )
       if (snapshot.missingAssetIds?.includes(asset.id))
         throw new ToolError('素材已离线。', 'asset_missing')
       const evidence = await deps.analysis
@@ -292,6 +397,43 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         ],
         signal,
       )
+      const speechSegments = evidence.events
+        .filter(
+          (event) =>
+            event.kind === 'transcript' && typeof event.text === 'string',
+        )
+        .map((event) => ({
+          start: event.start,
+          end: event.end,
+          text: event.text!,
+        }))
+      const speechTokens = evidence.events
+        .filter(
+          (event) => event.kind === 'token' && typeof event.text === 'string',
+        )
+        .map((event) => ({
+          start: event.start,
+          end: event.end,
+          text: event.text!,
+          ...(event.confidence !== undefined
+            ? { confidence: event.confidence }
+            : {}),
+        }))
+      const audioPauses = evidence.events
+        .filter((event) => event.kind === 'pause')
+        .map((event) => ({ start: event.start, end: event.end }))
+      const speechIssues = hasTranscript
+        ? detectSpeechIssues(
+            { segments: speechSegments, tokens: speechTokens },
+            evidence.duration,
+            {
+              assetId: asset.id,
+              windowStart: evidence.start,
+              windowEnd: evidence.end,
+              audioPauses,
+            },
+          )
+        : []
       return JSON.stringify({
         ...evidence,
         sourceEvidence,
@@ -300,6 +442,12 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
             ? event.kind !== 'energy'
             : event.kind !== 'token' && event.kind !== 'energy',
         ),
+        speechSummary: {
+          total: speechIssues.length,
+          high: speechIssues.filter((i) => i.confidence === 'high').length,
+          medium: speechIssues.filter((i) => i.confidence === 'medium').length,
+        },
+        speechIssues: speechIssues.slice(0, 150),
         // Keep signal context alongside measured speech and scene boundaries.
         energySample: evidence.events
           .filter((event) => event.kind === 'energy')
@@ -312,7 +460,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
   const video = defineTool({
     name: 'video_read_video',
     description:
-      'Watch chronological, timestamped contact sheets from a source or the latest rendered draft. 2 fps over up to 8 seconds per page, plus detected changes. Follow nextStart until null; source and rendered draft coverage is checked before proposal and delivery. Use 4 or 8 fps on short action and cut details. For local repairs set start and end around the repair with surrounding context. Use video_read_evidence for individual frames or small screen text.',
+      'Watch ordered, timestamped video from a source or the latest rendered draft. Use skim for a 32s overview in one contact sheet (one sample per 4s plus scene changes). With no start, skim resumes at the first unread interval. Use detail (default 2 fps, optionally 4 or 8) for candidate cuts, short actions, and final review. Explicit start allows reinspection. Follow nextStart until null; use video_read_evidence for native detail.',
     category: 'editing',
     input: z
       .object({
@@ -337,18 +485,37 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
       const requestedEnd = args.end ?? target.duration
       const rangeEnd =
         requestedEnd >= target.duration - 0.001 ? target.duration : requestedEnd
-      if (rangeEnd <= args.start)
+      const skim = args.mode === 'skim'
+      const fps = skim ? skimFps : args.fps
+      const requestedStart = args.start ?? 0
+      if (rangeEnd <= requestedStart)
         throw new ToolError(
           '查看范围须位于视频时长内。',
           'evidence_range_invalid',
         )
-      const end = Math.min(rangeEnd, args.start + 16 / args.fps)
+      const unread = target.unread.find(
+        (range) => range.end > requestedStart && range.start < rangeEnd,
+      )
+      if (skim && args.start === undefined && !unread)
+        return JSON.stringify({
+          mode: args.mode,
+          runId: target.runId,
+          generation: target.generation,
+          assetId: target.assetId,
+          alreadyRead: true,
+          rangeEnd,
+          nextStart: null,
+        })
+      const start = args.start ?? (skim ? unread!.start : 0)
+      const gapEnd =
+        skim && unread && start >= unread.start ? unread.end : rangeEnd
+      const end = Math.min(rangeEnd, gapEnd, start + videoPageSeconds(fps))
       const page = await readVideoSequence({
         ffmpegPath: target.ffmpegPath,
         path: target.mediaPath,
-        start: args.start,
+        start,
         end,
-        fps: args.fps,
+        fps,
         signal,
       })
       const noFrames = page.sheets.length === 0
@@ -356,7 +523,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         ? await deps.analysis
             .transcribe(
               target.projectPath,
-              {
+              target.sourceAsset ?? {
                 id:
                   target.assetId ??
                   `draft-${target.runId}-${target.generation}`,
@@ -387,14 +554,27 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
             })
         : undefined
       signal?.throwIfAborted()
+      const nextUnread =
+        skim &&
+        target.unread.find(
+          (range) => range.end > page.end && range.start < rangeEnd,
+        )
+      const nextStart = skim
+        ? nextUnread
+          ? Math.max(page.end, nextUnread.start)
+          : null
+        : page.end < rangeEnd
+          ? page.end
+          : null
       const info = {
         timebase:
           args.from === 'source' ? 'source_seconds' : 'timeline_seconds',
         assetId: target.assetId,
         generation: target.generation,
-        fps: args.fps,
+        mode: args.mode,
+        fps,
         page: { start: page.start, end: page.end },
-        nextStart: page.end < rangeEnd ? page.end : null,
+        nextStart,
         rangeEnd,
         noFrames,
         sheets: page.sheets.map(({ columns, rows, times }) => ({
@@ -419,7 +599,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         target,
         page.start,
         page.end,
-        args.start,
+        start,
         rangeEnd,
         {
           signal,
@@ -466,7 +646,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
   const evidence = defineTool({
     name: 'video_read_evidence',
     description:
-      'Read up to 6 actual ordered frames from source or latest rendered draft. Optional source region selects a detail; fullResolution requests native pixels. Read draft review targets before finishing.',
+      'Read up to 12 ordered checkpoints from source or latest rendered draft. More than 6 decoded frames are grouped into 2-column, 3-row contact sheets with timecodes in reading order. For native pixels request fullResolution with up to 6 times. Optional source region selects a detail. Read draft review targets before finishing.',
     category: 'editing',
     input: z
       .object({
@@ -495,8 +675,13 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         const asset = snapshot.project.assets.find(
           (item) => item.id === args.assetId,
         )
-        if (!asset || snapshot.missingAssetIds?.includes(asset.id))
-          throw new ToolError('素材不可用。', 'asset_missing')
+        if (!asset)
+          throw new ToolError(
+            `找不到素材「${args.assetId}」。请先调用 video_analyze_workspace({}) 获取完整 UUID，切勿截断或拼接素材 ID。`,
+            'asset_missing',
+          )
+        if (snapshot.missingAssetIds?.includes(asset.id))
+          throw new ToolError('素材已离线或不可用。', 'asset_missing')
         const frames = await deps.analysis.frames(
           snapshot.projectPath,
           asset,
@@ -505,12 +690,18 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
           args.region,
           args.fullResolution,
         )
-        const result = imageResult(deps.attachments, scope, asset.id, frames, {
-          timebase: 'source_seconds',
-          assetId: asset.id,
-          assetName: asset.displayName,
-          region: args.region,
-        })
+        const result = await evidenceResult(
+          scope,
+          asset.id,
+          frames,
+          {
+            timebase: 'source_seconds',
+            assetId: asset.id,
+            assetName: asset.displayName,
+            region: args.region,
+          },
+          signal,
+        )
         const sourceEvidence = await deps.runs.recordSourceEvidence(
           sessionId,
           scope,
@@ -576,11 +767,18 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
               }
             })
         : undefined
-      const result = imageResult(deps.attachments, scope, 'draft', frames, {
-        timebase: 'timeline_seconds',
-        generation,
-        renderedSpeech,
-      })
+      const result = await evidenceResult(
+        scope,
+        'draft',
+        frames,
+        {
+          timebase: 'timeline_seconds',
+          generation,
+          renderedSpeech,
+        },
+        signal,
+        ffmpegPath,
+      )
       signal?.throwIfAborted()
       await deps.runs.recordReviewFrames(
         sessionId,
@@ -595,76 +793,130 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
   const propose = defineTool({
     name: 'video_propose_treatment',
     description:
-      'After examining source evidence, present one editorial treatment for the user to approve. captionPolicy defaults to auto. Use locked when asked to keep the existing caption style. Record any specific new style requirements in mustKeep. Supply projectBrief for initial reusable project guidance or if the user asks to change long-term guidance. Omit projectBrief for temporary changes to an already documented project. Approval covers the proposed Markdown and all compatible draft work.',
+      'After examining source evidence, present one editorial treatment for the user to approve. For large multi-asset projects, you may pass excludedAssetIds for unused/rejected takes and propose after sampling representative assets with saved notes (any footage staged later still requires video_read_video coverage first). captionPolicy defaults to auto. Use locked when asked to keep the existing caption style. Record any specific new style requirements in mustKeep. Supply projectBrief for initial reusable project guidance or if the user asks to change long-term guidance. Omit projectBrief for temporary changes to an already documented project. Approval covers the proposed Markdown and all compatible draft work.' + ' Use captionPolicy=auto for requested global or individual cue style changes. locked preserves the existing effective style on every cue. fixedCaptionStyle applies to every cue; keep properties that vary between cues out of it.',
     category: 'editing',
-    input: editTreatmentSchema,
+    input: editTreatmentSchema.extend({narrativeReviewId:narrativeWriteFields.narrativeReviewId}),
     isConcurrencySafe: () => false,
-    execute: async (treatment, context) => {
+    execute: async ({narrativeReviewId, ...treatment}, context) => {
       const { agent, sessionId, scope, recipient, signal } = setup(
         deps,
         context,
       )
+      const narrativeReview = treatment.beats?.length ? await deps.runs.treatmentNarrative(sessionId, scope, treatment) : undefined
+      if ((narrativeReview || narrativeReviewId) && narrativeReview?.proposalId !== narrativeReviewId)
+        return JSON.stringify({approved:false, narrativeReview, instruction:'请通读源稿和候选稿，修复叙事后重新预演。确认无误时携带本次 narrativeReviewId 和同一版方案提交，宿主将统一询问一次。'})
+      if (narrativeReview) requireReviewedSplices(narrativeReview)
       const proposal = await deps.runs.propose(sessionId, scope, {
         ...treatment,
         captionPolicy: treatment.captionPolicy ?? 'auto',
       })
       const reason = approvalReason(
-        treatment,
+        proposal.treatment ?? treatment,
         recipient.label,
         proposal.editingBriefChange,
       )
-      const review = deps.reviewPlan(
-        agent,
-        context,
-        `# 精剪方案
+      const carried = !narrativeReview && await deps.carryPlan?.(agent, {
+        tool: 'video_propose_treatment',
+        arguments: treatment,
+      })
+      signal.throwIfAborted()
+      const result = carried
+        ? { kind: 'approved' as const }
+        : await deps.reviewPlan(
+            agent,
+            context,
+            `# 精剪方案
 
 ${reason}`,
-      )
-      let approved: boolean
-      if (review) {
-        const result = await review
-        if (result.kind === 'keep-planning') {
-          await deps.runs.reviseProposal(
-            sessionId,
-            proposal.runId,
-            result.feedback ?? '',
+            narrativeReview,
           )
-          return JSON.stringify({
-            approved: false,
-            feedback: result.feedback,
-            instruction: '根据反馈调整剪辑思路，再提交审阅。',
-          })
-        }
-        approved = result.kind === 'approved'
-        if (result.kind === 'cancelled' && !signal.aborted)
-          context.concludeTurn('plan-dismissed')
-      } else {
-        approved =
-          (await deps.approval.request({
-            agent,
-            toolName: 'video_propose_treatment',
-            callId: context.callId,
-            reason,
-            risk: 'edit',
-            signal,
-          })) === 'allowed-once'
+      if (result.kind === 'keep-planning') {
+        await deps.runs.reviseProposal(
+          sessionId,
+          proposal.runId,
+          result.feedback ?? '',
+        )
+        return JSON.stringify({
+          approved: false,
+          feedback: result.feedback,
+          instruction: '根据反馈调整剪辑思路，再提交审阅。',
+        })
       }
+      const approved = result.kind === 'approved'
+      if (result.kind === 'cancelled' && !signal.aborted)
+        context.concludeTurn('plan-dismissed')
       const status = await deps.runs.decide(
         sessionId,
         proposal.runId,
         approved ? 'allowed-once' : 'rejected',
+        narrativeReview?.proposalId,
       )
-      return JSON.stringify({ approved: status.state === 'rough_cut', status })
+      return JSON.stringify({
+        approved: status.state === 'rough_cut',
+        ...(carried ? { approvalSource: 'exit_plan_mode' } : {}),
+        status,
+      })
+    },
+  })
+
+  const adjustAnchor = defineTool({
+    name: 'video_adjust_speech_anchor',
+    description:
+      'Tighten the start of an approved protected source quote to its clean retake. Use the exact source anchor interval, current runId/generation and clean first word time. Host verifies source word-level ASR, keeps the end fixed and records both versions. Rerun draft review after success.',
+    category: 'editing',
+    input: z
+      .object({
+        runId: id,
+        generation,
+        assetId: id,
+        start: second,
+        end: second,
+        cleanStart: second,
+      })
+      .strict()
+      .refine((p) => p.start < p.cleanStart && p.cleanStart < p.end, {
+        message: '干净起点须在原锚点内部。',
+      }),
+    isConcurrencySafe: () => false,
+    execute: async (input, context) => {
+      const { sessionId, scope, signal } = setup(deps, context)
+      const source = await deps.runs.source(sessionId, scope)
+      const asset = source.project.assets.find(
+        (item) => item.id === input.assetId,
+      )
+      if (!asset || asset.kind === 'image')
+        throw new ToolError('没有此原声素材。', 'asset_missing')
+      const status = await deps.analysis.status()
+      if (status.transcriptionProvider !== source.transcriptionProvider)
+        throw new ToolError(
+          '转写引擎已变化，请使用本次精剪的原始词级转写。',
+          'transcription_provider_changed',
+        )
+      const transcript = await deps.analysis.readTranscript(
+        source.projectPath,
+        asset,
+        status,
+      )
+      return JSON.stringify(
+        await deps.runs.adjustSpeechAnchor(
+          sessionId,
+          scope,
+          input,
+          transcript?.tokens ?? [],
+          signal,
+        ),
+      )
     },
   })
 
   const stage = defineTool({
     name: 'video_stage_edit',
     description:
-      'Apply a validated batch to the approved draft generation from video_analyze_workspace, video_preview_edit or the preceding stage. Use real clip IDs, source in/out, split, move, transforms, fades and rippleDeleteRange for a linked timeline cut. Rebuild affected captions where retimeSubtitles reports ranges. In a separate call with commands:[] and captionAssetIds, generate editable captions from retained speech. setCaptionStyle controls fontSize (1080p pixels), color, position, backgroundColor, backgroundOpacity (0–1), outlineColor, and outlineWidth (1080p pixels). Read the current style before changing only selected fields.',
+      'Apply a validated batch to the approved draft generation from video_analyze_workspace, video_preview_edit or the preceding stage. Prefer cutSourceRanges (immutable source seconds + automatic breath guard & anti-pop fades) to remove stutters, misspoken retakes, repeated sentences, fillers, and dead-air silences in one clean step without shifting-coordinate arithmetic. For exact-time overlays use addClip with placement=available, timelineStart and optional trackId; an occupied lane resolves to a compatible upper track. Use addCameraClip, updateCameraClip and deleteCameraClip for timed reframing of the main picture, a clip instance (including screen recordings or imported presenter videos) or a stage_pip presenter. Set from.window and to.window in normalized canvas coordinates to move a clip or presenter independently of source framing. Read sampled frame state and windowPixels with video_analyze_workspace cameraIds and cameraTime. Animated scene contents use video_motion tools. Also supports real clip IDs, source in/out, split, move, transforms, fades and rippleDeleteRange for linked timeline cuts. Rebuild affected captions where retimeSubtitles reports ranges. In a separate call with commands:[] and captionAssetIds, generate editable captions from retained speech. updateSubtitle with style merges partial per-cue overrides; style:null restores inheritance. Read effectiveStyle using video_analyze_workspace. setCaptionStyle controls fontFamily, bold, align, fontSize (1080p pixels), color, position, backgroundColor, backgroundOpacity (0–1), outlineColor, and outlineWidth (1080p pixels). Read the current style before changing only selected fields.',
     category: 'editing',
     input: z
       .object({
+        ...narrativeWriteFields,
         phase: z.enum(['rough_cut', 'fine_cut', 'repairing']),
         generation,
         commands: z.array(agentEditCommandSchema).max(200),
@@ -678,7 +930,7 @@ ${reason}`,
       ),
     isConcurrencySafe: () => false,
     execute: async (
-      { phase, generation, commands, captionAssetIds },
+      { phase, generation, commands, captionAssetIds, protectedSections, narrativeReviewId },
       context,
     ) => {
       const { sessionId, scope, signal } = setup(deps, context)
@@ -732,27 +984,30 @@ ${reason}`,
             ),
           )
           .map((cue) => cue.id)
-        return JSON.stringify(
-          await deps.runs.stage(
+        const glossary = await deps.runs.captionTerms(
+          sessionId,
+          scope,
+          ids,
+          cues,
+        )
+        return JSON.stringify({
+          ...(await deps.runs.stage(
             sessionId,
             scope,
             phase,
             [{ type: 'replaceSubtitles', cues, replaceIds }],
             signal,
             generation,
-          ),
-        )
+          )),
+          captionTermChecks: glossary,
+        })
       }
-      return JSON.stringify(
-        await deps.runs.stage(
-          sessionId,
-          scope,
-          phase,
-          commands,
-          signal,
-          generation,
-        ),
-      )
+      const staged = await deps.runs.stage(sessionId, scope, phase, commands, signal, generation, {
+        id: narrativeReviewId, protectedSections, confirm: narrativeAnswerer(deps.narrativeQuestions, context),
+      })
+      if (!commands.some(command => command.type === 'setMasterLoudness')) return JSON.stringify(staged)
+      const saved = await deps.runs.source(sessionId, scope)
+      return JSON.stringify({ ...staged, ...await masterAudioReceipt(saved, signal, (await deps.analysis.status()).ffmpegPath) })
     },
   })
 
@@ -764,6 +1019,7 @@ ${reason}`,
     input: z
       .object({
         generation,
+        ...narrativePreviewFields,
         commands: z.array(agentEditCommandSchema).min(1).max(200),
       })
       .strict(),
@@ -776,6 +1032,7 @@ ${reason}`,
           scope,
           args.commands,
           args.generation,
+          args.protectedSections,
         ),
       )
     },
@@ -784,7 +1041,7 @@ ${reason}`,
   const review = defineTool({
     name: 'video_review_draft',
     description:
-      'Render the whole current draft and transcribe the rendered audio through the selected provider. Reports sound issues in TIMELINE seconds and audits a rendered frame for each caption cue. A speech_repeat/speech_false_start issue includes a suggested remove interval; confirm raw source timing and fix audio/video, then sync captions and rerender. A speech_missing issue identifies a protected SOURCE anchor to restore. Fix errors before delivery. Read targets and captions.targets using video_read_evidence (up to six per call). At caption targets check whether captions cover faces, gestures, or important screen detail. Fix by changing permitted style or line wrapping and rerender. Report exact unresolved times if constrained by approved style.',
+      'Render the whole current draft and transcribe the rendered audio through the selected provider. Reports sound issues in TIMELINE seconds and audits a rendered frame for each caption cue. A speech_repeat/speech_false_start issue includes a suggested remove interval; confirm raw source timing and fix audio/video, then sync captions and rerender. For speech_missing restore the protected SOURCE quote, or use video_adjust_speech_anchor for a word-verified false start followed by its complete clean retake. Fix errors before delivery. Read targets and captions.targets using video_read_evidence (up to 12 per call). At caption targets check whether captions cover faces, gestures, or important screen detail. Fix by changing permitted style or line wrapping and rerender. Report exact unresolved times if constrained by approved style.',
     category: 'editing',
     input: z.object({}).strict(),
     isConcurrencySafe: () => false,
@@ -827,10 +1084,12 @@ ${reason}`,
   const recordNotes = defineTool({
     name: 'video_record_source_notes',
     description:
-      'Save timed observations before proposing an edit. Use original asset IDs and SOURCE seconds (0–0 for still images). Use sourceEvidence IDs from the video/analyze/evidence tools for each observed action, speech, inference, or compared take. Use user-provided and an exact userQuote for a fact the user supplied.',
+      'Save timed observations before proposing an edit. Use original asset IDs and SOURCE seconds (0–0 for still images). Use sourceEvidence IDs from the video/analyze/evidence tools for each observed action, speech, inference, or compared take. Store verified proper names and exact product/model spellings in properNames for caption checks. Use user-provided and an exact userQuote for a fact the user supplied.',
     category: 'editing',
     input: z
-      .object({ notes: z.array(sourceNoteInputSchema).min(1).max(24) })
+      .object({
+        notes: z.array(sourceNoteInputSchema, { error: '请用 notes 数组提交 1–24 条素材笔记，每条填写 assetId、start、end、provenance、observation。' }).min(1).max(24),
+      })
       .strict(),
     isConcurrencySafe: () => false,
     execute: async ({ notes }, context) => {
@@ -850,11 +1109,18 @@ ${reason}`,
 
   return [
     start,
-    analyze,
-    video,
-    evidence,
-    readNotes,
+    withNumericCoercion(analyze, [
+      'start',
+      'end',
+      'assetOffset',
+      'timelineStart',
+      'timelineEnd',
+    ]),
+    withNumericCoercion(video, ['start', 'end', 'fps']),
+    withNumericCoercion(evidence, [], ['times']),
+    withNumericCoercion(readNotes, ['start', 'end', 'limit', 'offset']),
     recordNotes,
+    adjustAnchor,
     propose,
     preview,
     stage,

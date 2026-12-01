@@ -2,9 +2,12 @@
 import { createApp, h, nextTick, ref, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_CONTEXT_KEY } from '../../../composables/useAppContext'
+import { resetModelAccessCache } from '../../../composables/useModelAccess'
 import type { ModelConfigPayload, ModelEntry } from '../../../types'
 import { answerConfirmsForTest } from '../../ui/confirm'
 import ModelSection from '../ModelSection.vue'
+import PlansSection from '../PlansSection.vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 const api = vi.hoisted(() => ({
   activateModelEntry: vi.fn(),
@@ -14,6 +17,19 @@ const api = vi.hoisted(() => ({
   discoverProviderModels: vi.fn(),
   resolveModelProfilePreview: vi.fn(),
   testModelEntry: vi.fn(),
+  getModelAccessOverview: vi.fn(),
+  getCodexStatus: vi.fn(),
+  getCutroomConfig: vi.fn(),
+  updateCutroomConfig: vi.fn(),
+  startCodexLogin: vi.fn(),
+  cancelCodexLogin: vi.fn(),
+  useLocalCodex: vi.fn(),
+  disconnectCodex: vi.fn(),
+  syncCodexModels: vi.fn(),
+  refreshCliBridges: vi.fn(),
+  startCliSignIn: vi.fn(),
+  saveCliModels: vi.fn(),
+  setExternalCliMcp: vi.fn(),
 }))
 vi.mock('../../../api/model', () => api)
 // The dialog itself is tested in AddModelDialog.test.ts; here a stand-in
@@ -132,11 +148,19 @@ async function flush(): Promise<void> {
   }
 }
 
-async function mount(config: ModelConfigPayload) {
+async function mount(config: ModelConfigPayload, plans = false) {
   boot = ref<Record<string, unknown>>({ modelConfig: config, model: '' })
   container = document.createElement('div')
   document.body.append(container)
-  app = createApp(() => h(ModelSection))
+  app = createApp(() => (plans ? h(PlansSection) : h(ModelSection)))
+  if (plans) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/editor', component: PlansSection }],
+    })
+    await router.push('/editor?settings=plans')
+    app.use(router)
+  }
   app.provide(APP_CONTEXT_KEY, {
     boot,
     openModelSetup: vi.fn(),
@@ -211,7 +235,37 @@ function dialogButton(dialog: Element, text: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  resetModelAccessCache()
   api.resolveModelProfilePreview.mockResolvedValue(profile)
+  api.getCutroomConfig.mockResolvedValue({
+    path: '/Users/test/Library/Application Support/Cutroom/cutroom.config.json',
+    schemaVersion: 1,
+    models: { defaults: { contextWindowTokens: 1_000_000, maxTokens: 32_768 } },
+    compaction: {
+      auto: true,
+      thresholdRatio: 0.85,
+      headroomTokens: 65_536,
+      retainRatio: 0.16,
+      maxTokens: 32_768,
+    },
+  })
+  api.getModelAccessOverview.mockResolvedValue({
+    codex: {
+      provider: 'openai_codex',
+      state: 'signed_out',
+      source: null,
+      accountLabel: null,
+      accountId: null,
+      expiresAt: null,
+      localCodexAvailable: false,
+      authUrl: null,
+      deviceCode: null,
+      error: null,
+    },
+    codexModels: [],
+    codexModelsSource: 'bundled',
+    cliBridges: [],
+  })
 })
 
 afterEach(() => {
@@ -236,36 +290,24 @@ describe('ModelSection', () => {
     ]
     const initial = payload(models)
     await mount(initial)
-    expect(
-      container!.querySelector('[data-testid="current-model"]')?.textContent,
-    ).toContain('deepseek-chat')
-    button('切换当前模型').click()
-    await flush()
-    const selectSecond = () =>
-      [
-        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      ].find((option) => option.textContent?.includes('Second'))!
+    expect(container!.querySelector('[data-testid="current-model"]')).toBeNull()
+    const option = () => button('选择 Second')
+    expect(button('选择 Main').getAttribute('aria-pressed')).toBe('true')
     api.activateModelEntry.mockRejectedValueOnce(new Error('切换失败'))
-    selectSecond().click()
+    option().click()
     await flush()
     expect(container!.querySelector('[role="alert"]')?.textContent).toContain(
       '切换失败',
     )
-    expect(
-      container!.querySelector('[data-testid="current-model"]')?.textContent,
-    ).toContain('deepseek-chat')
-    button('切换当前模型').click()
-    await flush()
+    expect(button('选择 Main').getAttribute('aria-pressed')).toBe('true')
     api.activateModelEntry.mockResolvedValueOnce({
       ...initial,
       activeModelId: 'second',
     })
-    selectSecond().click()
+    option().click()
     await flush()
     expect(api.activateModelEntry).toHaveBeenLastCalledWith('second')
-    expect(
-      container!.querySelector('[data-testid="current-model"]')?.textContent,
-    ).toContain('model-2')
+    expect(option().getAttribute('aria-pressed')).toBe('true')
     expect(
       container!.querySelector('[data-entry-id="second"]')?.textContent,
     ).toContain('当前')
@@ -938,5 +980,134 @@ describe('ModelSection › DeepSeek interface (KRN-07)', () => {
         (label) => label.textContent?.trim() === '接口',
       ),
     ).toBe(false)
+  })
+})
+
+describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
+  it('renders GPT subscription & CLI bridge cards with vendor logos and syncs Codex models', async () => {
+    api.getModelAccessOverview.mockResolvedValue({
+      codex: {
+        provider: 'openai_codex',
+        state: 'signed_in',
+        source: 'codex_cli',
+        accountLabel: 'plus@example.com',
+        accountId: 'acc-1',
+        expiresAt: Date.now() + 3600_000,
+        localCodexAvailable: true,
+        authUrl: null,
+        deviceCode: null,
+        error: null,
+      },
+      codexModels: [
+        {
+          id: 'gpt-5.6-sol',
+          name: 'GPT-5.6 Sol',
+          description: '',
+          contextWindow: 272_000,
+          maxTokens: 128_000,
+          vision: true,
+          reasoning: true,
+          efforts: ['low', 'medium', 'high', 'xhigh'],
+          defaultEffort: 'high',
+        },
+      ],
+      codexModelsSource: 'codex_cli',
+      cliBridges: [
+        {
+          id: 'antigravity_cli',
+          title: 'Antigravity CLI',
+          executable: 'agy',
+          executablePath: '/Users/test/.local/bin/agy',
+          installed: true,
+          accountState: 'signed_in',
+          models: [
+            {
+              slug: 'gemini-3-pro',
+              name: 'Gemini 3 Pro',
+              description: '',
+              efforts: ['low', 'medium', 'high'],
+              defaultEffort: 'medium',
+            },
+          ],
+          externalMcp: {
+            connected: false,
+            outdated: false,
+            configPath: '/tmp/mcp_config.json',
+          },
+          error: null,
+        },
+      ],
+    })
+    const codexEntry = entry({
+      entryId: 'codex-1',
+      provider: 'openai_codex',
+      protocol: 'openai-codex',
+      authMode: 'oauth',
+      modelId: 'gpt-5.6-sol',
+      displayName: 'GPT-5.6 Sol',
+      effectiveDisplayName: 'GPT-5.6 Sol',
+      apiKey: '',
+      apiBase: 'https://chatgpt.com/backend-api',
+    })
+    api.syncCodexModels.mockResolvedValue({
+      ...payload([entry({}), codexEntry]),
+      activeModelId: 'codex-1',
+      savedEntryIds: ['codex-1'],
+    })
+
+    await mount({
+      ...payload([entry({}), codexEntry]),
+      providerOptions: [
+        ...payload([]).providerOptions,
+        {
+          name: 'openai_codex',
+          displayName: 'OpenAI Codex (GPT 订阅)',
+          iconId: 'codex',
+          isOauth: true,
+          accessKind: 'subscription',
+        },
+      ],
+    })
+
+    // OAuth provider card does not expose API-key-only "更换 Key" or "编辑地址"
+    button('OpenAI Codex (GPT 订阅) 的更多操作').click()
+    await flush()
+    const menuItems = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].map((el) => el.textContent?.trim())
+    expect(menuItems).not.toContain('更换 Key')
+    expect(menuItems).not.toContain('编辑地址')
+    expect(menuItems).toContain('删除供应商')
+
+    expect(container!.querySelector('[data-access-card="codex"]')).toBeNull()
+    app!.unmount()
+    container!.remove()
+    await mount(payload([entry({}), codexEntry]), true)
+    for (const card of ['codex', 'cli-bridge']) {
+      container!
+        .querySelector<HTMLButtonElement>(
+          `[data-access-card="${card}"] button[aria-expanded]`,
+        )!
+        .click()
+    }
+    await flush()
+    expect(
+      container!.querySelector('[data-access-card="codex"]')?.textContent,
+    ).toContain('plus@example.com')
+    expect(
+      container!.querySelector('[data-cli-bridge="antigravity_cli"]')
+        ?.textContent,
+    ).toContain('Antigravity CLI')
+
+    container!
+      .querySelector<HTMLButtonElement>('[data-testid="sync-codex-models"]')!
+      .click()
+    await flush()
+    expect(api.syncCodexModels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelIds: ['gpt-5.6-sol'],
+        activateModelId: 'gpt-5.6-sol',
+      }),
+    )
   })
 })

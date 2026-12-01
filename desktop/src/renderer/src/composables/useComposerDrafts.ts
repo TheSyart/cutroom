@@ -1,5 +1,7 @@
 import {
   isEmptyDraft,
+  mergeDrafts,
+  EMPTY_DRAFT,
   type ComposerDraft,
 } from '../components/chat/composerDraft'
 import { draftPromotions } from '../runtime/sessionDrafts'
@@ -22,6 +24,9 @@ export function saveComposerDraft(
       text: draft.text,
       references: draft.references.map((ref) => ({ ...ref })),
       attachments: [...draft.attachments],
+      ...(draft.timelineAttachments?.length
+        ? { timelineAttachments: [...draft.timelineAttachments] }
+        : {}),
     })
 }
 
@@ -30,6 +35,31 @@ export function takeComposerDraft(sessionId: string): ComposerDraft | null {
   const draft = drafts.get(sessionId) ?? null
   drafts.delete(sessionId)
   return draft
+}
+
+/** A refused send can arrive after this session's composer has remounted. */
+const openDrafts = new Map<string, (draft: ComposerDraft) => void>()
+
+export function bindComposerDraft(
+  owner: string,
+  receive: (draft: ComposerDraft) => void,
+): () => void {
+  openDrafts.set(owner, receive)
+  const saved = takeComposerDraft(owner)
+  if (saved) receive(saved)
+  return () => {
+    if (openDrafts.get(owner) === receive) openDrafts.delete(owner)
+  }
+}
+
+export function returnComposerDraft(owner: string, draft: ComposerDraft): void {
+  const receive = openDrafts.get(owner)
+  if (receive) receive(draft)
+  else
+    saveComposerDraft(
+      owner,
+      mergeDrafts(takeComposerDraft(owner) ?? EMPTY_DRAFT, draft),
+    )
 }
 
 /**
@@ -46,4 +76,5 @@ export function isDraftPromotion(
 /** Test seam. */
 export function clearComposerDrafts(): void {
   drafts.clear()
+  openDrafts.clear()
 }

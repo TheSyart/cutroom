@@ -1,41 +1,99 @@
-import { randomUUID } from 'node:crypto'
+import { trimMainCamerasToProgram } from './camera-retime'
+import { inspectMotionContinuity } from './motion-continuity'
+import { resolveCanvasSize } from './canvas-size'
+import { authorizedMotionIntensity, motionIntensitySchema, motionSettingFields, resolveMotionIntensity, type MotionIntensity } from './motion-intensity'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, createReadStream, createWriteStream } from 'node:fs'
 import {
   copyFile,
   lstat,
+  link,
+  mkdtemp,
   mkdir,
+  readdir,
   readFile,
+  readlink,
   realpath,
+  rename,
+  rm,
   stat,
+  symlink,
   unlink,
 } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import {
   basename,
   dirname,
   extname,
   isAbsolute,
+  join,
   posix,
   relative,
   resolve,
   sep,
 } from 'node:path'
 import { z } from 'zod'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
+import {
+  imageDimensions,
+  referenceImageMediaType,
+} from '../attachments/image-dimensions'
 import { EmperorError } from '../errors'
 import { DRAFT_SESSION_PREFIX } from '../sessions/constants'
-import { writeJsonAtomic } from '../store/atomic-json'
+import { readJson, writeJsonAtomic } from '../store/atomic-json'
+import { withPersistenceLock } from '../store/persistence/io'
+import { DEFAULT_MASTER_LOUDNESS } from './types'
 import { applyVideoProjectCommand, assertValidVideoProject } from './commands'
+import { MIN_CLIP_SECONDS, timelineLayout } from './timeline'
+import { probeMedia, runMedia, streamInput } from './analysis/media-process'
 import { findExecutable } from './analysis/paths'
 import {
   prepareProjectLayout,
   readPrivateMetadata,
   PROJECT_PRIVATE_DIR,
 } from './project-layout'
+import {
+  defaultProjectSettings,
+  isProjectStatsFresh,
+  mergeProjectSettings,
+  PROJECT_COVER_FILE,
+  PROJECT_MANIFEST_FILE,
+  readProjectCoverFile,
+  readProjectManifest,
+  readProjectStamps,
+  sanitizeProjectFolderName,
+  writeProjectManifest,
+  type ProjectBaseSettings,
+  type ProjectBaseSettingsPatch,
+  type ProjectCoverMeta,
+  type ProjectManifest,
+  type ProjectStatsSnapshot,
+} from './project-manifest'
 import { recoverEditingStaging } from './staging'
 import { EditingMediaCache } from './media-cache'
+import {
+  fingerprintLinkedVideo,
+  isLinkedVideoSource,
+  isManagedVideoPath,
+  isMissingFile,
+  matchLinkedVideoSources,
+  resolveLinkedVideo,
+} from './linked-media'
 import type { PreviewMediaCache, PreviewMediaKind } from './preview-media'
-import type { AnalysisConfig, ResolvedAnalysisConfig } from './analysis/config'
+import { previewQualitySchema, type PlaybackHeight, type PreviewQuality } from './preview-quality'
+import type {
+  AnalysisConfig,
+  LocalHfMirror,
+  LocalSpeechModelTier,
+  ResolvedAnalysisConfig,
+  TtsProvider,
+} from './analysis/config'
+import type { LocalSpeechHardwareAdvice } from './analysis/hardware-advisor'
+import type {
+  LocalSpeechRuntimeStatus,
+  LocalSpeechSetupProgress,
+} from './analysis/local-speech-runtime'
 import type {
   AnalysisProgress,
   AnalysisStatus,
@@ -45,22 +103,30 @@ import type {
 } from './analysis/service'
 import {
   MotionAuthoring,
+  motionInspectionCaptions,
   type MotionContext,
+  type MotionFrameValidationResult,
+  type MotionInspectionResult,
+  type MotionInspectionCaption,
+  motionTargetChanged,
   type MotionTarget,
   type MotionWork,
 } from './motion-authoring'
-import type { MotionScene } from './motion'
+import type { MotionCanvasSize, MotionScene } from './motion'
 import type { EditRunAction, EditRunMode, EditRunService } from './edit-run'
+import { equalsTimeline } from './draft-observation'
 import {
   videoProjectSchema,
   videoProjectSchemaV1,
   type VideoAsset,
   type VideoProject,
+  type VideoProjectCommand,
   type VideoProjectCommitDraftInput,
   type VideoProjectImportInput,
   type VideoProjectMetadataInput,
   type VideoProjectMutateInput,
   type VideoProjectOpenInput,
+  type VideoProjectReconnectInput,
   type VideoProjectResult,
   type VideoProjectRelinkInput,
   type VideoProjectRemoveMissingAssetInput,
@@ -81,12 +147,14 @@ type ProjectManifestFile = (typeof VIDEO_PROJECT_MANIFEST_FILES)[number]
 const WORKSPACE_DIRECTORY = PROJECT_PRIVATE_DIR
 const WORKSPACE_FILE = `${WORKSPACE_DIRECTORY}/workspace.json`
 const MIGRATIONS_DIRECTORY = `${WORKSPACE_DIRECTORY}/migrations`
+const projectAssetsSchema = videoProjectSchema.pick({ assets: true }).strip()
 const workspaceMetadataSchema = z
   .object({
     schemaVersion: z.literal(1),
     projectId: z.string().min(1).max(128),
     chatSessionId: z.string().min(1).max(256),
     motionEnabled: z.boolean().optional(),
+    motionIntensity: motionIntensitySchema.optional(),
     manifest: z.enum(VIDEO_PROJECT_MANIFEST_FILES).optional(),
   })
   .strict()
@@ -111,9 +179,57 @@ function migrateVideoProjectV1(project: VideoProjectV1): VideoProject {
   }
 }
 
+export interface VideoProjectSummary {
+  revision?: number
+  projectPath: string
+  name?: string
+  sessionId?: string
+  updatedAt?: string
+  lastOpenedAt?: string
+  assetCount?: number
+  offlineSourceCount?: number
+  clipCount?: number
+  durationSeconds?: number
+  sourceDurationSeconds?: number
+  sizeBytes?: number
+  width?: number
+  height?: number
+  coverUrl?: string
+  settings?: ProjectBaseSettings
+  missing?: boolean
+}
+
+export interface VideoProjectCreateInput {
+  name?: string
+  parentDir?: string
+  settings?: ProjectBaseSettingsPatch
+}
+
+export interface VideoProjectRenameInput {
+  expectedRevision?: number
+  sessionId?: string
+  projectPath?: string
+  name: string
+}
+
+export interface VideoProjectImportProgress {
+  sessionId: string
+  importId: string
+  phase: 'copying' | 'finalizing'
+  completed: number
+  total: number
+  currentFile: string
+  copiedBytes: number
+  totalBytes: number
+}
+
 export interface VideoProjectServiceOptions {
   getSession(sessionId: string): VideoProjectSession | null
   createBuildSession(projectPath: string, title: string): VideoProjectSession
+  /** Sync renamed project display name to its bound Build session. */
+  renameSession?(sessionId: string, title: string): void
+  /** Default workspace root for newly created projects (e.g. ~/.cutroom/projects). */
+  defaultProjectsRoot?(): Promise<string> | string
   /** Open the session's runtime log so the renderer can read its history. */
   ensureSession?(sessionId: string): void
   stateRoot?: string
@@ -121,6 +237,7 @@ export interface VideoProjectServiceOptions {
     sessionId: string
     file: string
     source: string
+    identity?: string
   }): string
   analysis?: VideoAnalysisService
   editRuns?(): Promise<EditRunService>
@@ -128,10 +245,30 @@ export interface VideoProjectServiceOptions {
     scene: MotionScene,
     frame: number,
     signal?: AbortSignal,
-  ): Promise<void>
+    options?: {
+      validatedWorkId?: string
+      canvas?: MotionCanvasSize
+      assets?: Record<string, string>
+    },
+  ): Promise<MotionFrameValidationResult | void>
+  inspectMotionScene?(
+    scene: MotionScene,
+    options: {
+      canvas: MotionCanvasSize
+      frames: number[]
+      probes?: import('./motion-inspection').MotionBeatProbe[]
+      captions?: (MotionInspectionCaption | null)[]
+      readingCaptions?: Record<number, MotionInspectionCaption>
+      assets?: Record<string, string>
+      includeMobileCheck?: boolean
+      signal?: AbortSignal
+    },
+  ): Promise<MotionInspectionResult>
   currentTurn?(sessionId: string): number | undefined
   onMotionWork?(sessionId: string, work: MotionWork): void
   onMotionCommit?(snapshot: VideoProjectResult): void
+  onImportProgress?(event: VideoProjectImportProgress): void
+  onSpeechSetupProgress?(event: LocalSpeechSetupProgress): void
   onAnalysisProgress?(event: {
     sessionId: string
     assetId: string
@@ -141,11 +278,17 @@ export interface VideoProjectServiceOptions {
   now?: () => Date
 }
 
+interface ProjectSettingsChange {
+  settings: ProjectBaseSettings
+  expectedSettings: ProjectBaseSettings
+}
+type HistorySnapshot = VideoProject | ProjectSettingsChange
+
 interface HistoryEntry {
   projectId: string
   revision: number
-  undo: VideoProject[]
-  redo: VideoProject[]
+  undo: HistorySnapshot[]
+  redo: HistorySnapshot[]
 }
 
 function error(message: string, code: string): never {
@@ -158,9 +301,11 @@ function clone<T>(value: T): T {
 
 export class VideoProjectService {
   readonly motion: MotionAuthoring
-  private readonly motionSessions = new Set<string>()
+  private readonly motionSessions = new Map<string, MotionIntensity>()
+  private readonly motionProposalConsents = new Map<string, MotionIntensity>()
   readonly mediaCache: EditingMediaCache
   private previewCache?: Promise<PreviewMediaCache>
+  private inMemoryQuality: PreviewQuality = 'auto'
   private readonly blockedLayouts = new Map<string, string>()
   private readonly histories = new Map<string, HistoryEntry>()
   private readonly locks = new Map<string, Promise<void>>()
@@ -178,8 +323,576 @@ export class VideoProjectService {
       inspect: (ctx) => this.motionTarget(ctx),
       commit: (ctx, target, scene) => this.commitMotion(ctx, target, scene),
       validate: options.validateMotionFrame,
+      inspectScene: options.inspectMotionScene,
+      resolveAssets: (ctx, target, scene, signal) =>
+        this.resolveMotionAssets(ctx.sessionId, target.project, scene, signal),
       emit: (sessionId, work) => options.onMotionWork?.(sessionId, work),
     })
+  }
+
+  private async resolveFfmpegPath(): Promise<string | null> {
+    if (this.options.analysis) {
+      return (
+        (await this.options.analysis.status().catch(() => null))?.ffmpegPath ??
+        null
+      )
+    }
+    return findExecutable('ffmpeg')
+  }
+
+  async resolveDefaultProjectsRoot(): Promise<string> {
+    if (this.options.defaultProjectsRoot) {
+      return resolve(await this.options.defaultProjectsRoot())
+    }
+    if (this.options.stateRoot) {
+      return join(this.options.stateRoot, 'user-projects')
+    }
+    return join(homedir(), '.cutroom', 'projects')
+  }
+
+  /** Read-only discovery of projects sitting inside the default projects workspace (1 level deep). */
+  async discoverDefaultWorkspaceProjects(limit = 100): Promise<string[]> {
+    const baseDir = await this.resolveDefaultProjectsRoot()
+    let entries
+    try {
+      entries = await readdir(baseDir, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const discovered: string[] = []
+    for (const entry of entries) {
+      if (discovered.length >= limit) break
+      if (
+        entry.name.startsWith('.') ||
+        entry.isSymbolicLink() ||
+        !entry.isDirectory()
+      )
+        continue
+      const candidate = resolve(baseDir, entry.name)
+      const [hasProjectJson, hasTimeline, hasLegacyTimeline] =
+        await Promise.all([
+          this.isRegularFile(resolve(candidate, PROJECT_MANIFEST_FILE)),
+          this.isRegularFile(resolve(candidate, TIMELINE_FILE)),
+          this.isRegularFile(resolve(candidate, 'video-edit.json')),
+        ])
+      if (!hasProjectJson && !hasTimeline && !hasLegacyTimeline) continue
+      const canonical = await realpath(candidate).catch(() => candidate)
+      discovered.push(canonical)
+    }
+    return discovered
+  }
+
+  /** Read-only summaries for home project cards (never mutates, migrates, or creates sessions). */
+  async listSummaries(
+    projectPaths: readonly string[],
+  ): Promise<VideoProjectSummary[]> {
+    const unique = [
+      ...new Set(
+        projectPaths
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0),
+      ),
+    ].slice(0, 100)
+    let ffmpegPromise: Promise<string | null> | null = null
+    const getFfmpeg = () => {
+      ffmpegPromise ??= this.resolveFfmpegPath()
+      return ffmpegPromise
+    }
+    const results: VideoProjectSummary[] = []
+    for (let index = 0; index < unique.length; index += 4) {
+      const batch = await Promise.all(
+        unique
+          .slice(index, index + 4)
+          .map((projectPath) => this.summarizeProject(projectPath, getFfmpeg)),
+      )
+      results.push(...batch)
+    }
+    return results
+  }
+
+  private async summarizeProject(
+    projectPath: string,
+    getFfmpeg: () => Promise<string | null>,
+  ): Promise<VideoProjectSummary> {
+    let root: string
+    try {
+      root = await this.canonicalRoot(projectPath)
+    } catch {
+      return { projectPath, missing: true }
+    }
+    let metadata: WorkspaceMetadata | null = null
+    try {
+      metadata =
+        (await this.readWorkspaceMetadata(root)) ??
+        (await this.readWorkspaceMetadata(root, true))
+    } catch {
+      metadata = null
+    }
+    const manifestFile = metadata?.manifest ?? (await this.findManifest(root))
+    if (!manifestFile) return { projectPath, missing: true }
+    let sessionId: string | undefined
+    if (metadata?.chatSessionId) {
+      try {
+        if ((await this.rootForSession(metadata.chatSessionId)) === root)
+          sessionId = metadata.chatSessionId
+      } catch {
+        sessionId = undefined
+      }
+    }
+    const [projectManifest, stamps] = await Promise.all([
+      readProjectManifest(root),
+      readProjectStamps(root, manifestFile),
+    ])
+    const existingCoverFile = await readProjectCoverFile(root)
+    if (
+      projectManifest &&
+      isProjectStatsFresh(projectManifest, stamps) &&
+      (!projectManifest.cover || existingCoverFile)
+    ) {
+      // A source can move outside the project without changing either stamp.
+      const offlineSourceCount = projectManifest.stats.assetCount
+        ? await this.countOfflineSources(root, manifestFile)
+        : 0
+      let coverUrl: string | undefined
+      if (existingCoverFile && this.options.grantPreview) {
+        const grantSessionId =
+          sessionId ?? `home-cover:${projectManifest.projectId}`
+        try {
+          coverUrl = this.options.grantPreview({
+            sessionId: grantSessionId,
+            file: existingCoverFile,
+            source: existingCoverFile,
+          })
+        } catch {
+          coverUrl = undefined
+        }
+      }
+      return {
+        projectPath,
+        name: projectManifest.name,
+        revision: projectManifest.stats.timelineRevision,
+        ...(sessionId ? { sessionId } : {}),
+        updatedAt: projectManifest.updatedAt,
+        lastOpenedAt: projectManifest.lastOpenedAt,
+        assetCount: projectManifest.stats.assetCount,
+        ...(offlineSourceCount === undefined ? {} : { offlineSourceCount }),
+        clipCount: projectManifest.stats.clipCount,
+        durationSeconds: projectManifest.stats.durationSeconds,
+        sourceDurationSeconds: projectManifest.stats.sourceDurationSeconds,
+        sizeBytes: projectManifest.stats.sizeBytes,
+        ...(projectManifest.stats.width && projectManifest.stats.height
+          ? {
+              width: projectManifest.stats.width,
+              height: projectManifest.stats.height,
+            }
+          : {}),
+        ...(coverUrl ? { coverUrl } : {}),
+        settings: projectManifest.settings,
+        missing: false,
+      }
+    }
+    let project: VideoProject
+    try {
+      project = (await this.loadProject(root, manifestFile)).project
+    } catch {
+      return { projectPath }
+    }
+    const missingAssetIds = new Set(this.missingAssets.get(project) ?? [])
+    const offlineSourceCount = project.assets.filter(
+      (asset) =>
+        asset.kind === 'video' &&
+        asset.linkedSource &&
+        missingAssetIds.has(asset.id),
+    ).length
+    const stats = await this.computeProjectStats(root, project, manifestFile)
+    const coverCandidate = this.selectCoverCandidate(project, missingAssetIds)
+    let coverUrl: string | undefined
+    if (this.options.grantPreview) {
+      const grantSessionId = sessionId ?? `home-cover:${project.projectId}`
+      const matchingManifest =
+        projectManifest?.projectId === project.projectId
+          ? projectManifest
+          : null
+      const savedCover = matchingManifest?.cover
+      if (
+        existingCoverFile &&
+        (savedCover?.mode === 'custom' ||
+          this.isOfflineLinkedCover(project, savedCover, missingAssetIds))
+      ) {
+        try {
+          coverUrl = this.options.grantPreview({
+            sessionId: grantSessionId,
+            file: existingCoverFile,
+            source: existingCoverFile,
+          })
+        } catch {
+          coverUrl = undefined
+        }
+      } else if (coverCandidate) {
+        const coverFingerprint = await this.coverFingerprint(
+          root,
+          coverCandidate.asset,
+          coverCandidate.posterTime,
+        )
+        if (
+          existingCoverFile &&
+          coverFingerprint &&
+          matchingManifest?.cover?.fingerprint === coverFingerprint
+        ) {
+          try {
+            coverUrl = this.options.grantPreview({
+              sessionId: grantSessionId,
+              file: existingCoverFile,
+              source: existingCoverFile,
+            })
+          } catch {
+            coverUrl = undefined
+          }
+        }
+        if (!coverUrl) {
+          try {
+            if (coverCandidate.asset.kind === 'image') {
+              const source = this.assetPath(root, coverCandidate.asset.path)
+              coverUrl = this.options.grantPreview({
+                sessionId: grantSessionId,
+                file: source,
+                source,
+              })
+            } else if (coverCandidate.asset.kind === 'video') {
+              const ffmpeg = await getFfmpeg()
+              if (ffmpeg) {
+                this.previewCache ??= import('./preview-media').then(
+                  ({ PreviewMediaCache }) =>
+                    new PreviewMediaCache(this.mediaCache),
+                )
+                const prepared = await (
+                  await this.previewCache
+                ).prepare(
+                  root,
+                  coverCandidate.asset,
+                  ffmpeg,
+                  'poster',
+                  false,
+                  coverCandidate.posterTime,
+                )
+                if (prepared.proxy) {
+                  const source = await this.resolveAssetFile(
+                    root,
+                    coverCandidate.asset,
+                  )
+                  if (!source) error('视频原片不可用。', 'asset_missing')
+                  coverUrl = this.options.grantPreview({
+                    sessionId: grantSessionId,
+                    file: prepared.path,
+                    source,
+                  })
+                }
+              }
+            }
+          } catch {
+            coverUrl = undefined
+          }
+        }
+      }
+    }
+    const matchedManifest =
+      projectManifest?.projectId === project.projectId ? projectManifest : null
+    return {
+      projectPath,
+      revision: project.revision,
+      name: project.name,
+      ...(sessionId ? { sessionId } : {}),
+      updatedAt: project.updatedAt,
+      ...(matchedManifest
+        ? { lastOpenedAt: matchedManifest.lastOpenedAt }
+        : {}),
+      assetCount: stats.assetCount,
+      offlineSourceCount,
+      clipCount: stats.clipCount,
+      durationSeconds: stats.durationSeconds,
+      sourceDurationSeconds: stats.sourceDurationSeconds,
+      sizeBytes: stats.sizeBytes,
+      ...(stats.width && stats.height
+        ? { width: stats.width, height: stats.height }
+        : {}),
+      ...(coverUrl ? { coverUrl } : {}),
+      ...(matchedManifest ? { settings: matchedManifest.settings } : {}),
+      missing: false,
+    }
+  }
+
+  private async countOfflineSources(
+    root: string,
+    manifestFile: ProjectManifestFile,
+  ): Promise<number | undefined> {
+    const raw = await this.readManifestJson(resolve(root, manifestFile)).catch(() => null)
+    const parsed = projectAssetsSchema.safeParse(raw)
+    if (!parsed.success) return undefined
+
+    let count = 0
+    for (const asset of parsed.data.assets) {
+      if (asset.kind !== 'video' || !asset.linkedSource) continue
+      if (!(await resolveLinkedVideo(root, asset).catch(() => null))) count += 1
+    }
+    return count
+  }
+
+  /** Allocate a fresh project folder inside the default workspace (or parentDir) and initialize all base files. */
+  async create(input?: VideoProjectCreateInput): Promise<VideoProjectResult> {
+    let baseDir: string
+    if (input?.parentDir !== undefined) {
+      if (!isAbsolute(input.parentDir))
+        error('项目父目录必须是绝对路径。', 'invalid_project_path')
+      await mkdir(input.parentDir, { recursive: true })
+      baseDir = await this.canonicalRoot(input.parentDir)
+    } else {
+      const configuredRoot = await this.resolveDefaultProjectsRoot()
+      await mkdir(configuredRoot, { recursive: true })
+      baseDir = await this.canonicalRoot(configuredRoot)
+    }
+    const now = this.now()
+    const year = String(now.getFullYear())
+    const month = String(now.getMonth() + 1).padStart(2, '0')
+    const day = String(now.getDate()).padStart(2, '0')
+    const explicitName = input?.name?.trim().slice(0, 200) || ''
+    const baseDisplayName = explicitName || `未命名剪辑 ${month}-${day}`
+    const folderSlug = explicitName
+      ? `${year}${month}${day}-${sanitizeProjectFolderName(explicitName)}`
+      : `${year}${month}${day}-未命名剪辑`
+
+    let allocatedDir: string | null = null
+    let displayName = baseDisplayName
+    for (let attempt = 1; attempt <= 200; attempt += 1) {
+      const folderName = attempt === 1 ? folderSlug : `${folderSlug}-${attempt}`
+      const candidate = resolve(baseDir, folderName)
+      try {
+        await mkdir(candidate, { mode: 0o755 })
+        allocatedDir = candidate
+        if (!explicitName && attempt > 1) {
+          displayName = `${baseDisplayName} (${attempt})`
+        }
+        break
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'EEXIST') continue
+        throw cause
+      }
+    }
+    if (!allocatedDir) {
+      const fallback = resolve(
+        baseDir,
+        `${folderSlug}-${randomUUID().slice(0, 8)}`,
+      )
+      await mkdir(fallback, { mode: 0o755 })
+      allocatedDir = fallback
+    }
+    const createdRoot = await this.canonicalRoot(allocatedDir)
+    try {
+      return await this.serialized(createdRoot, () =>
+        this.openAt(
+          createdRoot,
+          { projectPath: createdRoot, initialize: true },
+          {
+            initialName: displayName,
+            initialSettings: input?.settings,
+          },
+        ),
+      )
+    } catch (cause) {
+      await rm(createdRoot, { recursive: true, force: true }).catch(
+        () => undefined,
+      )
+      throw cause
+    }
+  }
+
+  /** Rename a project without moving its directory on disk. */
+  async rename(input: VideoProjectRenameInput): Promise<{
+    projectPath: string
+    sessionId?: string
+    name: string
+    revision: number
+  }> {
+    const trimmed = input.name.trim()
+    if (!trimmed || trimmed.length > 200)
+      error('项目名称不能为空且不能超过 200 个字符。', 'invalid_project_name')
+    const root = input.sessionId
+      ? await this.rootForSession(input.sessionId)
+      : input.projectPath
+        ? await this.canonicalRoot(input.projectPath)
+        : error('需要指定要重命名的项目。', 'invalid_project_path')
+    return this.serialized(root, async () => {
+      if (this.blockedLayouts.has(root))
+        error(this.blockedLayouts.get(root)!, 'project_migration_blocked')
+      let current: VideoProject
+      let boundSessionId: string | undefined
+      let manifestFile: ProjectManifestFile
+      if (input.sessionId) {
+        current = await this.readBoundProject(root, input.sessionId)
+        boundSessionId = input.sessionId
+        manifestFile = basename(
+          this.manifestPath(current),
+        ) as ProjectManifestFile
+      } else {
+        const metadata = await this.readWorkspaceMetadata(root)
+        const found = metadata?.manifest ?? (await this.findManifest(root))
+        if (!found)
+          error('这个文件夹还没有剪辑工程。', 'project_not_initialized')
+        manifestFile = found
+        current = (await this.loadProject(root, found)).project
+        if (metadata?.chatSessionId) {
+          try {
+            if ((await this.rootForSession(metadata.chatSessionId)) === root)
+              boundSessionId = metadata.chatSessionId
+          } catch {
+            boundSessionId = undefined
+          }
+        }
+      }
+      if (input.expectedRevision !== undefined)
+        this.assertRevision(current, input.expectedRevision)
+      if (current.name === trimmed) {
+        await this.syncProjectManifest(root, current, { manifestFile })
+        if (boundSessionId) {
+          try {
+            this.options.renameSession?.(boundSessionId, trimmed)
+          } catch {
+            // Keep rename atomic even if session title sync fails.
+          }
+        }
+        return {
+          projectPath: root,
+          ...(boundSessionId ? { sessionId: boundSessionId } : {}),
+          name: trimmed,
+          revision: current.revision,
+        }
+      }
+      const next = clone(current)
+      next.name = trimmed
+      const saved = await this.saveNext(root, current, next, {
+        source: 'user-ui',
+        summary: '重命名工程',
+      })
+      this.history(root, current).revision = saved.revision
+      if (boundSessionId) {
+        try {
+          this.options.renameSession?.(boundSessionId, trimmed)
+        } catch {
+          // Keep rename atomic even if session title sync fails.
+        }
+      }
+      return {
+        projectPath: root,
+        ...(boundSessionId ? { sessionId: boundSessionId } : {}),
+        name: trimmed,
+        revision: saved.revision,
+      }
+    })
+  }
+
+  async getProjectManifest(sessionId: string): Promise<ProjectManifest> {
+    const root = await this.rootForSession(sessionId)
+    return this.serialized(root, async () => {
+      const project = await this.readBoundProject(root, sessionId)
+      const manifestFile = basename(
+        this.manifestPath(project),
+      ) as ProjectManifestFile
+      const existing = await readProjectManifest(root)
+      const motionIntensity = this.motionSessions.get(sessionId) ?? 'none'
+      if (
+        existing?.projectId === project.projectId &&
+        existing.settings.motionIntensity === motionIntensity
+      ) {
+        const stamps = await readProjectStamps(root, manifestFile)
+        if (isProjectStatsFresh(existing, stamps)) return existing
+      }
+      return this.syncProjectManifest(root, project, {
+        manifestFile,
+        motionIntensity,
+      })
+    })
+  }
+
+  async updateProjectSettings(input: {
+    sessionId: string
+    settings: ProjectBaseSettingsPatch
+  }): Promise<ProjectManifest> {
+    const root = await this.rootForSession(input.sessionId)
+    return this.serialized(root, async () => {
+      const project = await this.readBoundProject(root, input.sessionId)
+      const { previous, manifest } = await this.applySettingsPatch(
+        root,
+        input.sessionId,
+        project,
+        input.settings,
+      )
+      if (!isDeepStrictEqual(previous, manifest.settings)) {
+        this.pushUndo(
+          this.history(root, project),
+          { settings: previous, expectedSettings: manifest.settings },
+          project.revision,
+        )
+      }
+      return manifest
+    })
+  }
+
+  private async applySettingsPatch(
+    root: string,
+    sessionId: string,
+    project: VideoProject,
+    patch: ProjectBaseSettingsPatch,
+    expected?: ProjectBaseSettings,
+  ) {
+    const metadata = await this.readWorkspaceMetadata(root)
+    const existing = await readProjectManifest(root)
+    const previous =
+      existing?.projectId === project.projectId
+        ? {
+            ...existing.settings,
+            ...motionSettingFields(
+              resolveMotionIntensity(
+                metadata,
+                existing.settings.motionIntensity,
+              ),
+            ),
+          }
+        : defaultProjectSettings({
+            motionIntensity: resolveMotionIntensity(metadata),
+          })
+    if (expected && !isDeepStrictEqual(expected, previous))
+      error('工程设置已在其他位置更改，请先重新读取。', 'revision_conflict')
+    const next = mergeProjectSettings(previous, patch)
+    const updateMetadata =
+      metadata && resolveMotionIntensity(metadata) !== next.motionIntensity
+    if (updateMetadata) {
+      await this.writeWorkspaceMetadata(root, {
+        ...metadata,
+        ...motionSettingFields(next.motionIntensity),
+      })
+    }
+    let manifest: ProjectManifest
+    try {
+      manifest = await this.syncProjectManifest(root, project, {
+        manifestFile: basename(
+          this.manifestPath(project),
+        ) as ProjectManifestFile,
+        settingsOverride: next,
+      })
+    } catch (cause) {
+      if (updateMetadata) await this.writeWorkspaceMetadata(root, metadata)
+      throw cause
+    }
+    const explicitlyDisabled =
+      patch.motionIntensity === 'none' ||
+      (patch.motionIntensity === undefined && patch.motionEnabled === false)
+    this.rememberMotionSetting(
+      sessionId,
+      next.motionIntensity,
+      expected
+        ? previous.motionIntensity !== 'none' && next.motionIntensity === 'none'
+        : explicitlyDisabled,
+    )
+    return { previous, manifest }
   }
 
   async open(input: VideoProjectOpenInput): Promise<VideoProjectResult> {
@@ -193,6 +906,10 @@ export class VideoProjectService {
   private async openAt(
     root: string,
     input: VideoProjectOpenInput,
+    options?: {
+      initialName?: string
+      initialSettings?: ProjectBaseSettingsPatch
+    },
   ): Promise<VideoProjectResult> {
     let metadata: WorkspaceMetadata | null = null
     let metadataProblem: unknown
@@ -241,7 +958,8 @@ export class VideoProjectService {
     }
     if (sessionId !== null && metadata && metadata.chatSessionId !== sessionId)
       error('当前会话未绑定这个剪辑工程。', 'workspace_session_required')
-    const project = loaded?.project ?? (await this.initialize(root))
+    const project =
+      loaded?.project ?? (await this.initialize(root, options?.initialName))
     if (metadata?.projectId === project.projectId && sessionId === null) {
       try {
         if ((await this.rootForSession(metadata.chatSessionId)) === root)
@@ -267,26 +985,45 @@ export class VideoProjectService {
     const current = loaded?.migrated
       ? await this.persistMigration(root, project)
       : project
+    const boundMetadata =
+      metadata?.projectId === project.projectId ? metadata : null
+    const previousManifest = await readProjectManifest(root)
+    const storedIntensity = resolveMotionIntensity(
+      boundMetadata,
+      previousManifest?.projectId === project.projectId
+        ? previousManifest.settings.motionIntensity
+        : 'none',
+    )
+    const motionIntensity = resolveMotionIntensity(
+      options?.initialSettings,
+      storedIntensity,
+    )
     if (
       !hadCurrentBinding ||
-      metadata?.projectId !== project.projectId ||
-      metadata.chatSessionId !== sessionId ||
-      metadata.manifest !== manifest
+      !boundMetadata ||
+      boundMetadata.chatSessionId !== sessionId ||
+      boundMetadata.manifest !== manifest ||
+      boundMetadata.motionIntensity !== motionIntensity ||
+      boundMetadata.motionEnabled !== (motionIntensity !== 'none')
     )
       await this.writeWorkspaceMetadata(root, {
-        ...(metadata?.projectId === project.projectId ? metadata : {}),
+        ...(boundMetadata ?? {}),
         schemaVersion: 1,
         projectId: project.projectId,
         chatSessionId: sessionId,
         manifest,
+        ...motionSettingFields(motionIntensity),
       })
-    this.rememberMotionSetting(
-      sessionId,
-      metadata?.projectId === project.projectId &&
-        metadata?.motionEnabled === true,
-    )
+    await this.syncProjectManifest(root, current, {
+      manifestFile: manifest,
+      touchOpenedAt: true,
+      initialSettings: options?.initialSettings,
+      motionIntensity,
+    })
+    this.rememberMotionSetting(sessionId, motionIntensity)
     this.motion.reopen(sessionId)
     this.options.ensureSession?.(sessionId)
+    this.warmPlaybackProxies(root, current.assets)
     return {
       ...this.result(root, sessionId, current),
       ...(editRunRecovery ? { editRunRecovery } : {}),
@@ -305,11 +1042,18 @@ export class VideoProjectService {
     )
   }
 
-  private rememberMotionSetting(sessionId: string, enabled: boolean) {
-    if (enabled) this.motionSessions.add(sessionId)
+  private rememberMotionSetting(
+    sessionId: string,
+    intensity: MotionIntensity,
+    explicitDisable = false,
+  ) {
+    if (intensity !== 'none') this.motionSessions.set(sessionId, intensity)
     else {
       this.motionSessions.delete(sessionId)
-      this.motion.end(sessionId, '项目动效制作已关闭。')
+      if (explicitDisable) {
+        this.motionProposalConsents.delete(sessionId)
+        this.motion.end(sessionId, '项目动效制作已关闭。')
+      }
     }
   }
 
@@ -317,11 +1061,161 @@ export class VideoProjectService {
     return this.motionSessions.has(sessionId)
   }
 
+  hasMotionConsent(sessionId: string): boolean {
+    return (
+      this.motionSessions.has(sessionId) ||
+      this.motionProposalConsents.has(sessionId)
+    )
+  }
+
+  async grantMotionConsent(
+    sessionId: string,
+    options?: { persistent?: boolean; motionIntensity?: MotionIntensity },
+  ): Promise<{ enabled: boolean; persistent: boolean }> {
+    if (options?.persistent) {
+      if (options.motionIntensity)
+        await this.setMotionIntensity({
+          sessionId,
+          motionIntensity: options.motionIntensity,
+        })
+      else await this.setMotionEnabled({ sessionId, enabled: true })
+      return { enabled: true, persistent: true }
+    }
+    this.motionProposalConsents.set(
+      sessionId,
+      authorizedMotionIntensity(
+        options?.motionIntensity ??
+          this.motionSessions.get(sessionId) ??
+          'medium',
+      ),
+    )
+    return { enabled: true, persistent: false }
+  }
+
+  async resolveMotionAssets(
+    sessionId: string,
+    project: VideoProject,
+    scene: MotionScene,
+    signal?: AbortSignal,
+  ): Promise<Record<string, string>> {
+    if (!scene.assets?.length) return {}
+    const root = await realpath(await this.rootForSession(sessionId))
+    const resolved: Record<string, string> = {}
+    const mimeByExt: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.svg': 'image/svg+xml',
+    }
+    for (const ref of scene.assets) {
+      signal?.throwIfAborted()
+      const asset = project.assets.find((item) => item.id === ref.assetId)
+      if (!asset)
+        error(`找不到动效引用的工程素材「${ref.assetId}」。`, 'asset_not_found')
+      const real = await this.resolveAssetFile(root, asset)
+      if (!real)
+        error(
+          `动效引用的素材不可用：${asset.displayName}`,
+          'invalid_asset_path',
+        )
+      if (asset.kind === 'image') {
+        const info = await stat(real)
+        if (info.size > 12 * 1024 * 1024)
+          error(
+            `素材「${asset.displayName}」超过 12MB 限制，请压缩后再用于动效。`,
+            'motion_asset_too_large',
+          )
+        const mime = mimeByExt[extname(real).toLowerCase()] ?? 'image/png'
+        const bytes = await readFile(real)
+        resolved[ref.key] = `data:${mime};base64,${bytes.toString('base64')}`
+      } else if (asset.kind === 'video') {
+        if (!this.options.analysis)
+          error(
+            '当前环境无法从视频素材提取动效参考帧。',
+            'motion_renderer_unavailable',
+          )
+        const frames = await this.options.analysis.frames(
+          root,
+          asset,
+          [ref.sourceTime ?? 0],
+          signal,
+          undefined,
+          true,
+        )
+        const frame = frames[0]
+        if (!frame)
+          error(
+            `无法从素材「${asset.displayName}」提取参考帧。`,
+            'frames_unavailable',
+          )
+        resolved[ref.key] =
+          `data:image/jpeg;base64,${frame.bytes.toString('base64')}`
+      }
+    }
+    return resolved
+  }
+
+  async inspectMotionFilm(
+    sessionId: string,
+    project: VideoProject,
+    options: {
+      startSecond?: number
+      maxSeconds?: number
+      signal?: AbortSignal
+    } = {},
+  ) {
+    const painter = this.options.inspectMotionScene
+    const canvas = resolveCanvasSize(project.canvas)
+    let lastAssetScene: string | undefined
+    let assets: Record<string, string> | undefined
+    return inspectMotionContinuity(
+      project.motionScenes ?? [],
+      timelineLayout(project).totalDuration,
+      painter
+        ? async (scene, probes) => {
+            if (lastAssetScene !== scene.id) {
+              assets = scene.assets?.length
+                ? await this.resolveMotionAssets(
+                    sessionId,
+                    project,
+                    scene,
+                    options.signal,
+                  )
+                : undefined
+              lastAssetScene = scene.id
+            }
+            const { readingCaptions } = motionInspectionCaptions(
+              project,
+              scene,
+              probes,
+            )
+            const result = await painter(scene, {
+              readingCaptions,
+              canvas,
+              frames: [probes[0]!.frame],
+              probes,
+              assets,
+              signal: options.signal,
+              includeMobileCheck: false,
+            })
+            return result.subjectChecks
+          }
+        : undefined,
+      options,
+    )
+  }
+
   async motionSettings({ sessionId }: { sessionId: string }) {
     const root = await this.rootForSession(sessionId)
     return this.serialized(root, async () => {
       await this.readBoundProject(root, sessionId)
-      return { enabled: this.motionEnabled(sessionId) }
+      return {
+        enabled: this.motionEnabled(sessionId),
+        motionIntensity:
+          this.motionSessions.get(sessionId) ?? ('none' as const),
+      }
     })
   }
 
@@ -332,20 +1226,27 @@ export class VideoProjectService {
     sessionId: string
     enabled: boolean
   }) {
-    const root = await this.rootForSession(sessionId)
-    return this.serialized(root, async () => {
-      await this.readBoundProject(root, sessionId)
-      const metadata = await this.readWorkspaceMetadata(root)
-      if (!metadata || metadata.chatSessionId !== sessionId)
-        error('工程绑定已变化。', 'workspace_session_required')
-      if ((metadata.motionEnabled ?? false) !== enabled)
-        await this.writeWorkspaceMetadata(root, {
-          ...metadata,
-          motionEnabled: enabled,
-        })
-      this.rememberMotionSetting(sessionId, enabled)
-      return { enabled }
+    const manifest = await this.updateProjectSettings({
+      sessionId,
+      settings: { motionEnabled: enabled },
     })
+    return { enabled: manifest.settings.motionEnabled }
+  }
+
+  async setMotionIntensity(input: {
+    sessionId: string
+    motionIntensity: MotionIntensity
+  }) {
+    const manifest = await this.updateProjectSettings({
+      sessionId: input.sessionId,
+      settings: {
+        motionIntensity: motionIntensitySchema.parse(input.motionIntensity),
+      },
+    })
+    return {
+      enabled: manifest.settings.motionEnabled,
+      motionIntensity: manifest.settings.motionIntensity,
+    }
   }
 
   leaveMotionWorkspace({ sessionId }: { sessionId: string }): Promise<void> {
@@ -358,22 +1259,87 @@ export class VideoProjectService {
     return this.motion.latest(sessionId)
   }
 
-  async motionTarget(ctx: MotionContext): Promise<MotionTarget> {
+  async motionTarget(
+    ctx: MotionContext,
+    readOnly = false,
+  ): Promise<MotionTarget> {
     const current = await this.inspect(ctx.sessionId)
-    if (!this.motionEnabled(ctx.sessionId))
-      error('请先在当前工程开启动效制作。', 'motion_disabled')
     const runs = await this.options.editRuns?.()
     const draft = await runs?.motionTarget(
       ctx.sessionId,
       ctx.scope,
       ctx.precisionTurn,
+      readOnly,
     )
     if (ctx.precisionTurn && !draft)
       error('当前精剪回合已结束。', 'edit_run_inactive')
-    return draft ?? { project: current.project }
+    if (draft) {
+      const preferred = this.motionSessions.get(ctx.sessionId)
+      const once = this.motionProposalConsents.get(ctx.sessionId)
+      const disabledSinceApproval =
+        draft.motionSettingAtProposal !== undefined &&
+        draft.motionSettingAtProposal !== 'none' &&
+        !preferred
+      // A legacy approved precision run has no level. Retain its historical one-time scope.
+      const approved =
+        draft.motionIntensity === undefined ? 'medium' : draft.motionIntensity
+      const motionAuthorized =
+        draft.treatmentApproved &&
+        Boolean(
+          preferred || once || (approved !== 'none' && !disabledSinceApproval),
+        )
+      if (!readOnly && !motionAuthorized)
+        error(
+          '当前工程动效为无，请先提交动效分镜并取得本次授权。',
+          'motion_disabled',
+        )
+      return {
+        ...draft,
+        motionAuthorized,
+        motionIntensity: motionAuthorized
+          ? (preferred ?? once ?? approved)
+          : undefined,
+        liveRevision: current.project.revision,
+        lastMutation: current.project.lastMutation,
+      }
+    }
+    if (!readOnly && !this.hasMotionConsent(ctx.sessionId))
+      error(
+        '请先调用 video_motion_propose 向用户建议动效方案，经用户同意后再开始制作。',
+        'motion_disabled',
+      )
+    return {
+      project: current.project,
+      motionAuthorized: this.hasMotionConsent(ctx.sessionId),
+      motionIntensity:
+        this.motionSessions.get(ctx.sessionId) ??
+        this.motionProposalConsents.get(ctx.sessionId),
+    }
   }
 
   private async commitMotion(
+    ctx: MotionContext,
+    target: MotionTarget,
+    scene: MotionScene,
+  ) {
+    try {
+      return await this.commitMotionTarget(ctx, target, scene)
+    } catch (cause) {
+      if (
+        cause instanceof EmperorError &&
+        [
+          'motion_target_changed',
+          'revision_conflict',
+          'draft_generation_conflict',
+          'edit_run_wrong_stage',
+        ].includes(cause.code)
+      )
+        motionTargetChanged(await this.inspect(ctx.sessionId), cause.message)
+      throw cause
+    }
+  }
+
+  private async commitMotionTarget(
     ctx: MotionContext,
     target: MotionTarget,
     scene: MotionScene,
@@ -408,16 +1374,38 @@ export class VideoProjectService {
     return { revision: committed.project.revision }
   }
 
+  async previewQuality(input: {
+    sessionId: string
+    quality?: PreviewQuality
+  }): Promise<PreviewQuality> {
+    // Validate the bound editing session even though this is a device preference.
+    await this.inspect(input.sessionId)
+    const root = this.options.stateRoot
+    const file = root && join(root, 'editor-preview-quality.json')
+    if (input.quality !== undefined) {
+      const quality = previewQualitySchema.parse(input.quality)
+      if (file) await writeJsonAtomic(file, quality, { mode: 0o600 })
+      else this.inMemoryQuality = quality
+    }
+    return file
+      ? readJson<PreviewQuality>(file, 'auto', {
+          validate: (value) => previewQualitySchema.parse(value),
+        })
+      : this.inMemoryQuality
+  }
+
   async previewMedia(input: {
     sessionId: string
     assetId: string
-    kind: PreviewMediaKind
+    kind: PreviewMediaKind | 'source'
+    height?: PlaybackHeight
     posterTime?: number
     posterEnd?: number
     force?: boolean
   }) {
     const snapshot = await this.inspect(input.sessionId)
     const asset = await this.previewAsset(snapshot, input.assetId)
+    if (input.kind === 'source') return { path: asset.path, proxy: false }
     const ffmpeg = this.options.analysis
       ? (await this.options.analysis.status()).ffmpegPath
       : findExecutable('ffmpeg')
@@ -434,17 +1422,91 @@ export class VideoProjectService {
       input.force ?? false,
       input.posterTime,
       input.posterEnd,
+      'foreground',
+      input.height,
     )
-    if (!result.proxy) return { path: result.path, proxy: false }
+    if (!result.proxy && !asset.linkedSource)
+      return { path: result.path, proxy: false }
+    const source = await this.resolveAssetFile(snapshot.projectPath, asset)
+    if (!source) error('视频原片不可用。', 'asset_missing')
+    const media = result.proxy
+      ? { file: result.path, signature: result.signature }
+      : {
+          file: source,
+          signature: await (
+            await import('./preview-media')
+          ).previewSourceIdentity(source),
+        }
     const handle = this.mediaCache.handle({
       sessionId: input.sessionId,
       projectId: snapshot.project.projectId,
       assetId: asset.id,
-      file: result.path,
-      source: resolve(snapshot.projectPath, asset.path),
-      signature: result.signature,
+      source,
+      ...media,
     })
-    return { path: 'cutroom-preview:' + handle, proxy: true }
+    return { path: 'cutroom-preview:' + handle, proxy: result.proxy }
+  }
+
+  async linkedVideoMediaUrl(
+    sessionId: string,
+    path: string,
+  ): Promise<string | null> {
+    if (!isManagedVideoPath(path) || !this.options.grantPreview) return null
+    const root = await this.rootForSession(sessionId).catch(() => null)
+    if (!root) return null
+    const info = await lstat(join(root, path)).catch(() => null)
+    if (!info?.isSymbolicLink()) return null
+    const project = await this.readBoundProject(root, sessionId)
+    const asset = project.assets.find(
+      (item) => item.path === path && item.linkedSource,
+    )
+    if (!asset) return null
+    const file = await resolveLinkedVideo(root, asset)
+    if (!file) error('视频原片不可用，请重新导入。', 'asset_missing')
+    const { previewSourceIdentity } = await import('./preview-media')
+    return this.options.grantPreview({
+      sessionId,
+      file,
+      source: file,
+      identity: await previewSourceIdentity(file),
+    })
+  }
+
+  private warmPlaybackProxies(
+    root: string,
+    assets: readonly VideoAsset[],
+  ): void {
+    if (!this.options.grantPreview) return
+    const videos = assets.filter(
+      (asset) =>
+        asset.kind === 'video' && asset.duration !== null && asset.duration > 0,
+    )
+    if (!videos.length) return
+    void (async () => {
+      const ffmpeg =
+        typeof this.options.analysis?.status === 'function'
+          ? (await this.options.analysis.status()).ffmpegPath
+          : findExecutable('ffmpeg')
+      if (!ffmpeg) return
+      this.previewCache ??= import('./preview-media').then(
+        ({ PreviewMediaCache }) => new PreviewMediaCache(this.mediaCache),
+      )
+      const cache = await this.previewCache
+      for (const asset of videos) {
+        await cache
+          .prepare(
+            root,
+            asset,
+            ffmpeg,
+            'playback',
+            false,
+            0,
+            undefined,
+            'background',
+          )
+          .catch(() => undefined)
+      }
+    })().catch(() => undefined)
   }
 
   private async previewAsset(snapshot: VideoProjectResult, assetId: string) {
@@ -457,26 +1519,87 @@ export class VideoProjectService {
     return asset
   }
 
+  async masterAudio(input: { sessionId: string; runId?: string }) {
+    const live = await this.inspect(input.sessionId)
+    const draft = input.runId ? await this.editRunDraft(input) : null
+    if (input.runId && !draft) error('精剪草稿已失效。', 'edit_run_inactive')
+    const snapshot = draft
+      ? {
+          ...live,
+          project: draft.project,
+          missingAssetIds: draft.missingAssetIds,
+        }
+      : live
+    const directory = await this.mediaCache.directory(
+      snapshot.projectPath,
+      'proxies',
+    )
+    const { prepareMasterAudioPreview } = await import('./master-audio')
+    const ffmpeg = (await this.options.analysis?.status())?.ffmpegPath
+    const { calibration, file } = await prepareMasterAudioPreview(
+      snapshot,
+      directory,
+      ffmpeg,
+      (file) => this.mediaCache.begin(file),
+    )
+    const url =
+      file && this.options.grantPreview
+        ? this.options.grantPreview({
+            sessionId: input.sessionId,
+            file,
+            source: file,
+          })
+        : null
+    const handle =
+      file && url
+        ? this.mediaCache.handle({
+            sessionId: input.sessionId,
+            projectId: snapshot.project.projectId,
+            assetId: 'master',
+            file,
+            source: file,
+            signature: basename(file),
+          })
+        : null
+    return {
+      revision: snapshot.project.revision,
+      runId: draft?.runId,
+      generation: draft?.generation,
+      calibration,
+      url,
+      handle,
+    }
+  }
+
   async cacheMediaUrl(input: { sessionId: string; handle: string }) {
     const snapshot = await this.inspect(input.sessionId)
     const entry = this.mediaCache.resolveHandle(input.sessionId, input.handle)
     const asset = await this.previewAsset(snapshot, entry.assetId)
     const { previewSourceIdentity } = await import('./preview-media')
-    if (
-      entry.projectId !== snapshot.project.projectId ||
-      entry.source !== resolve(snapshot.projectPath, asset.path) ||
-      (await realpath(entry.source)) !== entry.source ||
-      (await previewSourceIdentity(entry.source)) !== entry.signature ||
-      !this.options.grantPreview ||
-      (await realpath(entry.file)) !== entry.file ||
-      !(await lstat(entry.file)).isFile()
-    )
+    let valid = false
+    try {
+      valid =
+        entry.projectId === snapshot.project.projectId &&
+        entry.source ===
+          (await this.resolveAssetFile(snapshot.projectPath, asset)) &&
+        (await realpath(entry.source)) === entry.source &&
+        (await previewSourceIdentity(entry.source)) === entry.signature &&
+        Boolean(this.options.grantPreview) &&
+        (await realpath(entry.file)) === entry.file &&
+        (await lstat(entry.file)).isFile()
+    } catch {
+      valid = false
+    }
+    if (!valid || !this.options.grantPreview)
       error('预览文件已失效。', 'preview_unavailable')
     return {
       url: this.options.grantPreview({
         sessionId: input.sessionId,
         file: entry.file,
         source: entry.source,
+        ...(asset.linkedSource && entry.file === entry.source
+          ? { identity: entry.signature }
+          : {}),
       }),
     }
   }
@@ -511,10 +1634,11 @@ export class VideoProjectService {
     sessionId: string
     action: EditRunAction
     runId?: string
+    expectedRevision?: number
   }) {
     const status = await (
       await this.requireEditRuns()
-    ).action(input.sessionId, input.action, input.runId)
+    ).action(input.sessionId, input.action, input.runId, input.expectedRevision)
     this.motion.end(input.sessionId, '精剪任务状态已变化。')
     return status
   }
@@ -525,50 +1649,606 @@ export class VideoProjectService {
     return this.options.editRuns()
   }
 
+  async setGeneratedProjectCover(input: {
+    sessionId: string
+    projectId: string
+    assetId: string
+  }): Promise<ProjectCoverMeta> {
+    const root = await this.rootForSession(input.sessionId)
+    return this.serialized(root, async () => {
+      const project = await this.readBoundProject(root, input.sessionId)
+      if (project.projectId !== input.projectId)
+        error('封面工程已切换。', 'revision_conflict')
+      const asset = project.assets.find(
+        (item) => item.id === input.assetId && item.generation?.cover,
+      )
+      if (!asset || !(await this.assertAssetContained(root, asset.path)))
+        error('找不到这张封面原图。', 'asset_missing')
+      const ffmpeg = await this.resolveFfmpegPath()
+      if (!ffmpeg) error('工程缩略图需要 FFmpeg。', 'ffmpeg_missing')
+      await this.ensureDirectory(root, PROJECT_PRIVATE_DIR)
+      const target = join(root, PROJECT_COVER_FILE)
+      const temp = join(
+        root,
+        PROJECT_PRIVATE_DIR,
+        '.cover-' + randomUUID() + '.jpg',
+      )
+      const backup = temp + '.previous'
+      const sourceSnapshot = temp + '.source.png'
+      try {
+        await copyFile(
+          this.assetPath(root, asset.path),
+          sourceSnapshot,
+          constants.COPYFILE_EXCL,
+        )
+        const expected = asset.generation?.cover?.pngSha256
+        if (expected) {
+          const hash = createHash('sha256')
+          for await (const chunk of createReadStream(sourceSnapshot))
+            hash.update(chunk)
+          if (hash.digest('hex') !== expected)
+            error(
+              '封面原图内容已变化，请重新选择版本。',
+              'cover_original_changed',
+            )
+        }
+        await runMedia(
+          ffmpeg,
+          [
+            '-nostdin',
+            '-v',
+            'error',
+            '-xerror',
+            ...streamInput(sourceSnapshot),
+            '-map',
+            '0:V:0',
+            '-map_metadata',
+            '-1',
+            '-vf',
+            "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
+            '-frames:v',
+            '1',
+            '-q:v',
+            '2',
+            '-update',
+            '1',
+            temp,
+          ],
+          { timeoutMs: 15_000 },
+        )
+        const cover: ProjectCoverMeta = {
+          mode: 'custom',
+          file: PROJECT_COVER_FILE,
+          assetId: asset.id,
+        }
+        const manifest = await this.syncProjectManifest(root, project, {
+          manifestFile: basename(
+            this.manifestPath(project),
+          ) as ProjectManifestFile,
+        })
+        return await withPersistenceLock(
+          join(root, PROJECT_MANIFEST_FILE),
+          async () => {
+            const latest = await readProjectManifest(root)
+            if (
+              !latest ||
+              latest.projectId !== manifest.projectId ||
+              (await this.rootForSession(input.sessionId)) !== root
+            )
+              error('封面工程已切换。', 'revision_conflict')
+            const previous = await readProjectCoverFile(root)
+            if (previous) await link(previous, backup)
+            await rename(temp, target)
+            try {
+              await writeProjectManifest(root, { ...latest, cover })
+            } catch (cause) {
+              if (previous) await rename(backup, target)
+              else await unlink(target)
+              throw cause
+            }
+            return cover
+          },
+        )
+      } finally {
+        await Promise.all(
+          [sourceSnapshot, temp, backup].map((file) =>
+            rm(file, { force: true }),
+          ),
+        )
+      }
+    })
+  }
+
+  async imageGenerationStaging(
+    sessionId: string,
+    expected: { projectPath: string; projectId: string },
+  ) {
+    const root = await this.rootForSession(sessionId)
+    return this.serialized(root, async () => {
+      const project = await this.readBoundProject(root, sessionId)
+      if (
+        root !== expected.projectPath ||
+        project.projectId !== expected.projectId
+      )
+        error('生图工程已切换。', 'revision_conflict')
+      await this.ensureDirectory(
+        root,
+        PROJECT_PRIVATE_DIR + '/image-gen-staging',
+      )
+      return mkdtemp(
+        join(root, PROJECT_PRIVATE_DIR, 'image-gen-staging', 'job-'),
+      )
+    })
+  }
+
+  async imageReference(
+    snapshot: VideoProjectResult,
+    ref: { assetId: string; time?: number },
+    signal?: AbortSignal,
+  ): Promise<{
+    bytes: Buffer
+    mediaType: NonNullable<ReturnType<typeof referenceImageMediaType>>
+  }> {
+    signal?.throwIfAborted()
+    const current = await this.inspect(snapshot.sessionId)
+    const original = snapshot.project.assets.find((a) => a.id === ref.assetId)
+    const asset = current.project.assets.find((a) => a.id === ref.assetId)
+    if (
+      current.projectPath !== snapshot.projectPath ||
+      current.project.projectId !== snapshot.project.projectId ||
+      !asset ||
+      !original ||
+      asset.path !== original.path
+    )
+      error('参考素材已变化或不在此工程。', 'image_reference_changed')
+    if (asset.kind === 'video') {
+      const time = ref.time ?? 0
+      if (asset.duration !== null && time >= asset.duration)
+        error('参考帧超出视频时长。', 'invalid_image_reference')
+      const { frames } = await this.inspectFrames({
+        sessionId: current.sessionId,
+        assetId: asset.id,
+        times: [time],
+        signal,
+        expected: {
+          projectId: current.project.projectId,
+          revision: current.project.revision,
+          projectPath: current.projectPath,
+        },
+      })
+      const frame = frames[0]
+      if (!frame) error('未能提取视频参考帧。', 'invalid_image_reference')
+      return { bytes: frame.bytes, mediaType: 'image/jpeg' as const }
+    }
+    if (asset.kind !== 'image' || ref.time !== undefined)
+      error('参考图仅支持工程图片或视频源时间点。', 'invalid_image_reference')
+    if (!(await this.assertAssetContained(current.projectPath, asset.path)))
+      error('参考图已缺失。', 'asset_missing')
+    const path = this.assetPath(current.projectPath, asset.path)
+    if ((await stat(path)).size > 16 * 1024 * 1024)
+      error('单张参考图不能超过 16 MB。', 'invalid_image_reference')
+    const bytes = await readFile(path, { signal })
+    const coverHash = asset.generation?.cover?.pngSha256
+    if (
+      coverHash &&
+      createHash('sha256').update(bytes).digest('hex') !== coverHash
+    )
+      error(
+        '历史封面原图内容已变化，请恢复原图或选择其他版本。',
+        'cover_original_changed',
+      )
+    const mediaType = referenceImageMediaType(bytes)
+    if (
+      bytes.length > 16 * 1024 * 1024 ||
+      !mediaType ||
+      !imageDimensions(bytes)
+    )
+      error(
+        '参考图片须为 16 MB 以内的有效 PNG、JPEG 或 WebP。',
+        'invalid_image_reference',
+      )
+    return { bytes, mediaType }
+  }
+
   async importAssets(
-    input: VideoProjectImportInput,
+    input: VideoProjectImportInput & {
+      source?: 'agent-edit' | 'user-ui'
+      signal?: AbortSignal
+      generated?: {
+        id: string
+        metadata: NonNullable<VideoAsset['generation']>
+        projectPath: string
+        projectId: string
+        signal?: AbortSignal
+      }
+    },
   ): Promise<VideoProjectResult> {
     const root = await this.rootForSession(input.sessionId)
     return this.serialized(root, async () => {
+      input.signal?.throwIfAborted()
       const current = await this.readBoundProject(root, input.sessionId)
+      if (input.expectedRevision !== undefined)
+        this.assertRevision(current, input.expectedRevision)
+      if (input.generated) {
+        const { id, projectPath, projectId, signal } = input.generated
+        if (root !== projectPath || projectId !== current.projectId)
+          error('生图工程已切换。', 'revision_conflict')
+        signal?.throwIfAborted()
+        const source = input.sourcePaths[0]!
+        const staged = relative(root, source)
+        if (
+          !staged.startsWith(PROJECT_PRIVATE_DIR + '/image-gen-staging/') ||
+          !(await this.assertAssetContained(root, staged))
+        )
+          error('生图暂存文件无效。', 'invalid_generated_image')
+        const bytes = await readFile(source, { signal })
+        const metadata = input.generated.metadata.cover
+          ? {
+              ...input.generated.metadata,
+              cover: {
+                ...input.generated.metadata.cover,
+                pngSha256: createHash('sha256').update(bytes).digest('hex'),
+              },
+            }
+          : input.generated.metadata
+        const size = imageDimensions(bytes)
+        if (!size || referenceImageMediaType(bytes) !== 'image/png')
+          error('生图结果不是有效 PNG。', 'invalid_generated_image')
+        await this.ensureDirectory(root, 'assets/generated')
+        const slug =
+          metadata.prompt
+            .replace(/[^\p{L}\p{N}]+/gu, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 36) || 'image'
+        const stamp = metadata.createdAt
+          .replace(/[-:]/g, '')
+          .replace('T', '-')
+          .slice(0, 15)
+        const path =
+          'assets/generated/' + stamp + '-' + slug + '-' + id + '.png'
+        const target = this.assetPath(root, path)
+        const sidecar = target.slice(0, -4) + '.meta.json'
+        const asset: VideoAsset = {
+          id,
+          kind: 'image',
+          displayName: slug + '.png',
+          path,
+          ...size,
+          duration: null,
+          generation: metadata,
+        }
+        await link(source, target)
+        try {
+          await writeJsonAtomic(
+            sidecar,
+            { ...metadata, assetId: id, path, ...size },
+            { signal },
+          )
+          const next = { ...current, assets: [...current.assets, asset] }
+          const saved = await this.saveNext(
+            root,
+            current,
+            next,
+            {
+              source: input.source ?? 'user-ui',
+              summary: '登记生成图片 ' + asset.displayName,
+              generatedAssetId: asset.id,
+            },
+            signal,
+          )
+          this.history(root, current).revision = saved.revision
+          return this.result(root, input.sessionId, saved)
+        } catch (cause) {
+          await Promise.all(
+            [unlink(target), unlink(sidecar)].map((p) =>
+              p.catch(() => undefined),
+            ),
+          )
+          throw cause
+        }
+      }
       await this.ensureDirectory(root, 'assets')
       const sources = await Promise.all(
         input.sourcePaths.map((sourcePath) => this.importSource(sourcePath)),
       )
-      const copied: string[] = []
+      const importId = randomUUID()
+      const total = sources.length
+      const totalBytes = sources.reduce((sum, item) => sum + item.size, 0)
+      let copiedBytes = 0
+      const emitProgress = (
+        phase: VideoProjectImportProgress['phase'],
+        completed: number,
+        currentFile: string,
+        bytes: number,
+      ) => {
+        this.options.onImportProgress?.({
+          sessionId: input.sessionId,
+          importId,
+          phase,
+          completed,
+          total,
+          currentFile,
+          copiedBytes: Math.min(totalBytes, bytes),
+          totalBytes,
+        })
+      }
+      if (total > 0) {
+        emitProgress('copying', 0, basename(sources[0]!.canonicalPath), 0)
+      }
+      const rollback: Array<() => Promise<void>> = []
       try {
+        const ffmpeg =
+          typeof this.options.analysis?.status === 'function'
+            ? (await this.options.analysis.status()).ffmpegPath
+            : findExecutable('ffmpeg')
+        const next = clone(current)
+        const offline = new Set(this.missingAssets.get(current) ?? [])
         const assets: VideoAsset[] = []
-        for (const source of sources) {
+        for (let index = 0; index < sources.length; index += 1) {
+          input.signal?.throwIfAborted()
+          const source = sources[index]!
+          const displayName = basename(source.canonicalPath)
+          const fileStartBytes = copiedBytes
+          emitProgress('copying', index, displayName, fileStartBytes)
+          const progress = (bytes: number) =>
+            emitProgress('copying', index, displayName, fileStartBytes + bytes)
+          const linkedSource =
+            source.kind === 'video'
+              ? await fingerprintLinkedVideo(source.canonicalPath, {
+                  signal: input.signal,
+                  progress,
+                })
+              : undefined
+          const matches = linkedSource
+            ? next.assets.filter(
+                (asset) =>
+                  offline.has(asset.id) &&
+                  asset.linkedSource?.sha256 === linkedSource.sha256,
+              )
+            : []
+          if (linkedSource && matches.length) {
+            for (const asset of matches) {
+              rollback.push(
+                await this.replaceVideoLink(root, asset, linkedSource.path),
+              )
+              asset.linkedSource = linkedSource
+              offline.delete(asset.id)
+              assets.push(asset)
+            }
+            copiedBytes += source.size
+            emitProgress('copying', index + 1, displayName, copiedBytes)
+            continue
+          }
           const id = randomUUID()
           const path = `assets/${id}${source.extension}`
           const destination = this.assetPath(root, path)
-          await copyFile(
-            source.canonicalPath,
-            destination,
-            constants.COPYFILE_EXCL,
-          )
-          copied.push(destination)
-          assets.push({
+          if (linkedSource) {
+            await symlink(linkedSource.path, destination, 'file')
+          } else {
+            await this.copyAssetFile(
+              source.canonicalPath,
+              destination,
+              progress,
+            )
+          }
+          copiedBytes = fileStartBytes + source.size
+          rollback.push(() => unlink(destination))
+          let duration: number | null = null
+          let width: number | null = null
+          let height: number | null = null
+          if (ffmpeg && source.kind !== 'image') {
+            const probed = await probeMedia(
+              ffmpeg,
+              linkedSource?.path ?? destination,
+            ).catch(() => null)
+            if (probed?.duration && probed.duration > 0) {
+              duration = probed.duration
+              if (source.kind === 'video') {
+                width = probed.video?.width ?? null
+                height = probed.video?.height ?? null
+              }
+            }
+          }
+          const asset: VideoAsset = {
             id,
             kind: source.kind,
             path,
-            displayName: basename(source.canonicalPath),
-            duration: null,
-            width: null,
-            height: null,
-          })
+            displayName,
+            duration,
+            width,
+            height,
+            ...(linkedSource ? { linkedSource } : {}),
+          }
+          assets.push(asset)
+          next.assets.push(asset)
+          emitProgress('copying', index + 1, displayName, copiedBytes)
         }
-        const next = clone(current)
-        next.assets.push(...assets)
-        const saved = await this.saveNext(root, current, next)
+        if (total > 0) {
+          emitProgress(
+            'finalizing',
+            total,
+            basename(sources[sources.length - 1]!.canonicalPath),
+            totalBytes,
+          )
+        }
+        const saved = await this.saveNext(
+          root,
+          current,
+          next,
+          {
+            source: input.source ?? 'user-ui',
+            summary:
+              offline.size < (this.missingAssets.get(current)?.length ?? 0)
+                ? '导入并重新连接素材'
+                : '导入素材',
+          },
+          input.signal,
+        )
+        rollback.length = 0
         this.history(root, current).revision = saved.revision
+        this.warmPlaybackProxies(root, assets)
         return this.result(root, input.sessionId, saved)
       } catch (cause) {
-        await Promise.all(
-          copied.map((path) => unlink(path).catch(() => undefined)),
-        )
+        for (const undo of rollback.reverse())
+          await undo().catch(() => undefined)
         throw cause
       }
+    })
+  }
+
+  async reconnectLinkedVideos(
+    input: VideoProjectReconnectInput & {
+      source?: 'agent-edit' | 'user-ui'
+      signal?: AbortSignal
+      allowPath?: (path: string) => Promise<boolean>
+    },
+  ): Promise<{ result: VideoProjectResult; reconnectedAssetIds: string[] }> {
+    const root = await this.rootForSession(input.sessionId)
+    return this.serialized(root, async () => {
+      input.signal?.throwIfAborted()
+      const current = await this.readBoundProject(root, input.sessionId)
+      this.assertRevision(current, input.expectedRevision)
+      const missing = new Set(this.missingAssets.get(current))
+      const requested = new Set(input.assetIds)
+      const targets = current.assets.filter(
+        (asset) =>
+          asset.linkedSource && missing.has(asset.id) && requested.has(asset.id),
+      )
+      const readback = (
+        project: VideoProject,
+        reconnectedAssetIds: string[] = [],
+      ) => ({
+        result: this.result(root, input.sessionId, project),
+        reconnectedAssetIds,
+      })
+      if (!targets.length) return readback(current)
+      const matches = await matchLinkedVideoSources(
+        targets,
+        input.selection,
+        input,
+      )
+      if (!matches.size) return readback(current)
+
+      const next = clone(current)
+      const offlineIds = new Set(targets.map((asset) => asset.id))
+      const reconnected: VideoAsset[] = []
+      for (const asset of next.assets) {
+        if (!asset.linkedSource || !offlineIds.has(asset.id)) continue
+        const source = matches.get(asset.linkedSource.sha256)
+        if (!source) continue
+        asset.linkedSource = source
+        reconnected.push(asset)
+      }
+      const saved = await this.saveNext(
+        root,
+        current,
+        next,
+        { source: input.source ?? 'user-ui', summary: '重新连接视频原片' },
+        input.signal,
+        undefined,
+        async (recordRollback) => {
+          await this.ensureDirectory(root, 'assets')
+          for (const asset of reconnected) {
+            input.signal?.throwIfAborted()
+            recordRollback(
+              await this.replaceVideoLink(root, asset, asset.linkedSource!.path),
+            )
+            if (!(await resolveLinkedVideo(root, asset)))
+              error('选中的视频原片已发生变化，请重新选择。', 'invalid_import')
+          }
+        },
+      )
+      this.history(root, current).revision = saved.revision
+      this.warmPlaybackProxies(root, reconnected)
+      return readback(saved, reconnected.map((asset) => asset.id))
+    })
+  }
+
+  private async replaceVideoLink(
+    root: string,
+    asset: VideoAsset,
+    source: string,
+  ) {
+    const existing = asset.linkedSource
+    if (!existing) error('工程视频链接不存在。', 'asset_missing')
+    const path = this.assetPath(root, asset.path)
+    const previous = await readlink(path).catch((cause) => {
+      if (isMissingFile(cause)) return null
+      throw cause
+    })
+    if (previous !== null && !isAbsolute(previous))
+      error('工程视频链接已被替换。', 'workspace_path_escape')
+    if (previous === null) {
+      await symlink(source, path, 'file')
+      return () => unlink(path)
+    }
+    const replace = async (target: string) => {
+      const pending = path + '.' + randomUUID() + '.tmp'
+      await symlink(target, pending, 'file')
+      try {
+        await rename(pending, path)
+      } finally {
+        await unlink(pending).catch(() => undefined)
+      }
+    }
+    await replace(source)
+    return () => replace(previous)
+  }
+
+  private async copyAssetFile(
+    sourcePath: string,
+    destinationPath: string,
+    onProgress?: (copiedForFile: number) => void,
+  ): Promise<void> {
+    if (constants.COPYFILE_FICLONE_FORCE) {
+      try {
+        await copyFile(
+          sourcePath,
+          destinationPath,
+          constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE,
+        )
+        return
+      } catch (cause) {
+        const errCode = (cause as NodeJS.ErrnoException).code
+        if (errCode === 'EEXIST') throw cause
+        await unlink(destinationPath).catch(() => undefined)
+      }
+    }
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const reader = createReadStream(sourcePath, {
+        highWaterMark: 1024 * 1024,
+      })
+      const writer = createWriteStream(destinationPath, { flags: 'wx' })
+      let written = 0
+      let lastReport = 0
+      let settled = false
+      const fail = (cause: unknown) => {
+        if (settled) return
+        settled = true
+        reader.destroy()
+        writer.destroy()
+        void unlink(destinationPath)
+          .catch(() => undefined)
+          .finally(() => rejectPromise(cause))
+      }
+      reader.on('data', (chunk: string | Buffer) => {
+        written +=
+          typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length
+        const now = Date.now()
+        if (onProgress && now - lastReport >= 150) {
+          lastReport = now
+          onProgress(written)
+        }
+      })
+      reader.on('error', fail)
+      writer.on('error', fail)
+      writer.on('finish', () => {
+        if (settled) return
+        settled = true
+        onProgress?.(written)
+        resolvePromise()
+      })
+      reader.pipe(writer)
     })
   }
 
@@ -586,21 +2266,54 @@ export class VideoProjectService {
       if (source.kind !== asset.kind)
         error('替换文件的素材类型不匹配。', 'invalid_import')
       await this.ensureDirectory(root, 'assets')
+      const linkedSource =
+        source.kind === 'video'
+          ? await fingerprintLinkedVideo(source.canonicalPath)
+          : undefined
+      if (linkedSource && linkedSource.sha256 === asset.linkedSource?.sha256) {
+        const rollback = await this.replaceVideoLink(
+          root,
+          asset,
+          linkedSource.path,
+        )
+        asset.linkedSource = linkedSource
+        let saved: VideoProject
+        try {
+          saved = await this.saveNext(root, current, next, {
+            source: 'user-ui',
+            summary: '重新连接视频原片',
+          })
+        } catch (cause) {
+          await rollback().catch(() => undefined)
+          throw cause
+        }
+        this.history(root, current).revision = saved.revision
+        this.warmPlaybackProxies(root, [asset])
+        return this.result(root, input.sessionId, saved)
+      }
       const path = `assets/${randomUUID()}${source.extension}`
       const destination = this.assetPath(root, path)
-      await copyFile(source.canonicalPath, destination, constants.COPYFILE_EXCL)
+      if (linkedSource) await symlink(linkedSource.path, destination, 'file')
+      else
+        await copyFile(
+          source.canonicalPath,
+          destination,
+          constants.COPYFILE_EXCL,
+        )
       let saved: VideoProject
       try {
         if (asset.kind !== 'image') {
           const history = this.history(root, current)
           let requiredEnd = 0
-          for (const version of [current, ...history.undo, ...history.redo])
+          for (const version of [current, ...history.undo, ...history.redo]) {
+            if ('settings' in version) continue
             for (const clip of version.clips)
               if (clip.assetId === asset.id)
                 requiredEnd = Math.max(requiredEnd, clip.sourceOut)
+          }
           if (requiredEnd > 0) {
             const metadata = await this.probeReplacementVideo(
-              destination,
+              linkedSource?.path ?? destination,
               asset.kind,
             )
             if (metadata.duration + 1e-6 < requiredEnd)
@@ -616,8 +2329,12 @@ export class VideoProjectService {
           }
         }
         asset.path = path
+        if (linkedSource) asset.linkedSource = linkedSource
         asset.displayName = basename(source.canonicalPath)
-        saved = await this.saveNext(root, current, next)
+        saved = await this.saveNext(root, current, next, {
+          source: 'user-ui',
+          summary: '重新定位素材',
+        })
       } catch (cause) {
         await unlink(destination).catch(() => undefined)
         throw cause
@@ -704,7 +2421,11 @@ export class VideoProjectService {
       for (const scene of next.motionScenes ?? [])
         if (scene.anchor && !remainingClips.has(scene.anchor.clipId))
           scene.anchor.status = 'lost'
-      const saved = await this.saveNext(root, current, next)
+      trimMainCamerasToProgram(next)
+      const saved = await this.saveNext(root, current, next, {
+        source: 'user-ui',
+        summary: '移除缺失素材',
+      })
       this.histories.delete(root)
       return this.result(root, input.sessionId, saved)
     })
@@ -732,7 +2453,10 @@ export class VideoProjectService {
       asset.duration = input.duration
       asset.width = input.width
       asset.height = input.height
-      const saved = await this.saveNext(root, current, next)
+      const saved = await this.saveNext(root, current, next, {
+        source: 'user-ui',
+        summary: '更新素材信息',
+      })
       this.history(root, current).revision = saved.revision
       return this.result(root, input.sessionId, saved)
     })
@@ -741,15 +2465,98 @@ export class VideoProjectService {
   async mutate(
     input: VideoProjectMutateInput & {
       signal?: AbortSignal
+      mutation?: VideoProjectCommitDraftInput['mutation']
       requireMotionEnabled?: boolean
     },
   ): Promise<VideoProjectResult> {
     return this.applyMutation(input, false)
   }
 
+  async mutateBatch(input: {
+    sessionId: string
+    expectedRevision: number
+    commands: VideoProjectCommand[]
+    signal?: AbortSignal
+    mutation?: VideoProjectCommitDraftInput['mutation']
+  }): Promise<VideoProjectResult> {
+    const root = await this.rootForSession(input.sessionId)
+    return this.serialized(root, async () => {
+      input.signal?.throwIfAborted()
+      const current = await this.readBoundProject(root, input.sessionId)
+      this.assertRevision(current, input.expectedRevision)
+      let working = current
+      let selectedClipId: string | null | undefined
+      let selectedSubtitleId: string | null | undefined
+      let selectedCameraClipId: string | null | undefined
+      let selectedMotionSceneId: string | null | undefined
+      for (const command of input.commands) {
+        if (command.type === 'upsertMotionScene')
+          error('请使用逐对象动效工具写入场景。', 'motion_authoring_required')
+        if (
+          'sceneId' in command &&
+          this.motion.isEditingLiveScene(input.sessionId, command.sceneId)
+        )
+          error('这幕动效正在制作中。', 'motion_work_active')
+        if (
+          'sceneId' in command &&
+          !this.hasMotionConsent(input.sessionId) &&
+          !working.motionScenes?.some((s) => s.id === command.sceneId)
+        )
+          error('请先通过动效提案确认或开启动效授权。', 'motion_disabled')
+        if (
+          command.type === 'addClip' &&
+          command.placement &&
+          this.missingAssets.get(working)?.includes(command.assetId)
+        )
+          error('素材文件缺失，请先重新链接。', 'asset_missing')
+        const applied = applyVideoProjectCommand(working, command)
+        working = applied.project
+        if (applied.selectedClipId !== undefined)
+          selectedClipId = applied.selectedClipId
+        if (applied.selectedSubtitleId !== undefined)
+          selectedSubtitleId = applied.selectedSubtitleId
+        if (applied.selectedCameraClipId !== undefined) selectedCameraClipId = applied.selectedCameraClipId
+        if (applied.selectedMotionSceneId !== undefined)
+          selectedMotionSceneId = applied.selectedMotionSceneId
+      }
+      if (JSON.stringify(working) === JSON.stringify(current))
+        return this.result(
+          root,
+          input.sessionId,
+          current,
+          selectedClipId,
+          selectedSubtitleId,
+          selectedMotionSceneId,
+          selectedCameraClipId,
+        )
+      const history = this.history(root, current)
+      const saved = await this.saveNext(
+        root,
+        current,
+        working,
+        input.mutation ?? {
+          source: 'agent-edit',
+          summary: `批量编辑（${input.commands.length} 步）`,
+        },
+        input.signal,
+      )
+      this.pushUndo(history, current, saved.revision)
+      return this.result(
+        root,
+        input.sessionId,
+        saved,
+        selectedClipId,
+        selectedSubtitleId,
+        selectedMotionSceneId,
+        selectedCameraClipId,
+      )
+    })
+  }
+
   private async applyMutation(
     input: VideoProjectMutateInput & {
       signal?: AbortSignal
+      mutation?: VideoProjectCommitDraftInput['mutation']
       requireMotionEnabled?: boolean
     },
     authoredMotion: boolean,
@@ -761,9 +2568,9 @@ export class VideoProjectService {
       this.assertRevision(current, input.expectedRevision)
       if (
         (authoredMotion || input.requireMotionEnabled) &&
-        !this.motionEnabled(input.sessionId)
+        !this.hasMotionConsent(input.sessionId)
       )
-        error('项目动效制作已关闭。', 'motion_disabled')
+        error('请先通过动效提案确认或开启动效授权。', 'motion_disabled')
       if (
         'sceneId' in input.command &&
         this.motion.isEditingLiveScene(input.sessionId, input.command.sceneId)
@@ -771,6 +2578,12 @@ export class VideoProjectService {
         error('这幕动效正在制作中。', 'motion_work_active')
       if (input.command.type === 'upsertMotionScene' && !authoredMotion)
         error('请使用逐对象动效工具写入场景。', 'motion_authoring_required')
+      if (
+        input.command.type === 'addClip' &&
+        input.command.placement &&
+        this.missingAssets.get(current)?.includes(input.command.assetId)
+      )
+        error('素材文件缺失，请先重新链接。', 'asset_missing')
       const applied = applyVideoProjectCommand(current, input.command)
       if (JSON.stringify(applied.project) === JSON.stringify(current))
         return this.result(
@@ -780,17 +2593,20 @@ export class VideoProjectService {
           applied.selectedClipId,
           applied.selectedSubtitleId,
           applied.selectedMotionSceneId,
+          applied.selectedCameraClipId,
         )
       const history = this.history(root, current)
       const saved = await this.saveNext(
         root,
         current,
         applied.project,
+        input.mutation ?? {
+          source: authoredMotion ? 'agent-motion' : 'user-ui',
+          summary: input.command.type,
+        },
         input.signal,
       )
-      history.revision = saved.revision
-      history.undo.push(clone(current))
-      history.redo = []
+      this.pushUndo(history, current, saved.revision)
       return this.result(
         root,
         input.sessionId,
@@ -798,6 +2614,7 @@ export class VideoProjectService {
         applied.selectedClipId,
         applied.selectedSubtitleId,
         applied.selectedMotionSceneId,
+        applied.selectedCameraClipId,
       )
     })
   }
@@ -810,6 +2627,14 @@ export class VideoProjectService {
     return this.serialized(root, async () => {
       input.signal?.throwIfAborted()
       const current = await this.readBoundProject(root, input.sessionId)
+      // A crash can leave a durable timeline write ahead of the signed run record.
+      if (
+        input.commitId &&
+        current.precisionCommitId === input.commitId &&
+        current.revision === input.expectedRevision + 1 &&
+        equalsTimeline(current, input.draft)
+      )
+        return this.result(root, input.sessionId, current)
       this.assertRevision(current, input.expectedRevision)
       if (current.projectId !== input.draft.projectId)
         error('草稿属于另一个工程。', 'draft_project_mismatch')
@@ -820,7 +2645,13 @@ export class VideoProjectService {
         current.assets.map((asset) => [asset.id, asset]),
       )
       const workspaceIds = new Set(input.workspaceAssetIds)
-      for (const { assetId } of input.draft.clips) {
+      const referencedIds = new Set<string>(
+        input.draft.clips.map((clip) => clip.assetId),
+      )
+      for (const scene of input.draft.motionScenes ?? []) {
+        for (const ref of scene.assets ?? []) referencedIds.add(ref.assetId)
+      }
+      for (const assetId of referencedIds) {
         const source = sourceById.get(assetId)
         if (
           source &&
@@ -838,23 +2669,36 @@ export class VideoProjectService {
         createdAt: current.createdAt,
         assets: [...currentById.values()],
       }
-      const saved = await this.saveNext(root, current, next, input.signal)
+      if (input.confirmUnchanged && equalsTimeline(current, next))
+        return this.result(root, input.sessionId, current)
+      const saved = await this.saveNext(
+        root,
+        current,
+        next,
+        input.mutation ?? { source: 'agent-edit', summary: '提交精剪草稿' },
+        input.signal,
+        input.commitId,
+      )
       const history = this.history(root, current)
-      history.revision = saved.revision
-      history.undo.push(clone(current))
-      history.redo = []
+      this.pushUndo(history, current, saved.revision)
       return this.result(root, input.sessionId, saved)
     })
   }
 
   async undo(
-    input: VideoProjectRevisionInput & { signal?: AbortSignal },
+    input: VideoProjectRevisionInput & {
+      signal?: AbortSignal
+      source?: 'agent-edit'
+    },
   ): Promise<VideoProjectResult> {
     return this.restoreHistory(input, 'undo')
   }
 
   async redo(
-    input: VideoProjectRevisionInput & { signal?: AbortSignal },
+    input: VideoProjectRevisionInput & {
+      signal?: AbortSignal
+      source?: 'agent-edit'
+    },
   ): Promise<VideoProjectResult> {
     return this.restoreHistory(input, 'redo')
   }
@@ -877,6 +2721,306 @@ export class VideoProjectService {
     if (!this.options.analysis)
       error('媒体分析服务不可用。', 'analysis_unavailable')
     return this.options.analysis.saveConfig(input)
+  }
+
+  async speechHardwareAdvice(
+    force = false,
+  ): Promise<LocalSpeechHardwareAdvice> {
+    if (!this.options.analysis)
+      error('媒体分析服务不可用。', 'analysis_unavailable')
+    return this.options.analysis.hardwareAdvice(force)
+  }
+
+  async installLocalSpeech(input?: {
+    tier?: LocalSpeechModelTier
+    mirror?: LocalHfMirror
+    components?: ('runtime' | 'asr' | 'tts')[]
+  }): Promise<LocalSpeechRuntimeStatus> {
+    if (!this.options.analysis)
+      error('媒体分析服务不可用。', 'analysis_unavailable')
+    return this.options.analysis.installLocalSpeech({
+      ...(input ?? {}),
+      onProgress: (progress) => this.options.onSpeechSetupProgress?.(progress),
+    })
+  }
+
+  cancelLocalSpeechInstall(): { cancelled: boolean } {
+    if (!this.options.analysis) return { cancelled: false }
+    return { cancelled: this.options.analysis.cancelLocalSpeechInstall() }
+  }
+
+  async previewTts(input: {
+    text: string
+    voice?: string
+    language?: 'auto' | 'zh' | 'en'
+    instruct?: string
+  }): Promise<{
+    url: string
+    duration: number
+    provider: TtsProvider
+    model: string
+    voice: string
+  }> {
+    if (!this.options.analysis)
+      error('媒体分析服务不可用。', 'analysis_unavailable')
+    if (!this.options.grantPreview)
+      error('音频试听预览服务不可用。', 'preview_unavailable')
+    const baseDir = join(
+      this.options.stateRoot ?? join(homedir(), '.cutroom'),
+      'media',
+      'tts-preview',
+    )
+    await mkdir(baseDir, { recursive: true })
+    // Keep preview directory tidy by removing old samples.
+    try {
+      const existing = await readdir(baseDir)
+      if (existing.length > 12) {
+        const ordered = existing.sort()
+        for (const stale of ordered.slice(0, existing.length - 10)) {
+          await unlink(join(baseDir, stale)).catch(() => undefined)
+        }
+      }
+    } catch {
+      // Ignore cleanup errors.
+    }
+    const outputPath = join(
+      baseDir,
+      `${Date.now()}-${randomUUID().slice(0, 8)}.wav`,
+    )
+    const generated = await this.options.analysis.synthesizeSpeech({
+      text: input.text,
+      outputPath,
+      voice: input.voice,
+      language: input.language,
+      instruct: input.instruct,
+    })
+    const url = this.options.grantPreview({
+      sessionId: 'tts-preview',
+      file: generated.path,
+      source: generated.path,
+    })
+    return {
+      url,
+      duration: generated.duration,
+      provider: generated.provider,
+      model: generated.model,
+      voice: generated.voice,
+    }
+  }
+
+  async generateVoiceover(input: {
+    sessionId: string
+    expectedRevision?: number
+    expected?: { projectId: string; projectPath: string; provider: TtsProvider }
+    text: string
+    voice?: string
+    language?: 'auto' | 'zh' | 'en'
+    instruct?: string
+    insertAtTime?: number
+    trackId?: string
+    addSubtitle?: boolean
+    displayName?: string
+    signal?: AbortSignal
+  }): Promise<
+    VideoProjectResult & {
+      asset: VideoAsset
+      clipId: string | null
+      subtitleId: string | null
+      provider: TtsProvider
+      model: string
+      voice: string
+    }
+  > {
+    if (!this.options.analysis)
+      error('媒体分析服务不可用。', 'analysis_unavailable')
+    const root = await this.rootForSession(input.sessionId)
+    // Pre-validate binding and track capacity before slow TTS synthesis so we
+    // never hold the project lock during synthesis or waste synthesis calls.
+    const origin = await this.serialized(root, async () => {
+      input.signal?.throwIfAborted()
+      const current = await this.readBoundProject(root, input.sessionId)
+      if (input.expectedRevision !== undefined)
+        this.assertRevision(current, input.expectedRevision)
+      if (
+        input.expected &&
+        (input.expected.projectPath !== root ||
+          input.expected.projectId !== current.projectId)
+      )
+        error('工程已修改，请重新确认配音生成。', 'revision_conflict')
+      if (input.insertAtTime !== undefined || input.trackId) {
+        const existingAudio = input.trackId
+          ? current.tracks.find(
+              (item) => item.id === input.trackId && item.kind === 'audio',
+            )
+          : current.tracks.find((item) => item.kind === 'audio')
+        if (!existingAudio && current.tracks.length >= 8)
+          error(
+            '轨道数量已达上限（8 条），请删除空轨道后再插入配音。',
+            'track_limit_reached',
+          )
+      }
+      await this.ensureDirectory(root, 'assets')
+      return { revision: current.revision, projectId: current.projectId }
+    })
+
+    const assetId = randomUUID()
+    const relPath = `assets/${assetId}.wav`
+    const absPath = this.assetPath(root, relPath)
+    let generated: Awaited<ReturnType<VideoAnalysisService['synthesizeSpeech']>>
+    try {
+      generated = await this.options.analysis.synthesizeSpeech({
+        expectedProvider: input.expected?.provider,
+        text: input.text,
+        outputPath: absPath,
+        voice: input.voice,
+        language: input.language,
+        instruct: input.instruct,
+        signal: input.signal,
+      })
+    } catch (cause) {
+      await unlink(absPath).catch(() => undefined)
+      throw cause
+    }
+
+    return this.serialized(root, async () => {
+      input.signal?.throwIfAborted()
+      const current = await this.readBoundProject(root, input.sessionId)
+      if (origin.projectId !== current.projectId)
+        error('配音生成期间工程已切换。', 'revision_conflict')
+      this.assertRevision(current, origin.revision)
+      const rawDuration =
+        Number.isFinite(generated.duration) && generated.duration > 0
+          ? Math.round(generated.duration * 1000) / 1000
+          : Math.max(1, Math.round(input.text.trim().length * 0.25 * 100) / 100)
+      const duration = Math.max(MIN_CLIP_SECONDS, rawDuration)
+      const shortTitle = input.text.trim().replace(/\s+/g, ' ').slice(0, 18)
+      const asset: VideoAsset = {
+        id: assetId,
+        kind: 'audio',
+        path: relPath,
+        displayName:
+          input.displayName?.trim() ||
+          `配音-${generated.voice}-${shortTitle || '语音'}.wav`,
+        duration,
+        width: null,
+        height: null,
+      }
+      const next = clone(current)
+      next.assets.push(asset)
+      let clipId: string | null = null
+      let subtitleId: string | null = null
+      if (input.insertAtTime !== undefined || input.trackId) {
+        let track = input.trackId
+          ? next.tracks.find(
+              (item) => item.id === input.trackId && item.kind === 'audio',
+            )
+          : next.tracks.find((item) => item.kind === 'audio')
+        if (!track && next.tracks.length < 8) {
+          const maxIndex = next.tracks.reduce(
+            (max, item) => Math.max(max, item.index),
+            0,
+          )
+          track = {
+            id: `audio-${randomUUID().slice(0, 8)}`,
+            kind: 'audio',
+            name: '配音',
+            index: maxIndex + 1,
+          }
+          next.tracks.push(track)
+        }
+        if (track) {
+          let start = Math.max(0, input.insertAtTime ?? 0)
+          // Avoid overlapping an existing clip on the same audio track.
+          const trackClips = next.clips
+            .filter((clip) => clip.trackId === track!.id)
+            .sort((a, b) => a.timelineStart - b.timelineStart)
+          for (const existing of trackClips) {
+            const existingEnd =
+              existing.timelineStart +
+              (existing.sourceOut - existing.sourceIn) / existing.speed
+            if (
+              start < existingEnd - 1e-4 &&
+              start + duration > existing.timelineStart + 1e-4
+            ) {
+              start = existingEnd
+            }
+          }
+          start = Math.round(start * 1000) / 1000
+          clipId = randomUUID()
+          next.clips.push({
+            id: clipId,
+            assetId: asset.id,
+            trackId: track.id,
+            timelineStart: start,
+            sourceIn: 0,
+            sourceOut: duration,
+            speed: 1,
+            volume: 1,
+            muted: false,
+            transform: { scale: 1, x: 0, y: 0 },
+          })
+          if (input.addSubtitle) {
+            // Find a non-overlapping span inside [start, start + duration]; if
+            // existing subtitles fully occupy it, skip the subtitle cleanly
+            // instead of failing and unlinking the synthesized WAV asset.
+            let subStart = start
+            let subEnd = Math.round((start + duration) * 1000) / 1000
+            const sortedCues = [...next.subtitles].sort(
+              (a, b) => a.start - b.start,
+            )
+            for (const cue of sortedCues) {
+              if (cue.end <= subStart + 1e-6) continue
+              if (cue.start >= subEnd - 1e-6) break
+              if (cue.start > subStart + 0.05) {
+                subEnd = Math.round(cue.start * 1000) / 1000
+                break
+              }
+              subStart = Math.round(cue.end * 1000) / 1000
+            }
+            if (subEnd - subStart >= 0.05) {
+              subtitleId = randomUUID()
+              next.subtitles.push({
+                id: subtitleId,
+                start: subStart,
+                end: subEnd,
+                text: input.text.trim().slice(0, 200),
+              })
+              next.subtitles.sort((a, b) => a.start - b.start)
+            }
+          }
+        }
+      }
+      const saved = await this.saveNext(
+        root,
+        current,
+        next,
+        {
+          source: input.expected ? 'agent-edit' : 'user-ui',
+          summary: '生成配音',
+        },
+        input.signal,
+      )
+      const history = this.history(root, current)
+      this.pushUndo(history, current, saved.revision)
+      return {
+        ...this.result(
+          root,
+          input.sessionId,
+          saved,
+          clipId ?? undefined,
+          subtitleId ?? undefined,
+        ),
+        asset,
+        clipId,
+        subtitleId,
+        provider: generated.provider,
+        model: generated.model,
+        voice: generated.voice,
+      }
+    }).catch(async (cause) => {
+      await unlink(absPath).catch(() => undefined)
+      throw cause
+    })
   }
 
   async transcribe(input: {
@@ -905,6 +3049,17 @@ export class VideoProjectService {
         }),
     )
     return { asset, transcript }
+  }
+
+  async waveform(input: { sessionId: string; assetId: string }): Promise<number[]> {
+    const analysis = this.options.analysis
+    if (!analysis) return []
+    const root = await this.rootForSession(input.sessionId)
+    const project = await this.readBoundProject(root, input.sessionId)
+    const asset = project.assets.find(item => item.id === input.assetId)
+    if (!asset) error('找不到这个素材。', 'asset_not_found')
+    const { ffmpegPath } = await analysis.status()
+    return analysis.waveform(root, asset, ffmpegPath, undefined, 'timeline')
   }
 
   async transcript(input: {
@@ -966,7 +3121,7 @@ export class VideoProjectService {
     assetId: string
     times: number[]
     signal?: AbortSignal
-    expected?: { projectId: string; revision: number }
+    expected?: { projectId: string; revision: number; projectPath?: string }
   }): Promise<{
     asset: VideoAsset
     frames: Awaited<ReturnType<VideoAnalysisService['frames']>>
@@ -976,7 +3131,11 @@ export class VideoProjectService {
     const root = await this.rootForSession(input.sessionId)
     const project = await this.readBoundProject(root, input.sessionId)
     if (input.expected) {
-      if (project.projectId !== input.expected.projectId)
+      if (
+        project.projectId !== input.expected.projectId ||
+        (input.expected.projectPath !== undefined &&
+          input.expected.projectPath !== root)
+      )
         error('工程已修改，请重新确认要发送的关键帧。', 'revision_conflict')
       this.assertRevision(project, input.expected.revision)
     }
@@ -992,7 +3151,10 @@ export class VideoProjectService {
   }
 
   private async restoreHistory(
-    input: VideoProjectRevisionInput & { signal?: AbortSignal },
+    input: VideoProjectRevisionInput & {
+      signal?: AbortSignal
+      source?: 'agent-edit'
+    },
     direction: 'undo' | 'redo',
   ): Promise<VideoProjectResult> {
     const root = await this.rootForSession(input.sessionId)
@@ -1004,17 +3166,43 @@ export class VideoProjectService {
       const source = history[direction]
       const target = source.at(-1)
       if (!target) error('没有可以恢复的操作。', 'history_empty')
+      if ('settings' in target) {
+        const { previous, manifest } = await this.applySettingsPatch(
+          root,
+          input.sessionId,
+          current,
+          target.settings,
+          target.expectedSettings,
+        )
+        source.pop()
+        history[direction === 'undo' ? 'redo' : 'undo'].push({
+          settings: previous,
+          expectedSettings: manifest.settings,
+        })
+        return this.result(root, input.sessionId, current)
+      }
       const restored = {
         ...current,
         tracks: target.tracks,
         clips: target.clips,
         subtitles: target.subtitles,
+        masterLoudness: target.masterLoudness,
         captionStyle: target.captionStyle,
         annotations: target.annotations,
+        cameraClips: target.cameraClips,
         motionScenes: target.motionScenes,
         canvas: target.canvas,
       }
-      const saved = await this.saveNext(root, current, restored, input.signal)
+      const saved = await this.saveNext(
+        root,
+        current,
+        restored,
+        {
+          source: input.source ?? 'user-undo',
+          summary: direction === 'undo' ? '撤销' : '重做',
+        },
+        input.signal,
+      )
       history.revision = saved.revision
       source.pop()
       history[direction === 'undo' ? 'redo' : 'undo'].push(clone(current))
@@ -1022,13 +3210,23 @@ export class VideoProjectService {
     })
   }
 
-  private async initialize(root: string): Promise<VideoProject> {
+  private async initialize(
+    root: string,
+    initialName?: string,
+  ): Promise<VideoProject> {
     const timestamp = this.now().toISOString()
     const project: VideoProject = {
       schemaVersion: 2,
       projectId: randomUUID(),
-      name: basename(root) || '未命名剪辑',
+      masterLoudness: { ...DEFAULT_MASTER_LOUDNESS },
+      name: initialName?.trim().slice(0, 200) || basename(root) || '未命名剪辑',
       revision: 0,
+      lastMutation: {
+        revision: 0,
+        source: 'user-ui',
+        summary: '创建工程',
+        at: timestamp,
+      },
       createdAt: timestamp,
       updatedAt: timestamp,
       assets: [],
@@ -1046,7 +3244,13 @@ export class VideoProjectService {
     )
     await this.ensureDirectory(root, 'assets')
     await this.ensureDirectory(root, WORKSPACE_DIRECTORY)
-    await writeJsonAtomic(resolve(root, TIMELINE_FILE), project)
+    const timelinePath = resolve(root, TIMELINE_FILE)
+    await withPersistenceLock(timelinePath, async () => {
+      if (await this.isRegularFile(timelinePath))
+        error('工程已在其他位置创建，请重新打开。', 'revision_conflict')
+      await writeJsonAtomic(timelinePath, project)
+    })
+    this.manifestPaths.set(project, timelinePath)
     return project
   }
 
@@ -1067,7 +3271,7 @@ export class VideoProjectService {
         '工程绑定已经改变，请从文件夹重新打开。',
         'workspace_session_required',
       )
-    this.rememberMotionSetting(sessionId, metadata.motionEnabled === true)
+    this.rememberMotionSetting(sessionId, resolveMotionIntensity(metadata))
     return loaded.project
   }
 
@@ -1083,7 +3287,23 @@ export class VideoProjectService {
       path,
       resolve(migrations, `${basename(path, '.json')}-v1-${stamp}.json`),
     )
-    return this.saveNext(root, project, project)
+    return this.saveNext(root, project, project, {
+      source: 'user-ui',
+      summary: '打开并迁移旧版工程',
+    })
+  }
+
+  private async readManifestJson(path: string): Promise<unknown> {
+    try {
+      if (!(await lstat(path)).isFile() || (await realpath(path)) !== path)
+        throw new Error('invalid manifest')
+      return JSON.parse(await readFile(path, 'utf8')) as unknown
+    } catch {
+      error(
+        `剪辑工程已损坏或无法读取，请恢复 ${basename(path)} 后重试。`,
+        'project_invalid',
+      )
+    }
   }
 
   private async loadProject(
@@ -1091,17 +3311,7 @@ export class VideoProjectService {
     manifest: ProjectManifestFile,
   ): Promise<{ project: VideoProject; migrated: boolean }> {
     const path = resolve(root, manifest)
-    let raw: unknown
-    try {
-      if (!(await lstat(path)).isFile() || (await realpath(path)) !== path)
-        throw new Error('invalid manifest')
-      raw = JSON.parse(await readFile(path, 'utf8'))
-    } catch {
-      error(
-        `剪辑工程已损坏或无法读取，请恢复 ${manifest} 后重试。`,
-        'project_invalid',
-      )
-    }
+    const raw = await this.readManifestJson(path)
     const version =
       raw && typeof raw === 'object' && 'schemaVersion' in raw
         ? (raw as { schemaVersion?: unknown }).schemaVersion
@@ -1132,8 +3342,7 @@ export class VideoProjectService {
     assertValidVideoProject(project)
     const missing: string[] = []
     for (const asset of project.assets) {
-      if (!(await this.assertAssetContained(root, asset.path)))
-        missing.push(asset.id)
+      if (!(await this.resolveAssetFile(root, asset))) missing.push(asset.id)
     }
     this.missingAssets.set(project, missing)
   }
@@ -1142,14 +3351,60 @@ export class VideoProjectService {
     root: string,
     current: VideoProject,
     next: VideoProject,
+    mutation: NonNullable<VideoProjectCommitDraftInput['mutation']> & {
+      generatedAssetId?: string
+    },
     signal?: AbortSignal,
+    commitId?: string,
+    prepareLinks?: (
+      recordRollback: (rollback: () => Promise<void>) => void,
+    ) => Promise<void>,
   ): Promise<VideoProject> {
     const saved = clone(next)
+    if (commitId) saved.precisionCommitId = commitId
+    else delete saved.precisionCommitId
     saved.revision = current.revision + 1
     saved.updatedAt = this.now().toISOString()
-    await this.validateProject(root, saved)
+    saved.lastMutation = {
+      ...mutation,
+      revision: saved.revision,
+      at: saved.updatedAt,
+    }
+    if (!prepareLinks) await this.validateProject(root, saved)
     signal?.throwIfAborted()
-    await writeJsonAtomic(this.manifestPath(current), saved, { signal })
+    const manifestPath = this.manifestPath(current)
+    // Different Core instances can share a project directory. Recheck the durable revision inside the file lock.
+    await withPersistenceLock(manifestPath, async () => {
+      const disk = await this.readManifestJson(manifestPath)
+      if (
+        !disk ||
+        typeof disk !== 'object' ||
+        !('projectId' in disk) ||
+        !('revision' in disk) ||
+        disk.projectId !== current.projectId ||
+        disk.revision !== current.revision
+      )
+        error('工程已在其他位置更新，请重新加载后再编辑。', 'revision_conflict')
+      const rollback: Array<() => Promise<void>> = []
+      try {
+        if (prepareLinks) {
+          await prepareLinks((undo) => rollback.push(undo))
+          await this.validateProject(root, saved)
+        }
+        await writeJsonAtomic(manifestPath, saved, { signal })
+      } catch (cause) {
+        for (const undo of rollback.reverse()) await undo().catch(() => undefined)
+        throw cause
+      }
+    })
+    this.manifestPaths.set(saved, manifestPath)
+    try {
+      await this.syncProjectManifest(root, saved, {
+        manifestFile: basename(manifestPath) as ProjectManifestFile,
+      })
+    } catch {
+      // Timeline write already succeeded; manifest stats will self-heal on next open/save.
+    }
     return saved
   }
 
@@ -1157,11 +3412,12 @@ export class VideoProjectService {
     canonicalPath: string
     extension: string
     kind: VideoAsset['kind']
+    size: number
   }> {
     if (!isAbsolute(sourcePath))
       error('导入路径必须是绝对路径。', 'invalid_import')
     const extension = extname(sourcePath).toLowerCase()
-    const kind = ['.mp4', '.mov', '.m4v', '.webm'].includes(extension)
+    const kind = isLinkedVideoSource(sourcePath)
       ? ('video' as const)
       : ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extension)
         ? ('image' as const)
@@ -1174,13 +3430,16 @@ export class VideoProjectService {
         'unsupported_media',
       )
     let canonicalPath: string
+    let size = 0
     try {
       canonicalPath = await realpath(sourcePath)
-      if (!(await stat(canonicalPath)).isFile()) throw new Error('not file')
+      const info = await stat(canonicalPath)
+      if (!info.isFile()) throw new Error('not file')
+      size = info.size
     } catch {
       error('导入素材不存在或不是文件。', 'invalid_import')
     }
-    return { canonicalPath, extension, kind }
+    return { canonicalPath, extension, kind, size }
   }
 
   private async rootForSession(sessionId: string): Promise<string> {
@@ -1240,6 +3499,16 @@ export class VideoProjectService {
     return target
   }
 
+  private async resolveAssetFile(
+    root: string,
+    asset: VideoAsset,
+  ): Promise<string | null> {
+    if (asset.linkedSource) return resolveLinkedVideo(root, asset)
+    return (await this.assertAssetContained(root, asset.path))
+      ? this.assetPath(root, asset.path)
+      : null
+  }
+
   private async assertAssetContained(
     root: string,
     projectRelativePath: string,
@@ -1287,7 +3556,16 @@ export class VideoProjectService {
     let path = root
     for (const component of relativePath.split('/')) {
       path = resolve(path, component)
-      if (!(await this.checkDirectory(path))) await mkdir(path)
+      if (await this.checkDirectory(path)) continue
+      try {
+        await mkdir(path)
+      } catch (cause) {
+        if (
+          (cause as NodeJS.ErrnoException).code !== 'EEXIST' ||
+          !(await this.checkDirectory(path))
+        )
+          throw cause
+      }
     }
   }
 
@@ -1319,6 +3597,17 @@ export class VideoProjectService {
       error('工程已在其他位置更新，请重新加载后再编辑。', 'revision_conflict')
   }
 
+  private pushUndo(
+    history: HistoryEntry,
+    previous: HistorySnapshot,
+    nextRevision: number,
+  ): void {
+    history.revision = nextRevision
+    history.undo.push(clone(previous))
+    if (history.undo.length > 100) history.undo.shift()
+    history.redo = []
+  }
+
   private history(root: string, project: VideoProject): HistoryEntry {
     let history = this.histories.get(root)
     if (
@@ -1331,7 +3620,13 @@ export class VideoProjectService {
         undo: [],
         redo: [],
       }
-      this.histories.set(root, history)
+    }
+    this.histories.delete(root)
+    this.histories.set(root, history)
+    while (this.histories.size > 8) {
+      const oldest = this.histories.keys().next().value
+      if (oldest === undefined) break
+      this.histories.delete(oldest)
     }
     return history
   }
@@ -1343,19 +3638,47 @@ export class VideoProjectService {
     selectedClipId?: string | null,
     selectedSubtitleId?: string | null,
     selectedMotionSceneId?: string | null,
+    selectedCameraClipId?: string | null,
   ): VideoProjectResult {
     const history = this.history(root, project)
     return {
+      motionIntensity: this.motionSessions.get(sessionId) ?? 'none',
       missingAssetIds: this.missingAssets.get(project) ?? [],
       project,
       sessionId,
       projectPath: root,
       ...(selectedClipId !== undefined ? { selectedClipId } : {}),
       ...(selectedSubtitleId !== undefined ? { selectedSubtitleId } : {}),
+      ...(selectedCameraClipId !== undefined ? { selectedCameraClipId } : {}),
       ...(selectedMotionSceneId !== undefined ? { selectedMotionSceneId } : {}),
       canUndo: (history?.undo.length ?? 0) > 0,
       canRedo: (history?.redo.length ?? 0) > 0,
     }
+  }
+
+  /** Resolve the actual timeline rather than trusting the recent-project card. */
+  async inspectDeletionTarget(root: string) {
+    const metadata =
+      (await this.readWorkspaceMetadata(root)) ??
+      (await this.readWorkspaceMetadata(root, true))
+    const manifest = metadata?.manifest ?? (await this.findManifest(root))
+    if (!manifest) error('找不到有效的剪辑工程。', 'project_invalid')
+    const { project } = await this.loadProject(root, manifest)
+    if (metadata && project.projectId !== metadata.projectId)
+      error('剪辑工程与工作区绑定不匹配。', 'project_invalid')
+    return {
+      projectId: project.projectId,
+      name: project.name,
+      revision: project.revision,
+    }
+  }
+
+  /** Run the desktop's final checks and deletion inside the timeline write lock. */
+  withProjectDeletionLock<T>(
+    root: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    return this.serialized(root, action)
   }
 
   private async serialized<T>(
@@ -1373,6 +3696,348 @@ export class VideoProjectService {
       return await run
     } finally {
       if (this.locks.get(root) === settled) this.locks.delete(root)
+    }
+  }
+
+  private selectCoverCandidate(
+    project: VideoProject,
+    missingAssetIds: ReadonlySet<string>,
+  ): { asset: VideoAsset; posterTime: number } | null {
+    const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]))
+    const orderedClips = [...project.clips].sort(
+      (a, b) => a.timelineStart - b.timelineStart,
+    )
+    for (const clip of orderedClips) {
+      const candidate = assetsById.get(clip.assetId)
+      if (
+        candidate &&
+        !candidate.generation?.cover &&
+        !missingAssetIds.has(candidate.id) &&
+        (candidate.kind === 'video' || candidate.kind === 'image')
+      ) {
+        return {
+          asset: candidate,
+          posterTime: candidate.kind === 'video' ? clip.sourceIn : 0,
+        }
+      }
+    }
+    const presentVisual = project.assets.find(
+      (asset) =>
+        !missingAssetIds.has(asset.id) &&
+        !asset.generation?.cover &&
+        (asset.kind === 'video' || asset.kind === 'image'),
+    )
+    if (!presentVisual) return null
+    const posterTime =
+      presentVisual.kind === 'video' &&
+      presentVisual.duration &&
+      presentVisual.duration > 1.5
+        ? Math.min(1, presentVisual.duration * 0.15)
+        : 0
+    return { asset: presentVisual, posterTime }
+  }
+
+  private async coverFingerprint(
+    root: string,
+    asset: VideoAsset,
+    posterTime: number,
+  ): Promise<string | null> {
+    try {
+      const source = await this.resolveAssetFile(root, asset)
+      if (!source) return null
+      const info = await lstat(source)
+      if (!info.isFile()) return null
+      const roundedTime = Math.round(posterTime * 100) / 100
+      return [
+        asset.id,
+        asset.path,
+        info.size,
+        Math.round(info.mtimeMs),
+        roundedTime,
+      ].join(':')
+    } catch {
+      return null
+    }
+  }
+
+  private async computeProjectStats(
+    root: string,
+    project: VideoProject,
+    manifestFile: ProjectManifestFile,
+  ): Promise<ProjectStatsSnapshot> {
+    const missingAssetIds = new Set(this.missingAssets.get(project) ?? [])
+    const stamps = await readProjectStamps(root, manifestFile)
+    let sizeBytes = 0
+    try {
+      const manifestStat = await lstat(resolve(root, manifestFile))
+      if (manifestStat.isFile()) sizeBytes += manifestStat.size
+    } catch {
+      // Ignore manifest stat errors.
+    }
+    const presentAssets = project.assets.filter(
+      (asset) => !missingAssetIds.has(asset.id),
+    )
+    for (let index = 0; index < presentAssets.length; index += 16) {
+      const sizes = await Promise.all(
+        presentAssets.slice(index, index + 16).map(async (asset) => {
+          try {
+            const info = await lstat(this.assetPath(root, asset.path))
+            return info.isFile() ? info.size : 0
+          } catch {
+            return 0
+          }
+        }),
+      )
+      for (const value of sizes) sizeBytes += value
+    }
+    const durationSeconds = timelineLayout(project).totalDuration
+    const sourceDurationSeconds = project.assets.reduce(
+      (sum, asset) =>
+        sum +
+        (typeof asset.duration === 'number' && Number.isFinite(asset.duration)
+          ? asset.duration
+          : 0),
+      0,
+    )
+    const coverCandidate = this.selectCoverCandidate(project, missingAssetIds)
+    const dimensioned =
+      (coverCandidate?.asset.width && coverCandidate?.asset.height
+        ? coverCandidate.asset
+        : undefined) ??
+      project.assets.find((asset) => asset.width && asset.height)
+    const width =
+      dimensioned?.width &&
+      dimensioned.width >= 1 &&
+      dimensioned.width <= 32_768
+        ? Math.round(dimensioned.width)
+        : undefined
+    const height =
+      dimensioned?.height &&
+      dimensioned.height >= 1 &&
+      dimensioned.height <= 32_768
+        ? Math.round(dimensioned.height)
+        : undefined
+    return {
+      timelineRevision: project.revision,
+      timelineMtimeMs: stamps.timelineMtimeMs,
+      assetsDirMtimeMs: stamps.assetsDirMtimeMs,
+      assetCount: project.assets.length,
+      clipCount: project.clips.length,
+      subtitleCount: project.subtitles.length,
+      durationSeconds,
+      sourceDurationSeconds,
+      sizeBytes,
+      ...(width && height ? { width, height } : {}),
+    }
+  }
+
+  private async syncProjectCover(
+    root: string,
+    project: VideoProject,
+    existingCover?: ProjectCoverMeta,
+  ): Promise<ProjectCoverMeta | undefined> {
+    const missingAssetIds = new Set(this.missingAssets.get(project) ?? [])
+    if (
+      (existingCover?.mode === 'custom' ||
+        this.isOfflineLinkedCover(project, existingCover, missingAssetIds)) &&
+      (await readProjectCoverFile(root))
+    )
+      return existingCover
+    const candidate = this.selectCoverCandidate(project, missingAssetIds)
+    const target = resolve(root, PROJECT_COVER_FILE)
+    if (!candidate) {
+      await rm(target, { force: true }).catch(() => undefined)
+      return undefined
+    }
+    const fingerprint = await this.coverFingerprint(
+      root,
+      candidate.asset,
+      candidate.posterTime,
+    )
+    if (!fingerprint) return existingCover
+    if (
+      existingCover?.mode === 'auto' &&
+      existingCover.fingerprint === fingerprint &&
+      (await readProjectCoverFile(root))
+    ) {
+      return existingCover
+    }
+    const privateDir = resolve(root, WORKSPACE_DIRECTORY)
+    const temp = resolve(privateDir, `.cover-${randomUUID()}.tmp.jpg`)
+    try {
+      await this.ensureDirectory(root, WORKSPACE_DIRECTORY)
+      let written = false
+      if (candidate.asset.kind === 'video') {
+        const ffmpeg = await this.resolveFfmpegPath()
+        if (ffmpeg) {
+          this.previewCache ??= import('./preview-media').then(
+            ({ PreviewMediaCache }) => new PreviewMediaCache(this.mediaCache),
+          )
+          const prepared = await (
+            await this.previewCache
+          ).prepare(
+            root,
+            candidate.asset,
+            ffmpeg,
+            'poster',
+            false,
+            candidate.posterTime,
+          )
+          if (prepared.proxy) {
+            await copyFile(prepared.path, temp)
+            written = true
+          }
+        }
+      } else if (candidate.asset.kind === 'image') {
+        const source = this.assetPath(root, candidate.asset.path)
+        const ffmpeg = await this.resolveFfmpegPath()
+        if (ffmpeg) {
+          try {
+            await runMedia(
+              ffmpeg,
+              [
+                '-nostdin',
+                '-v',
+                'error',
+                '-threads',
+                '2',
+                ...streamInput(source),
+                '-map',
+                '0:V:0',
+                '-map_metadata',
+                '-1',
+                '-vf',
+                "scale=w='max(2,trunc(oh*dar/2)*2)':h='max(2,trunc(min(ih,min(360,360/dar))/2)*2)',setsar=1",
+                '-frames:v',
+                '1',
+                '-q:v',
+                '3',
+                '-update',
+                '1',
+                temp,
+              ],
+              { timeoutMs: 10_000 },
+            )
+            const scaled = await lstat(temp).catch(() => null)
+            if (scaled?.isFile() && scaled.size > 0) written = true
+          } catch {
+            written = false
+          }
+        }
+        if (!written) {
+          const info = await lstat(source).catch(() => null)
+          if (info?.isFile() && info.size > 0 && info.size <= 4 * 1024 * 1024) {
+            await copyFile(source, temp)
+            written = true
+          }
+        }
+      }
+      if (!written) {
+        await rm(target, { force: true }).catch(() => undefined)
+        return undefined
+      }
+      const statTemp = await lstat(temp).catch(() => null)
+      if (!statTemp?.isFile() || statTemp.size <= 0) {
+        await rm(target, { force: true }).catch(() => undefined)
+        return undefined
+      }
+      await rename(temp, target)
+      return {
+        mode: 'auto',
+        file: PROJECT_COVER_FILE,
+        assetId: candidate.asset.id,
+        posterTime: Math.round(candidate.posterTime * 100) / 100,
+        fingerprint,
+      }
+    } catch {
+      return undefined
+    } finally {
+      await unlink(temp).catch(() => undefined)
+    }
+  }
+
+  private isOfflineLinkedCover(
+    project: VideoProject,
+    cover: ProjectCoverMeta | undefined,
+    missingAssetIds: ReadonlySet<string>,
+  ): boolean {
+    const assetId = cover?.assetId
+    return Boolean(
+      assetId &&
+        missingAssetIds.has(assetId) &&
+        project.assets.some(
+          (asset) => asset.id === assetId && asset.kind === 'video' && asset.linkedSource,
+        ),
+    )
+  }
+
+  private async syncProjectManifest(
+    root: string,
+    project: VideoProject,
+    options: {
+      manifestFile: ProjectManifestFile
+      touchOpenedAt?: boolean
+      initialSettings?: ProjectBaseSettingsPatch
+      settingsOverride?: ProjectBaseSettings
+      motionIntensity?: MotionIntensity
+    },
+  ): Promise<ProjectManifest> {
+    return withPersistenceLock(join(root, PROJECT_MANIFEST_FILE), async () => {
+      const existingRaw = await readProjectManifest(root)
+      const existing =
+        existingRaw?.projectId === project.projectId ? existingRaw : null
+      let settings: ProjectBaseSettings
+      if (options.settingsOverride) {
+        settings = options.settingsOverride
+      } else if (existing) {
+        const patch: ProjectBaseSettingsPatch = {
+          ...(options.initialSettings ?? {}),
+          ...(options.motionIntensity !== undefined
+            ? { motionIntensity: options.motionIntensity }
+            : {}),
+        }
+        settings =
+          Object.keys(patch).length > 0
+            ? mergeProjectSettings(existing.settings, patch)
+            : existing.settings
+      } else {
+        settings = defaultProjectSettings({
+          ...(options.initialSettings ?? {}),
+          ...(options.motionIntensity !== undefined
+            ? { motionIntensity: options.motionIntensity }
+            : {}),
+        })
+      }
+      const [stats, cover] = await Promise.all([
+        this.computeProjectStats(root, project, options.manifestFile),
+        this.syncProjectCover(root, project, existing?.cover),
+      ])
+      const nowIso = this.now().toISOString()
+      const manifest: ProjectManifest = {
+        schemaVersion: 1,
+        projectId: project.projectId,
+        name:
+          project.name.trim().slice(0, 200) || basename(root) || '未命名剪辑',
+        createdAt: existing?.createdAt ?? project.createdAt,
+        updatedAt: project.updatedAt,
+        lastOpenedAt: options.touchOpenedAt
+          ? nowIso
+          : (existing?.lastOpenedAt ?? project.updatedAt),
+        settings,
+        ...(cover ? { cover } : {}),
+        stats,
+      }
+      await writeProjectManifest(root, manifest)
+      return manifest
+    })
+  }
+
+  private async isRegularFile(path: string): Promise<boolean> {
+    try {
+      const info = await lstat(path)
+      return !info.isSymbolicLink() && info.isFile()
+    } catch {
+      return false
     }
   }
 

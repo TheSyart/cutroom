@@ -77,6 +77,8 @@ export interface ProjectorOptions {
   sessionId: string
   /** Current control payload (preset/plan/approval/pending) for control_mode_update. */
   controlPayload?: () => Record<string, unknown>
+  /** Live context pressure reader so compaction/end emits an updated context_usage immediately. */
+  measureContext?: () => { totalTokens: number; contextWindow?: number } | null
 }
 
 function parseArguments(raw: string): Record<string, unknown> {
@@ -103,9 +105,7 @@ export class SessionProjector {
   private readonly approvals = new Map<string, InteractionPayload>()
   private readonly questions = new Map<string, InteractionPayload>()
   private readonly grants = new Map<string, InteractionPayload>()
-  private turnText = ''
-  /** `turnText` length when the current request attempt started. */
-  private attemptTextStart = 0
+  private stepText = ''
   private contextWindow: number | undefined
   private model: string | undefined
   private provider: string | undefined
@@ -162,13 +162,13 @@ export class SessionProjector {
       case 'turn/start':
         this.turn = event.data.turn
         this.step = 0
-        this.turnText = ''
+        this.stepText = ''
         emit('turn_phase', { phase: 'started' })
         break
       case 'step/start':
         this.step = event.data.step
         this.reasoning.clear()
-        this.attemptTextStart = this.turnText.length
+        this.stepText = ''
         break
       case 'user/message': {
         this.projectUserMessage(event.data, emit)
@@ -179,8 +179,8 @@ export class SessionProjector {
         const thoughtId = (index: number): string =>
           `${this.turnId() ?? 'turn'}:${this.step}:${index}`
         if (chunk.type === 'text-delta' && chunk.text.length > 0) {
-          this.turnText += chunk.text
-          emit('message_delta', { delta: chunk.text })
+          this.stepText += chunk.text
+          emit('message_delta', { step: event.data.step, delta: chunk.text })
         } else if (
           chunk.type === 'block-start' &&
           chunk.blockType === 'reasoning'
@@ -215,6 +215,11 @@ export class SessionProjector {
         break
       }
       case 'assistant/message': {
+        // On disk some older delta events are elided. The settled message is authoritative.
+        this.stepText = event.data.message.content
+          .filter((block) => block.type === 'text')
+          .map((block) => block.text)
+          .join('')
         const usage = event.data.usage
         if (event.data.interrupted === true)
           emit('turn_phase', { phase: 'interrupted' })
@@ -282,6 +287,12 @@ export class SessionProjector {
           ...(metadata === undefined ? {} : { metadata }),
           ...(name === 'todo_write' && Array.isArray(metadata?.todos)
             ? {
+                ...(typeof metadata.title === 'string'
+                  ? { title: metadata.title }
+                  : {}),
+                ...(typeof metadata.approach === 'string'
+                  ? { approach: metadata.approach }
+                  : {}),
                 todos: (metadata.todos as Array<Record<string, unknown>>).map(
                   (todo, index) => ({ id: String(index + 1), ...todo }),
                 ),
@@ -304,6 +315,7 @@ export class SessionProjector {
         break
       }
       case 'approval/asked': {
+        if (event.data.automatic) break
         const interaction = approvalInteraction(
           event.data,
           event.data.callId === undefined
@@ -322,6 +334,7 @@ export class SessionProjector {
           base,
           event.data.outcome,
           event.time,
+          event.data.grantScope,
         )
         this.approvals.set(event.data.id, interaction)
         emit(
@@ -419,6 +432,26 @@ export class SessionProjector {
               ? { summary: '应用中断，压缩未完成' }
               : { summary: event.data.error }),
         })
+        if (
+          event.data.error === undefined &&
+          this.options.measureContext !== undefined
+        ) {
+          const measured = this.options.measureContext()
+          if (measured !== null) {
+            emit('context_usage', {
+              used: measured.totalTokens,
+              ...(measured.contextWindow !== undefined
+                ? { max: measured.contextWindow }
+                : this.contextWindow !== undefined
+                  ? { max: this.contextWindow }
+                  : {}),
+              ...(this.model === undefined ? {} : { model: this.model }),
+              ...(this.provider === undefined
+                ? {}
+                : { model_entry_id: this.provider }),
+            })
+          }
+        }
         break
       case 'compaction/warning':
         emit('agent_thought', {
@@ -606,11 +639,12 @@ export class SessionProjector {
           })
         }
         emit('assistant_done', {
-          content: this.turnText,
+          step: this.step,
+          content: this.stepText,
           stop_reason: reason.kind,
         })
         this.turn = undefined
-        this.turnText = ''
+        this.stepText = ''
         break
       }
       default:
@@ -622,15 +656,15 @@ export class SessionProjector {
   /**
    * A failed request attempt is re-requested (retry or fallback): the text it
    * streamed never becomes part of the reply. Drop it from the turn text and
-   * tell consumers (`assistant_reset` carries the turn's text so far).
+   * tell consumers which step to reset. Earlier step bubbles remain in history.
    */
   private discardAttempt(
     emit: (name: string, payload?: Record<string, unknown>) => void,
   ): void {
     this.reasoning.clear()
-    if (this.turnText.length <= this.attemptTextStart) return
-    this.turnText = this.turnText.slice(0, this.attemptTextStart)
-    emit('assistant_reset', { content: this.turnText })
+    if (!this.stepText.length) return
+    this.stepText = ''
+    emit('assistant_reset', { step: this.step, content: '' })
   }
 
   /** Latest interaction still waiting for an answer (approval/question/plan). */

@@ -524,6 +524,15 @@ export function planTitle(plan: string): string | undefined {
   return match?.[1]?.trim()
 }
 
+export function planMarkdown(data: ToolChatData): string {
+  const direct = stringArg(argsOf(data), 'plan')
+  if (direct && direct.trim()) return direct
+  const detail = data.question?.questions?.[0]?.detail
+  if (typeof detail === 'string' && detail.trim()) return detail
+  const summary = stringArg(argsOf(data), 'summary')
+  return summary ? `# 精剪方案\n\n${summary}` : ''
+}
+
 export type PlanOutcome =
   | 'waiting'
   | 'approved'
@@ -543,6 +552,7 @@ export function planOutcome(data: ToolChatData): {
   if (meta?.approved === true) return { outcome: 'approved' }
   // Dismissed to reply: a successful, turn-ending result (older logs used PLAN_REVIEW_CANCELLED).
   if (meta?.dismissed === true) return { outcome: 'cancelled' }
+  if (data.question?.outcome === 'cancelled') return { outcome: 'cancelled' }
   const code = data.result?.error?.code
   const text = resultText(data)
   if (code === 'PLAN_REJECTED') {
@@ -555,6 +565,27 @@ export function planOutcome(data: ToolChatData): {
   if (code === 'PLAN_REVIEW_CANCELLED') return { outcome: 'cancelled' }
   if (code === 'PLAN_REVIEW_UNAVAILABLE') return { outcome: 'unavailable' }
   if (data.result?.isError === true) return { outcome: 'failed' }
+  const trimmed = text.trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        approved?: unknown
+        feedback?: unknown
+      }
+      if (parsed.approved === true) return { outcome: 'approved' }
+      if (parsed.approved === false) {
+        const feedback =
+          typeof parsed.feedback === 'string' && parsed.feedback.trim()
+            ? parsed.feedback.trim()
+            : undefined
+        return feedback !== undefined
+          ? { outcome: 'keep-planning', feedback }
+          : { outcome: 'cancelled' }
+      }
+    } catch {
+      // fall through
+    }
+  }
   return { outcome: 'approved' }
 }
 
@@ -574,7 +605,7 @@ export interface QuestionItemView {
   id: string
   question: string
   header?: string
-  options: { label: string; description?: string }[]
+  options: { id?: string; label: string; description?: string }[]
   multiSelect: boolean
   selected: string[]
   custom?: string
@@ -587,10 +618,7 @@ export function questionItems(data: ToolChatData): QuestionItemView[] {
     : Array.isArray(argsOf(data).questions)
       ? (argsOf(data).questions as unknown[])
       : []
-  const answers = (data.question?.answers ?? {}) as Record<
-    string,
-    { selected?: unknown; custom?: unknown }
-  >
+  const answers = data.question?.answers ?? {}
   return raw.flatMap((entry): QuestionItemView[] => {
     if (typeof entry !== 'object' || entry === null) return []
     const item = entry as Record<string, unknown>
@@ -603,6 +631,7 @@ export function questionItems(data: ToolChatData): QuestionItemView[] {
           if (typeof o.label !== 'string') return []
           return [
             {
+              ...(typeof o.id === 'string' ? { id: o.id } : {}),
               label: o.label,
               ...(typeof o.description === 'string'
                 ? { description: o.description }
@@ -613,7 +642,10 @@ export function questionItems(data: ToolChatData): QuestionItemView[] {
       : []
     const selected = Array.isArray(answer?.selected)
       ? answer.selected.filter((s): s is string => typeof s === 'string')
-      : []
+      : (answer?.selectedOptionIds ?? []).flatMap((pickedId) => {
+          const option = options.find((option) => option.id === pickedId)
+          return option ? [option.label] : []
+        })
     return [
       {
         id,

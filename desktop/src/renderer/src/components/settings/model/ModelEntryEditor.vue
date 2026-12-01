@@ -18,7 +18,10 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { resolveModelProfilePreview, saveModelEntry } from '../../../api/model'
-import { providerDisplayName } from '../../../model/providerGroups'
+import {
+  entryAuthMode,
+  providerDisplayName,
+} from '../../../model/providerGroups'
 import type {
   ModelConfigPayload,
   ModelEntry,
@@ -91,8 +94,8 @@ function draftOf(entry: ModelEntry): Draft {
   const overrides = entry.capabilityOverrides ?? {}
   return {
     displayName: entry.displayName ?? '',
-    contextWindowTokens: Number(entry.contextWindowTokens || 128_000),
-    maxTokens: Number(entry.maxTokens || 8_000),
+    contextWindowTokens: Number(entry.contextWindowTokens || 1_000_000),
+    maxTokens: Number(entry.maxTokens || 32_768),
     reasoningEffort: entry.reasoningEffort ?? '',
     capabilities: {
       toolCall: capabilityControlValue(overrides.toolCall),
@@ -146,12 +149,15 @@ const provider = computed(() =>
 /** A DeepSeek entry on the official host can pick its interface. */
 const interfaceChoice = computed(() => deepseekInterface(props.entry) !== null)
 const effortHint = computed(() => reasoningHint(props.entry))
+const canEditAddress = computed(
+  () => entryAuthMode(props.entry) === 'api_key',
+)
 const connection = computed(() =>
   [
     providerDisplayName(props.entry.provider, provider.value),
     entryInterfaceLabel(props.entry),
-    hostOf(props.entry.apiBase),
-    keyTail([props.entry]),
+    canEditAddress.value ? hostOf(props.entry.apiBase) : '',
+    canEditAddress.value ? keyTail([props.entry]) : '',
   ]
     .filter(Boolean)
     .join(' · '),
@@ -169,9 +175,15 @@ function presetOptions(values: readonly number[], limit?: number) {
     .filter((value) => !limit || value <= limit)
     .map((value) => ({ value, label: formatTokenPreset(value) }))
 }
-const contextPresets = computed<SegmentedOption<number>[]>(() =>
-  presetOptions(INPUT_TOKEN_PRESETS, contextLimit.value),
-)
+const LOCAL_PROVIDERS = new Set(['ollama', 'lm_studio', 'vllm', 'ovms'])
+const contextPresets = computed<SegmentedOption<number>[]>(() => {
+  const limit = LOCAL_PROVIDERS.has(props.entry.provider)
+    ? contextLimit.value
+    : contextLimit.value
+      ? Math.max(contextLimit.value, 1_000_000)
+      : undefined
+  return presetOptions(INPUT_TOKEN_PRESETS, limit)
+})
 const outputPresets = computed<SegmentedOption<number>[]>(() =>
   presetOptions(OUTPUT_TOKEN_PRESETS, outputLimit.value),
 )
@@ -363,7 +375,11 @@ onMounted(() => {
   <div ref="root" class="model-editor" data-testid="model-editor">
     <div class="connection" data-testid="model-editor-connection">
       <span class="connection-text">{{ connection }}</span>
-      <Button size="sm" variant="ghost" @click="emit('editAddress')"
+      <Button
+        v-if="canEditAddress"
+        size="sm"
+        variant="ghost"
+        @click="emit('editAddress')"
         >编辑地址</Button
       >
     </div>

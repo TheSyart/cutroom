@@ -45,9 +45,11 @@ for (const theme of ['dark', 'light'] as const) {
     const topbar = page.locator('.editor-topbar')
     await expect(topbar).toBeVisible()
     await expect(page.getByTestId('app-brand')).toHaveCount(0)
-    await expect(page.getByTestId('editor-project-menu')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: '设置', exact: true }),
+    ).toBeVisible()
     await expect(page.getByTestId('editor-theme-toggle')).toBeVisible()
-    await expect(page.getByTestId('home-start')).toBeVisible()
+    await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
     await expect(page.getByTestId('new-project')).toBeVisible()
     await expect(page.getByTestId('open-folder')).toBeVisible()
     await expect(page.locator('.project-home')).toContainText('本地项目')
@@ -65,26 +67,31 @@ for (const theme of ['dark', 'light'] as const) {
   })
 
   test(`editor start shell narrow (${theme}) @baseline`, async ({ page }) => {
-    await open(page, '/editor', { theme, width: 1100, height: 700 })
+    await open(page, '/editor', { theme, width: 560, height: 480 })
     await expect(page.getByTestId('app-brand')).toHaveCount(0)
-    await expect(page.getByTestId('editor-project-menu')).toBeVisible()
-    await expect(page.getByTestId('home-start')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: '设置', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
     await expect(page.getByTestId('new-project')).toBeVisible()
     await expect(page.locator('.sidebar-root')).toHaveCount(0)
     await expect(page.locator('.agent-dock')).toHaveCount(0)
-    await expect(page.getByText(projectDir, { exact: true })).toBeVisible()
+    await page.getByTestId('home-view-list').click()
+    await expect(page.getByTestId('home-project-list')).toBeVisible()
     await shot(page, `start-narrow-${theme}`)
     await expectBaseline(page, 'shell', `editor-start-narrow-${theme}`)
   })
 
-  test(`legacy pages keep the minimal top bar (${theme})`, async ({ page }) => {
+  test(`retired entry points return to the editor (${theme})`, async ({
+    page,
+  }) => {
     for (const path of ['/scheduler', '/capabilities', '/pulls']) {
       await open(page, path, { theme })
       await expect(page.getByTestId('app-brand')).toHaveCount(0)
-      await expect(page.locator('.legacy-topbar')).toBeVisible()
-      await expect(page.locator('.legacy-topbar .page-title')).toBeVisible()
+      await expect(page).toHaveURL(/\/editor(?:\?|$)/)
+      await expect(page.locator('.editor-topbar')).toBeVisible()
       await expect(page.locator('.sidebar-root')).toHaveCount(0)
-      await expect(page.getByTestId('legacy-theme-toggle')).toBeVisible()
+      await expect(page.getByTestId('editor-theme-toggle')).toBeVisible()
     }
   })
 }

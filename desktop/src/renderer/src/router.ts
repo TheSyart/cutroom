@@ -32,7 +32,7 @@ export const routeRecords: RouteRecordRaw[] = [
     path: '/settings/:section?',
     redirect: (to) => ({
       path: '/editor',
-      query: { settings: editorSettingsSection(to.params.section) },
+      query: { ...to.query, settings: editorSettingsSection(to.params.section) },
     }),
   },
   {

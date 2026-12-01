@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { EmperorError } from '../errors'
 import { writeJsonAtomic } from '../store/atomic-json'
 import { probeMedia } from './analysis/media-process'
+import { resolveLinkedVideo } from './linked-media'
 import type { VideoAsset, VideoProjectResult } from './types'
 
 const kinds = new Map<string, VideoAsset['kind']>([
@@ -96,8 +97,13 @@ export async function safeWorkspaceFile(
 
 export async function sourceFileFingerprint(
   root: string,
-  path: string,
+  file: string | VideoAsset,
 ): Promise<string | undefined> {
+  if (typeof file !== 'string' && file.linkedSource)
+    return (await resolveLinkedVideo(root, file))
+      ? `sha256:${file.linkedSource.sha256}`
+      : undefined
+  const path = typeof file === 'string' ? file : file.path
   const absolute = await safeWorkspaceFile(root, path)
   if (!absolute) return undefined
   const info = await lstat(absolute, { bigint: true }).catch(

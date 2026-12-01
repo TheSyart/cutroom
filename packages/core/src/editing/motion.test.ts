@@ -110,6 +110,60 @@ describe('motion schema and editing', () => {
     }
     expect(() => assertValidVideoProject(project([pending]))).not.toThrow()
   })
+  it('keeps a frame-aligned project endpoint after summing many fractional cut durations', () => {
+    const original = project([
+      { ...scene, startFrame: 0, durationFrames: 1499 },
+    ])
+    const offset = Array.from({ length: 499 }, () => 0.1).reduce(
+      (sum, span) => sum + span,
+      0,
+    )
+    original.clips = [
+      { ...clip, timelineStart: offset, sourceIn: 1, sourceOut: 1.1 },
+    ]
+    const edited = apply(original, {
+      type: 'trimMotionScene',
+      sceneId: scene.id,
+      startFrame: 0,
+      sourceInFrame: 0,
+      durationFrames: 1499,
+      extendToProjectEnd: true,
+    })
+    expect(edited.project.motionScenes![0]!.durationFrames).toBe(1500)
+  })
+
+  it('extends only the requested existing stage to the fractional project endpoint', () => {
+    const intro = {
+      ...scene,
+      id: 'intro',
+      startFrame: 0,
+      durationFrames: 2,
+      mode: 'stage' as const,
+    }
+    const outro = {
+      ...scene,
+      startFrame: 8,
+      durationFrames: 30,
+      mode: 'stage' as const,
+    }
+    const original = project([intro, outro])
+    original.clips = [{ ...clip, sourceIn: 1, sourceOut: 3.576, speed: 2 }]
+    const updated = apply(original, {
+      type: 'trimMotionScene',
+      sceneId: outro.id,
+      startFrame: 8,
+      sourceInFrame: 10,
+      durationFrames: 30,
+      extendToProjectEnd: true,
+    })
+    const [first, last] = updated.project.motionScenes!
+    expect(first).toEqual(intro)
+    expect(motionFrameAt(last!, 5 / 30)).toBeNull()
+    expect(motionFrameAt(last!, 38 / 30)).toBe(40)
+    expect(motionFrameAt(last!, 39 / 30)).toBeNull()
+    expect(original.motionScenes![1]!.durationFrames).toBe(30)
+  })
+
   it('removes one object, increments its scene version and refuses stale or last-object deletion', () => {
     const original = project([
       {

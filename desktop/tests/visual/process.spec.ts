@@ -200,9 +200,9 @@ test('8 · the user bubble: bubble fill, r-xl, 10/16, 15/26, at most 80% wide', 
     border: '0px',
     shadow: 'none',
   })
-  // The attachment tag sits above the bubble.
-  const tag = (await page.locator('.user-row .ds-tag').first().boundingBox())!
-  expect(tag.y + tag.height).toBeLessThanOrEqual(box.y)
+  const tray = (await bubble.locator('.message-attachments').boundingBox())!
+  const body = (await bubble.locator('.user-text').boundingBox())!
+  expect(tray.y + tray.height).toBeLessThanOrEqual(body.y)
 })
 
 for (const theme of ['light', 'dark'] as const)

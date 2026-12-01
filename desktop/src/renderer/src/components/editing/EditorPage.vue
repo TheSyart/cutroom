@@ -9,21 +9,28 @@ import {
   ref,
   watch,
 } from 'vue'
-import { X, SlidersHorizontal } from 'lucide-vue-next'
+import { Captions, Sparkles, Unlink, X, SlidersHorizontal, Image as ImageIcon } from 'lucide-vue-next'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import Button from '../ui/Button.vue'
 import { elementOf } from '../ui/elementOf'
 import IconButton from '../ui/IconButton.vue'
-import agentMark from '../../../../../../assets/brand/cutroom-mark.svg'
 import EditorTopBar from './EditorTopBar.vue'
 import EditorDraftBar from './EditorDraftBar.vue'
+import EditorOfflineRelinkDialog from './EditorOfflineRelinkDialog.vue'
+import DisclosureRow from '../ui/DisclosureRow.vue'
+import { formatTimecode } from './editingViewModel'
 import ProjectHome from './ProjectHome.vue'
 import AssetLibraryPanel from './AssetLibraryPanel.vue'
 import EditorPreview from './EditorPreview.vue'
+import SubtitleDetailPanel from './SubtitleDetailPanel.vue'
 import EditorInspector from './EditorInspector.vue'
 import EditorTimeline from './EditorTimeline.vue'
-import { onCoreEvent } from '../../api/backend'
-import { useEditingWorkspace, type MotionWork } from './editingStore'
+import { onCoreEvent, openPath } from '../../api/backend'
+import {
+  useEditingWorkspace,
+  type MotionWork,
+  type RecentVideoProject,
+} from './editingStore'
 import { useEditorLayout } from './useEditorLayout'
 import { handTimelineReferenceTo } from './editorTimelineHandoff'
 import { isEditableTarget } from '../../composables/useShortcuts'
@@ -36,6 +43,7 @@ import {
 const EditorAgentDock = defineAsyncComponent(
   () => import('./EditorAgentDock.vue'),
 )
+const EditorCoverGallery = defineAsyncComponent(() => import('./EditorCoverGallery.vue'))
 const workspace = useEditingWorkspace()
 const preview = ref<InstanceType<typeof EditorPreview> | null>(null)
 function captureFrame() {
@@ -59,7 +67,32 @@ const {
   rightPanelResize,
   timelineResize,
 } = useEditorLayout(body)
-const rightTab = ref<'agent' | 'params'>('agent')
+const rightTabs = ['agent', 'params', 'subtitles', 'cover'] as const
+const rightTab = ref<(typeof rightTabs)[number]>('agent')
+const subtitlesTab = ref<HTMLElement | null>(null)
+watch(() => workspace.state.subtitleRevealRequest, () => {
+  showRightTab('subtitles')
+})
+watch(() => workspace.state.sessionId, (id) => {
+  if (id) void workspace.setPreviewQuality().catch(() => undefined)
+}, { immediate: true })
+const coverTab = ref<HTMLElement | null>(null)
+const coverRevision = ref(0)
+const coverRequest = ref<{ setId: string } | null>(null)
+const coverVisited = ref(false)
+watch([() => workspace.state.sessionId, () => workspace.state.project?.projectId], () => {
+  coverRequest.value = null
+  coverVisited.value = rightTab.value === 'cover'
+})
+function viewCover(setId: string) {
+  coverRequest.value = { setId }
+  showRightTab('cover')
+  void nextTick(() => coverTab.value?.focus())
+}
+function startCoverChat() {
+  showRightTab('agent')
+  requestEditorAgentFocus('composer', workspace.state.sessionId)
+}
 const agentTab = ref<HTMLElement | null>(null)
 const paramsTab = ref<HTMLElement | null>(null)
 const landing = ref<HTMLElement | null>(null)
@@ -67,15 +100,72 @@ const page = ref<HTMLElement | null>(null)
 let sideOpener: 'agent' | 'inspector' = 'agent'
 
 const project = computed(() => workspace.state.project)
-const saveLabel = computed(() =>
-  workspace.state.saving
+const saveLabel = computed(() => {
+  const job = workspace.state.importJob
+  if (job) {
+    if (job.phase === 'copying' || job.phase === 'finalizing') {
+      const done = Math.min(job.completed + 1, Math.max(1, job.total))
+      return job.total > 1 ? `正在导入 ${done}/${job.total}…` : '正在导入素材…'
+    }
+    if (job.phase === 'probing') {
+      const done = Math.min(job.completed + 1, Math.max(1, job.total))
+      return `读取信息 ${done}/${job.total}…`
+    }
+    if (job.phase === 'transcribing') {
+      const done = Math.min(job.completed + 1, Math.max(1, job.total))
+      return `自动转写 ${done}/${job.total}…`
+    }
+  }
+  return workspace.state.saving
     ? '正在保存…'
     : project.value
       ? `已保存 · r${project.value.revision}`
-      : '',
-)
+      : ''
+})
 
 let unsubscribe: (() => void) | undefined
+let focusRequest = 0
+async function focusAgentTarget(data: Record<string, unknown>): Promise<void> {
+  const quality = data.previewQuality
+  if (quality === 'auto' || quality === 540 || quality === 720 || quality === 1080) {
+    workspace.applyPreviewQuality(quality)
+    if (data.time == null && !data.clipId && !data.subtitleId && !data.cameraId && !data.panel) return
+  }
+  const request = ++focusRequest
+  const sessionId = workspace.state.sessionId
+  if (typeof data.runId === 'string' && typeof data.generation === 'number' && data.generation > 0) {
+    await workspace.refreshDraft(sessionId, { runId: data.runId, generation: data.generation })
+    const draft = workspace.state.draft
+    if (request !== focusRequest || workspace.state.sessionId !== sessionId ||
+        draft?.runId !== data.runId || draft.generation < data.generation) return
+    if (workspace.draftAvailable.value) workspace.selectView('draft')
+  }
+  if (typeof data.cameraId === 'string') {
+    if (!data.runId) {
+      await workspace.refreshFromDisk(sessionId)
+      if (request !== focusRequest || workspace.state.sessionId !== sessionId) return
+      workspace.selectView('live')
+    }
+    workspace.selectEffect({ kind: 'camera', id: data.cameraId })
+    if (typeof data.time === 'number') workspace.setPlayhead(data.time)
+    showRightTab('agent')
+    return
+  }
+  if (data.panel === 'subtitles' || data.panel === 'params') showRightTab(data.panel)
+  if (typeof data.subtitleId === 'string') {
+    workspace.selectSubtitle(data.subtitleId, true)
+    if (data.panel !== 'params') workspace.openSubtitleModal()
+    if (typeof data.auditionEnd === 'number' && typeof data.time === 'number') workspace.auditionRange(data.time, data.auditionEnd)
+  } else if (typeof data.runId === 'string') {
+    if (typeof data.clipId === 'string') workspace.selectClip(data.clipId, true)
+    if (typeof data.time === 'number') workspace.setPlayhead(data.time)
+  } else {
+    workspace.applyAgentFocus({
+      ...(typeof data.clipId === 'string' ? { clipId: data.clipId } : {}),
+      ...(typeof data.time === 'number' ? { time: data.time } : {}),
+    })
+  }
+}
 function handleCoreEvent(event: unknown): void {
   if (!event || typeof event !== 'object') return
   const data = event as Record<string, unknown>
@@ -101,25 +191,105 @@ function handleCoreEvent(event: unknown): void {
     typeof data.work === 'object'
   ) {
     workspace.applyMotionWork(data.work as MotionWork)
+  } else if (data.event === 'video_cover_changed' && data.project_id === project.value?.projectId) {
+    coverRevision.value++
   } else if (data.event === 'video_project_changed') {
     void workspace
       .refreshFromDisk(workspace.state.sessionId)
       .catch(() => undefined)
+    void workspace
+      .refreshDraft(workspace.state.sessionId)
+      .catch(() => undefined)
   } else if (data.event === 'video_project_focus') {
-    workspace.applyAgentFocus({
-      ...(typeof data.clipId === 'string' ? { clipId: data.clipId } : {}),
-      ...(typeof data.time === 'number' ? { time: data.time } : {}),
+    void focusAgentTarget(data).catch(() => undefined)
+  } else if (
+    data.event === 'video_project_import_progress' &&
+    (data.phase === 'copying' || data.phase === 'finalizing') &&
+    typeof data.total === 'number'
+  ) {
+    workspace.applyImportProgress({
+      phase: data.phase,
+      completed: typeof data.completed === 'number' ? data.completed : 0,
+      total: data.total,
+      currentFile:
+        typeof data.current_file === 'string' ? data.current_file : '',
+      copiedBytes:
+        typeof data.copied_bytes === 'number' ? data.copied_bytes : 0,
+      totalBytes: typeof data.total_bytes === 'number' ? data.total_bytes : 0,
+    })
+  } else if (
+    data.event === 'video_project_analysis' &&
+    typeof data.asset_id === 'string' &&
+    typeof data.progress === 'number'
+  ) {
+    workspace.applyAnalysisProgress({
+      assetId: data.asset_id,
+      stage: typeof data.stage === 'string' ? data.stage : 'transcribe',
+      progress: data.progress,
     })
   }
 }
+function openAssetLibrary() { setAssetsOpen(true) }
+function refreshLinkedMediaOnFocus(): void {
+  if (workspace.state.loading || workspace.state.saving || workspace.state.offlineRelink) return
+  const project = workspace.state.project
+  if (!project) {
+    void workspace.refreshRecentProjects().catch(() => undefined)
+  } else if (project.assets.some((asset) => asset.linkedSource)) {
+    void workspace.refreshFromDisk(workspace.state.sessionId).catch(() => undefined)
+  }
+}
 onMounted(() => {
+  window.addEventListener('cutroom:open-asset-library', openAssetLibrary)
+  window.addEventListener('focus', refreshLinkedMediaOnFocus)
   unsubscribe = onCoreEvent(handleCoreEvent)
   void workspace.refreshRecentProjects()
   window.addEventListener('keydown', onKeydown)
 })
+watch(
+  () => workspace.state.importJob?.phase,
+  (phase) => {
+    if (phase === 'copying' && !assetsOpen.value) setAssetsOpen(true)
+  },
+)
+watch(
+  () => workspace.state.project,
+  (next, previous) => {
+    if (!next && previous) void workspace.refreshRecentProjects()
+  },
+)
+const readonlyAssetsOpen = ref(true)
+const inspectedProject = computed(
+  () => workspace.state.readOnlySnapshot?.project,
+)
+const readOnlyAssetNames = computed(
+  () =>
+    new Map(
+      inspectedProject.value?.assets.map((asset) => [
+        asset.id,
+        asset.displayName,
+      ]),
+    ),
+)
+const readOnlyTrackNames = computed(
+  () =>
+    new Map(
+      inspectedProject.value?.tracks.map((track) => [track.id, track.name]),
+    ),
+)
+function revealRecentProject(entry: RecentVideoProject): void {
+  if (!entry.sessionId) return
+  void openPath({
+    kind: 'diagnostic',
+    rowId: 'active-project-path',
+    sessionId: entry.sessionId,
+  }).catch(() => undefined)
+}
 onBeforeUnmount(() => {
   unsubscribe?.()
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('cutroom:open-asset-library', openAssetLibrary)
+  window.removeEventListener('focus', refreshLinkedMediaOnFocus)
 })
 
 async function importMedia(): Promise<void> {
@@ -172,6 +342,8 @@ function addTimelineReference(reference: TimelineChip): void {
 }
 
 function showRightTab(tab: typeof rightTab.value): void {
+  if (tab === 'cover') coverVisited.value = true
+  if (tab !== 'subtitles' && (rightTab.value === 'subtitles' || workspace.state.subtitleModalOpen)) workspace.closeSubtitleModal()
   rightTab.value = tab
   if (!rightOpen.value || drawer.value === 'assets') setRightOpen(true)
 }
@@ -187,6 +359,7 @@ function focusToggle(name: 'assets' | 'agent' | 'inspector'): void {
 }
 
 function closeSide(): void {
+  if (rightTab.value === 'subtitles' || workspace.state.subtitleModalOpen) workspace.closeSubtitleModal()
   setRightOpen(false)
   focusToggle(sideOpener)
 }
@@ -239,16 +412,13 @@ function onTabKeydown(event: KeyboardEvent): void {
   const { key } = event
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
   event.preventDefault()
-  const tab =
-    key === 'Home'
-      ? 'agent'
-      : key === 'End'
-        ? 'params'
-        : rightTab.value === 'agent'
-          ? 'params'
-          : 'agent'
+  const last = rightTabs.length - 1
+  const index = rightTabs.indexOf(rightTab.value)
+  const step = key === 'ArrowLeft' ? -1 : 1
+  const next = key === 'Home' ? 0 : key === 'End' ? last : (index + step + rightTabs.length) % rightTabs.length
+  const tab = rightTabs[next]!
   showRightTab(tab)
-  void nextTick(() => (tab === 'agent' ? agentTab : paramsTab).value?.focus())
+  void nextTick(() => ({ agent: agentTab, params: paramsTab, subtitles: subtitlesTab, cover: coverTab })[tab].value?.focus())
 }
 
 async function reloadProject(): Promise<void> {
@@ -296,6 +466,18 @@ const spaceControls = [
   ].map((role) => `[role="${role}"]`),
 ].join(',')
 
+function focusTimelineSurface(event: PointerEvent): void {
+  const panel = event.currentTarget
+  if (
+    panel instanceof HTMLElement &&
+    event.target instanceof Element &&
+    !event.target.closest(
+      'button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[contenteditable]',
+    )
+  )
+    panel.focus({ preventScroll: true })
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (
     event.defaultPrevented ||
@@ -304,10 +486,22 @@ function onKeydown(event: KeyboardEvent): void {
     document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]')
   )
     return
-  if (event.key === 'Escape' && drawer.value) {
-    event.preventDefault()
-    closeDrawer()
-    return
+  if (event.key === 'Escape') {
+    if (workspace.state.previewSourceAssetId) {
+      event.preventDefault()
+      workspace.closeSourcePreview()
+      return
+    }
+    if (preview.value?.isFullscreen?.()) {
+      event.preventDefault()
+      preview.value.exitFullscreen()
+      return
+    }
+    if (drawer.value) {
+      event.preventDefault()
+      closeDrawer()
+      return
+    }
   }
   const target =
     event.target instanceof Element ? event.target : document.activeElement
@@ -316,6 +510,18 @@ function onKeydown(event: KeyboardEvent): void {
     target?.closest('[contenteditable]:not([contenteditable="false"])')
   )
     return
+  if (
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'f'
+  ) {
+    if (target?.closest('#editor-side-panel, #editor-assets-panel')) return
+    event.preventDefault()
+    if (!event.repeat) preview.value?.toggleFullscreen?.()
+    return
+  }
   if (
     event.code === 'Space' &&
     !event.metaKey &&
@@ -328,13 +534,50 @@ function onKeydown(event: KeyboardEvent): void {
     if (!event.repeat) void preview.value?.togglePlayback()
     return
   }
-  if (workspace.readOnly.value) return
+  if (
+    preview.value?.isFullscreen?.() &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey
+  ) {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      preview.value.stepFrame(-1)
+      return
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      preview.value.stepFrame(1)
+      return
+    }
+    if (event.key === 'Home') {
+      event.preventDefault()
+      workspace.setPlayhead(0)
+      return
+    }
+    if (event.key === 'End') {
+      event.preventDefault()
+      preview.value.jumpToEnd()
+      return
+    }
+  }
+  if (
+    workspace.readOnly.value ||
+    !target?.closest('#editor-timeline-panel') ||
+    target.closest('[role="slider"], [role="combobox"], [data-keyboard-owner]')
+  )
+    return
   if (
     (event.key === 'Delete' || event.key === 'Backspace') &&
-    workspace.canDelete.value
+    workspace.canDelete.value && !workspace.state.selectedMotionSceneId
   ) {
     event.preventDefault()
     if (!event.repeat) void workspace.deleteSelection().catch(() => undefined)
+    return
+  }
+  if (event.key.toLowerCase() === 's' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault()
+    if (!event.repeat) void workspace.splitAtPlayhead().catch(() => undefined)
     return
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
@@ -376,9 +619,11 @@ watch(
       @redo="workspace.redo"
       @toggle-inspector="toggleSideTab('params')"
       @toggle-agent="toggleSideTab('agent')"
+      @cover-chat="startCoverChat"
       @toggle-assets="toggleAssets"
       @home="workspace.closeProject"
       @import="importMedia"
+      @rename="(name) => void workspace.renameProject({ name })"
     />
 
     <section
@@ -392,8 +637,7 @@ watch(
         {{ workspace.state.readOnlySnapshot.project.clips.length }} 个片段 ·
         {{ workspace.state.readOnlySnapshot.project.subtitles.length }} 条字幕
       </p>
-      <details open>
-        <summary>工程素材</summary>
+      <DisclosureRow v-model:open="readonlyAssetsOpen" title="工程素材">
         <ul>
           <li
             v-for="asset in workspace.state.readOnlySnapshot.project.assets"
@@ -402,30 +646,29 @@ watch(
             {{ asset.displayName }} · {{ asset.path }}
           </li>
         </ul>
-      </details>
-      <details>
-        <summary>时间线片段</summary>
+      </DisclosureRow>
+      <DisclosureRow title="时间线片段">
         <ol>
           <li
             v-for="clip in workspace.state.readOnlySnapshot.project.clips"
             :key="clip.id"
           >
-            {{ clip.trackId }} · {{ clip.timelineStart }} 秒 ·
-            {{ clip.assetId }}
+            {{ readOnlyTrackNames.get(clip.trackId) ?? '画面轨' }} ·
+            {{ formatTimecode(clip.timelineStart) }} ·
+            {{ readOnlyAssetNames.get(clip.assetId) ?? '离线素材' }}
           </li>
         </ol>
-      </details>
-      <details>
-        <summary>工程字幕</summary>
+      </DisclosureRow>
+      <DisclosureRow title="工程字幕">
         <ol>
           <li
             v-for="cue in workspace.state.readOnlySnapshot.project.subtitles"
             :key="cue.id"
           >
-            {{ cue.start }} 秒 · {{ cue.text }}
+            {{ formatTimecode(cue.start) }} · {{ cue.text }}
           </li>
         </ol>
-      </details>
+      </DisclosureRow>
       <Button
         @click="
           workspace
@@ -447,9 +690,20 @@ watch(
         :projects="workspace.state.recentProjects"
         :loading="workspace.state.loading"
         :error="workspace.state.error"
-        @create="workspace.createProject"
+        @create="() => workspace.createProject()"
         @open="workspace.openFolder"
         @open-recent="workspace.openRecent"
+        @rename-recent="
+          ({ project: item, name }) =>
+            void workspace.renameProject({
+              ...(item.sessionId ? { sessionId: item.sessionId } : {}),
+              projectPath: item.projectPath,
+              name,
+            })
+        "
+        @reveal-recent="revealRecentProject"
+        @remove-recent="workspace.removeRecentProject($event.projectPath)"
+        @delete-recent="workspace.deleteRecentProject($event.projectPath)"
       />
     </div>
 
@@ -469,6 +723,18 @@ watch(
           ×
         </Button>
       </div>
+
+      <div
+        v-if="!workspace.readOnly.value && workspace.offlineLinkedAssets.value.length"
+        class="editor-offline-bar"
+      >
+        <div class="editor-offline-message" role="status">
+          <Unlink :size="15" aria-hidden="true" />
+          还有 {{ workspace.offlineLinkedAssets.value.length }} 个原片离线
+        </div>
+        <Button size="sm" @click="workspace.openOfflineRelink()">重新链接</Button>
+      </div>
+      <EditorOfflineRelinkDialog v-if="workspace.state.offlineRelink" />
 
       <div
         ref="body"
@@ -497,7 +763,7 @@ watch(
                 @click="closeAssets"
                 ><X :size="16"
               /></IconButton>
-              <AssetLibraryPanel @import="importMedia" />
+              <AssetLibraryPanel @inspect-clip="showRightTab('params')" @import="importMedia" />
             </div>
             <div
               v-if="assetsDocked"
@@ -524,9 +790,14 @@ watch(
             id="editor-timeline-panel"
             class="workbench-panel timeline-column"
             :inert="drawer ? true : undefined"
+            tabindex="-1"
             data-testid="editor-timeline-region"
+            @pointerdown="focusTimelineSurface"
           >
             <EditorTimeline
+              @inspect-clip="showRightTab('params')"
+              @inspect-agent="showRightTab('agent')"
+              @inspect-canvas="showRightTab('params')"
               @import="importMedia"
               @add-reference="addTimelineReference"
             >
@@ -550,7 +821,7 @@ watch(
           class="workbench-panel editor-side"
           :inert="drawer === 'assets' || undefined"
           :class="{ drawer: drawer === 'side' }"
-          :aria-label="`${EDITING_AGENT_NAME} 和参数`"
+          aria-label="剪辑侧栏"
         >
           <div class="side-heading">
             <div
@@ -570,7 +841,9 @@ watch(
                 :tabindex="rightTab === 'agent' ? 0 : -1"
                 @click="showRightTab('agent')"
               >
-                <img :src="agentMark" alt="" />{{ EDITING_AGENT_NAME }}
+                <Sparkles :size="14" class="agent-tab-icon" />{{
+                  EDITING_AGENT_NAME
+                }}
               </Button>
               <Button
                 id="editor-properties-tab"
@@ -585,10 +858,18 @@ watch(
               >
                 <SlidersHorizontal :size="14" />参数
               </Button>
+              <Button id="editor-subtitles-tab" :ref="(node) => (subtitlesTab = elementOf(node))"
+                size="sm" type="button" role="tab" aria-controls="editor-subtitles-panel"
+                :aria-selected="rightTab === 'subtitles'" :tabindex="rightTab === 'subtitles' ? 0 : -1"
+                @click="showRightTab('subtitles')"><Captions :size="14" />字幕详情</Button>
+              <Button id="editor-cover-tab" :ref="(node) => (coverTab = elementOf(node))"
+                size="sm" type="button" role="tab" aria-controls="editor-cover-panel"
+                :aria-selected="rightTab === 'cover'" :tabindex="rightTab === 'cover' ? 0 : -1"
+                @click="showRightTab('cover')"><ImageIcon :size="14" />封面</Button>
             </div>
             <IconButton
               class="side-close"
-              :label="`关闭 ${EDITING_AGENT_NAME} 和参数`"
+              label="关闭剪辑侧栏"
               @click="closeSide"
             >
               <X :size="16" />
@@ -602,6 +883,8 @@ watch(
             aria-labelledby="editor-chat-tab"
           >
             <EditorAgentDock
+              @view-cover="viewCover"
+              @inspect-timeline="drawer === 'side' && closeSide()"
               :capture-frame="captureFrame"
               :session-id="workspace.state.sessionId"
             />
@@ -613,7 +896,14 @@ watch(
             role="tabpanel"
             aria-labelledby="editor-properties-tab"
           >
-            <EditorInspector />
+            <EditorInspector :visible="rightOpen && rightTab === 'params'" />
+          </div>
+          <div v-if="rightTab === 'subtitles'" id="editor-subtitles-panel" class="side-panel" role="tabpanel" aria-labelledby="editor-subtitles-tab"><SubtitleDetailPanel /></div>
+          <div v-show="rightTab === 'cover'" id="editor-cover-panel" class="side-panel"
+            role="tabpanel" aria-labelledby="editor-cover-tab">
+            <EditorCoverGallery v-if="coverVisited" :session-id="workspace.state.sessionId"
+              :project-id="project.projectId" :visible="rightOpen && rightTab === 'cover'"
+              :revision="coverRevision" :request="coverRequest" />
           </div>
         </section>
         <div
@@ -632,7 +922,7 @@ watch(
   padding: var(--space-6);
   overflow: auto;
 }
-.readonly-inspection details {
+.readonly-inspection :deep(.ds-disclosure) {
   margin: var(--space-3) 0;
 }
 .editor-page {
@@ -655,6 +945,28 @@ watch(
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+.editor-offline-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3-5);
+  margin: 0 var(--space-1-5) var(--space-1-5);
+  border: 1px solid rgb(var(--editor-accent) / 0.2);
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-accent-soft));
+  font: var(--font-xs);
+}
+.editor-offline-message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.editor-offline-message svg,
+.editor-offline-bar :deep(.ds-button) {
+  color: rgb(var(--editor-accent));
 }
 .editor-body {
   display: grid;
@@ -738,16 +1050,17 @@ watch(
   flex: none;
   justify-content: space-between;
   align-items: center;
-  height: 43px;
+  height: var(--editor-pane-header-h);
   padding-inline: var(--space-2);
   border-bottom: 0.5px solid rgb(var(--editor-line));
-  background: rgb(var(--editor-panel));
+  background: rgb(var(--editor-panel-raised));
 }
 .editor-tabs {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
+  border: 0.5px solid rgb(var(--editor-line));
   border-radius: var(--r-sm);
   background: rgb(var(--editor-canvas));
 }
@@ -755,7 +1068,7 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  height: 27px;
+  height: 24px;
   padding-inline: var(--space-2);
   border: 0;
   border-radius: var(--r-xs);
@@ -770,20 +1083,17 @@ watch(
   color: rgb(var(--editor-text));
 }
 .editor-tabs .ds-button[aria-selected='true'] {
-  background: rgb(var(--editor-panel-raised));
-  color: rgb(var(--editor-text));
-  box-shadow:
-    0 0 0 1px rgb(var(--editor-line)),
-    0 1px 3px rgb(var(--shadow-color) / 0.1);
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.35);
 }
 .editor-tabs .ds-button:focus-visible {
   outline: 2px solid rgb(var(--editor-accent));
   outline-offset: 1px;
 }
-.editor-tabs img {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
+.agent-tab-icon {
+  flex: none;
 }
 .side-panel {
   display: flex;
@@ -812,7 +1122,7 @@ watch(
   position: absolute;
   z-index: var(--z-overlay);
   inset: 0;
-  background: rgb(0 0 0 / 0.22);
+  background: var(--scrim-soft);
 }
 .workbench-panel.drawer {
   position: absolute;

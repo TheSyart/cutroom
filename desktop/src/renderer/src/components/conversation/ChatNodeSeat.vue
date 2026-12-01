@@ -93,7 +93,11 @@ const renderer = computed(() =>
 <style scoped>
 .chat-seat {
   min-width: 0;
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+}
+
+.chat-seat[data-chat-flow-kind='user'] {
+  padding-bottom: var(--space-1);
 }
 
 .chat-seat[data-dense] {

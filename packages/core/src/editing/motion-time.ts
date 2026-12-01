@@ -1,5 +1,5 @@
 import { MOTION_FPS } from './motion-constants'
-import type { MotionScene } from './motion-schema'
+import type { MotionObject, MotionScene } from './motion-schema'
 import type { VideoClip } from './types'
 
 const EPS = 1e-8
@@ -51,6 +51,44 @@ export function motionTimelineFrame(
     Math.ceil((localFrame - start) / (scene.playback?.rate ?? 1) - EPS),
   )
   return offset < scene.durationFrames ? scene.startFrame + offset : null
+}
+
+/** The object's range on the project clock, using the painter's declared transitions. */
+export function motionObjectTimelineRange(
+  scene: MotionScene,
+  object: MotionObject,
+) {
+  const first = scene.startFrame
+  const last = first + scene.durationFrames
+  const localStart = localMotionPosition(scene, first)
+  const rate = scene.playback?.rate ?? 1
+  function projectFrame(seconds: number) {
+    // The painter samples whole local frames, including when the scene is sped up.
+    const localFrame = Math.ceil(seconds * MOTION_FPS - EPS)
+    const offset = Math.ceil((localFrame - localStart) / rate - EPS)
+    return first + Math.min(scene.durationFrames, Math.max(0, offset))
+  }
+  function cueTime(at: number | string) {
+    if (typeof at === 'number') return at
+    return (
+      object.cues?.find((cue) => cue.key === at)?.localTime ??
+      scene.cues?.find((cue) => cue.key === at)?.localTime ??
+      0
+    )
+  }
+  const entry = object.enter ? cueTime(object.enter.at) : null
+  const start = entry === null ? first : projectFrame(entry)
+  const end = object.exit
+    ? projectFrame(cueTime(object.exit.at) + (object.exit.duration ?? 0.28))
+    : last
+  return {
+    start,
+    end,
+    enterEnd:
+      entry === null
+        ? start
+        : Math.min(end, projectFrame(entry + (object.enter?.duration ?? 0.42))),
+  }
 }
 
 export function anchorSourceAt(clip: VideoClip, frame: number): number {

@@ -24,6 +24,8 @@ export interface MediaGrant {
   streamable: boolean
   sessionId: string
   mimeType: string
+  /** File identity captured for a linked original. */
+  identity?: string
   expiresAt: number
 }
 
@@ -31,21 +33,49 @@ export function workspaceMediaUrl(token: string): string {
   return `app://workspace-media/${token}`
 }
 
+export interface MediaGrantOptions {
+  /** Extend expiration on every successful `lookup()` while playback stays active. */
+  sliding?: boolean
+  /** Override grant lifetime in milliseconds (defaults to `MEDIA_GRANT_TTL_MS`). */
+  ttlMs?: number
+}
+
 export class WorkspaceMediaGrants {
   private readonly byToken = new Map<string, MediaGrant>()
   /** What a grant is for → its token. */
   private readonly byFile = new Map<string, string>()
+  private readonly policies = new Map<
+    string,
+    { sliding: boolean; ttlMs: number }
+  >()
 
   constructor(
     private readonly now: () => number = () => Date.now(),
     private readonly ttlMs = MEDIA_GRANT_TTL_MS,
   ) {}
 
-  grant(input: Omit<MediaGrant, 'token' | 'expiresAt'>): MediaGrant {
+  grant(
+    input: Omit<MediaGrant, 'token' | 'expiresAt'>,
+    options?: MediaGrantOptions,
+  ): MediaGrant {
     this.prune()
     const key = keyOf(input)
+    const ttlMs = options?.ttlMs ?? this.ttlMs
+    const sliding = options?.sliding === true
     const running = this.byToken.get(this.byFile.get(key) ?? '')
-    if (running) return running
+    if (running) {
+      const existing = this.policies.get(running.token)
+      const nextTtl = Math.max(existing?.ttlMs ?? this.ttlMs, ttlMs)
+      const nextSliding = (existing?.sliding ?? false) || sliding
+      if (nextSliding) {
+        this.policies.set(running.token, {
+          sliding: nextSliding,
+          ttlMs: nextTtl,
+        })
+        running.expiresAt = Math.max(running.expiresAt, this.now() + nextTtl)
+      }
+      return running
+    }
     const grant: MediaGrant = {
       token: randomBytes(16).toString('hex'),
       absPath: input.absPath,
@@ -53,17 +83,27 @@ export class WorkspaceMediaGrants {
       streamable: input.streamable,
       sessionId: input.sessionId,
       mimeType: input.mimeType,
-      expiresAt: this.now() + this.ttlMs,
+      ...(input.identity ? { identity: input.identity } : {}),
+      expiresAt: this.now() + ttlMs,
     }
     this.byToken.set(grant.token, grant)
     this.byFile.set(key, grant.token)
+    if (sliding || ttlMs !== this.ttlMs)
+      this.policies.set(grant.token, { sliding, ttlMs })
     return grant
   }
 
   /** The grant behind a token; null once it expired or was never made. */
   lookup(token: string): MediaGrant | null {
     this.prune()
-    return this.byToken.get(token) ?? null
+    const grant = this.byToken.get(token) ?? null
+    if (grant) {
+      const policy = this.policies.get(token)
+      if (policy?.sliding) {
+        grant.expiresAt = Math.max(grant.expiresAt, this.now() + policy.ttlMs)
+      }
+    }
+    return grant
   }
 
   private prune(): void {
@@ -72,6 +112,7 @@ export class WorkspaceMediaGrants {
       if (grant.expiresAt > now) continue
       this.byToken.delete(token)
       this.byFile.delete(keyOf(grant))
+      this.policies.delete(token)
     }
   }
 }
@@ -83,5 +124,6 @@ function keyOf(grant: Omit<MediaGrant, 'token' | 'expiresAt'>): string {
     grant.filePath,
     grant.streamable,
     grant.mimeType,
+    grant.identity,
   ].join('\0')
 }

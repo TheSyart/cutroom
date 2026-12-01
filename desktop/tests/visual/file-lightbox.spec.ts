@@ -7,19 +7,54 @@ const shots = resolve(process.cwd(), 'screenshots', 'file-lightbox')
 test.beforeAll(() => mkdirSync(shots, { recursive: true }))
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [1440, 560]) {
-    test(`image lightbox: layout, keyboard, zoom, drag and rotation (${theme}, ${width})`, async ({
+    test(`image lightbox: full-window fit, scroll, group navigation and focus (${theme}, ${width})`, async ({
       page,
     }) => {
       await installVisualCoreBridge(page)
       await page.setViewportSize({ width, height: 960 })
-      await page.goto(`/chat/build-ui?visualTheme=${theme}`)
-      await expect(page.locator('.app-frame')).toBeVisible()
+      await page.goto(`/editor?visualTheme=${theme}`)
+      await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
       await page.evaluate(async () => {
-        const modulePath = '/src/components/ui/imageViewer.ts'
-        const { openImageViewer } = await import(modulePath)
+        const bridge = (
+          window as unknown as {
+            emperor: {
+              invokeCore: (key: string, ...args: unknown[]) => Promise<unknown>
+            }
+          }
+        ).emperor
+        const originalInvoke = bridge.invokeCore.bind(bridge)
+        bridge.invokeCore = async (key, ...args) => {
+          if (key === 'videoProject.open')
+            return {
+              sessionId: 'lightbox-review',
+              projectPath: '/temporary/lightbox-review',
+              canUndo: false,
+              canRedo: false,
+              project: {
+                schemaVersion: 2,
+                projectId: 'lightbox-project',
+                name: '预览测试',
+                revision: 1,
+                createdAt: '',
+                updatedAt: '',
+                assets: [],
+                tracks: [],
+                clips: [],
+                subtitles: [],
+                canvas: { fit: 'contain', background: '#000000' },
+              },
+            }
+          return originalInvoke(key, ...args)
+        }
+        const storePath = '/src/components/editing/editingStore.ts'
+        await (
+          await import(storePath)
+        )
+          .useEditingWorkspace()
+          .openProject({ sessionId: 'lightbox-review' })
         const canvas = document.createElement('canvas')
         canvas.width = 1600
-        canvas.height = 1100
+        canvas.height = 900
         const ctx = canvas.getContext('2d')!
         const gradient = ctx.createLinearGradient(0, 0, 1600, 1100)
         gradient.addColorStop(0, '#ded9c7')
@@ -47,80 +82,131 @@ for (const theme of ['dark', 'light'] as const) {
           ctx.fill()
         }
         const landscape = canvas.toDataURL('image/png')
-        canvas.width = 500
-        canvas.height = 1500
+        canvas.width = 720
+        canvas.height = 1280
         ctx.fillStyle = '#f4f0e8'
-        ctx.fillRect(0, 0, 500, 1500)
+        ctx.fillRect(0, 0, 720, 1280)
         ctx.fillStyle = '#c8a35d'
         for (let i = 0; i < 8; i++) ctx.fillRect(40, 40 + i * 180, 420, 100)
-        openImageViewer({
-          owner: 'build-ui',
-          items: [
-            {
-              id: 'landscape',
-              name: '山间日落 · 完整图片文件名.png',
-              src: landscape,
-            },
-            {
-              id: 'portrait',
-              name: '竖版长截图.png',
-              src: canvas.toDataURL('image/png'),
-            },
-          ],
-        })
+        const portrait = canvas.toDataURL('image/png')
+        const openProject = bridge.invokeCore
+        bridge.invokeCore = async (key, ...args) => {
+          if (key === 'videoCover.get')
+            return {
+              sets: [
+                {
+                  id: 'sample',
+                  brief: { title: '山间日落' },
+                  variants: [
+                    {
+                      id: 'landscape',
+                      ratio: '16:9',
+                      path: 'wide.png',
+                      status: 'ready',
+                      version: 1,
+                      width: 1600,
+                      height: 900,
+                    },
+                    {
+                      id: 'portrait',
+                      ratio: '9:16',
+                      path: 'tall.png',
+                      status: 'ready',
+                      version: 1,
+                      width: 720,
+                      height: 1280,
+                    },
+                  ],
+                },
+              ],
+            }
+          if (key === 'files.mediaUrl')
+            return {
+              url:
+                (args[0] as { path: string }).path === 'wide.png'
+                  ? landscape
+                  : portrait,
+            }
+          return openProject(key, ...args)
+        }
       })
+      const cover = page.getByRole('tab', { name: '封面', exact: true })
+      if (!(await cover.isVisible()))
+        await page.getByTestId('editor-agent-toggle').click()
+      await cover.click()
+      const trigger = page.getByRole('button', {
+        name: '放大预览 山间日落，16:9，版本 1',
+      })
+      await expect(trigger.locator('img')).toBeVisible()
+      await trigger.click()
       const viewer = page.locator('.image-lightbox')
       await expect(viewer).toBeVisible()
       await expect(viewer.locator('.viewer-image')).toBeVisible()
       await expect(viewer.locator('.viewer-status')).toHaveCount(0)
-      // Invalid CSS can silently remove the safe inset without failing a
-      // build: keep the title, close control and toolbar clear of the edges.
-      const insets = await viewer.evaluate((element) => {
-        const header = getComputedStyle(
-          element.querySelector('.viewer-header')!,
-        )
-        const footer = getComputedStyle(
-          element.querySelector('.viewer-footer')!,
-        )
-        return [
-          header.paddingTop,
-          header.paddingLeft,
-          footer.paddingBottom,
-        ].map(Number.parseFloat)
-      })
-      for (const inset of insets) expect(inset).toBeGreaterThanOrEqual(12)
+      const chrome = viewer.locator('.viewer-header')
+      await expect(
+        chrome.getByRole('combobox', { name: '图片缩放' }),
+      ).toBeVisible()
+      await expect(viewer.locator('footer')).toHaveCount(0)
+      const image = viewer.locator('.viewer-image')
+      const stage = viewer.locator('.viewer-stage')
+      const checkFit = async () => {
+        const bounds = await image.boundingBox()
+        const viewport = await stage.boundingBox()
+        expect(bounds!.width).toBeLessThanOrEqual(viewport!.width + 1)
+        expect(bounds!.height).toBeLessThanOrEqual(viewport!.height + 1)
+        expect(bounds!.x).toBeGreaterThanOrEqual(viewport!.x - 1)
+        expect(bounds!.y).toBeGreaterThanOrEqual(viewport!.y - 1)
+      }
+      await checkFit()
+      const bounds = await viewer.boundingBox()
+      expect(bounds).toEqual({ x: 0, y: 0, width, height: 960 })
       await page.screenshot({
         path: resolve(shots, `viewer-${theme}-${width}.png`),
         animations: 'disabled',
       })
-      const before = await viewer.locator('.viewer-scale').innerText()
-      await viewer.getByRole('button', { name: '放大', exact: true }).click()
-      await expect(viewer.locator('.viewer-scale')).not.toHaveText(before)
-      await viewer
-        .getByRole('button', { name: '向右旋转', exact: true })
-        .click()
-      await expect(viewer.locator('.viewer-image')).toHaveAttribute(
-        'style',
-        /rotate\(90deg\)/,
-      )
-      await viewer
-        .getByRole('button', { name: '原始大小', exact: true })
-        .click()
-      const image = viewer.locator('.viewer-image')
-      const bounds = await image.boundingBox()
-      if (bounds) {
-        await page.mouse.move(width / 2, 450)
-        await page.mouse.down()
-        await page.mouse.move(width / 2 + 80, 470)
-        await page.mouse.up()
-        await expect(viewer).toBeVisible()
+      const zoom = viewer.getByRole('combobox', { name: '图片缩放' })
+      for (const [value, expectedWidth] of [
+        ['1', 1600],
+        ['1.5', 2400],
+        ['2', 3200],
+      ] as const) {
+        await zoom.selectOption(value)
+        await expect(image).toHaveCSS('width', expectedWidth + 'px')
       }
+      const bottomRight = await stage.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+        el.scrollLeft = el.scrollWidth
+        const image = el.querySelector('img')!.getBoundingClientRect()
+        const viewport = el.getBoundingClientRect()
+        return {
+          top: el.scrollTop,
+          left: el.scrollLeft,
+          imageRight: image.right,
+          right: viewport.left + el.clientWidth,
+          imageBottom: image.bottom,
+          bottom: viewport.top + el.clientHeight,
+        }
+      })
+      expect(bottomRight.top).toBeGreaterThan(0)
+      expect(bottomRight.left).toBeGreaterThan(0)
+      expect(
+        Math.abs(bottomRight.imageRight - bottomRight.right),
+      ).toBeLessThanOrEqual(1)
+      expect(
+        Math.abs(bottomRight.imageBottom - bottomRight.bottom),
+      ).toBeLessThanOrEqual(1)
       await viewer.getByRole('button', { name: '下一张', exact: true }).click()
+      await expect(zoom).toHaveValue('fit')
       await expect(viewer.locator('.viewer-title')).toContainText(
-        '竖版长截图.png',
+        '山间日落，9:16，版本 1',
       )
       await expect(viewer.locator('.viewer-status')).toHaveCount(0)
       await expect(viewer.locator('.viewer-counter')).toHaveText('2 / 2')
+      await checkFit()
+      // Clicking the last navigation arrow disables it. Keyboard navigation must still work immediately.
+      await page.keyboard.press('ArrowLeft')
+      await expect(viewer.locator('.viewer-counter')).toHaveText('1 / 2')
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -134,6 +220,7 @@ for (const theme of ['dark', 'light'] as const) {
       ).toBe(true)
       await page.keyboard.press('Escape')
       await expect(viewer).toHaveCount(0)
+      await expect(trigger).toBeFocused()
       expect(
         await page
           .locator('#app')

@@ -497,7 +497,7 @@ async function buttonContrast(button: Locator) {
 }
 async function addAsset(name: string): Promise<void> {
   await page.locator('.asset-card').filter({ hasText: name }).click()
-  await page.getByRole('button', { name: '添加到时间线' }).click()
+  await page.getByRole('button', { name: '添加到播放头' }).click()
 }
 
 function lastResult<T>(request: ChatRequest): T {
@@ -955,7 +955,7 @@ async function precisionScenario(
         assert.equal(await liveTab.getAttribute('aria-pressed'), 'true')
         assert.equal(await timeline.locator('[data-clip-id]').count(), 0)
         assert.equal(
-          await timeline.getByRole('button', { name: '画面轨' }).isEnabled(),
+          await timeline.getByRole('button', { name: '叠加画面' }).isEnabled(),
           true,
         )
         await draftTab.click()
@@ -1398,6 +1398,7 @@ async function main(): Promise<void> {
           () => readProject(workspace).clips.length === 1,
           'video clip',
         )
+        await setInput('input[aria-label="播放位置"]', 2, 'input')
         await addAsset('storyboard.png')
         await until(
           () => readProject(workspace).clips.length === 2,
@@ -1437,7 +1438,7 @@ async function main(): Promise<void> {
           )
         }, 'video reload after image playback')
         assert.equal(await page.locator('.media-error').count(), 0)
-        for (const name of ['导入素材', '添加到时间线']) {
+        for (const name of ['导入素材', '添加到播放头']) {
           const contrast = await buttonContrast(
             page.getByRole('button', { name, exact: true }),
           )
@@ -1527,7 +1528,7 @@ async function main(): Promise<void> {
     await check(
       'adds a parallel video track and composites it above the main track',
       async () => {
-        await page.getByRole('button', { name: '画面轨', exact: true }).click()
+        await page.getByRole('button', { name: '叠加画面', exact: true }).click()
         await until(
           () => readProject(workspace).tracks.length === 2,
           'second video track',
@@ -1630,9 +1631,7 @@ async function main(): Promise<void> {
           'subtitle overlay',
         )
         await page.locator('.subtitle-clip').first().click()
-        await page.getByRole('tab', { name: '参数', exact: true }).click()
-        await page.locator('[data-inspector-tab="subtitle"]').waitFor()
-        const textarea = page.locator('[data-field="subtitle-text"]')
+        const textarea = page.locator('#editor-subtitles-panel [data-subtitle-row].selected textarea')
         await textarea.fill('改过的字幕')
         await textarea.dispatchEvent('change')
         await until(
@@ -1662,6 +1661,7 @@ async function main(): Promise<void> {
         assert.equal(current.clips[0]?.sourceOut, 0.8)
         assert.equal(current.clips[1]?.sourceIn, 0.8)
         assert.equal(current.clips[1]?.timelineStart, 0.8)
+        await page.getByRole('button', { name: '源剪口', exact: true }).click()
         await setInput('[data-field="source-in"]', '1')
         await until(
           () => readProject(workspace).clips[1]?.sourceIn === 1,
@@ -1882,7 +1882,8 @@ async function main(): Promise<void> {
         await page.locator(`[data-clip-id="${videoClip.id}"]`).click()
         await page.locator('[data-inspector-tab="canvas"]').click()
         await setInput('[data-field="scale"]', '1.25')
-        await page.getByRole('button', { name: '适配方式' }).click()
+        await page.getByRole('button', { name: '工程画布', exact: true }).click()
+        await page.locator('[data-field="canvas-fit"]').click()
         await page.getByRole('menuitem', { name: '填满画布' }).click()
         await setInput('input[type="color"]', '#123456')
         await page.locator('[data-inspector-tab="audio"]').click()
@@ -2257,7 +2258,7 @@ async function main(): Promise<void> {
         await page.getByText('素材文件缺失', { exact: true }).waitFor()
         await page.locator('.media-error').waitFor({ timeout: 5000 })
         assert.ok(
-          await page.getByRole('button', { name: '添加到时间线' }).isDisabled(),
+          await page.getByRole('button', { name: '添加到播放头' }).isDisabled(),
         )
         const relink = page.getByRole('button', { name: '重新链接文件' })
         await nativeSelection(app!, [video])

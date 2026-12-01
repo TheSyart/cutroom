@@ -13,9 +13,9 @@
  *
  * Props: node (assistant), closing (the turn tail follows this row), part.
  */
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useChatContext } from '../chatContext'
-import { openImageViewer } from '../../ui/imageViewer'
+import { openImageViewer, updateImageViewerGroup } from '../../ui/imageViewer'
 import { useChatFileActions } from '../resources/openChatReference'
 import { attachmentRawUrl } from '../../../api/attachments'
 import type {
@@ -39,29 +39,30 @@ const props = withDefaults(
 
 const { sessionId } = useChatContext()
 const { openFile } = useChatFileActions()
-function enlargeAttachment(id: string) {
-  const images = props.node.data.blocks.flatMap((block) =>
-    block.kind === 'image' ? [block.attachment] : [],
-  )
-  const owner = sessionId()
+const imageGroup = computed(() => 'assistant:' + props.node.key)
+const viewerImages = computed(() =>
+  props.node.data.blocks.flatMap((block) =>
+    block.kind === 'image'
+      ? [
+          {
+            id: block.attachment.attachmentId,
+            src: attachmentRawUrl(block.attachment.attachmentId),
+            name: '生成的图片',
+          },
+        ]
+      : [],
+  ),
+)
+watch(viewerImages, (items) =>
+  updateImageViewerGroup(sessionId(), imageGroup.value, items),
+)
+function enlargeAttachment(id: string, event: MouseEvent) {
   openImageViewer({
-    owner,
-    index: Math.max(
-      0,
-      images.findIndex((image) => image.attachmentId === id),
-    ),
-    items: images.map((image) => ({
-      id: image.attachmentId,
-      name: '生成的图片',
-      src: attachmentRawUrl(image.attachmentId),
-      file: {
-        owner,
-        target: {
-          source: 'attachment' as const,
-          attachmentId: image.attachmentId,
-        },
-      },
-    })),
+    owner: sessionId(),
+    groupId: imageGroup.value,
+    items: viewerImages.value,
+    index: viewerImages.value.findIndex((image) => image.id === id),
+    trigger: event.currentTarget as HTMLElement,
   })
 }
 type Rendered =
@@ -180,7 +181,7 @@ const showActions = computed(
               class="image-open"
               type="button"
               aria-label="放大生成的图片"
-              @click="enlargeAttachment(image.attachmentId)"
+              @click="enlargeAttachment(image.attachmentId, $event)"
             >
               <img
                 class="image"

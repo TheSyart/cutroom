@@ -47,54 +47,79 @@ const askOk: ScriptedReply = {
 }
 
 describe('ChatService', () => {
-  it('persists inline timeline coordinates on the visible message and delivers the snapshot to the model', async () => {
-    const { api, adapter, events } = await setup([{ text: 'ok' }])
-    const sessionId = String(api.sessions.create({ title: 'Movie' }).id)
-    const content = '改【字幕】'
-    const timeline = {
-      sessionId,
-      projectId: 'film-id',
-      projectName: 'Movie',
-      revision: 4,
-      target: { kind: 'subtitle' as const, id: 'cue-8' },
-      start: 3.25,
-      end: 4.5,
-      excerpt: '早上好',
-    }
-    const references = [
-      {
-        kind: 'timeline' as const,
-        id: 'ref-eight',
-        label: '字幕',
-        start: 1,
-        end: 5,
-        timeline,
-      },
-    ]
-    await api.chat.submit({ content, references, sessionId })
-    const messages = JSON.stringify(adapter.requests[0]!.messages)
-    expect(messages).toContain('cue-8')
-    expect(messages).toContain('早上好')
-    expect(eventOf(events, 'user_message')).toMatchObject({
-      content,
-      references,
-    })
-    expect(
-      api.host
-        .agentFor(sessionId)
-        .session.events.find((e) => e.type === 'host/user-meta')?.data,
-    ).toMatchObject({ displayContent: content, references })
-    await expect(
-      api.chat.submit({
-        content,
+  it.each([
+    {
+      label: 'legacy inline',
+      content: '改【字幕】',
+      display: '改【字幕】',
+      start: 1,
+    },
+    { label: 'authored body', content: '改', display: '改【字幕】', start: 1 },
+    {
+      label: 'reference only',
+      content: '【字幕】',
+      display: '【字幕】',
+      start: 0,
+    },
+  ])(
+    'persists the $label reference and delivers its scoped snapshot to the model',
+    async ({ content, display, start }) => {
+      const { api, adapter, events } = await setup([{ text: 'ok' }])
+      const sessionId = String(api.sessions.create({ title: 'Movie' }).id)
+      const timeline = {
         sessionId,
-        references: [
-          { ...references[0]!, timeline: { ...timeline, sessionId: 'other' } },
-        ],
-      }),
-    ).rejects.toMatchObject({ code: 'timeline_reference_session_mismatch' })
-    expect(adapter.requests).toHaveLength(1)
-  })
+        projectId: 'film-id',
+        projectName: 'Movie',
+        revision: 4,
+        target: { kind: 'subtitle' as const, id: 'cue-8' },
+        start: 3.25,
+        end: 4.5,
+        excerpt: '早上好',
+      }
+      const references = [
+        {
+          kind: 'timeline' as const,
+          id: 'ref-eight',
+          label: '字幕',
+          start,
+          end: start + 4,
+          timeline,
+        },
+      ]
+      await api.chat.submit({
+        content,
+        displayContent: display,
+        references,
+        sessionId,
+      })
+      const messages = JSON.stringify(adapter.requests[0]!.messages)
+      expect(messages).toContain('cue-8')
+      expect(messages).toContain('早上好')
+      expect(eventOf(events, 'user_message')).toMatchObject({
+        content: display,
+        references,
+      })
+      expect(
+        api.host
+          .agentFor(sessionId)
+          .session.events.find((e) => e.type === 'host/user-meta')?.data,
+      ).toMatchObject({ displayContent: display, references })
+      await expect(
+        api.chat.submit({
+          content,
+          displayContent: display,
+          sessionId,
+          references: [
+            {
+              ...references[0]!,
+              timeline: { ...timeline, sessionId: 'other' },
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({ code: 'timeline_reference_session_mismatch' })
+      expect(adapter.requests).toHaveLength(1)
+    },
+  )
 
   it('materializes a draft into a real session and broadcasts session_created', async () => {
     const { api, events } = await setup()

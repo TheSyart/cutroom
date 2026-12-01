@@ -2,7 +2,7 @@
  * Composer 附件管道（W6：从 Composer.vue 下沉）。
  * 负责草稿附件列表、上传进度与拖放交互；组件只保留模板绑定。
  */
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import { uploadAttachment } from '../api/attachments'
 import type { AttachmentRef } from '../types'
 
@@ -10,12 +10,17 @@ export const MAX_ATTACHMENT_DRAFTS = 5
 
 export function useAttachments(options: {
   onError: (message: string) => void
+  onLateUpload?: (item: AttachmentRef) => void
 }) {
   const drafts = ref<AttachmentRef[]>([])
   /** Uploads in flight: a unique id per file → its name (names repeat). */
   const uploading = ref<Map<string, string>>(new Map())
   const dragActive = ref(false)
   let uploadSeq = 0
+  let closed = false
+  onScopeDispose(() => {
+    closed = true
+  })
 
   async function handleFiles(files: FileList | File[] | null) {
     if (!files) return
@@ -32,7 +37,8 @@ export function useAttachments(options: {
       uploading.value.set(id, f.name || '附件')
       try {
         const ref = await uploadAttachment(f)
-        drafts.value.push(ref)
+        if (closed && options.onLateUpload) options.onLateUpload(ref)
+        else drafts.value.push(ref)
       } catch (err) {
         options.onError(err instanceof Error ? err.message : String(err))
       } finally {

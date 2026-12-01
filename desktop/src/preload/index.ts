@@ -7,11 +7,16 @@ import { createDictationBridge } from './dictation'
 import {
   APP_VERSION_CHANNEL,
   OPEN_PATH_CHANNEL,
+  PROJECT_DELETE_CHANNEL,
   SELECT_DIRECTORY_CHANNEL,
   MOTION_FRAME_CHANNEL,
   VIDEO_EXPORT_CANCEL_CHANNEL,
   VIDEO_EXPORT_CHANNEL,
   VIDEO_EXPORT_PROGRESS_CHANNEL,
+  VIDEO_EXPORT_REVEAL_CHANNEL,
+  MONITOR_FRAME_CHANNEL,
+  WINDOW_FULLSCREEN_CHANNEL,
+  WINDOW_FULLSCREEN_CHANGE_CHANNEL,
   type OpenPathTarget,
   type SelectDirectoryOptions,
   type VideoExportOwner,
@@ -19,7 +24,7 @@ import {
   type VideoExportRequest,
 } from '../shared/ipc-contract'
 
-// Expose a minimal, read-only desktop surface to the renderer.
+// Expose a minimal desktop surface to the renderer.
 contextBridge.exposeInMainWorld('emperor', {
   /** The running app's version, as main's app.getVersion() reports it. */
   appVersion: () => ipcRenderer.invoke(APP_VERSION_CHANNEL),
@@ -27,12 +32,30 @@ contextBridge.exposeInMainWorld('emperor', {
   sandboxed: process.sandboxed === true,
   selectDirectory: (options?: SelectDirectoryOptions) =>
     ipcRenderer.invoke(SELECT_DIRECTORY_CHANNEL, options),
-  renderMotionFrame: (scene: unknown, frame: number, width: number) =>
-    ipcRenderer.invoke(MOTION_FRAME_CHANNEL, { scene, frame, width }),
+  deleteProject: (projectPath: string) =>
+    ipcRenderer.invoke(PROJECT_DELETE_CHANNEL, { projectPath }),
+  renderMotionFrame: (
+    scene: unknown,
+    frame: number,
+    width: number,
+    options?: {
+      canvas?: { width: number; height: number }
+      layerFilter?: 'all' | 'under-pip' | 'over-pip'
+      draft?: boolean
+      cacheScope?: string
+      validatedWorkId?: string
+      refresh?: boolean
+      prefetch?: boolean
+      sessionId?: string
+    },
+  ) =>
+    ipcRenderer.invoke(MOTION_FRAME_CHANNEL, { scene, frame, width, options }),
   exportVideo: (request: VideoExportRequest) =>
     ipcRenderer.invoke(VIDEO_EXPORT_CHANNEL, request),
   cancelVideoExport: (owner: VideoExportOwner) =>
     ipcRenderer.invoke(VIDEO_EXPORT_CANCEL_CHANNEL, owner),
+  revealVideoExport: (owner: VideoExportOwner) =>
+    ipcRenderer.invoke(VIDEO_EXPORT_REVEAL_CHANNEL, owner),
   onVideoExportProgress: (
     listener: (progress: VideoExportProgress) => void,
   ) => {
@@ -45,6 +68,21 @@ contextBridge.exposeInMainWorld('emperor', {
   /** A folder Core vouches for (never a path of the renderer's choosing). */
   openPath: (target: OpenPathTarget) =>
     ipcRenderer.invoke(OPEN_PATH_CHANNEL, target),
+  captureMonitorFrame: () => ipcRenderer.invoke(MONITOR_FRAME_CHANNEL),
+  getWindowFullscreen: () =>
+    ipcRenderer.invoke(WINDOW_FULLSCREEN_CHANNEL, { action: 'get' }),
+  setWindowFullscreen: (fullscreen: boolean) =>
+    ipcRenderer.invoke(WINDOW_FULLSCREEN_CHANNEL, {
+      action: 'set',
+      fullscreen: Boolean(fullscreen),
+    }),
+  onWindowFullscreenChange: (listener: (fullscreen: boolean) => void) => {
+    const wrapped = (_event: unknown, fullscreen: boolean) =>
+      listener(Boolean(fullscreen))
+    ipcRenderer.on(WINDOW_FULLSCREEN_CHANGE_CHANNEL, wrapped)
+    return () =>
+      ipcRenderer.removeListener(WINDOW_FULLSCREEN_CHANGE_CHANNEL, wrapped)
+  },
   ...createEditorCapabilityBridge(ipcRenderer),
   ...createDictationBridge(ipcRenderer),
   ...createCoreBridge(ipcRenderer),

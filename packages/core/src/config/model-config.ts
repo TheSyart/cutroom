@@ -13,6 +13,15 @@ import {
   type SnapshotCodec,
   assertNotNewerSync,
 } from '../store/persistence'
+import {
+  DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
+  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
+} from './cutroom-defaults'
+import {
+  hasCutroomConfig,
+  mutateCutroomConfigRaw,
+  readCutroomConfigRaw,
+} from './cutroom-config-io'
 
 /** 单模型配置文件。磁盘只保存 schemaVersion=2；旧字段仅通过只读 adapter 暂时兼容。 */
 export const MODEL_CONFIG_FILE = 'model_config.json'
@@ -26,7 +35,22 @@ export function modelApiKeyContext(entryId: string): string {
   return `${MODEL_CONFIG_FILE}#models/${entryId}/apiKey`
 }
 
-export type ModelProtocol = 'openai' | 'anthropic'
+export type ModelProtocol =
+  | 'openai'
+  | 'anthropic'
+  | 'openai-codex'
+  | 'google-genai'
+  | 'cli-bridge'
+
+export type ModelAuthMode = 'api_key' | 'oauth' | 'external_cli'
+export type SubscriptionProviderId = 'openai_codex'
+export type CliBridgeProviderId = 'antigravity_cli' | 'gemini_cli'
+
+export interface ModelCliBridgeConfig {
+  cli: CliBridgeProviderId
+  /** Native CLI model slug (empty string = CLI account default). */
+  slug?: string
+}
 
 /**
  * How an entry's requests travel when its provider offers a choice (KRN-07).
@@ -142,6 +166,15 @@ export interface ModelEntryV2 {
   entryId: string
   provider: string
   protocol: ModelProtocol
+  /**
+   * Discriminated transport/credential boundary:
+   * - `api_key` (default): standard key-based or local server routed via LlmClient
+   * - `oauth`: GPT Codex subscription routed via LlmClient + SubscriptionAuthStore
+   * - `external_cli`: official CLI (`agy`/`gemini`) routed via CliBridgeCoordinator
+   */
+  authMode?: ModelAuthMode
+  oauthProvider?: SubscriptionProviderId
+  cliBridge?: ModelCliBridgeConfig
   /** Keeps a DeepSeek entry on chat-completions (KRN-07); absent: the provider's default. */
   transport?: ModelTransport
   modelId: string
@@ -202,6 +235,9 @@ export interface ModelEntry {
   entryId?: string
   provider: string
   protocol?: ModelProtocol
+  authMode?: ModelAuthMode
+  oauthProvider?: SubscriptionProviderId
+  cliBridge?: ModelCliBridgeConfig
   transport?: ModelTransport
   modelId?: string
   displayName?: string
@@ -291,9 +327,38 @@ export interface ModelConfigPersistenceOptions {
 const REMOVED_PROVIDERS = new Set([
   'azure_openai',
   'bedrock',
-  'openai_codex',
   'github_copilot',
 ])
+
+const VALID_PROTOCOLS: ReadonlySet<string> = new Set<ModelProtocol>([
+  'openai',
+  'anthropic',
+  'openai-codex',
+  'google-genai',
+  'cli-bridge',
+])
+
+export function resolveModelAuthMode(entry: {
+  provider: string
+  protocol?: ModelProtocol
+  authMode?: ModelAuthMode
+}): ModelAuthMode {
+  if (
+    entry.authMode === 'api_key' ||
+    entry.authMode === 'oauth' ||
+    entry.authMode === 'external_cli'
+  )
+    return entry.authMode
+  if (entry.protocol === 'openai-codex' || entry.provider === 'openai_codex')
+    return 'oauth'
+  if (
+    entry.protocol === 'cli-bridge' ||
+    entry.provider === 'antigravity_cli' ||
+    entry.provider === 'gemini_cli'
+  )
+    return 'external_cli'
+  return 'api_key'
+}
 
 export function defaultModelConfig(): ModelConfigV2 {
   return { schemaVersion: 2, activeModelId: null, models: [] }
@@ -672,22 +737,37 @@ function normalizeEntry(
     protocol = 'openai'
     transport = 'chat-completions'
   }
-  if (protocol !== 'openai' && protocol !== 'anthropic')
+  if (!protocol || !VALID_PROTOCOLS.has(protocol))
     throw new ValidationError(`protocol 无效: ${protocol ?? ''}`)
+  const validProtocol = protocol as ModelProtocol
   if (transport !== null && transport !== 'chat-completions')
     throw new ValidationError(`transport 无效: ${transport}`)
   const protocols = findByName(provider)?.protocols ?? []
-  if (!protocols.includes(protocol))
+  if (!protocols.includes(validProtocol))
     throw new ValidationError(
-      `provider ${provider} 不支持 protocol: ${protocol}`,
+      `provider ${provider} 不支持 protocol: ${validProtocol}`,
     )
   const modelId = optionalString(input.modelId)
   if (!modelId) throw new ValidationError('modelId 不能为空')
-  const submittedApiBase = optionalString(input.apiBase)
+  const authMode = resolveModelAuthMode({
+    protocol: validProtocol,
+    provider,
+    ...(typeof input.authMode === 'string'
+      ? { authMode: input.authMode as ModelAuthMode }
+      : {}),
+  })
+  const submittedApiBase =
+    optionalString(input.apiBase) ??
+    (authMode === 'oauth' || authMode === 'external_cli'
+      ? defaultApiBase(provider, validProtocol)
+      : null)
   if (!submittedApiBase) throw new ValidationError('apiBase 不能为空')
-  const apiBase = normalizeApiBase(protocol, submittedApiBase)
+  const apiBase = normalizeApiBase(validProtocol, submittedApiBase)
   if (!apiBase) throw new ValidationError('apiBase 规范化后不能为空')
+  // Zero credential mixing: OAuth subscriptions and external CLI bridges
+  // never persist secrets inside model_config.json.
   const apiKey =
+    authMode !== 'api_key' ||
     input.apiKey === null ||
     input.apiKey === undefined ||
     isMaskedSecret(input.apiKey)
@@ -702,7 +782,7 @@ function normalizeEntry(
   const result: ModelEntryV2 = {
     entryId: entryId ?? newEntryId(),
     provider,
-    protocol,
+    protocol: validProtocol,
     modelId,
     apiBase,
     apiKey,
@@ -712,6 +792,25 @@ function normalizeEntry(
     ),
     maxTokens: positiveInteger(input.maxTokens, 'maxTokens'),
     reasoningEffort: optionalString(input.reasoningEffort),
+  }
+  if (authMode !== 'api_key') result.authMode = authMode
+  if (authMode === 'oauth') {
+    result.oauthProvider =
+      input.oauthProvider === 'openai_codex' ? 'openai_codex' : 'openai_codex'
+  }
+  if (authMode === 'external_cli') {
+    const rawBridge = isRecord(input.cliBridge) ? input.cliBridge : null
+    const cli: CliBridgeProviderId =
+      rawBridge?.cli === 'gemini_cli' || provider === 'gemini_cli'
+        ? 'gemini_cli'
+        : 'antigravity_cli'
+    const slug =
+      rawBridge && typeof rawBridge.slug === 'string'
+        ? rawBridge.slug.trim()
+        : modelId === 'default'
+          ? ''
+          : modelId
+    result.cliBridge = { cli, ...(slug !== undefined ? { slug } : {}) }
   }
   if (transport) result.transport = transport
   if (displayName) result.displayName = displayName
@@ -975,10 +1074,11 @@ function runtimeConfig(
     defaults: {
       model: active?.entryId ?? '',
       provider: active?.provider ?? 'auto',
-      maxTokens: active?.maxTokens ?? 8192,
+      maxTokens: active?.maxTokens ?? DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
       temperature: active?.legacy?.temperature ?? 0.1,
       reasoningEffort: active?.reasoningEffort ?? null,
-      contextWindowTokens: active?.contextWindowTokens ?? 128000,
+      contextWindowTokens:
+        active?.contextWindowTokens ?? DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
     },
     providers,
   }
@@ -1081,7 +1181,7 @@ function migrateV1(raw: RawRecord): ModelConfigV2 {
     )
     const maxTokens = firstLegacyPositiveInteger(
       legacyCandidates(legacyEntry, providerBlock, defaults, 'maxTokens'),
-      8192,
+      DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
     )
     const contextWindowTokens = firstLegacyPositiveInteger(
       legacyCandidates(
@@ -1090,7 +1190,7 @@ function migrateV1(raw: RawRecord): ModelConfigV2 {
         defaults,
         'contextWindowTokens',
       ),
-      128000,
+      DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
     )
     const reasoningEffort = firstLegacyString(
       legacyCandidates(legacyEntry, providerBlock, defaults, 'reasoningEffort'),
@@ -1403,10 +1503,43 @@ export async function loadModelConfig(
   )
 }
 
+function usesCutroomModelStore(
+  rootOrFile: string,
+  opts: ModelConfigPersistenceOptions = {},
+): boolean {
+  const resolved = resolve(rootOrFile)
+  return (
+    extname(resolved).toLowerCase() !== '.json' &&
+    !opts.persistenceAdapter &&
+    hasCutroomConfig(resolved)
+  )
+}
+
+function cutroomModelsSectionToRawV2(
+  doc: Record<string, unknown> | null,
+): RawRecord {
+  const section = isRecord(doc?.models) ? doc.models : {}
+  const entries = Array.isArray(section.entries) ? section.entries : []
+  const activeModelId = optionalString(section.activeModelId)
+  return {
+    schemaVersion: 2,
+    activeModelId: entries.length ? activeModelId : null,
+    models: entries,
+    ...(section.policy !== undefined ? { policy: section.policy } : {}),
+  }
+}
+
 async function loadModelConfigLocked(
   rootOrFile: string,
   opts: { create?: boolean } & ModelConfigPersistenceOptions,
 ): Promise<ModelConfig> {
+  if (usesCutroomModelStore(rootOrFile, opts)) {
+    const rawDoc = await readCutroomConfigRaw(rootOrFile)
+    const loaded = cutroomModelsSectionToRawV2(rawDoc)
+    const lenient = normalizeV2Lenient(loaded)
+    const opened = openStoredKeys(lenient.config, opts.sealer)
+    return runtimeConfig(opened.config, opened.unreadable, lenient.rejected)
+  }
   const path = configPath(rootOrFile)
   if (opts.create !== false && !existsSync(path))
     await writeModelConfigSnapshot(
@@ -1477,6 +1610,46 @@ export async function saveModelConfig(
     discardRejected?: readonly string[]
   } & ModelConfigPersistenceOptions = {},
 ): Promise<ModelConfig> {
+  if (usesCutroomModelStore(rootOrFile, opts)) {
+    const storedDoc = await readCutroomConfigRaw(rootOrFile)
+    const storedV2 = cutroomModelsSectionToRawV2(storedDoc)
+    const merged = preserveStoredApiKeys(
+      storedV2,
+      data,
+      opts.sealer,
+      opts.clearedKeys ?? [],
+    )
+    if (!isRecord(merged)) throw new ValidationError('model_config 必须是对象')
+    const normalized =
+      merged.schemaVersion === 2 ? normalizeV2(merged) : migrateV1(merged)
+    const opened = openStoredKeys(normalized, opts.sealer)
+    const config = runtimeConfig(opened.config, opened.unreadable)
+    if (opts.validateComplete) validateCompleteModelEntries(config.raw)
+    const disk = sealKeysForDisk(config.raw, opened.unreadable, opts.sealer)
+    const validIds = new Set(config.raw.models.map((entry) => entry.entryId))
+    const discard = new Set(opts.discardRejected ?? [])
+    const kept = storedRejected(storedV2).filter(
+      (item) =>
+        !(item.entryId && validIds.has(item.entryId)) &&
+        !discard.has(item.entryId ?? `#${item.index}`),
+    )
+    const diskEntries = kept.length
+      ? [...disk.raw.models, ...kept.map((item) => item.raw)]
+      : disk.raw.models
+    await mutateCutroomConfigRaw(rootOrFile, (doc) => {
+      const prevSection = isRecord(doc.models) ? { ...doc.models } : {}
+      const nextSection: Record<string, unknown> = {
+        ...prevSection,
+        activeModelId: disk.raw.activeModelId,
+        entries: diskEntries,
+      }
+      if (disk.raw.policy !== undefined) nextSection.policy = disk.raw.policy
+      else delete nextSection.policy
+      doc.models = nextSection
+      return doc
+    })
+    return { ...config, rejectedEntries: structuredClone(kept) }
+  }
   const path = configPath(rootOrFile)
   assertNotNewerSync(path, 'schemaVersion', 2)
   const stored = await readStoredConfig(path)

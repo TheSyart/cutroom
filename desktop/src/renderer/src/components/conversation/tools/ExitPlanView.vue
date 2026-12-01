@@ -1,17 +1,28 @@
 <script setup lang="ts">
 /**
  * ExitPlanView — the finalized plan (markdown) with the review result
- * (replaces PlanCard): approved / keep planning (+ feedback) / cancelled.
+ * (replaces PlanCard): approved / keep planning (+ feedback) / cancelled,
+ * plus an expand button to read long plans comfortably in an 840px modal.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { Maximize2 } from 'lucide-vue-next'
 import type { ToolChatData } from '../../../conversation/types'
+import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
 import type { DotState } from '../../ui/dot'
 import ConversationMarkdown from '../parts/ConversationMarkdown.vue'
-import { PLAN_OUTCOME_LABEL, argsOf, planOutcome, stringArg } from './toolModel'
+import PlanReadModal from '../takeover/PlanReadModal.vue'
+import {
+  PLAN_OUTCOME_LABEL,
+  planMarkdown,
+  planOutcome,
+  planTitle,
+} from './toolModel'
 
 const props = defineProps<{ data: ToolChatData }>()
-const plan = computed(() => stringArg(argsOf(props.data), 'plan') ?? '')
+const zoomOpen = ref(false)
+const plan = computed(() => planMarkdown(props.data))
+const heading = computed(() => planTitle(plan.value) || '计划书全文')
 const outcome = computed(() => planOutcome(props.data))
 const dot = computed<DotState>(() => {
   switch (outcome.value.outcome) {
@@ -38,7 +49,26 @@ const dot = computed<DotState>(() => {
       <span v-if="outcome.feedback" class="feedback">{{
         outcome.feedback
       }}</span>
+      <Button
+        v-if="plan"
+        size="sm"
+        variant="ghost"
+        class="zoom-link"
+        data-action="plan-zoom-inline"
+        @click="zoomOpen = true"
+      >
+        <template #icon><Maximize2 :size="14" /></template>
+        放大阅读
+      </Button>
     </div>
+    <PlanReadModal
+      v-model:open="zoomOpen"
+      mode="readonly"
+      :title="heading"
+      :markdown="plan"
+      :status-label="PLAN_OUTCOME_LABEL[outcome.outcome]"
+      :status-dot="dot"
+    />
   </div>
 </template>
 
@@ -86,8 +116,14 @@ const dot = computed<DotState>(() => {
 }
 
 .feedback {
+  flex: 1;
   min-width: 0;
   color: rgb(var(--text-2));
   overflow-wrap: anywhere;
+}
+
+.zoom-link {
+  margin-left: auto;
+  flex: none;
 }
 </style>

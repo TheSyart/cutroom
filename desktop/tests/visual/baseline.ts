@@ -128,13 +128,14 @@ export const test = base.extend<
         const page = await browser.newPage()
         try {
           await installVisualCoreBridge(page)
-          await page.goto(
-            new URL('/chat/build-ui?settings=browser', baseURL).href,
-            { waitUntil: 'load', timeout: 90_000 },
-          )
+          await page.goto(new URL('/editor?settings=model', baseURL).href, {
+            waitUntil: 'load',
+            timeout: 90_000,
+          })
           // Warm the lazy settings shell and section before timed assertions.
           await page
-            .getByTestId('open-import')
+            .locator('.settings-options[data-section="model"] > *')
+            .first()
             .waitFor({ state: 'visible', timeout: 90_000 })
         } finally {
           await page.close()

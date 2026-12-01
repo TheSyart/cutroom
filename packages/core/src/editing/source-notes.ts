@@ -3,6 +3,8 @@ import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import type { VideoClip } from './types'
+import type { TranscriptSegment } from './analysis/captions'
 import { EmperorError } from '../errors'
 import { writeJsonAtomic } from '../store/atomic-json'
 
@@ -27,12 +29,33 @@ const range = (value: { start: number; end: number }) => value.end > value.start
 
 export const sourceNoteInputSchema = interval
   .extend({
-    assetId: id,
-    provenance: z.enum(['observed', 'user-provided', 'inference']),
-    observation: text(1_000),
+    assetId: z
+      .string({ error: '请填写 video_analyze_workspace 返回的完整素材 ID。' })
+      .min(1)
+      .max(128),
+    start: z
+      .number({ error: '请填写源素材区间的起点秒数，静态图片填写 0。' })
+      .finite()
+      .min(0)
+      .max(86_400),
+    end: z
+      .number({ error: '请填写源素材区间的终点秒数，静态图片填写 0。' })
+      .finite()
+      .min(0)
+      .max(86_400),
+    provenance: z.enum(['observed', 'user-provided', 'inference'], {
+      error:
+        '请标明来源：observed（观察）、user-provided（用户原话）或 inference（推断）。',
+    }),
+    observation: z
+      .string({ error: '请用 observation 描述这个区间的具体观察。' })
+      .min(1)
+      .max(1_000)
+      .refine((value) => value.trim().length > 0),
     action: text(500).optional(),
     scene: text(500).optional(),
     userQuote: text(500).optional(),
+    properNames: z.array(text(64)).max(24).optional(),
     speechHighlights: z
       .array(
         interval
@@ -75,14 +98,17 @@ export const sourceNoteInputSchema = interval
   .refine(
     (note) =>
       note.speechHighlights?.every(
-        (highlight) =>
-          highlight.start >= note.start && highlight.end <= note.end,
+        (highlight) => highlight.end > note.start && highlight.start < note.end,
       ) ?? true,
-    { message: '原声摘录必须位于这条记录的源素材时间范围内。' },
+    { message: '原声摘录的时间范围须与这条记录的源素材区间有交集。' },
   )
   .refine(
     (note) => note.provenance !== 'observed' || Boolean(note.evidence?.length),
-    { message: '已观察记录必须引用画面或转写证据。' },
+    {
+      path: ['evidence'],
+      message:
+        'observed 记录须填写 evidence，引用本轮读片或转写回执中的 id 和 kind。',
+    },
   )
 
 const writeSchema = sourceNoteInputSchema.safeExtend({
@@ -245,6 +271,96 @@ export async function saveSourceNotes(
     return await operation
   } finally {
     if (projectLocks.get(path) === operation) projectLocks.delete(path)
+  }
+}
+
+function captionContainsTerm(caption: string, term: string): boolean {
+  const name = term.normalize('NFKC').toLowerCase()
+  for (
+    let i = caption.indexOf(name);
+    i >= 0;
+    i = caption.indexOf(name, i + 1)
+  ) {
+    const insideLeft =
+      /^[a-z0-9]/.test(name) && /[a-z0-9]/.test(caption[i - 1] ?? '')
+    const insideRight =
+      /[a-z0-9]$/.test(name) && /[a-z0-9]/.test(caption[i + name.length] ?? '')
+    if (!insideLeft && !insideRight) return true
+  }
+  return false
+}
+
+export async function captionTermChecks(
+  projectId: string,
+  root: string,
+  fingerprints: Readonly<Record<string, string>>,
+  clips: readonly VideoClip[],
+  cues: readonly TranscriptSegment[],
+) {
+  const store = await load(projectId, join(await realpath(root), filename))
+  const checks: {
+    term: string
+    assetId: string
+    start: number
+    end: number
+  }[] = []
+  const seen = new Set<string>()
+  for (const note of store.notes) {
+    if (
+      note.provenance === 'inference' ||
+      affectedAssets(note, fingerprints).length
+    )
+      continue
+    const text = [
+      note.observation,
+      note.userQuote,
+      ...(note.speechHighlights ?? []).map((s) => s.text),
+    ]
+      .filter(Boolean)
+      .join(' ')
+    // Older notes have no glossary field. Recover explicit quoted names and alphanumeric model names.
+    const names = new Set([
+      ...(note.properNames ?? []),
+      ...Array.from(
+        text.matchAll(/[「“《]([^」”》\n]{2,32})[」”》]/gu),
+        (m) => m[1]!,
+      ),
+      ...Array.from(
+        text.matchAll(
+          /(?<![A-Za-z0-9])(?:[0-9]+[A-Za-z][A-Za-z0-9.-]*|[A-Za-z][A-Za-z0-9.-]*[0-9][A-Za-z0-9.-]*)(?![A-Za-z0-9])/gu,
+        ),
+        (m) => m[0],
+      ),
+    ])
+    if (!names.size) continue
+    for (const clip of clips) {
+      if (clip.assetId !== note.assetId) continue
+      const from = Math.max(clip.sourceIn, note.start),
+        to = Math.min(clip.sourceOut, note.end)
+      if (from >= to) continue
+      const start = clip.timelineStart + (from - clip.sourceIn) / clip.speed
+      const end = clip.timelineStart + (to - clip.sourceIn) / clip.speed
+      const actual = cues
+        .filter((cue) => cue.start < end && cue.end > start)
+        .map((c) => c.text)
+        .join('')
+        .normalize('NFKC')
+        .toLowerCase()
+      for (const term of names) {
+        const key = JSON.stringify([clip.id, start, end, term])
+        if (!captionContainsTerm(actual, term) && !seen.has(key)) {
+          checks.push({ term, assetId: clip.assetId, start, end })
+          seen.add(key)
+        }
+      }
+    }
+  }
+  return {
+    count: checks.length,
+    items: checks.slice(0, 80),
+    ...(checks.length
+      ? { instruction: '对照原声和素材记录复核这些时间的专名拼写。' }
+      : {}),
   }
 }
 

@@ -10,6 +10,7 @@ import {
   loadModelConfig,
   maskSecret,
   newEntryId,
+  resolveModelAuthMode,
   sameConnection,
   parseModelConfig,
   saveModelConfig,
@@ -19,6 +20,8 @@ import {
   updateModelConnection,
   upsertModelEntryConfig,
   withModelConfigLock,
+  type CliBridgeProviderId,
+  type ModelAuthMode,
   type ModelConnectionSettings,
   type ModelEntry,
   type ModelEntryDraft,
@@ -29,6 +32,19 @@ import {
   type ModelMetadataField,
   type ModelProtocol,
 } from '../../config/model-config'
+import {
+  readCutroomModelDefaults,
+  DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
+  LOCAL_MODEL_PROVIDERS,
+} from '../../config/cutroom-config'
+import type {
+  CodexCatalogModel,
+  CodexLoginMethod,
+  CodexSubscriptionAuth,
+  CodexSubscriptionStatus,
+} from '../../auth/codex-subscription-auth'
+import type { CliBridgeCoordinator } from '../../bridge/cli-bridge-coordinator'
+import type { CliBridgeStatus } from '../../bridge/types'
 import {
   lookupModelFacts,
   MODEL_CATALOG_INFO,
@@ -84,6 +100,24 @@ export interface CoreModelServiceDeps {
   sealer?: SecretSealer | null
   /** Test hook: the file IO under model_config.json (counting writes). */
   persistenceAdapter?: PersistenceAdapter
+  /** GPT Codex OAuth subscription auth manager (isolated from API keys). */
+  codexAuth?: CodexSubscriptionAuth
+  /** Official CLI (`agy`/`gemini`) in-app integrated bridge coordinator. */
+  cliBridge?: CliBridgeCoordinator
+}
+
+export interface ModelAccessOverviewPayload {
+  codex: CodexSubscriptionStatus
+  codexModels: CodexCatalogModel[]
+  codexModelsSource: 'codex_api' | 'codex_cli' | 'bundled'
+  cliBridges: CliBridgeStatus[]
+  checkedAt?: string
+  probingCatalog?: boolean
+}
+
+export interface ModelAccessOverviewOptions {
+  forceRefresh?: boolean
+  mode?: 'fast' | 'full'
 }
 
 /** A batch of one connection's models (MOD-03 `model.saveEntries`). */
@@ -191,6 +225,7 @@ export interface CurrentModelPayload {
   provider: string
   providerLabel: string
   protocol: ModelProtocol
+  authMode: ModelAuthMode
   modelId: string
   displayName: string | null
   effectiveDisplayName: string
@@ -319,7 +354,12 @@ export class CoreModelService {
       models,
       policy: structuredClone(config.policy),
       current: entry ? currentModelPayload(entry) : null,
-      availability: modelAvailability(config),
+      availability: modelAvailability(
+        config,
+        this.deps.codexAuth
+          ? { codexSignedIn: this.deps.codexAuth.isSignedIn() }
+          : undefined,
+      ),
       providerOptions: providerOptions(),
       rejectedEntries: config.rejectedEntries.map((item) => ({
         key: item.entryId ?? `#${item.index}`,
@@ -331,6 +371,281 @@ export class CoreModelService {
         reason: item.reason,
       })),
     }
+  }
+
+  // ── Tri-mode access: GPT Codex subscription & Official CLI bridge ────
+
+  getCodexStatus(): CodexSubscriptionStatus {
+    return this.deps.codexAuth
+      ? this.deps.codexAuth.getStatus()
+      : {
+          provider: 'openai_codex',
+          state: 'signed_out',
+          source: null,
+          accountLabel: null,
+          accountId: null,
+          expiresAt: null,
+          localCodexAvailable: false,
+          authUrl: null,
+          deviceCode: null,
+          error: null,
+        }
+  }
+
+  async getAccessOverview(
+    opts: ModelAccessOverviewOptions = {},
+  ): Promise<ModelAccessOverviewPayload> {
+    const forceRefresh = Boolean(opts.forceRefresh)
+    const mode = opts.mode ?? 'full'
+    const codexStatus = this.getCodexStatus()
+    const [codexCatalog, cliBridges] = await Promise.all([
+      this.deps.codexAuth
+        ? this.deps.codexAuth.listModels({
+            forceRefresh,
+            skipRemote: mode === 'fast',
+          })
+        : Promise.resolve({ source: 'bundled' as const, models: [] }),
+      this.deps.cliBridge
+        ? this.deps.cliBridge.detectAllStatuses({ forceRefresh, mode })
+        : Promise.resolve([]),
+    ])
+    return {
+      codex: codexStatus,
+      codexModels: codexCatalog.models,
+      codexModelsSource: codexCatalog.source,
+      cliBridges,
+      checkedAt: new Date().toISOString(),
+      probingCatalog: mode === 'fast',
+    }
+  }
+
+  async startCodexLogin(
+    method: CodexLoginMethod = 'browser',
+  ): Promise<CodexSubscriptionStatus> {
+    if (!this.deps.codexAuth)
+      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
+    return this.deps.codexAuth.startLogin(method)
+  }
+
+  cancelCodexLogin(): CodexSubscriptionStatus {
+    if (!this.deps.codexAuth)
+      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
+    return this.deps.codexAuth.cancelLogin()
+  }
+
+  async useLocalCodex(): Promise<{
+    status: CodexSubscriptionStatus
+    config: ModelConfigPayload
+  }> {
+    if (!this.deps.codexAuth)
+      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
+    const status = this.deps.codexAuth.useLocalCodex()
+    const config = await this.afterModelMutation()
+    return { status, config }
+  }
+
+  async disconnectCodex(): Promise<{
+    status: CodexSubscriptionStatus
+    config: ModelConfigPayload
+  }> {
+    if (!this.deps.codexAuth)
+      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
+    const status = this.deps.codexAuth.disconnect()
+    const config = await this.afterModelMutation()
+    return { status, config }
+  }
+
+  async syncCodexModels(input: {
+    modelIds?: string[]
+    activateModelId?: string | null
+  }): Promise<ModelConfigSavePayload & { savedEntryIds: string[] }> {
+    if (!this.deps.codexAuth)
+      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
+    const { models: catalog } = await this.deps.codexAuth.listModels()
+    const byId = new Map(catalog.map((m) => [m.id, m]))
+    const requested =
+      input.modelIds && input.modelIds.length > 0
+        ? input.modelIds
+        : catalog.slice(0, 2).map((m) => m.id)
+    const current = await loadModelConfig(this.root, this.store)
+    const existingByModel = new Map(
+      current.raw.models
+        .filter((e) => e.provider === 'openai_codex')
+        .map((e) => [e.modelId, e]),
+    )
+    const modelDefaults = await readCutroomModelDefaults(this.root)
+    const entries: ModelEntryDraft[] = requested.map((id) => {
+      const info = byId.get(id)
+      const existing = existingByModel.get(id)
+      const locked = new Set(existing?.metadata?.userLocked ?? [])
+      const defaultCtx = Math.max(
+        info?.contextWindow ?? 0,
+        modelDefaults.contextWindowTokens,
+      )
+      const defaultOut = Math.min(
+        info?.maxTokens ?? modelDefaults.maxTokens,
+        65_536,
+      )
+      return {
+        ...(existing ? { entryId: existing.entryId } : {}),
+        modelId: id,
+        displayName: existing?.displayName ?? info?.name ?? id,
+        authMode: 'oauth',
+        oauthProvider: 'openai_codex',
+        contextWindowTokens: locked.has('contextWindowTokens')
+          ? existing!.contextWindowTokens
+          : existing && existing.contextWindowTokens >= defaultCtx
+            ? existing.contextWindowTokens
+            : defaultCtx,
+        maxTokens: locked.has('maxTokens')
+          ? existing!.maxTokens
+          : (existing?.maxTokens ?? defaultOut),
+        reasoningEffort: existing?.reasoningEffort ?? info?.defaultEffort ?? 'high',
+        detected: {
+          toolCall: true,
+          vision: info?.vision ?? true,
+          reasoning: info?.reasoning ?? true,
+          reasoningEfforts: info?.efforts ?? ['low', 'medium', 'high', 'xhigh'],
+          defaultReasoningEffort: info?.defaultEffort ?? 'high',
+          reasoningControl: 'effort',
+        },
+        metadata: {
+          source: 'vendor_api',
+          name: info?.name ?? id,
+          checkedAt: new Date().toISOString(),
+          ...(existing?.metadata?.userLocked?.length
+            ? { userLocked: [...existing.metadata.userLocked] }
+            : {}),
+        },
+      }
+    })
+    let activateEntryId: string | null = null
+    if (input.activateModelId) {
+      const idx = requested.indexOf(input.activateModelId)
+      if (idx >= 0) {
+        const draftId = entries[idx]!.entryId ?? newEntryId()
+        entries[idx]!.entryId = draftId
+        activateEntryId = draftId
+      }
+    }
+    const { savedEntryIds } = await saveModelEntries(
+      this.root,
+      {
+        connection: {
+          provider: 'openai_codex',
+          protocol: 'openai-codex',
+          apiBase: 'https://chatgpt.com/backend-api',
+          apiKey: null,
+        },
+        entries,
+        ...(activateEntryId ? { activateEntryId } : {}),
+      },
+      this.store,
+    )
+    return { ...(await this.afterModelMutation()), savedEntryIds }
+  }
+
+  async refreshCliBridges(): Promise<CliBridgeStatus[]> {
+    if (!this.deps.cliBridge) return []
+    return this.deps.cliBridge.detectAllStatuses({ forceRefresh: true, mode: 'full' })
+  }
+
+  async startCliSignIn(id: CliBridgeProviderId): Promise<{
+    launched: boolean
+    command: string
+    status: CliBridgeStatus
+  }> {
+    if (!this.deps.cliBridge)
+      throw new Error('官方 CLI 桥接服务未在当前运行环境中启用')
+    return this.deps.cliBridge.startCliSignIn(id)
+  }
+
+  async setExternalCliMcp(
+    id: CliBridgeProviderId,
+    enabled: boolean,
+  ): Promise<CliBridgeStatus> {
+    if (!this.deps.cliBridge)
+      throw new Error('官方 CLI 桥接服务未在当前运行环境中启用')
+    return this.deps.cliBridge.setExternalMcp(id, enabled)
+  }
+
+  async saveCliModels(input: {
+    cli: CliBridgeProviderId
+    models: Array<{
+      slug: string
+      name?: string
+      reasoningEffort?: string | null
+    }>
+    activateSlug?: string | null
+  }): Promise<ModelConfigSavePayload & { savedEntryIds: string[] }> {
+    const cli = input.cli
+    const list =
+      input.models.length > 0
+        ? input.models
+        : [{ slug: '', name: cli === 'antigravity_cli' ? 'Antigravity CLI 默认' : 'Gemini CLI 默认' }]
+    const current = await loadModelConfig(this.root, this.store)
+    const existingByModel = new Map(
+      current.raw.models
+        .filter((e) => e.provider === cli)
+        .map((e) => [e.modelId, e]),
+    )
+    const entries: ModelEntryDraft[] = list.map((item) => {
+      const slug = item.slug.trim()
+      const modelId = slug || 'default'
+      const existing = existingByModel.get(modelId)
+      const displayName =
+        item.name?.trim() ||
+        existing?.displayName ||
+        (slug || (cli === 'antigravity_cli' ? 'Antigravity CLI 默认' : 'Gemini CLI 默认'))
+      return {
+        ...(existing ? { entryId: existing.entryId } : {}),
+        modelId,
+        displayName,
+        authMode: 'external_cli',
+        cliBridge: { cli, slug },
+        contextWindowTokens: 1_000_000,
+        maxTokens: 65_536,
+        reasoningEffort: item.reasoningEffort ?? existing?.reasoningEffort ?? null,
+        detected: {
+          toolCall: true,
+          vision: true,
+          reasoning: true,
+          ...(cli === 'antigravity_cli'
+            ? { reasoningEfforts: ['low', 'medium', 'high'] }
+            : {}),
+        },
+        metadata: {
+          source: 'vendor_api',
+          name: displayName,
+          checkedAt: new Date().toISOString(),
+        },
+      }
+    })
+    let activateEntryId: string | null = null
+    if (input.activateSlug !== undefined && input.activateSlug !== null) {
+      const targetModelId = input.activateSlug.trim() || 'default'
+      const idx = entries.findIndex((e) => e.modelId === targetModelId)
+      if (idx >= 0) {
+        const draftId = entries[idx]!.entryId ?? newEntryId()
+        entries[idx]!.entryId = draftId
+        activateEntryId = draftId
+      }
+    }
+    const { savedEntryIds } = await saveModelEntries(
+      this.root,
+      {
+        connection: {
+          provider: cli,
+          protocol: 'cli-bridge',
+          apiBase: cli === 'antigravity_cli' ? 'cli://antigravity' : 'cli://gemini',
+          apiKey: null,
+        },
+        entries,
+        ...(activateEntryId ? { activateEntryId } : {}),
+      },
+      this.store,
+    )
+    return { ...(await this.afterModelMutation()), savedEntryIds }
   }
 
   /**
@@ -708,6 +1023,17 @@ export class CoreModelService {
         `请先填写 ${spec.displayName} 的 API Key。`,
       )
 
+    if (
+      protocol !== 'openai' &&
+      protocol !== 'anthropic' &&
+      protocol !== 'google-genai'
+    ) {
+      return unavailable(
+        'NOT_COMPATIBLE',
+        `${spec.displayName} 请通过订阅同步或 CLI 刷新获取模型列表。`,
+      )
+    }
+
     const workspaceId = trimString(input.workspaceId)
     return {
       ok: true,
@@ -735,6 +1061,51 @@ export class CoreModelService {
     if (!entry)
       return { ok: false, kind, error: `model entry not found: ${entryId}` }
 
+    const authMode = resolveModelAuthMode(entry)
+    if (authMode === 'external_cli') {
+      const started = Date.now()
+      const cliId: CliBridgeProviderId =
+        entry.cliBridge?.cli ??
+        (entry.provider === 'gemini_cli' ? 'gemini_cli' : 'antigravity_cli')
+      if (!this.deps.cliBridge) {
+        return {
+          ok: false,
+          kind,
+          entryId,
+          error: '官方 CLI 桥接服务未启用',
+          latencyMs: Date.now() - started,
+          model: entry.modelId,
+          provider: entry.provider,
+        }
+      }
+      const status = await this.deps.cliBridge.detectStatus(cliId)
+      const ok = status.installed && status.accountState === 'signed_in'
+      await this.rememberTest(
+        config,
+        entryId,
+        kind,
+        ok ? null : status.accountState === 'signed_out' ? 'auth' : 'error',
+      )
+      return {
+        ok,
+        kind,
+        entryId,
+        latencyMs: Date.now() - started,
+        model: entry.modelId,
+        provider: entry.provider,
+        sample: ok ? `${status.title} 已就绪` : undefined,
+        ...(ok
+          ? {}
+          : {
+              error:
+                status.error ??
+                (status.installed
+                  ? `请先在终端完成 ${status.title} 登录`
+                  : `未检测到 ${status.executable} 可执行文件`),
+            }),
+      }
+    }
+
     const probeEntry =
       kind === 'vision'
         ? (findEntry(
@@ -755,12 +1126,23 @@ export class CoreModelService {
     let provider: string
     try {
       const route = routeFromEntry(probeEntry)
-      llm = (this.deps.createLlm ?? ((images) => createLlmClient({ images })))(
-        async () => ({
-          data: Buffer.from(VISION_PROBE_PNG_BASE64, 'base64'),
-          mediaType: 'image/png',
-        }),
-      )
+      const resolveOAuthToken = this.deps.codexAuth
+        ? async (
+            _oauthProvider: 'openai_codex',
+            opts?: { forceRefresh?: boolean },
+          ) => this.deps.codexAuth!.getAccessToken(opts)
+        : undefined
+      llm = (
+        this.deps.createLlm ??
+        ((images) =>
+          createLlmClient({
+            images,
+            ...(resolveOAuthToken ? { resolveOAuthToken } : {}),
+          }))
+      )(async () => ({
+        data: Buffer.from(VISION_PROBE_PNG_BASE64, 'base64'),
+        mediaType: 'image/png',
+      }))
       llm.setRoutes([route], route.id)
       model = route.modelId
       provider = route.catalogProvider
@@ -1086,17 +1468,24 @@ function metadataPlan(entry: ModelEntryV2): {
     changes.push({ field, from, to })
     write()
   }
+  const refreshedContext =
+    facts.contextWindowTokens !== undefined
+      ? LOCAL_MODEL_PROVIDERS.has(entry.provider)
+        ? facts.contextWindowTokens
+        : Math.max(facts.contextWindowTokens, DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS)
+      : undefined
   change(
     'contextWindowTokens',
     entry.contextWindowTokens,
-    facts.contextWindowTokens,
-    () => (next.contextWindowTokens = facts.contextWindowTokens!),
+    refreshedContext,
+    () => (next.contextWindowTokens = refreshedContext!),
   )
+  const refreshedMaxTokens = defaultMaxTokens(facts)
   change(
     'maxTokens',
     entry.maxTokens,
-    facts.maxOutputTokens,
-    () => (next.maxTokens = facts.maxOutputTokens!),
+    refreshedMaxTokens,
+    () => (next.maxTokens = refreshedMaxTokens!),
   )
   const price = facts.pricingUsdPerMTok
   if (price?.input !== undefined && price.output !== undefined) {
@@ -1177,11 +1566,17 @@ function stripUndefinedFacts<T extends object>(value: T): Partial<T> {
 function currentModelPayload(entry: ModelEntry): CurrentModelPayload {
   const profile = resolvedProfile(entry)
   const spec = findByName(entry.provider)
+  const protocol = entry.protocol ?? spec?.defaultProtocol ?? 'openai'
   return {
     entryId: entry.entryId || entry.name,
     provider: entry.provider,
     providerLabel: spec?.displayName ?? entry.provider,
-    protocol: entry.protocol ?? spec?.defaultProtocol ?? 'openai',
+    protocol,
+    authMode: resolveModelAuthMode({
+      provider: entry.provider,
+      protocol,
+      ...(entry.authMode ? { authMode: entry.authMode } : {}),
+    }),
     modelId: entry.modelId || entry.mainModelId,
     displayName: entry.displayName || entry.label || null,
     effectiveDisplayName:

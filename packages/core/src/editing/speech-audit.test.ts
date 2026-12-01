@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   findMissingSpeechAnchors,
+  verifyRetakeAnchor,
   findSpeechDisfluencies,
 } from './speech-audit'
 import type { VideoProject } from './types'
@@ -109,3 +110,100 @@ it('unions audible intervals, handles output end, speed and muted takes', () => 
     findMissingSpeechAnchors(project, [{ ...anchor, start: 3, end: 4 }], 2)[0],
   ).toMatchObject({ code: 'speech_missing', start: 1 })
 })
+
+const protectedSpeech = {
+  assetId: 'video',
+  start: 0,
+  end: 2,
+  text: '那由于这个应用比较复杂',
+}
+const retakeWords = [
+  { start: 0, end: 0.72, text: '那由于这个硬要' },
+  { start: 0.8, end: 1.3, text: '那由于这个' },
+  { start: 1.3, end: 2, text: '应用比较复杂。' },
+]
+it('tightens a protected anchor only at a verified word boundary of its clean retake', () => {
+  expect(verifyRetakeAnchor(protectedSpeech, 0.8, retakeWords)).toMatchObject({
+    after: { start: 0.8, end: 2, text: '那由于这个应用比较复杂。' },
+    removedText: '那由于这个硬要',
+  })
+  for (const [start, words] of [
+    [0.9, retakeWords],
+    [0.8, []],
+    [
+      0.8,
+      [{ ...retakeWords[0]!, text: '先确认重要前提' }, ...retakeWords.slice(1)],
+    ],
+  ] as const)
+    expect(() => verifyRetakeAnchor(protectedSpeech, start, words)).toThrow()
+})
+
+it('downgrades a coverage gap only for a whole phrase in contiguous rendered speech', () => {
+  const project = { clips: [] } as unknown as VideoProject
+  const rendered = [
+    { start: 1, end: 1.4, text: '那由于这个' },
+    { start: 1.5, end: 2, text: '应用比较复杂。' },
+  ]
+  expect(
+    findMissingSpeechAnchors(project, [protectedSpeech], 4, rendered)[0]
+      ?.severity,
+  ).toBe('warning')
+  expect(
+    findMissingSpeechAnchors(
+      project,
+      [protectedSpeech],
+      4,
+      rendered.slice(0, 1),
+    )[0]?.severity,
+  ).toBe('error')
+  expect(
+    findMissingSpeechAnchors(project, [protectedSpeech], 10, [
+      rendered[0]!,
+      { ...rendered[1]!, start: 8, end: 9 },
+    ])[0]?.severity,
+  ).toBe('error')
+})
+
+it('preserves separate affirmative facts and rejects a negated rendered quote', () => {
+  const facts = { ...protectedSpeech, text: '我喜欢茶，我喜欢咖啡' }
+  expect(() =>
+    verifyRetakeAnchor(facts, 1, [
+      { start: 0, end: 1, text: '我喜欢茶，' },
+      { start: 1, end: 2, text: '我喜欢咖啡' },
+    ]),
+  ).toThrow()
+  const project = { clips: [] } as unknown as VideoProject
+  for (const [quote, said] of [
+    ['可以导出视频', '不可以导出视频'],
+    ['can export', 'We cannot export'],
+    ['已经启用', '已经启用了另一个功能'],
+  ]) {
+    expect(
+      findMissingSpeechAnchors(project, [{ ...facts, text: quote! }], 2, [
+        { start: 0, end: 2, text: said! },
+      ])[0]?.severity,
+    ).toBe('error')
+  }
+})
+
+it.each([
+  ['我们用 GPT-5', '我们用 GPT-5.1', 'error'],
+  ['我们用 GPT-51', '我们用 GPT-5.1', 'error'],
+  ['我们用 GPT-5.1', '我们用 GPT-51', 'error'],
+  ['总数是 1', '总数是 1,500', 'error'],
+  ['我们用 GPT-5.1', '我们用 GPT-5.1。', 'warning'],
+  ['总数是 1,500', '总数是１，５００。', 'warning'],
+])(
+  'protects numeric punctuation when comparing %s against %s',
+  (quote, said, severity) => {
+    const project = { clips: [] } as unknown as VideoProject
+    expect(
+      findMissingSpeechAnchors(
+        project,
+        [{ ...protectedSpeech, text: quote }],
+        2,
+        [{ start: 0, end: 2, text: said }],
+      )[0]?.severity,
+    ).toBe(severity)
+  },
+)

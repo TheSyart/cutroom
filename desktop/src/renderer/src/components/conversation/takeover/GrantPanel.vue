@@ -19,7 +19,10 @@ import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
 import { GRANT_DENY, grantAnswer, grantPresentation } from './grantModel'
 
-const props = defineProps<{ interaction: ControlInteraction }>()
+const props = defineProps<{
+  interaction: ControlInteraction
+  sessionId?: string
+}>()
 const ctx = useAppContext()
 const answered = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -39,12 +42,13 @@ onMounted(() => {
   void nextTick(() => root.value?.focus({ preventScroll: true }))
 })
 
-function send(optionId: string) {
+async function send(optionId: string) {
   if (answered.value || optionId === '') return
   answered.value = true
-  const ok = ctx.sendInteractionAnswer(
+  const ok = await ctx.sendInteractionAnswer(
     props.interaction.id,
     grantAnswer(props.interaction, optionId, false),
+    props.sessionId,
   )
   if (!ok) answered.value = false
 }

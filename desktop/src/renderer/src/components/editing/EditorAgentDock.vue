@@ -1,33 +1,43 @@
 <script setup lang="ts">
+import { isEmptyDraft } from '../chat/composerDraft'
 import { writableReferences } from '../composer/editor/referenceText'
-import type { MessageReference } from '../../types'
+import type { AttachmentRef, MessageReference } from '../../types'
 /** Project-scoped editing controls around the shared conversation. */
 import {
   computed,
   nextTick,
   onBeforeUnmount,
   onMounted,
+  provide,
   reactive,
   ref,
   watch,
 } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
-import { Spline } from 'lucide-vue-next'
+import { Captions, MessageSquarePlus, Scissors, Sparkles, Spline } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import ChatTimeline from '../conversation/ChatTimeline.vue'
+import {
+  createLinkStatusSource,
+  LINK_STATUS_KEY,
+} from '../conversation/parts/linkStatus'
 import TakeoverSeat from '../conversation/takeover/TakeoverSeat.vue'
-import { activeTakeover } from '../conversation/takeover/takeoverModel'
+import {
+  activeTakeover,
+  isTakeoverMinimized,
+} from '../conversation/takeover/takeoverModel'
 import { invokeCore, onCoreEvent } from '../../api/backend'
 import { core } from '../../api/http'
 import { useAppContext } from '../../composables/useAppContext'
 import { useSessionConversation } from '../../composables/useSessionConversation'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
-import { useEditingWorkspace } from './editingStore'
+import { useEditingWorkspace, type TimelineReferenceTarget } from './editingStore'
 import ComposerCard from '../composer/ComposerCard.vue'
 import { activateModelEntry, setModelReasoningEffort } from '../../api/model'
 import { applyModelConfig } from '../../model/applyModelConfig'
 import EditorPrecisionRun from './EditorPrecisionRun.vue'
+import EditorTodoBoard from './EditorTodoBoard.vue'
 import {
   isEditing,
   type EditRunAction,
@@ -39,13 +49,16 @@ import {
   editorTimelineHandoff,
   takeTimelineReferences,
 } from './editorTimelineHandoff'
+import type { CommandInvocationResult } from '@emperor/core/api'
 import type {
   ChatSendPayload,
   ControlInteraction,
   ControlPayload,
   PermissionPreset,
+  SessionContextBreakdown,
 } from '../../types'
 
+const emit = defineEmits<{ inspectTimeline: []; viewCover: [setId: string] }>()
 const props = defineProps<{
   captureFrame?: () => Promise<File>
   sessionId: string
@@ -54,12 +67,45 @@ const props = defineProps<{
 const ctx = useAppContext()
 const settingsRoute = useSettingsRoute()
 const workspace = useEditingWorkspace()
+const hasIntensityProject = computed(
+  () => workspace.state.sessionId === props.sessionId && !workspace.state.loading,
+)
+const currentIntensity = computed(() =>
+  hasIntensityProject.value ? (workspace.state.motionIntensity ?? 'none') : 'none',
+)
 const conversation = useSessionConversation(() => props.sessionId)
 const composer = ref<InstanceType<typeof ComposerCard> | null>(null)
 const timeline = ref<InstanceType<typeof ChatTimeline> | null>(null)
+const links = createLinkStatusSource(
+  (href, sourceMessageId = 'markdown') =>
+    core('references.resolve', {
+      sessionId: props.sessionId,
+      sourceMessageId,
+      href,
+      label: href,
+    }),
+  async (reference) => {
+    if (!reference.id) return null
+    const { url } = await core('files.mediaUrl', {
+      source: 'reference',
+      sessionId: props.sessionId,
+      referenceId: reference.id,
+    })
+    return { src: url, referenceId: reference.id }
+  },
+)
+provide(LINK_STATUS_KEY, links)
+watch(
+  () => props.sessionId,
+  () => links.refresh(),
+  { flush: 'sync' },
+)
 const control = ref<ControlPayload | null>(null)
 const hydratedPending = ref<ControlInteraction | null>(null)
+const contextBreakdown = ref<SessionContextBreakdown | null>(null)
+const compacting = ref(false)
 const sending = ref(false)
+const imageGenerating = ref(false)
 const stopping = ref(false)
 const error = ref('')
 const editRun = ref<EditRunStatus | null>(null)
@@ -74,6 +120,9 @@ let polling = false
 let statusGeneration = 0
 let stopGeneration = 0
 let pendingGeneration = 0
+let breakdownGeneration = 0
+let breakdownTimer: number | undefined
+let compactPollTimer: number | undefined
 let stopCoreEvents: (() => void) | undefined
 let awaitingMessage: {
   sessionId: string
@@ -82,6 +131,15 @@ let awaitingMessage: {
 } | null = null
 
 const running = computed(() => conversation.value?.running.value ?? false)
+watch(running, (busy, wasBusy) => {
+  if (!busy && wasBusy) links.refresh()
+})
+const todoBoard = computed(
+  () => conversation.value?.snapshot?.value?.todoBoard ?? null,
+)
+const hasSubtitles = computed(
+  () => (workspace.displayProject?.value?.subtitles?.length ?? 0) > 0,
+)
 const pending = computed(
   () =>
     ctx.pendingInteractionsBySession[props.sessionId] ??
@@ -89,6 +147,9 @@ const pending = computed(
     null,
 )
 const takeover = computed(() => activeTakeover(pending.value))
+const folded = computed(
+  () => pending.value && isTakeoverMinimized(pending.value.id),
+)
 const model = computed(() => ctx.boot.value?.modelConfig?.current ?? null)
 const vision = computed(
   () => ctx.boot.value?.modelConfig?.current?.capabilities?.vision === true,
@@ -101,6 +162,16 @@ const modelUsable = computed(
   () =>
     Boolean(model.value) &&
     ctx.boot.value?.modelConfig?.availability?.usable !== false,
+)
+const contextUsed = computed(() => contextBreakdown.value?.usedTokens ?? 0)
+const contextMax = computed(
+  () =>
+    contextBreakdown.value?.contextWindow ||
+    model.value?.contextWindowTokens ||
+    0,
+)
+const contextCompacting = computed(
+  () => compacting.value || contextBreakdown.value?.isCompacting === true,
 )
 const disabledReason = computed(() => {
   if (!modelUsable.value)
@@ -119,13 +190,19 @@ const busy = computed(
     Boolean(editAction.value),
 )
 const preparationLabels: Record<string, string> = {
+  todo_write: '正在更新剪辑进度',
   video_project_read: '正在读取工程时间线',
   video_start_precision_edit: '正在启动整片精剪',
   video_transcribe: '正在转写素材原声',
+  video_speech_audit: '正在复检剪后原声',
+  video_synthesize_speech: '正在生成语音配音',
+  web_search: '正在联网搜索',
   video_inspect_frames: '正在检查素材画面',
+  video_motion_propose: '正在整理动效方案建议',
   video_motion_read: '正在读取动效场景',
   video_motion_begin: '正在建立动效场景',
   video_motion_object: '正在绘制动效对象',
+  video_motion_inspect: '正在双审片检查动效画面',
   video_motion_finish: '正在检查动效并保存',
   video_motion_cancel: '正在撤回未完成的绘制',
   video_edit_preview: '正在预演时间线修改',
@@ -169,24 +246,17 @@ function beginPreparation(turn = ''): void {
     hiddenWorkId.value = work.id
 }
 const motionStatus = computed(() => {
+  if (imageGenerating.value) return null
   const work = workspace.state.motionWork
   if (work && work.id !== hiddenWorkId.value)
     return {
       status: work.status,
       message: (work.target === 'draft' ? '草稿 · ' : '') + work.message,
     }
-  if (
-    !workspace.state.motionEnabled ||
-    takeover.value ||
-    editRun.value?.state === 'awaiting_approval'
-  )
+  if (takeover.value || editRun.value?.state === 'awaiting_approval')
     return null
   const call = [...preparationCalls.values()].at(-1)
-  if (call) return { status: 'tool', message: call }
-  return (sending.value || running.value || workingOnEdit.value) &&
-    !stopping.value
-    ? { status: 'waiting', message: '正在等待模型响应' }
-    : null
+  return call ? { status: 'tool', message: call } : null
 })
 function updatePreparation(data: Record<string, unknown>): void {
   if (data.event === 'turn_phase' && data.phase === 'started') {
@@ -243,7 +313,11 @@ async function refreshEditRun(): Promise<void> {
   }
 }
 
-async function changeEditRun(action: EditRunAction): Promise<void> {
+async function changeEditRun(
+  action: EditRunAction,
+  expectedRevision?: number,
+): Promise<void> {
+  if (action === 'adopt' && expectedRevision === undefined) return
   const runId = editRun.value?.runId
   if (!runId || editAction.value || sending.value) return
   const sessionId = props.sessionId
@@ -252,14 +326,11 @@ async function changeEditRun(action: EditRunAction): Promise<void> {
   actionFailure.value = null
   editAction.value = action
   try {
-    if (action === 'restore' || action === 'adopt') {
-      const restore = action === 'restore'
+    if (action === 'restore') {
       const accepted = await confirm({
-        title: restore ? '恢复到本次精剪开始前？' : '采用本次精剪草稿？',
-        body: restore
-          ? '整个工程将恢复到这次精剪开始前的版本。'
-          : '将用这份精剪草稿替换当前时间线。',
-        confirmLabel: restore ? '恢复工程' : '采用草稿',
+        title: '恢复精剪前的时间线？',
+        body: '采用过冲突草稿的工程将恢复到采用前的手动修改版本。',
+        confirmLabel: '恢复工程',
       })
       if (!accepted || generation !== statusGeneration) return
     }
@@ -268,8 +339,17 @@ async function changeEditRun(action: EditRunAction): Promise<void> {
       sessionId,
       runId,
       action,
+      ...(action === 'adopt' ? { expectedRevision } : {}),
     })
-    if (generation === statusGeneration) editRun.value = result
+    if (generation === statusGeneration) {
+      editRun.value = result
+      if (action === 'adopt' || action === 'restore')
+        await Promise.allSettled([
+          workspace.refreshFromDisk(sessionId),
+          workspace.refreshDraft(sessionId),
+        ])
+      if (action === 'cancel') void hydratePending()
+    }
   } catch (cause: unknown) {
     if (generation === statusGeneration)
       actionFailure.value = {
@@ -277,9 +357,43 @@ async function changeEditRun(action: EditRunAction): Promise<void> {
         action,
         message: cause instanceof Error ? cause.message : String(cause),
       }
+    if (generation === statusGeneration && action === 'adopt')
+      await Promise.allSettled([
+        workspace.refreshFromDisk(sessionId),
+        workspace.refreshDraft(sessionId),
+      ])
   } finally {
     if (generation === statusGeneration) editAction.value = null
   }
+}
+
+const selectedReferenceTarget = computed<TimelineReferenceTarget | null>(() => {
+  const selection = workspace.state
+  if (selection.selectedEffect) return selection.selectedEffect
+  if (selection.selectedMotionSceneId) {
+    return {
+      kind: 'motion',
+      id: selection.selectedMotionSceneId,
+      ...(selection.selectedMotionObjectId ? { objectId: selection.selectedMotionObjectId } : {}),
+      ...(selection.selectedMotionMarkerFrame != null ? { markerFrame: selection.selectedMotionMarkerFrame } : {}),
+    }
+  }
+  if (selection.selectedSubtitleId) return { kind: 'subtitle', id: selection.selectedSubtitleId }
+  if (selection.selectedClipId) return { kind: 'clip', id: selection.selectedClipId }
+  return null
+})
+
+const selectedEffectChip = computed(() => {
+  const target = selectedReferenceTarget.value
+  if (!target || !['motion','camera','annotation'].includes(target.kind)) return null
+  return workspace.timelineReference(target)
+})
+
+function attachSelectedReference(): void {
+  const target = selectedReferenceTarget.value
+  const reference = target && workspace.timelineReference(target)
+  if (reference && reference.timeline.sessionId === props.sessionId)
+    composer.value?.insertTimelineReference(reference)
 }
 
 function appendTimelineReferences(): void {
@@ -287,6 +401,12 @@ function appendTimelineReferences(): void {
   if (!input) return
   for (const reference of takeTimelineReferences(props.sessionId))
     input.insertTimelineReference(reference)
+}
+
+function clearConfirmedQuestion(id: string): void {
+  if (hydratedPending.value?.id !== id) return
+  pendingGeneration++
+  hydratedPending.value = null
 }
 
 async function hydratePending(): Promise<void> {
@@ -308,11 +428,187 @@ async function hydratePending(): Promise<void> {
   }
 }
 
+function notifyToast(message: string): void {
+  ctx.showToast?.(message)
+}
+
+function clearCompactPoll(): void {
+  if (compactPollTimer !== undefined) {
+    window.clearTimeout(compactPollTimer)
+    compactPollTimer = undefined
+  }
+}
+
+function clearBreakdownTimer(): void {
+  if (breakdownTimer !== undefined) {
+    window.clearTimeout(breakdownTimer)
+    breakdownTimer = undefined
+  }
+}
+
+function isContextBreakdown(value: unknown): value is SessionContextBreakdown {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as Record<string, unknown>
+  return (
+    typeof candidate.contextWindow === 'number' &&
+    typeof candidate.usedTokens === 'number' &&
+    Array.isArray(candidate.categories)
+  )
+}
+
+async function refreshContextBreakdown(): Promise<void> {
+  const sessionId = props.sessionId
+  if (!sessionId) return
+  const generation = ++breakdownGeneration
+  try {
+    const result = await invokeCore('sessions.contextBreakdown', { sessionId })
+    if (
+      sessionId === props.sessionId &&
+      generation === breakdownGeneration &&
+      isContextBreakdown(result)
+    ) {
+      contextBreakdown.value = result
+      if (!result.isCompacting && compactPollTimer === undefined) {
+        compacting.value = false
+      }
+    }
+  } catch {
+    // Unavailable breakdown should not interrupt editing.
+  }
+}
+
+function scheduleContextBreakdownRefresh(delayMs = 150): void {
+  if (breakdownTimer !== undefined) window.clearTimeout(breakdownTimer)
+  breakdownTimer = window.setTimeout(() => {
+    breakdownTimer = undefined
+    void refreshContextBreakdown()
+  }, delayMs)
+}
+
+function createCompactInvocationId(): string {
+  const suffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(16).slice(2)}`
+  return `desktop_command_${suffix}`
+}
+
+function applyCompactResult(
+  result: CommandInvocationResult,
+  sessionId: string,
+): void {
+  if (sessionId !== props.sessionId) return
+  if (result.status === 'rejected') {
+    compacting.value = false
+    notifyToast(result.message)
+    return
+  }
+  if (result.status === 'queued') {
+    notifyToast('任务执行中，已排队将在本轮结束后压缩。')
+    return
+  }
+  compacting.value = false
+  if (result.status === 'completed' && result.receipt) {
+    notifyToast(result.receipt.message)
+  }
+  void refreshContextBreakdown()
+}
+
+async function triggerCompact(rawInput = '/compact'): Promise<void> {
+  if (contextCompacting.value) return
+  if (disabledReason.value) {
+    notifyToast(disabledReason.value)
+    return
+  }
+  const disabled = contextBreakdown.value?.compactDisabledReason
+  if (disabled === 'external_cli') {
+    notifyToast('外部 CLI 托管上下文，暂不支持本地压缩')
+    return
+  }
+  if (disabled === 'empty') {
+    notifyToast('当前尚无对话内容，暂无需压缩')
+    return
+  }
+  if (disabled === 'too_short') {
+    notifyToast('当前对话较短，暂无需压缩')
+    return
+  }
+
+  const sessionId = props.sessionId
+  if (!sessionId) return
+  clearCompactPoll()
+  compacting.value = true
+  error.value = ''
+
+  const request = {
+    sessionId,
+    commandId: 'builtin.compact',
+    rawInput: rawInput.trim() || '/compact',
+    invocationId: createCompactInvocationId(),
+    invocationSource: 'desktop' as const,
+    attachments: [] as string[],
+  }
+
+  const pollQueued = async (): Promise<void> => {
+    if (sessionId !== props.sessionId) {
+      clearCompactPoll()
+      return
+    }
+    try {
+      const next = await core('commands.invoke', request)
+      if (sessionId !== props.sessionId) return
+      if (next.status === 'queued') {
+        compactPollTimer = window.setTimeout(() => {
+          compactPollTimer = undefined
+          void pollQueued()
+        }, 750)
+        return
+      }
+      clearCompactPoll()
+      applyCompactResult(next, sessionId)
+    } catch (cause: unknown) {
+      clearCompactPoll()
+      if (sessionId === props.sessionId) {
+        compacting.value = false
+        if (ctx.showError) ctx.showError(cause, '压缩上下文失败')
+        else error.value = cause instanceof Error ? cause.message : String(cause)
+      }
+    }
+  }
+
+  try {
+    const result = await core('commands.invoke', request)
+    if (sessionId !== props.sessionId) return
+    applyCompactResult(result, sessionId)
+    if (result.status === 'queued') {
+      compactPollTimer = window.setTimeout(() => {
+        compactPollTimer = undefined
+        void pollQueued()
+      }, 750)
+    }
+  } catch (cause: unknown) {
+    if (sessionId === props.sessionId) {
+      compacting.value = false
+      if (ctx.showError) ctx.showError(cause, '压缩上下文失败')
+      else error.value = cause instanceof Error ? cause.message : String(cause)
+    }
+  }
+}
+
 function handleCoreEvent(event: unknown): void {
   if (!event || typeof event !== 'object') return
   const data = event as Record<string, unknown>
   if (data.session_id !== props.sessionId) return
   updatePreparation(data)
+  if (
+    data.event === 'context_usage' ||
+    data.event === 'assistant_done' ||
+    data.event === 'tool_result'
+  ) {
+    scheduleContextBreakdownRefresh()
+  } else if (data.event === 'agent_thought' && data.stage === 'compaction') {
+    scheduleContextBreakdownRefresh(80)
+  }
   if (data.event === 'control_mode_update' && data.control) {
     pendingGeneration++
     control.value = data.control as ControlPayload
@@ -326,7 +622,11 @@ function handleCoreEvent(event: unknown): void {
     awaitingMessage.accepted = true
     return
   }
-  if (data.event === 'video_edit_draft_changed') {
+  if (
+    data.event === 'video_edit_draft_changed' ||
+    data.event === 'video_project_changed' ||
+    data.event === 'video_motion_work'
+  ) {
     void refreshEditRun()
     return
   }
@@ -350,6 +650,32 @@ function handleCoreEvent(event: unknown): void {
 }
 
 async function send(payload: ChatSendPayload): Promise<boolean> {
+  const trimmed = payload.content.trim()
+  const hasTimeline = payload.references?.some((ref) => ref.kind === 'timeline')
+  if (!hasTimeline && /^\/compact(?:\s|$)/i.test(trimmed)) {
+    await triggerCompact(trimmed)
+    return true
+  }
+  if (
+    !hasTimeline &&
+    trimmed.startsWith('/') &&
+    typeof ctx.submitFromComposer === 'function'
+  ) {
+    const commandName = trimmed.slice(1).split(/\s+/, 1)[0]?.toLowerCase()
+    const known = (ctx.commands?.value ?? []).some(
+      (item) =>
+        item.kind === 'command' &&
+        (item.name.replace(/^\//, '').toLowerCase() === commandName ||
+          item.aliases?.some(
+            (alias) => alias.replace(/^\//, '').toLowerCase() === commandName,
+          )),
+    )
+    if (known) {
+      const accepted = await ctx.submitFromComposer(payload)
+      scheduleContextBreakdownRefresh()
+      return accepted
+    }
+  }
   if (busy.value || sending.value || disabledReason.value) return false
   const attachments = payload.attachments ?? []
   const sessionId = props.sessionId
@@ -421,8 +747,52 @@ function openModelSettings(): void {
 function editMessage(
   text: string,
   references?: readonly MessageReference[],
+  attachments?: readonly AttachmentRef[],
 ): void {
-  composer.value?.setDraft(text, references)
+  composer.value?.restoreDraft({
+    content: text,
+    references: [...(references ?? [])],
+    attachments: [...(attachments ?? [])],
+  })
+}
+
+const showWelcome = computed(
+  () =>
+    !conversation.value?.order.value.length &&
+    !running.value &&
+    !sending.value &&
+    !editRun.value &&
+    !takeover.value &&
+    !disabledReason.value,
+)
+
+const quickPrompts = [
+  {
+    icon: Scissors,
+    title: '口播自动去气口 + 加字幕',
+    desc: '在独立草稿中剪除停顿与重复试讲，审片后交付',
+    prompt:
+      '把这段口播里的重复试讲和长停顿剪掉，保留最后一次完整演示，并给保留下来的台词加上中文字幕。',
+  },
+  {
+    icon: Spline,
+    title: '规划并制作精致动效',
+    desc: '支持浮层叠加、换幅主动画或主动画＋口播人像小窗，经你同意后直接制作',
+    prompt:
+      '看看当前这段口播和画面，给我建议一段精致的动效方案（浮层、换幅主动画或主动画＋右侧人像小窗都可以），我同意后直接制作。',
+  },
+  {
+    icon: Captions,
+    title: '检查字幕排版与安全区',
+    desc: '校对字号、折行、对比度并避让画面主体',
+    prompt:
+      '检查当前时间线所有字幕的字号、对比度和安全区，确保清晰易读且不遮挡画面重点。',
+  },
+] as const
+
+function applyQuickPrompt(prompt: string): void {
+  composer.value?.setDraft(prompt)
+  void nextTick(() => composer.value?.focusInput())
 }
 
 async function setPlanMode(enabled: boolean): Promise<void> {
@@ -477,8 +847,15 @@ function changeReasoning(level: string | null): void {
 
 function seekConversationLink(event: MouseEvent): void {
   const anchor = (event.target as Element | null)?.closest(
-    'a[href^="#ve-cut-"]',
+    'a[href^="#ve-cut-"], a[href^="#ve-cover-"]',
   )
+  const cover = /^#ve-cover-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(anchor?.getAttribute('href') ?? '')
+  if (cover) {
+    event.preventDefault()
+    event.stopPropagation()
+    emit('viewCover', cover[1]!)
+    return
+  }
   const match =
     anchor &&
     /^#ve-cut-(\d+(?:\.\d+)?)$/.exec(anchor.getAttribute('href') ?? '')
@@ -494,7 +871,11 @@ function focusComposer(): void {
   const request = editorAgentFocus.value
   if (!request || request.target !== 'composer') return
   void nextTick(() => {
-    composer.value?.focusInput()
+    if (!composer.value || (request.coverSessionId && request.coverSessionId !== props.sessionId)) return
+    if (request.coverSessionId && isEmptyDraft(composer.value.takeSnapshot())) {
+      composer.value.setDraft('为当前视频生成封面')
+    }
+    composer.value.focusInput()
     clearEditorAgentFocus(request.id)
   })
 }
@@ -517,12 +898,23 @@ watch(
     actionFailure.value = null
     control.value = null
     hydratedPending.value = null
+    breakdownGeneration++
+    clearBreakdownTimer()
+    clearCompactPoll()
+    contextBreakdown.value = null
+    compacting.value = false
     void hydratePending()
     void refreshEditRun()
+    void refreshContextBreakdown()
   },
 )
 
-watch(editorAgentFocus, () => focusComposer(), { flush: 'post' })
+watch(
+  () => [model.value?.entryId, model.value?.contextWindowTokens],
+  () => scheduleContextBreakdownRefresh(80),
+)
+
+watch([editorAgentFocus, composer], () => focusComposer(), { flush: 'post' })
 
 watch(
   [composer, () => editorTimelineHandoff.get(props.sessionId)],
@@ -543,6 +935,7 @@ onMounted(() => {
   stopCoreEvents = onCoreEvent(handleCoreEvent)
   void hydratePending()
   void refreshEditRun()
+  void refreshContextBreakdown()
   poll = window.setInterval(() => void refreshEditRun(), 2_000)
   focusComposer()
 })
@@ -550,6 +943,9 @@ onBeforeUnmount(() => {
   stopCoreEvents?.()
   pendingGeneration++
   statusGeneration++
+  breakdownGeneration++
+  clearBreakdownTimer()
+  clearCompactPoll()
   window.clearInterval(poll)
   poll = undefined
 })
@@ -558,7 +954,11 @@ onBeforeUnmount(() => {
 <template>
   <section class="agent-dock" :aria-label="EDITING_AGENT_NAME">
     <div
-      v-if="editRun && !takeover"
+      v-if="
+        editRun &&
+        !takeover &&
+        (editRun.state !== 'cancelled' || editRun.canRestore)
+      "
       class="dock-tasks"
       data-testid="editor-current-tasks"
     >
@@ -570,20 +970,72 @@ onBeforeUnmount(() => {
         :busy="Boolean(editAction) || sending"
         :failure="actionFailure?.runId === editRun.runId ? actionFailure : null"
         @action="changeEditRun"
+        @inspect-timeline="emit('inspectTimeline')"
         @seek="workspace.applyAgentFocus({ time: $event })"
       />
     </div>
+    <div
+      v-else-if="todoBoard && todoBoard.todos.length > 0"
+      class="dock-tasks"
+      data-testid="editor-todo-tasks"
+    >
+      <EditorTodoBoard
+        :board="todoBoard"
+        :has-subtitles="hasSubtitles"
+        compact-by-default
+        @open-subtitles="workspace.openSubtitleModal()"
+      />
+    </div>
     <div class="dock-body" @click.capture="seekConversationLink">
+      <div v-if="showWelcome" class="agent-welcome">
+        <div class="welcome-head">
+          <span class="welcome-icon" aria-hidden="true"
+            ><Sparkles :size="20"
+          /></span>
+          <strong>告诉 {{ EDITING_AGENT_NAME }} 怎么剪</strong>
+          <p>右键时间线片段可将选中的时段带入对话，或直接点下方场景开始。</p>
+        </div>
+        <div class="welcome-prompts">
+          <Button
+            v-for="item in quickPrompts"
+            :key="item.title"
+            type="button"
+            variant="ghost"
+            class="welcome-card"
+            @click="applyQuickPrompt(item.prompt)"
+          >
+            <span class="welcome-card-icon" aria-hidden="true">
+              <component :is="item.icon" :size="14" />
+            </span>
+            <span class="welcome-card-copy">
+              <strong>{{ item.title }}</strong>
+              <small>{{ item.desc }}</small>
+            </span>
+          </Button>
+        </div>
+      </div>
       <ChatTimeline
+        v-show="!showWelcome"
         :key="sessionId"
         ref="timeline"
         :session-id="sessionId"
         :root-session-id="sessionId"
+        :image-project="workspace.state.sessionId === sessionId ? workspace.state.project : null"
+        :missing-image-ids="workspace.state.missingAssetIds"
+        :edit-run="editRun"
+        :edit-task-busy="busy || sending || Boolean(takeover)"
+        :image-retry-disabled="busy || sending || !!disabledReason"
+        @image-generating="imageGenerating = $event"
+        @retry-images="send"
         @inspect="timeline?.revealCall($event)"
         @edit-message="editMessage"
       />
     </div>
-    <div class="dock-composer" data-testid="editor-agent-composer">
+    <div
+      class="dock-composer"
+      :data-open-card="(takeover && !folded) || undefined"
+      data-testid="editor-agent-composer"
+    >
       <div
         v-if="motionStatus"
         class="motion-status"
@@ -593,7 +1045,7 @@ onBeforeUnmount(() => {
       >
         {{ motionStatus.message }}
       </div>
-      <div v-if="disabledReason" class="composer-notice">
+      <div v-if="disabledReason && !takeover" class="composer-notice">
         <span>{{ disabledReason }}</span>
         <Button
           type="button"
@@ -604,26 +1056,47 @@ onBeforeUnmount(() => {
         >
       </div>
       <p v-if="error" class="composer-error" role="alert">{{ error }}</p>
-      <TakeoverSeat v-if="takeover" :interaction="takeover.interaction" />
-      <ComposerCard
-        v-show="!takeover"
+      <TakeoverSeat
+        v-if="takeover"
+        :key="sessionId"
+        :session-id="sessionId"
+        :interaction="takeover.interaction"
+        @settled="clearConfirmedQuestion"
+      />
+    <Button
+      v-if="selectedEffectChip"
+      class="selected-effect-reference"
+      type="button"
+      data-testid="ask-agent-about-effect"
+      :title="'添加到对话 · ' + selectedEffectChip.label"
+      @click="attachSelectedReference"
+    >
+      <span>{{ selectedEffectChip.label }}</span><b>让 Agent 修改</b>
+    </Button>
+    <ComposerCard
+        v-show="!takeover || (takeover.kind !== 'question' && folded)"
         :key="sessionId"
         ref="composer"
         :capture-frame="captureFrame"
         :dictation-chat="sessionId"
+        :draft-session-id="sessionId"
         :busy="busy || stopping"
         :interaction-blocked="Boolean(takeover)"
         :send-blocked-reason="
           disabledReason || (busy || sending ? '等当前任务结束后再发送。' : '')
         "
         :commands="ctx.commands?.value ?? []"
-        :context-used="0"
-        :context-max="0"
+        :context-used="contextUsed"
+        :context-max="contextMax"
+        :context-breakdown="contextBreakdown"
+        :compacting="contextCompacting"
         :control="control"
         :lifecycle-mode="control?.plan ? 'plan' : null"
         :current-model="model"
         :model-entries="modelEntries"
         :provider-options="providerOptions"
+        :motion-intensity="currentIntensity"
+        :motion-intensity-disabled="workspace.state.motionSettingsBusy || !hasIntensityProject"
         :supports-vision="vision"
         :complete-command="ctx.completeSlashCommand"
         :refresh-commands="ctx.refreshCommands"
@@ -635,22 +1108,14 @@ onBeforeUnmount(() => {
         @dismiss-lifecycle="setPlanMode(false)"
         @switch-model="switchModel"
         @set-reasoning-effort="changeReasoning"
+        @set-motion-intensity="workspace.setMotionIntensity"
+        @compact="triggerCompact()"
+        @refresh-context="refreshContextBreakdown()"
       >
         <template v-slot:add-menu-items>
-          <MenuItem
-            role="menuitemcheckbox"
-            class="motion-option"
-            data-testid="motion-enabled"
-            :aria-checked="Boolean(workspace.state.motionEnabled)"
-            :aria-disabled="workspace.state.motionSettingsBusy || undefined"
-            keep-open
-            @select="workspace.setMotionEnabled(!workspace.state.motionEnabled)"
-          >
-            <template #icon><Spline :size="16" /></template>
-            动效绘制
-            <template #trailing
-              ><span class="switch-track" aria-hidden="true"
-            /></template>
+          <MenuItem v-if="selectedReferenceTarget" data-testid="attach-selected-timeline" @select="attachSelectedReference">
+            <template #icon><MessageSquarePlus :size="16" /></template>
+            添加所选时间线片段
           </MenuItem>
         </template>
       </ComposerCard>
@@ -659,6 +1124,32 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.ds-button.selected-effect-reference {
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin: var(--space-1) var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
+  border: 0.5px solid rgb(var(--editor-line));
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-panel-raised));
+  color: rgb(var(--editor-text));
+  cursor: pointer;
+  font-size: var(--fs-xxs);
+}
+.selected-effect-reference span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.selected-effect-reference b {
+  flex: none;
+  color: rgb(var(--editor-accent));
+}
+
 .agent-dock {
   display: flex;
   flex-direction: column;
@@ -671,7 +1162,7 @@ onBeforeUnmount(() => {
   flex: 0 1 auto;
   min-height: 0;
   max-height: 55%;
-  padding: var(--space-2);
+  padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
   border-bottom: 0.5px solid rgb(var(--editor-line));
@@ -679,12 +1170,18 @@ onBeforeUnmount(() => {
 .dock-composer :deep([data-takeover]) {
   padding: 0;
 }
-.dock-composer :deep([data-takeover] .card) {
+.dock-composer :deep([data-takeover]:not([data-takeover='question']) .card) {
   display: flex;
   flex-direction: column;
   max-height: min(35vh, 350px);
 }
-.dock-composer :deep([data-takeover] .body) {
+.dock-composer :deep([data-takeover='question'] .card) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+}
+.dock-composer :deep([data-takeover]:not([data-takeover='question']) .body) {
   min-height: 0;
   overflow-y: auto;
 }
@@ -695,8 +1192,97 @@ onBeforeUnmount(() => {
 .dock-body {
   display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
+}
+.agent-welcome {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-3-5);
+  overflow-y: auto;
+}
+.welcome-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1-5);
+  text-align: center;
+}
+.welcome-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: var(--space-1);
+  border: 0.5px solid rgb(var(--editor-accent) / 0.3);
+  border-radius: var(--r-md);
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+.welcome-head strong {
+  color: rgb(var(--editor-text));
+  font-size: var(--fs-s);
+  font-weight: var(--weight-semibold);
+}
+.welcome-head p {
+  max-width: 280px;
+  margin: 0;
+  color: rgb(var(--editor-muted));
+  font-size: var(--fs-xxs);
+  line-height: 1.5;
+}
+.welcome-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.welcome-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--space-2-5);
+  width: 100%;
+  height: auto;
+  padding: var(--space-2-5) var(--space-3);
+  border: 0.5px solid rgb(var(--editor-line));
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-panel-raised));
+  text-align: left;
+  white-space: normal;
+}
+.welcome-card:hover {
+  border-color: rgb(var(--editor-accent) / 0.45);
+  background: rgb(var(--editor-accent-soft) / 0.55);
+}
+.welcome-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+.welcome-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.welcome-card-copy strong {
+  color: rgb(var(--editor-text));
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-medium);
+}
+.welcome-card-copy small {
+  color: rgb(var(--editor-muted));
+  font-size: var(--fs-xxxs);
+  line-height: 1.4;
 }
 .dock-body :deep(.scroller) {
   padding-inline: clamp(11px, 4%, var(--space-5));
@@ -707,48 +1293,38 @@ onBeforeUnmount(() => {
   min-width: 0;
   margin: var(--space-1-5) var(--space-2) var(--space-2);
 }
+.dock-composer[data-open-card] {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100% - var(--space-4));
+}
+.dock-composer :deep([data-takeover='question']) {
+  min-height: 0;
+}
 .dock-composer :deep(.composer-editor) {
   max-height: min(22vh, 140px);
   overflow-y: auto;
 }
 .motion-status {
   min-width: 0;
-  max-height: 3em;
+  max-height: 3.4em;
   margin-bottom: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2-5);
   overflow: auto;
   overflow-wrap: anywhere;
-  font: var(--font-xxs);
-  line-height: 1.5;
+  border: 0.5px solid rgb(var(--editor-line));
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-panel-raised));
+  font: var(--font-xxxs);
+  line-height: 1.45;
   color: rgb(var(--editor-text));
 }
 .motion-status[data-status='failed'] {
+  border-color: rgb(var(--error) / 0.35);
+  background: rgb(var(--error-soft));
   color: rgb(var(--error));
-}
-.motion-option[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: default;
-}
-.switch-track {
-  width: 22px;
-  height: 12px;
-  padding: 2px;
-  box-sizing: border-box;
-  border-radius: var(--r-full);
-  background: rgb(var(--editor-muted));
-}
-.switch-track::after {
-  content: '';
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgb(var(--switch-thumb));
-}
-.motion-option[aria-checked='true'] .switch-track {
-  background: rgb(var(--editor-accent));
-}
-.motion-option[aria-checked='true'] .switch-track::after {
-  transform: translateX(10px);
 }
 .composer-notice {
   display: flex;

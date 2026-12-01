@@ -86,21 +86,27 @@ describe('ToolCallRow · exit_plan_mode (BUG-02)', () => {
     expect(root.textContent).toContain('等待你在下方确认')
   })
 
-  it('opens by itself once the plan is approved', async () => {
+  it('stays a clean standalone single row once approved and opens on demand or zoom modal', async () => {
     const data = shallowRef(plan())
     const root = mount(data)
     expect(expanded(root)).toBe('false')
     data.value = plan({ text: 'ok', meta: { approved: true } })
     await nextTick()
+    expect(expanded(root)).toBe('false')
+    expect(root.textContent).toContain('已批准')
+    expect(root.querySelector('[data-action="plan-row-zoom"]')).not.toBeNull()
+    root.querySelector<HTMLElement>('[aria-expanded]')!.click()
+    await nextTick()
     expect(expanded(root)).toBe('true')
     expect(root.querySelector('.body')).not.toBeNull()
   })
 
-  it('opens a decided plan from history', () => {
+  it('keeps a decided plan from history collapsed as one row until clicked', () => {
     const root = mount(
       shallowRef(plan({ text: 'ok', meta: { approved: true } })),
     )
-    expect(expanded(root)).toBe('true')
+    expect(expanded(root)).toBe('false')
+    expect(root.textContent).toContain('放大阅读')
   })
 
   it('keeps a row the reader opened while waiting', async () => {

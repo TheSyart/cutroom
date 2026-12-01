@@ -1,43 +1,198 @@
+import { analyzeMix, clipAudioFilter, inspectMixFiles, mixFilters, type MasterAudioCalibration } from './master-audio'
 import { createEditingStaging } from './staging'
 import { spawn } from 'node:child_process'
-import { link, lstat, realpath, rename, writeFile } from 'node:fs/promises'
+import {
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rmdir,
+  writeFile,
+} from 'node:fs/promises'
 import {
   basename,
   dirname,
   extname,
   join,
-  relative,
   resolve,
-  sep,
 } from 'node:path'
+import {
+  imageDimensions,
+  referenceImageMediaType,
+} from '../attachments/image-dimensions'
 import { EmperorError } from '../errors'
 import { logger } from '../util/log'
-import { findExecutable } from './analysis/paths'
 import { withFilterGraphFile } from './analysis/media-process'
-import { renderMotionLayer, type RenderMotionFrame } from './motion-export'
-import { timelineLayout, zoomViewport } from './timeline'
+import { brandOutroGraph } from './brand-outro'
+import { resolveLinkedVideo } from './linked-media'
+import { readProjectCoverFile, readProjectManifest } from './project-manifest'
 import {
-  captionAss,
-  CAPTION_WIDTH as WIDTH,
-  CAPTION_HEIGHT as HEIGHT,
-  CAPTION_FPS as FPS,
-} from './caption-layout'
-import type { VideoProjectResult } from './types'
+  renderMotionLayer,
+  type RenderMotionFrame,
+  type RenderPipAssets,
+} from './motion-export'
+import {
+  MOTION_FPS,
+  normalizeMotionMode,
+  resolveMotionPipFraming,
+  resolveMotionPipRect,
+  resolvePipSourceCropBox,
+  type MotionScene,
+} from './motion'
+import { timelineLayout, zoomViewport } from './timeline'
+import { appendCameraFilters, appendPresenterCamera } from './camera-export'
+import { fittedPictureRect } from './camera-render'
+import { captionAss } from './caption-layout'
+import { resolveCanvasSize, type CaptionStyle, type VideoProjectResult } from './types'
 import { recordWorkspaceOutput } from './workspace-inputs'
+import {
+  finalVideoDuration,
+  resolveExportDimensions,
+  resolveVideoBitrateBps,
+  type ExportAudioFormat,
+  type ExportContainerFormat,
+  type ExportFps,
+  type ExportQualityPreset,
+  type ExportResolutionPreset,
+} from './export-presets'
+
+export {
+  estimateExportSizeBytes,
+  resolveExportDimensions,
+  resolveVideoBitrateBps,
+  type ExportAudioFormat,
+  type ExportContainerFormat,
+  type ExportFps,
+  type ExportQualityPreset,
+  type ExportResolutionPreset,
+} from './export-presets'
+
+export interface ExportProgressMeta {
+  phase: 'preparing' | 'motion' | 'encoding' | 'audio'
+  elapsedMs: number
+  etaMs: number | null
+}
 
 export interface RenderVideoOptions {
   destination: string
   ffmpegPath: string
   signal?: AbortSignal
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number, meta?: ExportProgressMeta) => void
   renderMotionFrame?: RenderMotionFrame
+  renderPipAssets?: RenderPipAssets
+  resolveMotionAssets?: (
+    scene: MotionScene,
+    signal?: AbortSignal,
+  ) => Promise<Record<string, string>>
   recordWorkspaceOutput?: boolean
+  /** Deliver a final video and its project cover together. */
+  deliveryFolder?: boolean
+  exportVideo?: boolean
+  brandOutro?: boolean
+  /** Trusted host resource directory, never taken from a project or an IPC payload. */
+  brandOutroDirectory?: string
+  resolutionPreset?: ExportResolutionPreset
+  format?: ExportContainerFormat
+  codec?: 'h264' | 'hevc'
+  quality?: ExportQualityPreset
+  fps?: ExportFps
+  preferHardwareEncoding?: boolean
+  audioExport?: {
+    enabled: boolean
+    format: ExportAudioFormat
+    destination?: string
+  }
 }
 
 export interface VideoExportResult {
   path: string
   duration: number
+  bodyDuration: number
+  brandOutro: boolean
   revision: number
+  audioPath?: string
+  sizeBytes?: number
+  masterAudio?: MasterAudioCalibration
+}
+
+function scaleCaptionStyleValue(
+  style: CaptionStyle | undefined,
+  ratio: number,
+): CaptionStyle | undefined {
+  if (!style || Math.abs(ratio - 1) < 1e-3) return style
+  return {
+    ...style,
+    fontSize: Math.max(12, Math.round(style.fontSize * ratio)),
+    ...(style.outlineWidth !== undefined
+      ? { outlineWidth: Math.round(style.outlineWidth * ratio * 10) / 10 }
+      : {}),
+  }
+}
+
+function scalePartialCaptionStyle(
+  style: Partial<CaptionStyle> | undefined,
+  ratio: number,
+): Partial<CaptionStyle> | undefined {
+  if (!style || Math.abs(ratio - 1) < 1e-3) return style
+  return {
+    ...style,
+    ...(style.fontSize !== undefined
+      ? { fontSize: Math.max(12, Math.round(style.fontSize * ratio)) }
+      : {}),
+    ...(style.outlineWidth !== undefined
+      ? { outlineWidth: Math.round(style.outlineWidth * ratio * 10) / 10 }
+      : {}),
+  }
+}
+
+function audioEncodeArgs(format: ExportAudioFormat): string[] {
+  if (format === 'wav') return ['-c:a', 'pcm_s16le', '-ar', '48000']
+  if (format === 'mp3') return ['-c:a', 'libmp3lame', '-b:a', '320k']
+  return ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart']
+}
+
+function videoEncoderArgs(
+  codec: 'h264' | 'hevc',
+  quality: ExportQualityPreset,
+  bitrateBps: number,
+  hardware: boolean,
+): string[] {
+  if (hardware) {
+    return [
+      '-c:v',
+      codec === 'hevc' ? 'hevc_videotoolbox' : 'h264_videotoolbox',
+      ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+      '-b:v',
+      String(bitrateBps),
+      '-maxrate',
+      String(Math.round(bitrateBps * 1.35)),
+      '-bufsize',
+      String(bitrateBps * 2),
+    ]
+  }
+  const crf =
+    codec === 'hevc'
+      ? quality === 'high'
+        ? '19'
+        : quality === 'standard'
+          ? '26'
+          : '22'
+      : quality === 'high'
+        ? '17'
+        : quality === 'standard'
+          ? '23'
+          : '20'
+  return [
+    '-c:v',
+    codec === 'hevc' ? 'libx265' : 'libx264',
+    '-preset',
+    'fast',
+    '-crf',
+    crf,
+    ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+  ]
 }
 
 function checkCancelled(signal?: AbortSignal): void {
@@ -47,14 +202,6 @@ function checkCancelled(signal?: AbortSignal): void {
 
 function time(value: number): string {
   return value.toFixed(6)
-}
-
-function tempoFilters(speed: number): string[] {
-  // Even at 1×, atempo time-stretches small windows and shifts speech transients.
-  if (speed === 1) return ['anull']
-  if (speed < 0.5) return ['atempo=0.5', `atempo=${speed / 0.5}`]
-  if (speed > 2) return ['atempo=2', `atempo=${speed / 2}`]
-  return [`atempo=${speed}`]
 }
 
 async function run(
@@ -100,31 +247,15 @@ async function run(
   })
 }
 
-async function sourceFile(root: string, path: string): Promise<string> {
-  const fullPath = resolve(root, path)
-  const target = await realpath(fullPath)
-  const rel = relative(root, target)
-  if (
-    !rel ||
-    rel === '..' ||
-    rel.startsWith(`..${sep}`) ||
-    target !== fullPath ||
-    !(await lstat(target)).isFile()
-  )
-    throw new EmperorError(
-      '工程素材路径无效，请重新定位素材。',
-      'invalid_asset_path',
-    )
-  return target
-}
-
 async function destinationPath(
   snapshot: VideoProjectResult,
   destination: string,
+  allowedExts: readonly string[] = ['.mp4', '.mov'],
 ): Promise<{ path: string; identity: string | null }> {
-  if (extname(destination).toLowerCase() !== '.mp4')
+  const ext = extname(destination).toLowerCase()
+  if (!allowedExts.includes(ext))
     throw new EmperorError(
-      '请选择 .mp4 文件作为导出位置。',
+      `请选择 ${allowedExts.join(' / ')} 文件作为导出位置。`,
       'invalid_export_destination',
     )
   const path = join(await realpath(dirname(destination)), basename(destination))
@@ -133,12 +264,19 @@ async function destinationPath(
     return null
   })
   const root = await realpath(snapshot.projectPath)
-  const assets = snapshot.project.assets.map((asset) =>
+  const assets = snapshot.project.assets.flatMap((asset) => [
     resolve(root, asset.path),
-  )
+    ...(asset.linkedSource ? [asset.linkedSource.path] : []),
+  ])
   let aliasesAsset = assets.includes(path)
   if (target?.isFile() && !aliasesAsset) {
-    for (const asset of assets) {
+    const linkedSources = await Promise.all(
+      snapshot.project.assets
+        .filter((asset) => asset.linkedSource)
+        .map((asset) => resolveLinkedVideo(root, asset).catch(() => null)),
+    )
+    for (const asset of new Set([...assets, ...linkedSources])) {
+      if (!asset) continue
       const entry = await lstat(asset).catch(() => null)
       if (entry && target.dev === entry.dev && target.ino === entry.ino) {
         aliasesAsset = true
@@ -157,15 +295,317 @@ async function destinationPath(
   return { path, identity }
 }
 
+async function atomicPlaceOutput(
+  output: string,
+  destination: string,
+  identity: string | null,
+): Promise<number> {
+  if (identity === null) {
+    try {
+      await link(output, destination)
+    } catch (cause) {
+      const code = (cause as NodeJS.ErrnoException).code
+      if (
+        code === 'ENOTSUP' ||
+        code === 'EPERM' ||
+        code === 'EXDEV' ||
+        code === 'EOPNOTSUPP'
+      ) {
+        await rename(output, destination)
+      } else {
+        throw cause
+      }
+    }
+  } else {
+    await rename(output, destination)
+  }
+  return (await lstat(destination)).size
+}
+
+async function renderAudioOnly(
+  snapshot: VideoProjectResult,
+  options: RenderVideoOptions,
+  audioDestination: string,
+  audioFormat: ExportAudioFormat,
+  startedAt: number,
+): Promise<{ path: string; sizeBytes: number; masterAudio?: MasterAudioCalibration }> {
+  const { signal } = options
+  const { project } = snapshot
+  const layout = timelineLayout(project)
+  const target = await destinationPath(snapshot, audioDestination, [
+    '.mp3',
+    '.wav',
+    '.m4a',
+  ])
+  const files = await inspectMixFiles(snapshot, options.ffmpegPath, signal)
+  checkCancelled(signal)
+  const staging = await createEditingStaging(dirname(target.path))
+  const temporary = staging.path
+  let masterAudio: MasterAudioCalibration | undefined
+  try {
+    const inputs: string[] = []
+    const filters: string[] = []
+    const audioChannels: string[] = []
+    const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
+    let nextInput = 0
+    // A calibrated master already contains the complete body mix.
+    for (const entry of project.masterLoudness ? [] : layout.clips) {
+      const clip = project.clips[entry.index]!
+      const asset = assets.get(clip.assetId)!
+      const file = files.get(asset.id)!
+      if (asset.kind === 'image' || clip.muted || clip.volume <= 0 || !file.audio)
+        continue
+      const idx = nextInput++
+      inputs.push(
+        '-ss',
+        time(clip.sourceIn),
+        '-t',
+        time(clip.sourceOut - clip.sourceIn),
+        '-protocol_whitelist',
+        'file,pipe',
+        '-i',
+        file.path,
+      )
+      filters.push(clipAudioFilter(idx, clip, entry))
+      audioChannels.push(`[audio${idx}]`)
+    }
+    let audioMap = '[audio]'
+    if (project.masterLoudness) {
+      const mixPath = join(temporary, 'master.m4a')
+      masterAudio = await analyzeMix(
+        snapshot,
+        options.ffmpegPath,
+        files,
+        temporary,
+        signal,
+        mixPath,
+      )
+      audioMap = `${nextInput}:a:0`
+      inputs.push('-i', mixPath)
+    } else {
+      filters.push(...mixFilters(audioChannels, layout.totalDuration))
+    }
+    const tempOut = join(temporary, `audio-out.${audioFormat}`)
+    options.onProgress?.(20, {
+      phase: 'audio',
+      elapsedMs: Date.now() - startedAt,
+      etaMs: null,
+    })
+    if (filters.length) {
+      await writeFile(join(temporary, 'audio-filters.txt'), filters.join(';\n'))
+      await withFilterGraphFile((option) =>
+        run(
+          options.ffmpegPath,
+          [
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            ...inputs,
+            option,
+            'audio-filters.txt',
+            '-map',
+            audioMap,
+            '-t',
+            time(layout.totalDuration),
+            '-vn',
+            ...audioEncodeArgs(audioFormat),
+            tempOut,
+          ],
+          signal,
+          temporary,
+        ),
+      )
+    } else {
+      await run(
+        options.ffmpegPath,
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          ...inputs,
+          '-map',
+          audioMap,
+          '-t',
+          time(layout.totalDuration),
+          '-vn',
+          ...audioEncodeArgs(audioFormat),
+          tempOut,
+        ],
+        signal,
+        temporary,
+      )
+    }
+    checkCancelled(signal)
+    if (!(await lstat(tempOut)).size)
+      throw new EmperorError('音频导出没有生成可用文件。', 'export_failed')
+    const sizeBytes = await atomicPlaceOutput(
+      tempOut,
+      target.path,
+      target.identity,
+    )
+    return { path: target.path, sizeBytes, masterAudio }
+  } finally {
+    await staging.close()
+  }
+}
+
+async function renderVideoDelivery(
+  snapshot: VideoProjectResult,
+  options: RenderVideoOptions,
+): Promise<VideoExportResult> {
+  const parent = await realpath(dirname(options.destination))
+  const extension = extname(options.destination).toLowerCase()
+  const title =
+    basename(options.destination, extname(options.destination)).replace(
+      /^\.+$/,
+      '',
+    ) || '导出'
+  const staging = await createEditingStaging(parent)
+  try {
+    const payload = join(staging.path, 'delivery')
+    await mkdir(payload)
+    const videoName = title + extension
+    const audio = options.audioExport
+    const audioName = audio?.enabled ? `${title}.${audio.format}` : undefined
+    const cover = await readProjectCoverFile(snapshot.projectPath)
+    const coverBytes = cover ? await readFile(cover) : undefined
+    const mediaType = coverBytes && referenceImageMediaType(coverBytes)
+    const coverExt =
+      mediaType === 'image/png'
+        ? 'png'
+        : mediaType === 'image/jpeg'
+          ? 'jpg'
+          : mediaType === 'image/webp'
+            ? 'webp'
+            : coverBytes?.toString('ascii', 0, 4) === 'GIF8'
+              ? 'gif'
+              : undefined
+    const coverName =
+      coverExt && coverBytes && imageDimensions(coverBytes)
+        ? `封面.${coverExt}`
+        : undefined
+    if (coverName && coverBytes)
+      await writeFile(join(payload, coverName), coverBytes)
+
+    const result = await renderVideoFiles(snapshot, {
+      ...options,
+      destination: join(payload, videoName),
+      ...(audio?.enabled && audioName
+        ? { audioExport: { ...audio, destination: join(payload, audioName) } }
+        : {}),
+      recordWorkspaceOutput: false,
+      onProgress: (percent, meta) =>
+        options.onProgress?.(Math.min(99, percent), meta),
+    })
+    checkCancelled(options.signal)
+    // Reserve a fresh name across windows before publishing the complete
+    // directory. On macOS/Linux rename replaces our empty reservation.
+    let folder = join(parent, title)
+    for (let suffix = 2; ; suffix++) {
+      try {
+        await mkdir(folder)
+        break
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        folder = join(parent, `${title} (${suffix})`)
+      }
+    }
+    try {
+      checkCancelled(options.signal)
+      await rename(payload, folder)
+    } catch (error) {
+      await rmdir(folder).catch(() => {})
+      throw error
+    }
+    const path = join(folder, videoName)
+    const audioPath = audioName ? join(folder, audioName) : undefined
+    if (options.recordWorkspaceOutput) {
+      for (const file of [
+        path,
+        audioPath,
+        coverName && join(folder, coverName),
+      ]) {
+        if (!file) continue
+        await recordWorkspaceOutput(snapshot, file).catch(
+          (error: NodeJS.ErrnoException) => {
+            logger.warn('Video export receipt could not be saved', {
+              code: error.code,
+            })
+          },
+        )
+      }
+    }
+    options.onProgress?.(100)
+    return { ...result, path, ...(audioPath ? { audioPath } : {}) }
+  } finally {
+    await staging.close()
+  }
+}
+
 export async function renderVideoProject(
   snapshot: VideoProjectResult,
   options: RenderVideoOptions,
 ): Promise<VideoExportResult> {
+  checkCancelled(options.signal)
+  return options.deliveryFolder && options.exportVideo !== false
+    ? renderVideoDelivery(snapshot, options)
+    : renderVideoFiles(snapshot, options)
+}
+
+async function renderVideoFiles(
+  snapshot: VideoProjectResult,
+  options: RenderVideoOptions,
+): Promise<VideoExportResult> {
+  const startedAt = Date.now()
   const { signal } = options
   checkCancelled(signal)
   const { project } = snapshot
   const layout = timelineLayout(project)
   const scenes = project.motionScenes ?? []
+  const exportVideo = options.exportVideo !== false
+  const audioOpt = options.audioExport
+
+  const emitProgress = (
+    percent: number,
+    phase: ExportProgressMeta['phase'],
+  ) => {
+    const elapsedMs = Date.now() - startedAt
+    const etaMs =
+      percent > 2 && percent < 100
+        ? Math.round((elapsedMs * (100 - percent)) / percent)
+        : null
+    options.onProgress?.(percent, { phase, elapsedMs, etaMs })
+  }
+
+  if (!exportVideo) {
+    if (!audioOpt?.enabled)
+      throw new EmperorError('请至少选择视频导出或音频导出。', 'invalid_export_options')
+    if (!layout.clips.length)
+      throw new EmperorError('请先添加需要导出音频的片段。', 'empty_video_project')
+    const audioRes = await renderAudioOnly(
+      snapshot,
+      options,
+      audioOpt.destination ?? options.destination,
+      audioOpt.format,
+      startedAt,
+    )
+    emitProgress(100, 'audio')
+    return {
+      path: audioRes.path,
+      audioPath: audioRes.path,
+      sizeBytes: audioRes.sizeBytes,
+      duration: layout.totalDuration,
+      bodyDuration: layout.totalDuration,
+      brandOutro: false,
+      revision: project.revision,
+      ...(audioRes.masterAudio && { masterAudio: audioRes.masterAudio }),
+    }
+  }
+
   if (scenes.some((scene) => scene.anchor?.status === 'lost'))
     throw new EmperorError(
       '有动效失去了原声绑定，请重新绑定或删除后再导出。',
@@ -178,82 +618,52 @@ export async function renderVideoProject(
     )
   if (!layout.clips.length && !scenes.length)
     throw new EmperorError('请先添加需要导出的片段。', 'empty_video_project')
-  const used = new Set(project.clips.map((clip) => clip.assetId))
-  const usedAssets = project.assets.filter((asset) => used.has(asset.id))
-  if (snapshot.missingAssetIds?.some((id) => used.has(id)))
-    throw new EmperorError(
-      '时间线中有离线素材，请重新定位后导出。',
-      'asset_missing',
-    )
-  const ffprobe = findExecutable(
-    'ffprobe',
-    join(dirname(options.ffmpegPath), 'ffprobe'),
-  )
-  if (!ffprobe)
-    throw new EmperorError(
-      '没有找到 ffprobe，请安装包含 ffprobe 的 FFmpeg。',
-      'ffprobe_missing',
-    )
-  const target = await destinationPath(snapshot, options.destination)
+  const brandOutro = options.brandOutro ??
+    (await readProjectManifest(snapshot.projectPath))?.settings.defaultExport.brandOutro ?? true
+  const containerExt =
+    options.format === 'mov' || extname(options.destination).toLowerCase() === '.mov'
+      ? 'mov'
+      : 'mp4'
+  const target = await destinationPath(snapshot, options.destination, [
+    '.mp4',
+    '.mov',
+  ])
   const destination = target.path
-  const files = new Map<string, { path: string; audio: boolean }>()
-  const audible = new Set(
-    project.clips
-      .filter((clip) => !clip.muted && clip.volume > 0)
-      .map((clip) => clip.assetId),
-  )
-  const root = await realpath(snapshot.projectPath)
-  for (const asset of usedAssets) {
-    checkCancelled(signal)
-    const path = await sourceFile(root, asset.path).catch((cause: unknown) => {
-      if ((cause as NodeJS.ErrnoException).code === 'ENOENT')
-        throw new EmperorError(
-          `素材「${asset.displayName}」已离线。`,
-          'asset_missing',
-        )
-      throw cause
-    })
-    const audio =
-      asset.kind !== 'image' &&
-      audible.has(asset.id) &&
-      Boolean(
-        (
-          await run(
-            ffprobe,
-            [
-              '-v',
-              'error',
-              '-protocol_whitelist',
-              'file,pipe',
-              '-select_streams',
-              'a:0',
-              '-show_entries',
-              'stream=index',
-              '-of',
-              'csv=p=0',
-              path,
-            ],
-            signal,
-          )
-        ).trim(),
-      )
-    if (asset.kind === 'audio' && audible.has(asset.id) && !audio)
-      throw new EmperorError(
-        `素材「${asset.displayName}」缺少音频流。`,
-        'invalid_audio',
-      )
-    files.set(asset.id, { path, audio })
-  }
+  const files = await inspectMixFiles(snapshot, options.ffmpegPath, signal)
+  let masterAudio: MasterAudioCalibration | undefined
   checkCancelled(signal)
   const staging = await createEditingStaging(dirname(destination))
   const temporary = staging.path
+  const canvasSize = resolveCanvasSize(project.canvas)
+  const targetDimensions = resolveExportDimensions(
+    project.canvas,
+    options.resolutionPreset ?? 'canvas',
+  )
+  const WIDTH = targetDimensions.width
+  const HEIGHT = targetDimensions.height
+  const FPS = options.fps ?? 30
+  const outputDuration = finalVideoDuration(layout.totalDuration, FPS, brandOutro)
+  const codec = options.codec ?? 'h264'
+  const quality = options.quality ?? 'high'
+  const scaleRatio = WIDTH / canvasSize.width
+  const blurBackdrop = canvasSize.backdrop === 'blur'
+  let videoSizeBytes = 0
   try {
+    emitProgress(1, 'preparing')
     const inputs: string[] = []
     const filters = [
       `color=0x${project.canvas.background.slice(1)}:${WIDTH}x${HEIGHT}:${FPS}:d=${time(layout.totalDuration)}[picture0]`,
     ]
     const audioChannels: string[] = []
     const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
+    const cameras = project.cameraClips ?? []
+    const outputCanvas = { width: WIDTH, height: HEIGHT }
+    const colorPlane = (color: string) =>
+      `color=c=${color}:s=${WIDTH}x${HEIGHT}:r=${FPS}:d=${time(layout.totalDuration)},format=yuva444p`
+    const clipBoxes = new Map<
+      string,
+      { x: number; y: number; width: number; height: number }
+    >()
     for (const [input, entry] of layout.clips.entries()) {
       const clip = project.clips[entry.index]!
       const asset = assets.get(clip.assetId)!
@@ -308,39 +718,125 @@ export async function renderVideoProject(
         const width = Math.round((WIDTH * clip.transform.scale) / 2) * 2
         const height = Math.round((HEIGHT * clip.transform.scale) / 2) * 2
         const cover = project.canvas.fit === 'cover'
+        const x = time((WIDTH * clip.transform.x) / 100)
+        const y = time((HEIGHT * clip.transform.y) / 100)
+
+        // Track rendered content rectangle so stage_pip crops purely inside the video pixels.
+        let renderedW = width
+        let renderedH = height
+        if (!cover && asset.width && asset.height) {
+          const assetAspect = asset.width / asset.height
+          const targetAspect = width / height
+          if (assetAspect > targetAspect) {
+            renderedW = width
+            renderedH = Math.max(2, Math.round(width / assetAspect / 2) * 2)
+          } else {
+            renderedH = height
+            renderedW = Math.max(2, Math.round((height * assetAspect) / 2) * 2)
+          }
+        }
+        clipBoxes.set(clip.id, {
+          x: Math.max(
+            0,
+            Math.round(
+              (WIDTH - renderedW) / 2 + (WIDTH * clip.transform.x) / 100,
+            ),
+          ),
+          y: Math.max(
+            0,
+            Math.round(
+              (HEIGHT - renderedH) / 2 + (HEIGHT * clip.transform.y) / 100,
+            ),
+          ),
+          width: Math.min(WIDTH, renderedW),
+          height: Math.min(HEIGHT, renderedH),
+        })
+
+        const needsBlur =
+          blurBackdrop &&
+          !cover &&
+          Boolean(asset.width && asset.height) &&
+          Math.abs(asset.width! / asset.height! - WIDTH / HEIGHT) > 0.05
         const scaling = [
           `scale=${width}:${height}:force_original_aspect_ratio=${cover ? 'increase' : 'decrease'}:force_divisible_by=2`,
           ...(cover ? [`crop=${width}:${height}`] : []),
         ]
-        filters.push(
-          `[${input}:v]setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS},${scaling.join(',')},setsar=1,format=yuva420p,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clip${input}]`,
+        const clipCameras = cameras.filter(
+          (c) => c.target.kind === 'clip' && c.target.clipId === clip.id,
         )
-        const x = time((WIDTH * clip.transform.x) / 100)
-        const y = time((HEIGHT * clip.transform.y) / 100)
-        filters.push(
-          `[picture${input}][clip${input}]overlay=x='(W-w)/2+(${x})':y='(H-h)/2+(${y})':eof_action=repeat:repeatlast=1:enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})'[picture${input + 1}]`,
-        )
-      }
-      if (file.audio && !clip.muted && clip.volume > 0) {
-        const channel = `[audio${input}]`
-        const fades = []
-        if (clip.fadeIn)
-          fades.push(
-            `afade=t=in:d=${time(Math.min(entry.duration, clip.fadeIn))}`,
+        if (clipCameras.length) {
+          let foreground = `[${input}:v]`
+          let background = `[picture${input}]`
+          if (needsBlur) {
+            const outsideWindows = clipCameras.filter(c => c.from.window || c.to.window)
+              .map(c => `*not(between(n,${Math.ceil(Math.ceil(c.start*MOTION_FPS-1e-7)*FPS/MOTION_FPS-1e-7)},${Math.ceil(Math.ceil(c.end*MOTION_FPS-1e-7)*FPS/MOTION_FPS-1e-7)-1}))`).join('')
+            filters.push(
+              `${foreground}split[rawbg${input}][rawfg${input}]`,
+              `[rawbg${input}]setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS},scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${WIDTH}:${HEIGHT},gblur=sigma=24,eq=brightness=-0.12,setsar=1,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clipbg${input}]`,
+              `${background}[clipbg${input}]overlay=enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})${outsideWindows}'[picbg${input}]`,
+            )
+            foreground = `[rawfg${input}]`
+            background = `[picbg${input}]`
+          }
+          filters.push(
+            `${colorPlane('black@0')}[camclear${input}]`,
+            `${foreground}setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS},${scaling.join(',')},setsar=1,format=yuva444p,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clip${input}]`,
+            `[camclear${input}][clip${input}]overlay=x='(W-w)/2+(${x})':y='(H-h)/2+(${y})':format=auto:enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})'[camsource${input}]`,
           )
-        if (clip.fadeOut) {
-          const length = Math.min(entry.duration, clip.fadeOut)
-          fades.push(
-            `afade=t=out:st=${time(entry.duration - length)}:d=${time(length)}`,
+          const warped = appendCameraFilters(
+            filters,
+            `[camsource${input}]`,
+            `clipcam${input}`,
+            clipCameras,
+            outputCanvas,
+            FPS,
+            layout.totalDuration,
+            fittedPictureRect(outputCanvas, asset, project.canvas.fit, clip.transform),
+          )
+          filters.push(
+            `${background}${warped}overlay=eof_action=pass[picture${input + 1}]`,
+          )
+        } else if (needsBlur) {
+          filters.push(
+            `[${input}:v]setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS},split[rawbg${input}][rawfg${input}]`,
+            `[rawbg${input}]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${WIDTH}:${HEIGHT},gblur=sigma=24,eq=brightness=-0.12,setsar=1,format=yuva420p,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clipbg${input}]`,
+            `[rawfg${input}]${scaling.join(',')},setsar=1,format=yuva420p,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clip${input}]`,
+            `[picture${input}][clipbg${input}]overlay=0:0:eof_action=repeat:repeatlast=1:enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})'[picbg${input}]`,
+            `[picbg${input}][clip${input}]overlay=x='(W-w)/2+(${x})':y='(H-h)/2+(${y})':eof_action=repeat:repeatlast=1:enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})'[picture${input + 1}]`,
+          )
+        } else {
+          filters.push(
+            `[${input}:v]setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS},${scaling.join(',')},setsar=1,format=yuva420p,settb=AVTB,setpts=PTS+${time(entry.start)}/TB[clip${input}]`,
+          )
+          filters.push(
+            `[picture${input}][clip${input}]overlay=x='(W-w)/2+(${x})':y='(H-h)/2+(${y})':eof_action=repeat:repeatlast=1:enable='gte(t,${time(entry.start)})*lt(t,${time(entry.end)})'[picture${input + 1}]`,
           )
         }
-        filters.push(
-          `[${input}:a:0]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempoFilters(clip.speed).join(',')},atrim=end_sample=${Math.round(entry.duration * 48000)},volume=${clip.volume},${fades.length ? fades.join(',') + ',' : ''}adelay=${Math.round(entry.start * 48000)}S:all=1${channel}`,
-        )
-        audioChannels.push(channel)
+      }
+      if (!project.masterLoudness && file.audio && !clip.muted && clip.volume > 0) {
+        filters.push(clipAudioFilter(input, clip, entry))
+        audioChannels.push(`[audio${input}]`)
       }
     }
     let lastPicture = `[picture${layout.clips.length}]`
+    const mainCameras = cameras.filter((c) => c.target.kind === 'main')
+    if (mainCameras.length) {
+      const warped = appendCameraFilters(
+        filters,
+        lastPicture,
+        'maincam',
+        mainCameras,
+        outputCanvas,
+        FPS,
+        layout.totalDuration,
+      )
+      filters.push(
+        `${colorPlane('0x' + project.canvas.background.slice(1))}[mainback]`,
+        `[mainback]${warped}overlay=eof_action=pass[mainpicture]`,
+      )
+      lastPicture = '[mainpicture]'
+    }
+    let nextInput = layout.clips.length
     const annotations = project.annotations ?? []
     const overlays = [
       ...annotations.filter((a) => a.kind === 'zoom'),
@@ -352,13 +848,399 @@ export async function renderVideoProject(
       ...annotations.filter((a) => a.kind === 'box'),
     ]
     const motionFrames = scenes.reduce(
-      (total, scene) => total + scene.durationFrames,
+      (total, scene) =>
+        total +
+        scene.durationFrames *
+          (normalizeMotionMode(scene.mode) === 'stage_pip' &&
+          scene.objects.some((object) => object.layer === 'foreground')
+            ? 2
+            : 1),
       0,
     )
     let finishedFrames = 0
     for (const [i, a] of overlays.entries()) {
       if (a.kind === 'motion') {
         const { scene, index } = a
+        const mode = normalizeMotionMode(scene.mode)
+        const sceneAssets = scene.assets?.length
+          ? await options.resolveMotionAssets?.(scene, signal)
+          : undefined
+        const start = scene.startFrame
+        const end = start + scene.durationFrames
+        const frameGate = (from: number, to: number) =>
+          FPS === MOTION_FPS
+            ? `enable='gte(n,${from})*lt(n,${to})'`
+            : `enable='gte(t,${time(Math.max(0, from / MOTION_FPS - 0.0005))})*lt(t,${time(Math.max(0, to / MOTION_FPS - 0.0005))})'`
+        const gate = frameGate(start, end)
+
+        if (mode === 'stage_pip' && scene.pip) {
+          const underPath = join(temporary, `motion-${index}-under.mov`)
+          await renderMotionLayer(
+            scene,
+            underPath,
+            options.ffmpegPath,
+            options.renderMotionFrame!,
+            signal,
+            (count) =>
+              emitProgress(
+                Math.floor((65 * (finishedFrames + count)) / motionFrames),
+                'motion',
+              ),
+            {
+              canvas: { width: WIDTH, height: HEIGHT },
+              layerFilter: 'under-pip',
+              ...(sceneAssets ? { assets: sceneAssets } : {}),
+            },
+          )
+          finishedFrames += scene.durationFrames
+          const underInput = nextInput++
+          inputs.push('-protocol_whitelist', 'file,pipe', '-i', underPath)
+
+          const targetRect = resolveMotionPipRect(scene.pip, {
+            width: WIDTH,
+            height: HEIGHT,
+          })
+          const sceneStartSec = start / MOTION_FPS
+          const trackIndexById = new Map(
+            project.tracks.map((track) => [track.id, track.index]),
+          )
+          const overlappingClip = layout.clips
+            .filter(
+              (entry) =>
+                entry.start <= sceneStartSec + 0.05 &&
+                entry.end > sceneStartSec &&
+                assets.get(project.clips[entry.index]!.assetId)?.kind !==
+                  'audio',
+            )
+            .sort(
+              (a, b) =>
+                (trackIndexById.get(b.trackId) ?? 0) -
+                (trackIndexById.get(a.trackId) ?? 0),
+            )[0]
+          const box = (overlappingClip &&
+            clipBoxes.get(overlappingClip.clipId)) ?? {
+            x: 0,
+            y: 0,
+            width: WIDTH,
+            height: HEIGHT,
+          }
+
+          // Build framing segments covering [start, end) so per-segment
+          // sourceCrop/focus changes export identically to preview.
+          const sortedSegments = [...(scene.pip.framingSegments ?? [])].sort(
+            (a, b) => a.startFrame - b.startFrame,
+          )
+          const rawSegments = sortedSegments
+            .map((seg, segIdx) => {
+              const segStart = Math.max(
+                start,
+                start + (seg.startFrame - scene.sourceInFrame),
+              )
+              const nextSeg = sortedSegments[segIdx + 1]
+              const segEnd = nextSeg
+                ? Math.min(
+                    end,
+                    start + (nextSeg.startFrame - scene.sourceInFrame),
+                  )
+                : end
+              return {
+                from: segStart,
+                to: segEnd,
+                localFrame: seg.startFrame,
+              }
+            })
+            .filter((seg) => seg.to > seg.from)
+
+          const framingSpans: Array<{
+            from: number
+            to: number
+            localFrame: number
+          }> = []
+          let cursor = start
+          for (const seg of rawSegments) {
+            if (seg.from > cursor) {
+              framingSpans.push({
+                from: cursor,
+                to: seg.from,
+                localFrame: scene.sourceInFrame + (cursor - start),
+              })
+            }
+            const spanStart = Math.max(cursor, seg.from)
+            if (seg.to > spanStart) {
+              framingSpans.push({
+                from: spanStart,
+                to: seg.to,
+                localFrame: seg.localFrame,
+              })
+              cursor = seg.to
+            }
+          }
+          if (cursor < end || framingSpans.length === 0) {
+            framingSpans.push({
+              from: cursor,
+              to: end,
+              localFrame: scene.sourceInFrame + (cursor - start),
+            })
+          }
+
+          const transition = scene.pip.transition
+          const fadeInSec =
+            transition?.kind === 'scale-fade' && (transition.inFrames ?? 0) > 0
+              ? (transition.inFrames ?? 0) / MOTION_FPS
+              : 0
+          const fadeOutSec =
+            transition?.kind === 'scale-fade' && (transition.outFrames ?? 0) > 0
+              ? (transition.outFrames ?? 0) / MOTION_FPS
+              : 0
+          const fadeChain = [
+            ...(fadeInSec > 0
+              ? [
+                  `fade=t=in:st=${time(start / MOTION_FPS)}:d=${time(fadeInSec)}:alpha=1`,
+                ]
+              : []),
+            ...(fadeOutSec > 0
+              ? [
+                  `fade=t=out:st=${time(Math.max(start / MOTION_FPS, (end - (transition?.outFrames ?? 0)) / MOTION_FPS))}:d=${time(fadeOutSec)}:alpha=1`,
+                ]
+              : []),
+          ].join(',')
+
+          filters.push(
+            `${lastPicture}split[pipbase${i}][pipraw${i}]`,
+            `[${underInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${start}[motionu${index}]`,
+            `[pipbase${i}][motionu${index}]overlay=eof_action=pass:${gate}[pipstage${i}]`,
+          )
+
+          let maskInput: number | null = null
+          let frameInput: number | null = null
+          if (options.renderPipAssets) {
+            const pipAssets = await options.renderPipAssets(targetRect, signal)
+            const maskPath = join(temporary, `pip-mask-${index}.png`)
+            const framePath = join(temporary, `pip-frame-${index}.png`)
+            await writeFile(maskPath, pipAssets.maskPng)
+            await writeFile(framePath, pipAssets.framePng)
+            maskInput = nextInput++
+            inputs.push(
+              '-loop',
+              '1',
+              '-framerate',
+              String(FPS),
+              '-t',
+              time(layout.totalDuration),
+              '-protocol_whitelist',
+              'file,pipe',
+              '-i',
+              maskPath,
+            )
+            frameInput = nextInput++
+            inputs.push(
+              '-loop',
+              '1',
+              '-framerate',
+              String(FPS),
+              '-t',
+              time(layout.totalDuration),
+              '-protocol_whitelist',
+              'file,pipe',
+              '-i',
+              framePath,
+            )
+            filters.push(
+              `[${maskInput}:v]scale=${targetRect.width}:${targetRect.height},format=rgba,alphaextract[pipmask${i}]`,
+            )
+          }
+
+          let stageStream = `[pipstage${i}]`
+          const sceneHasCamera = cameras.some(
+            (c) =>
+              c.start < end / MOTION_FPS &&
+              c.end > start / MOTION_FPS &&
+              (c.target.kind !== 'presenter' || c.target.sceneId === scene.id),
+          )
+          if (sceneHasCamera) {
+            const mask = `[pipmask${i}]`
+            if (maskInput === null) {
+              // A headless export may lack a host that paints the optional PiP bezel.
+              const radius = Math.min(
+                targetRect.radius,
+                targetRect.width / 2,
+                targetRect.height / 2,
+              )
+              filters.push(
+                `color=white:s=${targetRect.width}x${targetRect.height}:r=${FPS}:d=${time(layout.totalDuration)},format=gray,geq=lum='255*lte(hypot(max(abs(X-W/2)-(W/2-${radius}),0),max(abs(Y-H/2)-(H/2-${radius}),0)),${radius})'${mask}`,
+              )
+            }
+            const pictureAt = (seconds: number) => {
+              const visual = layout.clips
+                .filter(
+                  (e) =>
+                    e.start <= seconds + 1e-7 &&
+                    seconds < e.end &&
+                    assets.get(project.clips[e.index]!.assetId)?.kind !==
+                      'audio',
+                )
+                .sort(
+                  (a, b) =>
+                    (trackIndexById.get(b.trackId) ?? 0) -
+                    (trackIndexById.get(a.trackId) ?? 0),
+                )[0]
+              if (!visual) return { x: 0, y: 0, ...outputCanvas }
+              const clip = project.clips[visual.index]!
+              return fittedPictureRect(
+                outputCanvas,
+                assets.get(clip.assetId)!,
+                project.canvas.fit,
+                clip.transform,
+              )
+            }
+            stageStream = appendPresenterCamera(
+              filters,
+              `presenter${i}`,
+              scene,
+              cameras,
+              outputCanvas,
+              FPS,
+              pictureAt,
+              `[pipraw${i}]`,
+              stageStream,
+              mask,
+              frameInput === null ? null : `[${frameInput}:v]`,
+            )
+          } else if (framingSpans.length === 1) {
+            const span = framingSpans[0]!
+            const { sourceCrop, focus } = resolveMotionPipFraming(
+              scene.pip,
+              span.localFrame,
+            )
+            const crop = resolvePipSourceCropBox(
+              box.width,
+              box.height,
+              targetRect.width,
+              targetRect.height,
+              sourceCrop,
+              focus,
+            )
+            const cropX = Math.max(
+              0,
+              Math.min(WIDTH - crop.width, box.x + crop.x),
+            )
+            const cropY = Math.max(
+              0,
+              Math.min(HEIGHT - crop.height, box.y + crop.y),
+            )
+            filters.push(
+              `[pipraw${i}]crop=${crop.width}:${crop.height}:${cropX}:${cropY},scale=${targetRect.width}:${targetRect.height},setsar=1,format=rgba${fadeChain ? ',' + fadeChain : ''}[pipscaled${i}]`,
+            )
+            let pipStream = `[pipscaled${i}]`
+            if (maskInput !== null) {
+              filters.push(
+                `[pipscaled${i}][pipmask${i}]alphamerge[pipmasked${i}]`,
+              )
+              pipStream = `[pipmasked${i}]`
+            }
+            filters.push(
+              `${stageStream}${pipStream}overlay=x=${targetRect.x}:y=${targetRect.y}:eof_action=pass:${gate}[pipcomp${i}]`,
+            )
+            stageStream = `[pipcomp${i}]`
+          } else {
+            const splitLabels = framingSpans
+              .map((_, sIdx) => `[pipraw${i}s${sIdx}]`)
+              .join('')
+            filters.push(
+              `[pipraw${i}]split=${framingSpans.length}${splitLabels}`,
+            )
+            if (maskInput !== null) {
+              const maskSplits = framingSpans
+                .map((_, sIdx) => `[pipmask${i}s${sIdx}]`)
+                .join('')
+              filters.push(
+                `[pipmask${i}]split=${framingSpans.length}${maskSplits}`,
+              )
+            }
+            for (const [sIdx, span] of framingSpans.entries()) {
+              const { sourceCrop, focus } = resolveMotionPipFraming(
+                scene.pip,
+                span.localFrame,
+              )
+              const crop = resolvePipSourceCropBox(
+                box.width,
+                box.height,
+                targetRect.width,
+                targetRect.height,
+                sourceCrop,
+                focus,
+              )
+              const cropX = Math.max(
+                0,
+                Math.min(WIDTH - crop.width, box.x + crop.x),
+              )
+              const cropY = Math.max(
+                0,
+                Math.min(HEIGHT - crop.height, box.y + crop.y),
+              )
+              filters.push(
+                `[pipraw${i}s${sIdx}]crop=${crop.width}:${crop.height}:${cropX}:${cropY},scale=${targetRect.width}:${targetRect.height},setsar=1,format=rgba${fadeChain ? ',' + fadeChain : ''}[pipscaled${i}s${sIdx}]`,
+              )
+              let pipStream = `[pipscaled${i}s${sIdx}]`
+              if (maskInput !== null) {
+                filters.push(
+                  `[pipscaled${i}s${sIdx}][pipmask${i}s${sIdx}]alphamerge[pipmasked${i}s${sIdx}]`,
+                )
+                pipStream = `[pipmasked${i}s${sIdx}]`
+              }
+              const spanGate = frameGate(span.from, span.to)
+              const outLabel =
+                sIdx === framingSpans.length - 1
+                  ? `[pipcomp${i}]`
+                  : `[pipcomp${i}s${sIdx}]`
+              filters.push(
+                `${stageStream}${pipStream}overlay=x=${targetRect.x}:y=${targetRect.y}:eof_action=pass:${spanGate}${outLabel}`,
+              )
+              stageStream = outLabel
+            }
+          }
+
+          let composed = stageStream
+          if (frameInput !== null && !sceneHasCamera) {
+            filters.push(
+              `[${frameInput}:v]format=rgba${fadeChain ? ',' + fadeChain : ''}[pipbezel${i}]`,
+              `${composed}[pipbezel${i}]overlay=x=${targetRect.x}:y=${targetRect.y}:eof_action=pass:${gate}[pipframed${i}]`,
+            )
+            composed = `[pipframed${i}]`
+          }
+
+          if (scene.objects.some((object) => object.layer === 'foreground')) {
+            const overPath = join(temporary, `motion-${index}-over.mov`)
+            await renderMotionLayer(
+              scene,
+              overPath,
+              options.ffmpegPath,
+              options.renderMotionFrame!,
+              signal,
+              (count) =>
+                options.onProgress?.(
+                  Math.floor((65 * (finishedFrames + count)) / motionFrames),
+                ),
+              {
+                canvas: { width: WIDTH, height: HEIGHT },
+                layerFilter: 'over-pip',
+                ...(sceneAssets ? { assets: sceneAssets } : {}),
+              },
+            )
+            finishedFrames += scene.durationFrames
+            const overInput = nextInput++
+            inputs.push('-protocol_whitelist', 'file,pipe', '-i', overPath)
+            filters.push(
+              `[${overInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${start}[motiono${index}]`,
+              `${composed}[motiono${index}]overlay=eof_action=pass:${gate}[anno${i}]`,
+            )
+          } else {
+            filters.push(`${composed}null[anno${i}]`)
+          }
+          lastPicture = `[anno${i}]`
+          continue
+        }
+
         const path = join(temporary, `motion-${index}.mov`)
         await renderMotionLayer(
           scene,
@@ -367,41 +1249,83 @@ export async function renderVideoProject(
           options.renderMotionFrame!,
           signal,
           (count) =>
-            options.onProgress?.(
+            emitProgress(
               Math.floor((65 * (finishedFrames + count)) / motionFrames),
+              'motion',
             ),
+          {
+            canvas: { width: WIDTH, height: HEIGHT },
+            layerFilter: 'all',
+            ...(sceneAssets ? { assets: sceneAssets } : {}),
+          },
         )
         finishedFrames += scene.durationFrames
+        const motionInput = nextInput++
         inputs.push('-protocol_whitelist', 'file,pipe', '-i', path)
-        // Align both the alpha stream and the overlay gate to integer project frames.
-        const start = scene.startFrame
-        const end = start + scene.durationFrames
+        // Align both the alpha stream and the overlay gate to project seconds.
         filters.push(
-          `[${layout.clips.length + index}:v]format=rgba,settb=1/${FPS},setpts=PTS+${start}[motion${index}]`,
-          `${lastPicture}[motion${index}]overlay=eof_action=pass:enable='gte(n,${start})*lt(n,${end})'[anno${i}]`,
+          `[${motionInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${start}[motion${index}]`,
+          `${lastPicture}[motion${index}]overlay=eof_action=pass:${gate}[anno${i}]`,
         )
         lastPicture = `[anno${i}]`
         continue
       }
       const enabled = `enable='gte(t,${time(a.start)})*lt(t,${time(a.end)})'`
       if (a.kind === 'box') {
+        const boxThickness = Math.max(2, Math.round(5 * scaleRatio))
         filters.push(
-          `${lastPicture}drawbox=x=${a.x * WIDTH}:y=${a.y * HEIGHT}:w=${a.width * WIDTH}:h=${a.height * HEIGHT}:color=0x${a.color.slice(1)}:t=5:${enabled}[anno${i}]`,
+          `${lastPicture}drawbox=x=${a.x * WIDTH}:y=${a.y * HEIGHT}:w=${a.width * WIDTH}:h=${a.height * HEIGHT}:color=0x${a.color.slice(1)}:t=${boxThickness}:${enabled}[anno${i}]`,
         )
       } else {
         const v = zoomViewport(a)
+        const cropW = Math.max(
+          2,
+          Math.min(WIDTH, Math.round((WIDTH * v.size) / 2) * 2),
+        )
+        const cropH = Math.max(
+          2,
+          Math.min(HEIGHT, Math.round((HEIGHT * v.size) / 2) * 2),
+        )
+        const cropX = Math.max(
+          0,
+          Math.min(WIDTH - cropW, Math.round(WIDTH * v.x)),
+        )
+        const cropY = Math.max(
+          0,
+          Math.min(HEIGHT - cropH, Math.round(HEIGHT * v.y)),
+        )
         filters.push(
           `${lastPicture}split[base${i}][region${i}]`,
-          `[region${i}]crop=${Math.round((WIDTH * v.size) / 2) * 2}:${Math.round((HEIGHT * v.size) / 2) * 2}:${Math.round(WIDTH * v.x)}:${Math.round(HEIGHT * v.y)},scale=${WIDTH}:${HEIGHT},setsar=1[zoom${i}]`,
+          `[region${i}]crop=${cropW}:${cropH}:${cropX}:${cropY},scale=${WIDTH}:${HEIGHT},setsar=1[zoom${i}]`,
           `[base${i}][zoom${i}]overlay=0:0:${enabled}[anno${i}]`,
         )
       }
       lastPicture = `[anno${i}]`
     }
+    const hiddenCaptionIntervals = scenes
+      .filter((scene) => scene.hideProjectCaptions)
+      .map((scene) => ({
+        start: scene.startFrame / MOTION_FPS,
+        end: (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+      }))
     if (layout.subtitles.length) {
+      const scaledCues =
+        Math.abs(scaleRatio - 1) < 1e-3
+          ? layout.subtitles
+          : layout.subtitles.map((cue) =>
+              cue.style
+                ? { ...cue, style: scalePartialCaptionStyle(cue.style, scaleRatio) }
+                : cue,
+            )
       await writeFile(
         join(temporary, 'captions.ass'),
-        captionAss(layout.subtitles, project.captionStyle),
+        captionAss(
+          scaledCues,
+          scaleCaptionStyleValue(project.captionStyle, scaleRatio),
+          false,
+          { width: WIDTH, height: HEIGHT },
+          hiddenCaptionIntervals,
+        ),
       )
       filters.push(
         `${lastPicture}subtitles=filename=captions.ass,format=yuv420p[video]`,
@@ -409,86 +1333,118 @@ export async function renderVideoProject(
     } else {
       filters.push(`${lastPicture}format=yuv420p[video]`)
     }
-    filters.push('anullsrc=r=48000:cl=stereo[silence]')
-    filters.push(
-      `[silence]${audioChannels.join('')}amix=inputs=${audioChannels.length + 1}:duration=first:normalize=0[audio]`,
-    )
+    let videoMap = '[video]'
+    if (brandOutro) {
+      const outro = brandOutroGraph(WIDTH, HEIGHT, FPS, nextInput, options.brandOutroDirectory)
+      nextInput += 2
+      inputs.push(...outro.inputs)
+      filters.push(
+        ...outro.filters,
+        '[video][outro]concat=n=2:v=1:a=0[finalvideo]',
+      )
+      videoMap = '[finalvideo]'
+    }
+    let audioMap = '[audio]'
+    if (project.masterLoudness) {
+      const mixPath = join(temporary, 'master.m4a')
+      masterAudio = await analyzeMix(snapshot, options.ffmpegPath, files, temporary, signal, mixPath)
+      // Copy the verified AAC packets unchanged. Their stream ends with the
+      // body, so the remaining video plays silently without a lossy re-encode.
+      audioMap = `${nextInput}:a:0`
+      inputs.push('-i', mixPath)
+    } else {
+      filters.push(...mixFilters(audioChannels))
+    }
     await writeFile(join(temporary, 'filters.txt'), filters.join(';\n'))
-    const output = join(temporary, 'output.mp4')
-    let progressBuffer = ''
-    let lastPercent = -1
-    await withFilterGraphFile((option) =>
-      run(
-        options.ffmpegPath,
-        [
-          '-nostdin',
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-y',
-          '-filter_complex_threads',
-          '2',
-          ...inputs,
-          option,
-          'filters.txt',
-          '-map',
-          '[video]',
-          '-map',
-          '[audio]',
-          '-t',
-          time(layout.totalDuration),
-          '-c:v',
-          'libx264',
-          '-preset',
-          'fast',
-          '-crf',
-          '19',
-          '-pix_fmt',
-          'yuv420p',
-          '-threads',
-          '4',
-          '-c:a',
-          'aac',
-          '-b:a',
-          '192k',
-          '-movflags',
-          '+faststart',
-          '-progress',
-          'pipe:1',
-          output,
-        ],
-        signal,
-        temporary,
-        (chunk) => {
-          progressBuffer += chunk
-          const lines = progressBuffer.split('\n')
-          progressBuffer = lines.pop() ?? ''
-          for (const line of lines) {
-            if (!line.startsWith('out_time_us=')) continue
-            const timestamp = Number(line.slice('out_time_us='.length))
-            if (!Number.isFinite(timestamp)) continue
-            const percent = Math.max(
-              0,
-              Math.min(
-                99,
-                Math.floor(
-                  (motionFrames ? 65 : 0) +
-                    ((motionFrames ? 0.35 : 1) * timestamp) /
-                      10_000 /
-                      layout.totalDuration,
+    const output = join(temporary, `output.${containerExt}`)
+    const bitrateBps = resolveVideoBitrateBps(WIDTH, HEIGHT, FPS, codec, quality)
+    const tryHw = options.preferHardwareEncoding ?? process.platform === 'darwin'
+    const runEncodePass = async (hardware: boolean) => {
+      let progressBuffer = ''
+      let lastPercent = -1
+      await withFilterGraphFile((option) =>
+        run(
+          options.ffmpegPath,
+          [
+            '-nostdin',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-y',
+            '-filter_complex_threads',
+            '2',
+            ...inputs,
+            option,
+            'filters.txt',
+            '-map',
+            videoMap,
+            '-map',
+            audioMap,
+            '-t',
+            time(outputDuration),
+            ...videoEncoderArgs(codec, quality, bitrateBps, hardware),
+            '-pix_fmt',
+            'yuv420p',
+            '-threads',
+            '4',
+            '-c:a',
+            ...(masterAudio ? ['copy'] : ['aac', '-b:a', '192k']),
+            '-movflags',
+            '+faststart',
+            '-progress',
+            'pipe:1',
+            output,
+          ],
+          signal,
+          temporary,
+          (chunk) => {
+            progressBuffer += chunk
+            const lines = progressBuffer.split('\n')
+            progressBuffer = lines.pop() ?? ''
+            for (const line of lines) {
+              if (!line.startsWith('out_time_us=')) continue
+              const timestamp = Number(line.slice('out_time_us='.length))
+              if (!Number.isFinite(timestamp)) continue
+              const percent = Math.max(
+                0,
+                Math.min(
+                  99,
+                  Math.floor(
+                    (motionFrames ? 65 : 0) +
+                      ((motionFrames ? 0.35 : 1) * timestamp) /
+                        10_000 /
+                        outputDuration,
+                  ),
                 ),
-              ),
-            )
-            if (percent > lastPercent) options.onProgress?.(percent)
-            lastPercent = percent
-          }
-        },
-      ),
-    )
+              )
+              if (percent > lastPercent) emitProgress(percent, 'encoding')
+              lastPercent = percent
+            }
+          },
+        ),
+      )
+    }
+    if (tryHw) {
+      try {
+        await runEncodePass(true)
+      } catch (cause) {
+        if (signal?.aborted) throw cause
+        logger.warn('Hardware video export failed, falling back to software encoder', {
+          codec,
+          message: cause instanceof Error ? cause.message : String(cause),
+        })
+        await runEncodePass(false)
+      }
+    } else {
+      await runEncodePass(false)
+    }
     checkCancelled(signal)
     if (!(await lstat(output)).size)
       throw new EmperorError('导出没有生成可用的视频文件。', 'export_failed')
-    const finalTarget = await destinationPath(snapshot, destination)
+    const finalTarget = await destinationPath(snapshot, destination, [
+      '.mp4',
+      '.mov',
+    ])
     if (
       finalTarget.path !== target.path ||
       finalTarget.identity !== target.identity
@@ -498,10 +1454,24 @@ export async function renderVideoProject(
         'invalid_export_destination',
       )
     checkCancelled(signal)
-    if (target.identity === null) await link(output, destination)
-    else await rename(output, destination)
+    videoSizeBytes = await atomicPlaceOutput(
+      output,
+      destination,
+      target.identity,
+    )
   } finally {
     await staging.close()
+  }
+  let audioPath: string | undefined
+  if (audioOpt?.enabled && audioOpt.destination) {
+    const audioRes = await renderAudioOnly(
+      snapshot,
+      options,
+      audioOpt.destination,
+      audioOpt.format,
+      startedAt,
+    )
+    audioPath = audioRes.path
   }
   if (options.recordWorkspaceOutput) {
     await recordWorkspaceOutput(snapshot, destination).catch(
@@ -512,10 +1482,15 @@ export async function renderVideoProject(
       },
     )
   }
-  options.onProgress?.(100)
+  emitProgress(100, 'encoding')
   return {
     path: destination,
-    duration: layout.totalDuration,
+    duration: outputDuration,
+    bodyDuration: layout.totalDuration,
+    brandOutro,
     revision: project.revision,
+    sizeBytes: videoSizeBytes,
+    ...(audioPath ? { audioPath } : {}),
+    ...(masterAudio && { masterAudio }),
   }
 }

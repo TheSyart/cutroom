@@ -14,6 +14,16 @@ const api = vi.hoisted(() => ({
   saveModelEntries: vi.fn(),
   lookupModelDefaults: vi.fn(),
   deleteModelEntry: vi.fn(),
+  getModelAccessOverview: vi.fn(),
+  startCodexLogin: vi.fn(),
+  cancelCodexLogin: vi.fn(),
+  useLocalCodex: vi.fn(),
+  disconnectCodex: vi.fn(),
+  syncCodexModels: vi.fn(),
+  refreshCliBridges: vi.fn(),
+  startCliSignIn: vi.fn(),
+  saveCliModels: vi.fn(),
+  setExternalCliMcp: vi.fn(),
 }))
 vi.mock('../../../api/model', () => api)
 vi.mock('../../../api/backend', async (original) => ({
@@ -161,6 +171,23 @@ beforeEach(() => {
     source: 'vendor_api',
     truncated: false,
     totalCount: 0,
+  })
+  api.getModelAccessOverview.mockResolvedValue({
+    codex: {
+      provider: 'openai_codex',
+      state: 'signed_out',
+      source: null,
+      accountLabel: null,
+      accountId: null,
+      expiresAt: null,
+      localCodexAvailable: true,
+      authUrl: null,
+      deviceCode: null,
+      error: null,
+    },
+    codexModels: [],
+    codexModelsSource: 'bundled',
+    cliBridges: [],
   })
 })
 
@@ -375,5 +402,48 @@ describe('AddModelDialog › manage models (9)', () => {
     await flush()
     expect(row.getAttribute('data-checked')).toBe('true')
     expect(dialog().textContent).toContain('正在使用的模型不能移除')
+  })
+
+  it('switches between API Key, GPT subscription and Official CLI bridge tabs with vendor logos', async () => {
+    mount(
+      config({
+        providerOptions: [
+          ...providers,
+          option('gemini', {
+            displayName: 'Google Gemini',
+            protocols: ['google-genai', 'openai'],
+            defaultProtocol: 'google-genai',
+            apiBases: {
+              'google-genai':
+                'https://generativelanguage.googleapis.com/v1beta',
+              openai:
+                'https://generativelanguage.googleapis.com/v1beta/openai',
+            },
+            region: 'foreign',
+          }),
+          option('openai_codex', {
+            displayName: 'OpenAI Codex (GPT 订阅)',
+            protocols: ['openai-codex'],
+            defaultProtocol: 'openai-codex',
+            isOauth: true,
+            accessKind: 'subscription',
+          }),
+        ],
+      }),
+    )
+    await flush()
+    // Subscription providers stay out of the API Key grid
+    expect(dialog().querySelector('[data-provider="openai_codex"]')).toBeNull()
+    // Gemini API Key shows native protocol option
+    dialog().querySelector<HTMLElement>('[data-provider="gemini"]')!.click()
+    await flush()
+    expect(dialog().textContent).toContain('Gemini 原生协议')
+    // Back to picker, switch to GPT 订阅 tab
+    button('换一个').click()
+    await flush()
+    dialog().querySelector<HTMLButtonElement>('[data-access-tab="codex"]')!.click()
+    await flush()
+    expect(dialog().querySelector('[data-access-card="codex"]')).not.toBeNull()
+    expect(dialog().textContent).toContain('复用本机 Codex')
   })
 })

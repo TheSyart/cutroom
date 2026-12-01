@@ -39,4 +39,8 @@ describe('runtime wire names', () => {
   it('has no duplicate names', () => {
     expect(names.size).toBe(RUNTIME_EVENT_NAMES.length)
   })
+
+  it('accepts the video import progress exported by the Core API', () => {
+    expect(names).toContain('video_project_import_progress')
+  })
 })

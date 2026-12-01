@@ -24,3 +24,28 @@ export async function uploadAttachment(file: File): Promise<AttachmentRef> {
 export function attachmentRawUrl(id: string): string {
   return `app://attachments/${encodeURIComponent(id)}/raw`
 }
+
+/** History stores upload metadata separately from the durable attachment ID. */
+export function restoreAttachmentDescriptors(
+  descriptors: readonly Record<string, unknown>[],
+): AttachmentRef[] {
+  return descriptors.flatMap((raw) => {
+    if (typeof raw.id !== 'string' || !raw.id) return []
+    const mime = typeof raw.mime === 'string' ? raw.mime : ''
+    const kind =
+      raw.kind === 'image' || mime.startsWith('image/')
+        ? 'image'
+        : raw.kind === 'text' || mime.startsWith('text/')
+          ? 'text'
+          : 'document'
+    return [
+      {
+        id: raw.id,
+        name: typeof raw.name === 'string' ? raw.name : raw.id,
+        mime,
+        kind,
+        ...(typeof raw.size === 'number' ? { size: raw.size } : {}),
+      },
+    ]
+  })
+}

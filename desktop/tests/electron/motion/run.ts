@@ -7,6 +7,7 @@ import {
   realpathSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs'
@@ -25,8 +26,9 @@ const real = Boolean(process.env.CUTROOM_MOTION_REAL_PROFILE)
 const spoken = process.env.CUTROOM_MOTION_SPEECH
 const tag = real ? 'live-model' : spoken ? 'spoken' : 'studio'
 mkdirSync(output, { recursive: true })
-const project = mkdtempSync(join(output, tag + '-project-'))
-const outMovie = join(project, tag + '.mp4')
+const projectRoot = mkdtempSync(join(output, tag + '-project-'))
+let project: string
+const outMovie = join(projectRoot, tag + '.mp4')
 const timeline = () =>
   JSON.parse(readFileSync(join(project, 'timeline.json'), 'utf8'))
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -67,6 +69,7 @@ async function launch() {
       ),
     ),
     CUTROOM_DATA_DIR: home,
+    CUTROOM_PROJECTS_DIR: projectRoot,
     CUTROOM_CACHE_DIR: join(home, 'caches'),
     VIDEO_EDIT_AGENT_DATA_DIR: home,
     EMPEROR_CONFIG_DIR: home,
@@ -335,8 +338,7 @@ async function verifySpokenClipMove(page: Page) {
   }
 }
 
-async function openDrawingMenu(page: Page) {
-  const plus = page.getByRole('button', { name: '添加附件与能力' })
+async function mediumMotionLevel(page: Page) {
   if (
     !(await page.getByTestId('editor-agent-composer').isVisible()) &&
     (await page
@@ -345,8 +347,7 @@ async function openDrawingMenu(page: Page) {
   ) {
     await page.getByTestId('editor-agent-toggle').click()
   }
-  await plus.click()
-  return page.getByTestId('motion-enabled')
+  return page.getByTestId('motion-intensity').getByRole('radio', { name: '中', exact: true })
 }
 
 async function main() {
@@ -357,10 +358,17 @@ async function main() {
   const fake = session.fake
   let recording = false
   try {
-    await pick(app, project)
     await page.getByTestId('new-project').click()
-    await page.getByRole('button', { name: '新建剪辑', exact: true }).click()
     await page.locator('.editor-workspace').waitFor()
+    const created = readdirSync(projectRoot).filter((name) =>
+      existsSync(join(projectRoot, name, 'timeline.json')),
+    )
+    assert.equal(
+      created.length,
+      1,
+      'Expected one newly created editing project',
+    )
+    project = join(projectRoot, created[0]!)
     if (spoken) await addSpokenClip(app, page, spoken)
     const revision = timeline().revision
     await installTrace(page)
@@ -369,7 +377,7 @@ async function main() {
       size: page.viewportSize()!,
     })
     recording = true
-    const toggle = await openDrawingMenu(page)
+    const toggle = await mediumMotionLevel(page)
     assert.equal(await toggle.getAttribute('aria-checked'), 'false')
     await toggle.click()
     await toggle.press('Escape')
@@ -404,6 +412,7 @@ async function main() {
           startFrame: base,
           durationFrames: spoken ? 96 : 240,
           mode: spoken ? 'overlay' : 'fullscreen',
+          ...(spoken ? {} : { background: '#102032' }),
           expectedVersion: 0,
           expectedRevision: revision,
           ...(spoken
@@ -529,6 +538,11 @@ async function main() {
       })
     }
     steps.push(
+      (req) =>
+        tool('video_motion_inspect', {
+          ...common(req),
+          includeMobileCheck: true,
+        }),
       async (req) => {
         const input = common(req)
         await pause(950)
@@ -539,7 +553,7 @@ async function main() {
     )
     fake?.enqueue(...steps)
     const message = real
-      ? '请在当前空工程绘制一段 8 秒全屏动效：蓝色圆点从左移到右，显示文字「工具调用」。使用动效绘制工具逐步创建，完成后提交到时间线。'
+      ? '现在就在当前空工程完成 8 秒横屏动效，标题「一次工具调用」。逐步绘出 Agent 节点、工具节点、向右的请求箭头和向左的返回箭头。工程已开启动效绘制，我确认此方案，请直接调用工具逐笔绘制，审片后提交到时间线。'
       : spoken
         ? '在口播说到 skill 时添加一个绑定到这段原声的动效标注。'
         : '绘制八秒全屏动效，逐步画出 Agent 和工具之间的一次请求与返回。'
@@ -549,38 +563,49 @@ async function main() {
       ;(window as any).probe.start = performance.now()
     })
     await field.press('Enter')
+    let approvedDrawing = false
     await wait(
-      () =>
-        trace.some((v) => v.status === 'committed') ||
-        Boolean(fake?.errors.length),
-      real ? 240000 : 75000,
+      async () => {
+        if (real && !approvedDrawing) {
+          const expand = page
+            .getByTestId('editor-agent-composer')
+            .getByRole('button', { name: /展开/ })
+            .first()
+          const approval = page
+            .getByText('同意本次制作', { exact: true })
+            .last()
+          if (await approval.isVisible()) {
+            await approval.click()
+            await page
+              .getByRole('button', { name: '提交', exact: true })
+              .last()
+              .click()
+            approvedDrawing = true
+          } else if (await expand.isVisible()) {
+            // The composer can expand itself between this check and the click.
+            await expand.click({ timeout: 350 }).catch(() => {})
+          }
+        }
+        return (
+          trace.some((v) => v.status === 'committed') ||
+          Boolean(fake?.errors.length)
+        )
+      },
+      real ? 600000 : 75000,
     )
     assert.deepEqual(fake?.errors ?? [], [])
     await wait(() => timeline().motionScenes?.length === 1)
     await page.screenshot({ path: join(output, tag + '-workspace.png') })
     if (!spoken && !real) {
-      const marker = page
-        .locator('[data-motion-object="request"] [data-motion-marker]')
-        .first()
-      if (!(await marker.isVisible()))
-        await page.locator('[data-motion-expand="round-trip"]').click()
-      await marker.click()
-      assert.equal(
-        await page
-          .getByTestId('motion-highlight')
-          .getAttribute('data-object-id'),
-        'request',
-      )
-      await marker.click({ button: 'right' })
+      const scene = page.locator('[data-motion-scene="round-trip"]')
+      await scene.click()
+      assert.equal(await scene.getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.locator('[data-motion-object], [data-motion-marker]').count(), 0)
+      await scene.click({ button: 'right' })
       await page.getByTestId('timeline-add-reference').click()
-      await wait(() =>
-        field.evaluate((el) =>
-          (el instanceof HTMLTextAreaElement
-            ? el.value
-            : (el.textContent ?? '')
-          ).includes('请求路径'),
-        ),
-      )
+      const name = timeline().motionScenes![0]!.name
+      await wait(() => field.evaluate((el, sceneName) =>
+        (el instanceof HTMLTextAreaElement ? el.value : (el.textContent ?? '')).includes(sceneName), name))
     }
     const clipMove = spoken ? await verifySpokenClipMove(page) : undefined
     await page.screencast.stop()
@@ -631,7 +656,7 @@ async function main() {
     await pick(app, project)
     await page.getByTestId('open-folder').click()
     await page.locator('.editor-workspace').waitFor()
-    const reopenedToggle = await openDrawingMenu(page)
+    const reopenedToggle = await mediumMotionLevel(page)
     await wait(
       async () =>
         (await reopenedToggle.getAttribute('aria-checked')) === 'true',
@@ -641,6 +666,15 @@ async function main() {
     await pick(app, outMovie, true)
     await page.getByTestId('editor-export').click()
     await wait(() => existsSync(outMovie), 95000)
+    const exportDialog = page.getByRole('dialog', { name: '导出 MP4' })
+    if (await exportDialog.isVisible()) {
+      await exportDialog.getByText('MP4 已导出', { exact: true }).waitFor()
+      await exportDialog
+        .getByRole('button', { name: '关闭', exact: true })
+        .last()
+        .click()
+      await exportDialog.waitFor({ state: 'hidden' })
+    }
     const stream = JSON.parse(
       execFileSync(
         'ffprobe',

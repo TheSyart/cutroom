@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { clearComposerDrafts } from '../../composables/useComposerDrafts'
 import { serializeComposer } from '../composer/editor/composerDocument'
 import {
   createApp,
@@ -10,6 +11,7 @@ import {
   type App,
 } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { minimizeTakeover, restoreTakeover } from '../conversation/takeover/takeoverModel'
 import EditorAgentDock from './EditorAgentDock.vue'
 import { composerView } from '../composer/editor/editorTesting'
 import { TextSelection } from 'prosemirror-state'
@@ -102,6 +104,7 @@ let root: HTMLDivElement
 const sessionId = ref('session-1')
 
 beforeEach(() => {
+  clearComposerDrafts()
   mock.ctx = {
     boot: ref({
       modelConfig: {
@@ -128,6 +131,8 @@ beforeEach(() => {
         clips: [{ id: 'c1', assetId: 'a1' }],
       },
       selectedClipId: 'c1',
+      motionIntensity: 'none',
+      sessionId: 'session-1',
     }),
     referenceUnavailable: () => '',
     revealTimelineReference: vi.fn(),
@@ -135,6 +140,7 @@ beforeEach(() => {
     applyAgentFocus: vi.fn(),
     interruptMotion: vi.fn(),
     setMotionEnabled: vi.fn(),
+    setMotionIntensity: vi.fn(),
   }
   mock.invokeCore.mockImplementation(async (key: string) =>
     key === 'videoProject.editRunStatus' ? null : {},
@@ -159,11 +165,18 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function mount() {
+async function openProgress(): Promise<void> {
+  const toggle = root.querySelector<HTMLButtonElement>('[aria-label="展开或收起精剪详情"]')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  toggle.click()
+  await nextTick()
+}
+
+async function mount(onViewCover?: (id: string) => void) {
   app = createApp({
     render: () =>
       h(EditorAgentDock, {
-        sessionId: sessionId.value,
+        sessionId: sessionId.value, onViewCover,
       }),
   })
   app.mount(root)
@@ -178,6 +191,9 @@ function draftInput(): HTMLElement {
 
 function draftValue(): string {
   return serializeComposer(composerView(root).state.doc).content
+}
+function trayLabels(): string[] {
+  return Array.from(root.querySelectorAll('.composer-attachments-tray .timeline-reference .label'), (label) => label.textContent ?? '')
 }
 function cite(sessionId: string, label: string): void {
   handTimelineReferenceTo(sessionId, {
@@ -249,6 +265,49 @@ function submittedClientMessageId(): string {
 }
 
 describe('editing agent dock', () => {
+  it('keeps the four project motion grades available in the composer during a precision run without a model', async () => {
+    mock.workspace.state.motionIntensity = 'low'
+    mock.ctx.boot.value.modelConfig = {
+      current: null,
+      models: [],
+      availability: { usable: false },
+    }
+    mock.invokeCore.mockResolvedValue({
+      runId: 'run-1', state: 'rough_cut', message: '剪辑中',
+    })
+    await mount()
+    const trigger = root.querySelector<HTMLButtonElement>('[aria-label="模型与思考"]')!
+    expect(trigger).not.toBeNull()
+    expect(trigger.disabled).toBe(false)
+    async function openMotionChoices() {
+      trigger.click()
+      await nextTick()
+      const motionRow = document.querySelector<HTMLButtonElement>('[data-testid="motion-intensity-menu"]')!
+      expect(motionRow).not.toBeNull()
+      motionRow.click()
+      await nextTick()
+      return document.querySelector('[aria-label="动效强度"]')!
+    }
+    const readChoices = (panel: Element) =>
+      [...panel.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const panel = await openMotionChoices()
+    const choices = readChoices(panel)
+    expect(choices.map(choice => choice.querySelector('.item-label')?.textContent?.trim()))
+      .toEqual(['无', '低', '中', '高'])
+    expect(choices[1]?.getAttribute('aria-checked')).toBe('true')
+    choices[3]!.click()
+    expect(mock.workspace.setMotionIntensity).toHaveBeenCalledWith('high')
+    mock.workspace.state.motionIntensity = 'high'
+    await nextTick()
+    const reopened = await openMotionChoices()
+    expect(readChoices(reopened)[3]?.getAttribute('aria-checked')).toBe('true')
+    expect(reopened.textContent).toContain('编排')
+    expect(reopened.textContent).toContain('保留字幕与原声')
+    mock.workspace.state.motionSettingsBusy = true
+    await nextTick()
+    expect(readChoices(reopened).every(choice => choice.disabled)).toBe(true)
+  })
+
   it('binds the original timeline and composer to the workspace session', async () => {
     await mount()
     expect(root.querySelector('[aria-label="Cutroom Agent"]')).toBeTruthy()
@@ -292,7 +351,7 @@ describe('editing agent dock', () => {
     expect(draftValue()).toBe('回复之后再处理结尾')
   })
 
-  it('shows waiting and actual overlapping preparation steps before the first motion object', async () => {
+  it('shows only actual overlapping preparation steps before the first motion object', async () => {
     mock.workspace.state.motionEnabled = true
     mock.workspace.state.motionWork = {
       id: 'old',
@@ -313,7 +372,7 @@ describe('editing agent dock', () => {
     await writeDraft('给这句口播加动效')
     agentButton('send').click()
     await nextTick()
-    expect(status()).toBe('正在等待模型响应')
+    expect(status()).toBeUndefined()
     // Hydration of an older terminal job can arrive after this submission.
     mock.workspace.state.motionWork = {
       id: 'late-history',
@@ -322,7 +381,7 @@ describe('editing agent dock', () => {
       message: '旧任务失败',
     }
     await nextTick()
-    expect(status()).toBe('正在等待模型响应')
+    expect(status()).toBeUndefined()
     emit('turn_phase', { phase: 'started', turn_id: 's:2' })
     emit('tool_call', {
       id: 'other',
@@ -330,7 +389,7 @@ describe('editing agent dock', () => {
       session_id: 'unrelated',
     })
     await nextTick()
-    expect(status()).toBe('正在等待模型响应')
+    expect(status()).toBeUndefined()
     emit('tool_call', { id: 'r', name: 'video_project_read', turn_id: 's:2' })
     emit('tool_run_started', {
       id: 'r',
@@ -350,7 +409,7 @@ describe('editing agent dock', () => {
       turn_id: 's:1',
     })
     await nextTick()
-    expect(status()).toBe('正在等待模型响应')
+    expect(status()).toBeUndefined()
     emit('tool_run_started', {
       id: 'audio',
       name: 'video_transcribe',
@@ -369,7 +428,7 @@ describe('editing agent dock', () => {
     chat.resolve({ delivery: 'completed' })
   })
 
-  it('shows precision preparation only in the owning session when motion drawing is enabled', async () => {
+  it('shows precision preparation in the owning session even when legacy motionEnabled is false', async () => {
     mock.workspace.state.motionEnabled = true
     await mount()
     const emit = (event: string, id: string, name: string) =>
@@ -399,7 +458,7 @@ describe('editing agent dock', () => {
       }),
     )
     await nextTick()
-    expect(status()).toBeUndefined()
+    expect(status()).toBe('正在查看视频画面')
   })
 
   it('keeps the exact draft and reports an error when Core rejects before admitting the message', async () => {
@@ -472,6 +531,33 @@ describe('editing agent dock', () => {
     })
   })
 
+  it('retains the draft but hides the composer throughout a pending question', async () => {
+    await mount()
+    await writeDraft('正在输入的剪辑要求')
+    const input = root.querySelector<HTMLElement>('[contenteditable="true"]')!
+    input.focus()
+    mock.ctx.pendingInteractionsBySession['session-1'] = {
+      id: 'deferred-caption',
+      kind: 'ask',
+      status: 'waiting',
+      questions: [
+        { id: 'q', header: '字幕', question: '保留原文？', options: [] },
+      ],
+    }
+    await nextTick()
+    expect(
+      input.closest<HTMLElement>('.composer-root')?.style.display,
+    ).toBe('none')
+    minimizeTakeover('deferred-caption')
+    await nextTick()
+    expect(input.closest<HTMLElement>('.composer-root')!.style.display).toBe('none')
+    restoreTakeover('deferred-caption')
+    delete mock.ctx.pendingInteractionsBySession['session-1']
+    await nextTick()
+    expect(input.closest<HTMLElement>('.composer-root')!.style.display).not.toBe('none')
+    expect(draftValue()).toBe('正在输入的剪辑要求')
+  })
+
   it('shows the approval card in the composer seat for this session', async () => {
     const interaction = {
       id: 'approval-1',
@@ -517,25 +603,25 @@ describe('editing agent dock', () => {
     cite('session-1', '片段 2 · 00:03–00:08')
     requestEditorAgentFocus('composer')
     await mount()
-    expect(draftValue()).toBe(
-      '【片段 1 · 00:00–00:03】【片段 2 · 00:03–00:08】',
-    )
+    expect(draftValue()).toBe('')
+    expect(trayLabels()).toEqual(['片段 1 · 00:00–00:03', '片段 2 · 00:03–00:08'])
     expect(document.activeElement).toBe(draftInput())
     sessionId.value = 'session-2'
     await nextTick()
     await vi.waitFor(() =>
-      expect(draftValue()).toBe('【片段 3 · 00:08–00:12】'),
+      expect(trayLabels()).toEqual(['片段 3 · 00:08–00:12']),
     )
     sessionId.value = 'session-1'
     await nextTick()
     expect(draftValue()).toBe('')
+    await vi.waitFor(() => expect(trayLabels()).toEqual(['片段 1 · 00:00–00:03', '片段 2 · 00:03–00:08']))
     expect(mock.invokeCore).not.toHaveBeenCalledWith(
       'chat.submit',
       expect.anything(),
     )
   })
 
-  it('inserts two structured references at the remembered caret and sends their offsets', async () => {
+  it('keeps the authored text and caret while adding two references with valid wire offsets', async () => {
     await mount()
     await writeDraft('甲乙')
     const view = composerView(root)
@@ -544,7 +630,9 @@ describe('editing agent dock', () => {
     )
     cite('session-1', '开头')
     cite('session-1', '结尾')
-    await vi.waitFor(() => expect(draftValue()).toBe('甲【开头】【结尾】乙'))
+    await vi.waitFor(() => expect(trayLabels()).toEqual(['开头','结尾']))
+    expect(draftValue()).toBe('甲乙')
+    expect(view.state.selection.from).toBe(2)
     const chips = root.querySelectorAll<HTMLButtonElement>(
       'button[data-kind=timeline]',
     )
@@ -558,15 +646,16 @@ describe('editing agent dock', () => {
       expect(mock.invokeCore).toHaveBeenCalledWith(
         'chat.submit',
         expect.objectContaining({
-          content: '甲【开头】【结尾】乙',
+          content: '甲乙',
+          displayContent: '甲乙【开头】【结尾】',
           references: [
             expect.objectContaining({
               kind: 'timeline',
-              start: 1,
-              end: 5,
+              start: 2,
+              end: 6,
               timeline: expect.objectContaining({ start: 2 }),
             }),
-            expect.objectContaining({ kind: 'timeline', start: 5, end: 9 }),
+            expect.objectContaining({ kind: 'timeline', start: 6, end: 10 }),
           ],
         }),
       ),
@@ -592,8 +681,8 @@ describe('editing agent dock', () => {
         expect(agentButton('send').getAttribute('aria-busy')).toBeNull(),
       )
       await vi.waitFor(() => {
-        const text = draftValue()
-        expect(text).toBe('【片段 1 · 00:02–00:06】【片段 2 · 00:07–00:09】')
+        expect(draftValue()).toBe('')
+        expect(trayLabels()).toEqual(['片段 1 · 00:02–00:06', '片段 2 · 00:07–00:09'])
       })
     },
   )
@@ -611,10 +700,76 @@ describe('editing agent dock', () => {
       expect(agentButton('send').getAttribute('aria-busy')).toBeNull(),
     )
     await vi.waitFor(() =>
-      expect(draftValue()).toBe(
-        '处理这一段，再处理结尾【片段 1 · 00:02–00:06】',
-      ),
+      expect(trayLabels()).toEqual(['片段 1 · 00:02–00:06']),
     )
+    expect(draftValue()).toBe('处理这一段，再处理结尾')
+  })
+
+  it('offers the selected timeline item in the plus menu and keeps it above the editor', async () => {
+    mock.workspace.timelineReference = vi.fn((target) => ({
+      kind: 'timeline',
+      id: 'selected-clip',
+      label: '采访开头',
+      timeline: {
+        sessionId: 'session-1', projectId: 'project-1', projectName: 'Film',
+        revision: 2, target, start: 1, end: 2,
+      },
+    }))
+    await mount()
+    const add = root.querySelector<HTMLButtonElement>('[aria-label="添加附件与能力"]')!
+    add.click()
+    await nextTick()
+    const item = document.querySelector<HTMLButtonElement>('[data-testid=attach-selected-timeline]')!
+    expect(item.textContent).toContain('添加所选时间线片段')
+    item.click()
+    await nextTick()
+    expect(mock.workspace.timelineReference).toHaveBeenCalledWith({ kind: 'clip', id: 'c1' })
+    expect(trayLabels()).toEqual(['采访开头'])
+    expect(draftValue()).toBe('')
+    mock.workspace.state.selectedClipId = null
+    add.click()
+    await nextTick()
+    expect(document.querySelector('[data-testid=attach-selected-timeline]')).toBeNull()
+  })
+
+  it('deduplicates and removes a timeline attachment, then sends a reference-only message', async () => {
+    await mount()
+    cite('session-1', '开头')
+    cite('session-1', '开头')
+    cite('session-1', '结尾')
+    await vi.waitFor(() => expect(trayLabels()).toEqual(['开头', '结尾']))
+    root.querySelector<HTMLButtonElement>('.timeline-remove')!.click()
+    await nextTick()
+    expect(trayLabels()).toEqual(['结尾'])
+    expect(draftValue()).toBe('')
+    expect(agentButton('send').disabled).toBe(false)
+    agentButton('send').click()
+    await vi.waitFor(() => expect(mock.invokeCore).toHaveBeenCalledWith('chat.submit', expect.objectContaining({
+      content: '【结尾】',
+      references: [expect.objectContaining({ label: '结尾', timeline: expect.objectContaining({ sessionId: 'session-1' }) })],
+    })))
+    expect(trayLabels()).toEqual([])
+  })
+
+  it('returns a refused send to its own project after switching away and back', async () => {
+    await mount()
+    cite('session-1', '开头')
+    await vi.waitFor(() => expect(trayLabels()).toEqual(['开头']))
+    const chat = deferOperation('chat.submit')
+    agentButton('send').click()
+    sessionId.value = 'session-2'
+    await nextTick()
+    await writeDraft('另一个工程')
+    sessionId.value = 'session-1'
+    await nextTick()
+    await writeDraft('保留新输入')
+    chat.reject(new Error('refused'))
+    await vi.waitFor(() => expect(trayLabels()).toEqual(['开头']))
+    expect(draftValue()).toBe('保留新输入')
+    sessionId.value = 'session-2'
+    await nextTick()
+    expect(draftValue()).toBe('另一个工程')
+    expect(trayLabels()).toEqual([])
   })
 
   it('sends whole-film work through the same chat as local edits', async () => {
@@ -713,6 +868,7 @@ describe('editing agent dock', () => {
       },
     })
     await mount()
+    await openProgress()
     const task = root.querySelector('[aria-label="精剪任务"]')!
     const history = root.querySelector('[data-testid="timeline"]')!
     expect(
@@ -743,6 +899,7 @@ describe('editing agent dock', () => {
         : { runId: 'run-1', state: 'reviewing', message: '正在审片' },
     )
     await mount()
+    await openProgress()
     const button = (label: string) =>
       Array.from(root.querySelectorAll('button')).find((item) =>
         item.textContent?.includes(label),
@@ -760,12 +917,13 @@ describe('editing agent dock', () => {
     expect(root.textContent).toContain('正在审片')
   })
 
-  it('keeps adoption as the primary action while a prepared draft awaits a decision', async () => {
+  it('shows completed precision edits as synced to timeline without an adopt step', async () => {
     mock.invokeCore.mockResolvedValue({
       runId: 'run-1',
-      state: 'paused',
-      message: '草稿就绪',
-      canAdopt: true,
+      state: 'delivered',
+      message: '39 个片段已实时写入时间线',
+      canAdopt: false,
+      canRestore: true,
       canResume: false,
       treatment: {
         summary: '方案',
@@ -776,12 +934,89 @@ describe('editing agent dock', () => {
     })
     await mount()
     const task = root.querySelector('[aria-label="精剪任务"]')!
-    expect(task.textContent).toContain('草稿待采用')
-    expect(task.textContent).not.toContain('新建精剪任务')
-    expect(task.textContent).not.toContain('写下修改要求')
-    expect(
-      task.querySelector('button[data-variant="primary"]')?.textContent,
-    ).toContain('采用精剪草稿')
+    expect(task.textContent).toContain('剪辑已完成')
+    expect(task.textContent).toContain('已同步时间线')
+    expect(task.textContent).not.toContain('采用精剪草稿')
+    expect(task.textContent).not.toContain('草稿待采用')
+  })
+
+  it('compares both timelines and sends only the revision reviewed for adoption, refreshing the pair on failure', async () => {
+    const status = {
+      runId: 'conflict-run',
+      state: 'conflict',
+      message: '时间线已有手改',
+      canAdopt: true,
+    }
+    const current = {
+      name: '影片',
+      projectId: 'p',
+      revision: 30,
+      clips: [],
+      subtitles: [{ id: 's', start: 0, end: 1, text: '用户保留的字幕' }],
+      motionScenes: [],
+      canvas: { background: '#ffffff' },
+      tracks: [],
+    }
+    const candidate = {
+      ...current,
+      revision: 29,
+      subtitles: [{ ...current.subtitles[0], text: '候选字幕' }],
+      canvas: { background: '#000000' },
+    }
+    mock.workspace.state.sessionId = 'session-1'
+    mock.workspace.state.project = current
+    mock.workspace.state.draft = {
+      runId: 'conflict-run',
+      state: 'conflict',
+      generation: 2,
+      currentProject: current,
+      project: candidate,
+    }
+    mock.workspace.selectView = vi.fn()
+    mock.workspace.refreshDraft = vi.fn(async () => {})
+    mock.invokeCore.mockImplementation(async (key: string) => {
+      if (key === 'videoProject.editRunStatus') return status
+      if (key === 'videoProject.editRunAction')
+        throw Error('工程版本已变化，请重新比较')
+      return null
+    })
+    await mount()
+    await openProgress()
+    const button = (label: string) =>
+      Array.from(document.body.querySelectorAll('button')).find(
+        (el) => el.textContent?.trim() === label,
+      )!
+    expect(root.textContent).toContain('工程已有手动修改')
+    button('比较两版').click()
+    await nextTick()
+    expect(document.body.textContent).toContain('用户保留的字幕')
+    expect(document.body.textContent).toContain('候选字幕')
+    expect(button('采用此草稿').disabled).toBe(true)
+    button('回看候选草稿').click()
+    await nextTick()
+    expect(mock.workspace.selectView).toHaveBeenCalledWith('draft')
+    button('比较两版').click()
+    await nextTick()
+    button('采用此草稿').click()
+    await vi.waitFor(() =>
+      expect(mock.invokeCore).toHaveBeenCalledWith(
+        'videoProject.editRunAction',
+        {
+          sessionId: 'session-1',
+          runId: 'conflict-run',
+          action: 'adopt',
+          expectedRevision: 30,
+        },
+      ),
+    )
+    await vi.waitFor(() =>
+      expect(mock.workspace.refreshDraft).toHaveBeenCalled(),
+    )
+    expect(root.textContent).toContain('工程版本已变化')
+    await vi.waitFor(() => expect(button('比较两版').disabled).toBe(false))
+    button('比较两版').click()
+    await nextTick()
+    expect(button('采用此草稿').disabled).toBe(true)
   })
 
   it('offers an inline retry for a failed precision action and clears it on success', async () => {
@@ -794,6 +1029,7 @@ describe('editing agent dock', () => {
     let attempts = 0
     mock.invokeCore.mockImplementation(async (key: string) => {
       if (key === 'videoProject.editRunStatus') return paused
+      if (key === 'sessions.contextBreakdown') return null
       if (++attempts === 1) throw new Error('暂时无法读取素材')
       return {
         ...paused,
@@ -803,6 +1039,7 @@ describe('editing agent dock', () => {
       }
     })
     await mount()
+    await openProgress()
     const task = root.querySelector('[aria-label="精剪任务"]')!
     const action = () =>
       Array.from(task.querySelectorAll('button')).find((button) =>
@@ -824,6 +1061,7 @@ describe('editing agent dock', () => {
     const run = { runId: 'run-1', state: 'rough_cut', message: '正在粗剪' }
     mock.invokeCore.mockResolvedValueOnce(run)
     await mount()
+    await openProgress()
     expect(root.textContent).toContain('正在粗剪')
     mock.invokeCore.mockResolvedValueOnce({
       ...run,
@@ -841,19 +1079,14 @@ describe('editing agent dock', () => {
     })
   })
 
-  it('can load a conflicted preview and asks before replacing the current timeline', async () => {
+  it('loads the review preview lazily when the user expands details and toggles preview', async () => {
     const status = {
       runId: 'run-1',
-      state: 'conflict',
-      message: '当前工程已有新修改',
+      state: 'delivered',
+      message: '审片完成并已写入时间线',
       previewPath: 'review/draft.mp4',
-      canAdopt: true,
+      canRestore: true,
     }
-    const confirmReplacement = vi
-      .fn()
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true)
-    answerConfirmsForTest(confirmReplacement)
     mock.invokeCore.mockResolvedValue(status)
     mock.core.mockImplementation(async (key: string) =>
       key === 'files.mediaUrl'
@@ -865,13 +1098,15 @@ describe('editing agent dock', () => {
       'files.mediaUrl',
       expect.anything(),
     )
-    const details = Array.from(root.querySelectorAll('details')).find((item) =>
-      item
-        .querySelector(':scope > summary')
-        ?.textContent?.includes('播放审片预览'),
-    )!
-    details.open = true
-    details.dispatchEvent(new Event('toggle'))
+    const expandBtn = root.querySelector(
+      'button[aria-label="展开或收起精剪详情"]',
+    ) as HTMLButtonElement
+    expandBtn.click()
+    await nextTick()
+    const previewBtn = root.querySelector(
+      '[data-testid="toggle-review-preview"]',
+    ) as HTMLButtonElement
+    previewBtn.click()
     await Promise.resolve()
     await nextTick()
     await vi.waitFor(() =>
@@ -884,41 +1119,23 @@ describe('editing agent dock', () => {
     expect(root.querySelector('video')?.getAttribute('src')).toBe(
       'https://example.invalid/preview',
     )
-    const adopt = Array.from(root.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('采用精剪草稿'),
-    )!
-    adopt.click()
-    await Promise.resolve()
-    await nextTick()
-    expect(mock.invokeCore).not.toHaveBeenCalledWith(
-      'videoProject.editRunAction',
-      expect.anything(),
-    )
-    adopt.click()
-    await Promise.resolve()
-    await nextTick()
-    expect(mock.invokeCore).toHaveBeenCalledWith('videoProject.editRunAction', {
-      sessionId: 'session-1',
-      runId: 'run-1',
-      action: 'adopt',
-    })
   })
 
-  it('keeps the current timeline by cancelling a conflicted run', async () => {
+  it('supports cancelling an active precision run directly from the studio header', async () => {
     mock.invokeCore.mockImplementation(async (key: string) =>
       key === 'videoProject.editRunStatus'
         ? {
             runId: 'run-1',
-            state: 'conflict',
-            message: '当前工程已有新修改',
-            canAdopt: true,
+            state: 'rough_cut',
+            message: '正在按字幕重建时间线',
           }
-        : { runId: 'run-1', state: 'cancelled', message: '已保留当前时间线' },
+        : { runId: 'run-1', state: 'cancelled', message: '精剪已取消' },
     )
     await mount()
-    Array.from(root.querySelectorAll('button'))
-      .find((button) => button.textContent?.trim() === '保留当前时间线')
-      ?.click()
+    const cancelBtn = Array.from(root.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === '取消',
+    )!
+    cancelBtn.click()
     await Promise.resolve()
     await nextTick()
     expect(mock.invokeCore).toHaveBeenCalledWith('videoProject.editRunAction', {
@@ -926,7 +1143,41 @@ describe('editing agent dock', () => {
       runId: 'run-1',
       action: 'cancel',
     })
-    expect(root.textContent).not.toContain('新建精剪任务')
+    // Cancelled non-restorable precision run hides cleanly from the top dock
+    expect(
+      root.querySelector('[data-testid="editor-current-tasks"]'),
+    ).toBeNull()
+  })
+
+  it('refreshes precision run status on video_project_changed and preserves paused furthestStage step', async () => {
+    let calls = 0
+    mock.invokeCore.mockImplementation(async (key: string) => {
+      if (key !== 'videoProject.editRunStatus') return null
+      calls++
+      return {
+        runId: 'run-paused',
+        state: 'paused',
+        furthestStage: 3,
+        message: '粗剪阶段暂停',
+        canResume: true,
+        canRestore: false,
+        canAdopt: false,
+        canRevise: false,
+      }
+    })
+    await mount()
+    await openProgress()
+    const stepStates = () =>
+      Array.from(root.querySelectorAll('.pr-step')).map((el) =>
+        el.getAttribute('data-state'),
+      )
+    expect(stepStates()).toEqual(['done', 'done', 'active', 'pending'])
+
+    const before = calls
+    mock.listeners.forEach((cb) =>
+      cb({ event: 'video_project_changed', session_id: 'session-1' }),
+    )
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(before))
   })
 
   it('starts scoped revision from the delivered timeline and keeps manual export', async () => {
@@ -942,6 +1193,7 @@ describe('editing agent dock', () => {
         : { runId: 'run-2', state: 'analyzing', message: '开始返修' },
     )
     await mount()
+    await openProgress()
     expect(root.textContent).toContain('完成后从工具栏导出')
     expect(root.textContent).not.toContain('局部返修')
     await writeDraft('把第 2 段剪短')
@@ -955,11 +1207,121 @@ describe('editing agent dock', () => {
     )
   })
 
+  it('opens the matching cover group from a link in the project conversation', async () => {
+    const view = vi.fn()
+    await mount(view)
+    const setId = 'c69bc0b2-aaac-41f4-95cd-b31b789c0fbc'
+    const link = document.createElement('a')
+    link.href = '#ve-cover-' + setId
+    root.querySelector('.dock-body')!.append(link)
+    link.click()
+    expect(view).toHaveBeenCalledWith(setId)
+  })
+
+  it('prefills the project cover request only into an empty draft and waits for Send', async () => {
+    await mount()
+    requestEditorAgentFocus('composer', 'session-1')
+    await vi.waitFor(() => expect(draftValue()).toBe('为当前视频生成封面'))
+    requestEditorAgentFocus('composer', 'session-1')
+    await nextTick()
+    await nextTick()
+    expect(draftValue()).toBe('为当前视频生成封面')
+    expect(mock.invokeCore.mock.calls.some(([op]) => op === 'chat.submit')).toBe(false)
+  })
+
   it('focuses the composer when navigation asks for it', async () => {
     await mount()
     requestEditorAgentFocus('composer')
     await nextTick()
     await nextTick()
     expect(document.activeElement).toBe(draftInput())
+  })
+
+  it('loads context breakdown and triggers /compact directly when clicking the context ring or submitting /compact', async () => {
+    const showToast = vi.fn()
+    mock.ctx.showToast = showToast
+    const sampleBreakdown = {
+      sessionId: 'session-1',
+      source: 'api_calibrated',
+      usedTokens: 242_600,
+      contextWindow: 1_000_000,
+      ratio: 0.2426,
+      remainingTokens: 757_400,
+      autoCompactEnabled: true,
+      autoCompactAtTokens: 850_000,
+      categories: [
+        {
+          key: 'conversation',
+          label: '对话消息',
+          tokens: 242_600,
+          ratio: 0.2426,
+          shareOfUsed: 1,
+          detail: '6 轮对话',
+        },
+      ],
+      lastUsage: null,
+      canCompact: true,
+      isBusy: false,
+      isCompacting: false,
+      compactDisabledReason: null,
+      model: 'GPT-6.2-Sol',
+      provider: 'openai_codex',
+    }
+    mock.invokeCore.mockImplementation(async (key: string) => {
+      if (key === 'sessions.contextBreakdown') return sampleBreakdown
+      if (key === 'videoProject.editRunStatus') return null
+      return {}
+    })
+    mock.core.mockImplementation(async (key: string) => {
+      if (key === 'commands.invoke') {
+        return {
+          status: 'completed',
+          receipt: {
+            code: 'compacted',
+            message: '已压缩上下文：242.6K → 71.4K',
+          },
+        }
+      }
+      return { pending: null }
+    })
+
+    await mount()
+    await vi.waitFor(() =>
+      expect(
+        root.querySelector('.context-meter .trigger-pct')?.textContent?.trim(),
+      ).toBe('24%'),
+    )
+
+    // Clicking the context ring directly triggers builtin.compact without a confirm dialog
+    root.querySelector<HTMLButtonElement>('.context-meter .trigger')!.click()
+    await vi.waitFor(() =>
+      expect(mock.core).toHaveBeenCalledWith(
+        'commands.invoke',
+        expect.objectContaining({
+          sessionId: 'session-1',
+          commandId: 'builtin.compact',
+          rawInput: '/compact',
+        }),
+      ),
+    )
+    expect(showToast).toHaveBeenCalledWith('已压缩上下文：242.6K → 71.4K')
+
+    // Typing /compact in the editor composer also invokes builtin.compact instead of chat.submit
+    mock.core.mockClear()
+    await writeDraft('/compact')
+    agentButton('send').click()
+    await vi.waitFor(() =>
+      expect(mock.core).toHaveBeenCalledWith(
+        'commands.invoke',
+        expect.objectContaining({
+          sessionId: 'session-1',
+          commandId: 'builtin.compact',
+          rawInput: '/compact',
+        }),
+      ),
+    )
+    expect(
+      mock.invokeCore.mock.calls.some(([key]) => key === 'chat.submit'),
+    ).toBe(false)
   })
 })

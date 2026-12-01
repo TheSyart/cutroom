@@ -5,9 +5,12 @@ import {
 } from './settingsSections'
 import { settingsQuery } from './useSettingsRoute'
 describe('editing settings', () => {
-  it('contains the five editing sections and normalizes old selections', () => {
+  it('contains the editing sections and normalizes old selections', () => {
     expect(Object.keys(EDITOR_SETTINGS_SECTIONS)).toEqual([
       'model',
+      'plans',
+      'search',
+      'images',
       'skills',
       'voice',
       'media',

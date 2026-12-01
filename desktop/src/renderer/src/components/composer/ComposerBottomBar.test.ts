@@ -215,7 +215,7 @@ describe('the composer bottom bar', () => {
       '添加附件与能力',
       '工作区',
       '模型与思考',
-      '上下文 12.0k / 128.0k，已用 9%',
+      '上下文 12.0K / 128.0K，已用 9%',
       '听写',
     ])
     // No send key next to the microphone while there is nothing to send.
@@ -231,7 +231,7 @@ describe('the composer bottom bar', () => {
       '添加附件与能力',
       '工作区',
       '模型与思考',
-      '上下文 12.0k / 128.0k，已用 9%',
+      '上下文 12.0K / 128.0K，已用 9%',
       '发送',
     ])
     expect(barButton(root, '发送').getAttribute('data-variant')).toBe('primary')
@@ -278,16 +278,20 @@ describe('the composer bottom bar', () => {
     expect(props.onDismissLifecycle).toHaveBeenCalledOnce()
   })
 
-  it('3 · (dropped by the user: the context ring stays) shows the usage from the ring, and 添加模型… in the model menu', async () => {
-    const { root } = mount()
+  it('3 · (dropped by the user: the context ring stays) shows the usage on focus/hover, compacts on click, and keeps 添加模型… in the model menu', async () => {
+    const onCompact = vi.fn()
+    const { root } = mount({ onCompact })
     await settle()
-    barButton(root, '上下文 12.0k / 128.0k，已用 9%').click()
+    const ring = barButton(root, '上下文 12.0K / 128.0K，已用 9%')
+    ring.dispatchEvent(new FocusEvent('focus'))
     await settle()
     const usage = document.querySelector<HTMLElement>(
       '[role="dialog"][aria-label="上下文用量"]',
     )
-    expect(usage?.textContent).toContain('12.0k / 128.0k')
-    expect(usage?.textContent).toContain('9%')
+    expect(usage?.textContent).toContain('12.0K / 128.0K')
+    expect(usage?.textContent).toContain('9.4%')
+    ring.click()
+    expect(onCompact).toHaveBeenCalledOnce()
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     )

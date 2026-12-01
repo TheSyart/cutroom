@@ -81,7 +81,7 @@ describe('SessionProjector', () => {
     )
   })
 
-  it('keeps text from earlier steps of the turn and drops only the failed attempt', () => {
+  it('keeps each step separate and resets only the failed step on fallback', () => {
     const l = log()
     l.add('turn/start', { turn: 1 })
     l.add('step/start', { turn: 1, step: 1 })
@@ -112,10 +112,28 @@ describe('SessionProjector', () => {
     const out = project(l.events)
     expect(
       out.filter((event) => event.event === 'assistant_reset'),
-    ).toMatchObject([{ content: 'Checking. ' }])
+    ).toMatchObject([{ content: '', step: 2 }])
     expect(out.find((event) => event.event === 'assistant_done')).toMatchObject(
-      { content: 'Checking. Done.' },
+      { content: 'Done.', step: 2 },
     )
+  })
+
+  it('recovers the complete settled answer when replayed deltas are sparse', () => {
+    const l = log()
+    l.add('turn/start', { turn: 1 })
+    l.add('step/start', { turn: 1, step: 1 })
+    l.chunk({ type: 'text-delta', index: 0, text: '复' })
+    l.add('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: { content: [{ type: 'text', text: '复核结论' }] },
+    })
+    l.add('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    expect(project(l.events).at(-1)).toMatchObject({
+      event: 'assistant_done',
+      step: 1,
+      content: '复核结论',
+    })
   })
 
   it('emits no assistant_reset when the failed attempt streamed no text', () => {

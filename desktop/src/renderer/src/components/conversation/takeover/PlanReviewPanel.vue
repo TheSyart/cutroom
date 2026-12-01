@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
- * PlanReviewPanel — dsh composer takeover for a waiting (non-provisional)
- * plan. Amber strip "计划待确认", the plan markdown scrolling in the body, and
- * a footer with an adjustment comment field plus the decision actions:
- * 继续规划 (sends the comment, enabled once it is non-empty) and 批准并执行.
- * Enter in the comment field sends it (Shift+Enter breaks a line); Esc
- * folds the card (忽略 still dismisses the plan).
+ * PlanReviewPanel — composer takeover for a waiting (non-provisional) plan.
+ * Amber strip "计划待确认" with a prominent 放大阅读 modal button, scrollable
+ * compact preview, and a streamlined footer containing ONLY:
+ * 1) Custom adjustment input (Enter or inline send button submits feedback)
+ * 2) Primary 执行计划 action button
  */
-import { foldOnEscape } from './takeoverModel'
+import { Maximize2 } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { ControlInteraction } from '../../../types'
 import { useAppContext } from '../../../composables/useAppContext'
@@ -15,16 +14,22 @@ import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
 import IconButton from '../../ui/IconButton.vue'
 import MarkdownBlock from '../../chat/MarkdownBlock.vue'
-import { DsClose } from '../../icons/ds'
+import { DsClose, DsSend } from '../../icons/ds'
 import {
   planDecisionVisible,
   planDisplayMarkdown,
 } from '../../chat/planDisplay'
+import PlanReadModal from './PlanReadModal.vue'
+import { foldOnEscape } from './takeoverModel'
 
-const props = defineProps<{ interaction: ControlInteraction }>()
+const props = defineProps<{
+  interaction: ControlInteraction
+  sessionId?: string
+}>()
 const ctx = useAppContext()
 const comment = ref('')
 const busy = ref(false)
+const zoomOpen = ref(false)
 const root = ref<HTMLElement | null>(null)
 
 const visible = computed(() => planDecisionVisible(props.interaction))
@@ -37,6 +42,7 @@ watch(
   () => {
     comment.value = ''
     busy.value = false
+    zoomOpen.value = false
   },
 )
 
@@ -44,33 +50,42 @@ onMounted(() => {
   void nextTick(() => root.value?.focus({ preventScroll: true }))
 })
 
-function settle(send: () => boolean) {
+async function settle(send: () => Promise<boolean>) {
   if (busy.value) return
   busy.value = true
-  const ok = send()
+  const ok = await send()
   busy.value = false
-  if (ok) comment.value = ''
+  if (ok) {
+    comment.value = ''
+    zoomOpen.value = false
+  }
 }
 
 function approve() {
-  settle(() => ctx.approvePlan(props.interaction.id))
+  settle(() => ctx.approvePlan(props.interaction.id, props.sessionId))
 }
 
-function keepPlanning() {
+function sendComment() {
   const text = comment.value.trim()
   if (!text) return
-  settle(() => ctx.sendPlanComment(props.interaction.id, text))
+  settle(() => ctx.sendPlanComment(props.interaction.id, text, props.sessionId))
 }
 
 function cancel() {
-  ctx.cancelInteraction(props.interaction.id)
+  zoomOpen.value = false
+  ctx.cancelInteraction(props.interaction.id, props.sessionId)
+}
+
+function onCardKeydown(event: KeyboardEvent) {
+  if (zoomOpen.value) return
+  foldOnEscape(event, props.interaction.id)
 }
 
 function onCommentKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey) return
   if (event.isComposing || event.keyCode === 229) return
   event.preventDefault()
-  keepPlanning()
+  sendComment()
 }
 </script>
 
@@ -81,11 +96,23 @@ function onCommentKeydown(event: KeyboardEvent) {
       class="card"
       tabindex="-1"
       :aria-label="title || '计划待确认'"
-      @keydown="foldOnEscape($event, props.interaction.id)"
+      @keydown="onCardKeydown"
     >
       <div class="strip">
         <Dot state="attention" />
         <span class="strip-label">计划待确认</span>
+        <Button
+          v-if="markdown"
+          size="sm"
+          variant="ghost"
+          class="strip-zoom"
+          data-action="zoom"
+          title="在宽屏弹窗中完整阅读计划书"
+          @click="zoomOpen = true"
+        >
+          <template #icon><Maximize2 :size="14" /></template>
+          放大阅读
+        </Button>
         <IconButton
           shape="circle"
           label="忽略"
@@ -104,34 +131,49 @@ function onCommentKeydown(event: KeyboardEvent) {
         <p v-else class="empty">{{ title || '计划内容为空' }}</p>
       </div>
       <div class="footer">
-        <textarea
-          v-model="comment"
-          class="comment"
-          rows="1"
-          placeholder="告诉 Cutroom 如何调整…"
-          aria-label="计划调整意见"
-          @keydown="onCommentKeydown"
-        />
-        <div class="actions">
-          <Button
-            variant="secondary"
+        <div class="comment-box">
+          <textarea
+            v-model="comment"
+            class="comment"
+            rows="1"
+            placeholder="输入调整意见，回车发送修改…"
+            aria-label="计划调整意见"
+            @keydown="onCommentKeydown"
+          />
+          <IconButton
+            class="send-btn"
             data-action="comment"
+            label="发送调整意见"
             :disabled="!canComment"
-            @click="keepPlanning"
+            @click="sendComment"
           >
-            继续规划
-          </Button>
-          <Button
-            variant="secondary"
-            data-action="approve"
-            :disabled="busy"
-            @click="approve"
-          >
-            批准并执行
-          </Button>
+            <DsSend :size="14" />
+          </IconButton>
         </div>
+        <Button
+          variant="primary"
+          class="exec-btn"
+          data-action="approve"
+          :disabled="busy"
+          @click="approve"
+        >
+          执行计划
+        </Button>
       </div>
     </section>
+    <PlanReadModal
+      v-model:open="zoomOpen"
+      v-model:comment="comment"
+      mode="review"
+      :title="title || '计划书全文'"
+      :markdown="markdown"
+      :source-message-id="interaction.id"
+      status-label="待确认"
+      status-dot="attention"
+      :busy="busy"
+      @send-comment="sendComment"
+      @approve="approve"
+    />
   </div>
 </template>
 
@@ -150,7 +192,7 @@ function onCommentKeydown(event: KeyboardEvent) {
   width: 100%;
   max-width: var(--chat-content-width, 748px);
   max-height: min(60vh, 520px);
-  border: 1px solid rgb(var(--attention) / 0.45);
+  border: 0.5px solid rgb(var(--attention) / 0.45);
   border-radius: var(--radius-takeover);
   background: rgb(var(--input-major));
   box-shadow: var(--shadow-lv2);
@@ -163,8 +205,8 @@ function onCommentKeydown(event: KeyboardEvent) {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-3) var(--space-1-5) var(--space-4);
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2-5) var(--space-1-5) var(--space-3-5);
   background: rgb(var(--attention-soft));
   color: rgb(var(--approval-line));
   font-size: var(--fs-xs);
@@ -174,6 +216,12 @@ function onCommentKeydown(event: KeyboardEvent) {
 .strip-label {
   flex: 1;
   min-width: 0;
+  font-weight: var(--weight-medium);
+}
+
+.strip-zoom {
+  flex: none;
+  color: rgb(var(--approval-line));
 }
 
 .strip .strip-close {
@@ -187,7 +235,7 @@ function onCommentKeydown(event: KeyboardEvent) {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-4) var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-1-5);
   font-size: var(--fs-s);
   line-height: 22px;
 }
@@ -199,27 +247,41 @@ function onCommentKeydown(event: KeyboardEvent) {
 
 .footer {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
   flex-shrink: 0;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4) var(--space-3);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3-5) var(--space-3);
+  border-top: 0.5px solid var(--stroke-1);
+}
+
+.comment-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
+  border: 0.5px solid var(--stroke-2);
+  border-radius: var(--radius-card);
+  background: rgb(var(--surface-base));
+}
+
+.comment-box:focus-within {
+  border-color: rgb(var(--accent));
 }
 
 .comment {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 36px;
-  max-height: 120px;
-  padding: var(--space-1-5) var(--space-3);
-  border: 1px solid var(--stroke-2);
-  border-radius: var(--radius-card);
+  min-height: 28px;
+  max-height: 108px;
+  padding: var(--space-1) 0;
+  border: none;
   background: transparent;
   color: rgb(var(--text-1));
   caret-color: rgb(var(--accent));
   font: inherit;
   font-size: var(--fs-s);
-  line-height: 22px;
+  line-height: 20px;
   resize: none;
   outline: none;
   field-sizing: content;
@@ -229,15 +291,13 @@ function onCommentKeydown(event: KeyboardEvent) {
   color: rgb(var(--text-3));
 }
 
-.comment:focus {
-  border-color: rgb(var(--accent));
+.send-btn {
+  flex: none;
+  color: rgb(var(--accent));
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: var(--space-2);
+.exec-btn {
+  width: 100%;
 }
 
 @media (max-width: 720px) {
@@ -246,12 +306,7 @@ function onCommentKeydown(event: KeyboardEvent) {
   }
 
   .footer {
-    flex-wrap: wrap;
     padding: var(--space-2) var(--space-3) var(--space-2-5);
-  }
-
-  .actions {
-    margin-left: auto;
   }
 }
 </style>

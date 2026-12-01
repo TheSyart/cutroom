@@ -24,13 +24,15 @@ export interface ResolvedLink {
   relativePath?: string
 }
 
+export type LinkImage = string | { src: string; referenceId: string }
+
 export interface LinkStatusSource {
   /** Bumps when statuses may have changed: rendered links check again. */
   readonly version: Readonly<Ref<number>>
   /** The status of a file link; null when Core cannot tell. */
   status(href: string, sourceMessageId?: string): Promise<LinkStatus | null>
-  /** A data URL for an image file link the session owns; null otherwise. */
-  image?(href: string, sourceMessageId?: string): Promise<string | null>
+  /** A local image source for an authorized reference, with its reusable identity when granted. */
+  image?(href: string, sourceMessageId?: string): Promise<LinkImage | null>
 }
 
 export const LINK_STATUS_KEY: InjectionKey<LinkStatusSource> =
@@ -51,9 +53,9 @@ export function linkStatusOf(reference: ResolvedLink): LinkStatus | null {
 
 export function createLinkStatusSource(
   resolve: (href: string, sourceMessageId?: string) => Promise<ResolvedLink>,
-  readImage?: (reference: ResolvedLink) => Promise<string | null>,
+  readImage?: (reference: ResolvedLink) => Promise<LinkImage | null>,
 ): LinkStatusSource & {
-  image(href: string, sourceMessageId?: string): Promise<string | null>
+  image(href: string, sourceMessageId?: string): Promise<LinkImage | null>
   refresh(): void
   record(href: string, reference: ResolvedLink, sourceMessageId?: string): void
 } {
@@ -61,7 +63,7 @@ export function createLinkStatusSource(
   // Keyed by message and href: the same path in two messages is two
   // references, each bound to its own source.
   let known = new Map<string, Promise<ResolvedLink>>()
-  let images = new Map<string, Promise<string | null>>()
+  let images = new Map<string, Promise<LinkImage | null>>()
   let inFlight = 0
   const waiting: Array<() => void> = []
 

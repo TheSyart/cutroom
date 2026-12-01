@@ -16,7 +16,9 @@ import MessageIconActions from '../parts/MessageIconActions.vue'
 
 const props = defineProps<{ node: TurnTailChatNode }>()
 const data = computed(() => props.node.data)
-const { hoverTurn } = useChatContext()
+const { hoverTurn, editorTask } = useChatContext()
+const editor = computed(() => editorTask?.())
+const summary = computed(() => editor.value?.summaries.get(data.value.turn))
 const revealed = computed(() => hoverTurn?.() === data.value.turn)
 const usageLabel = computed(() => {
   const usage = data.value.usage
@@ -35,16 +37,16 @@ const usageLabel = computed(() => {
 
 <template>
   <div
-    v-if="data.closingText !== null"
+    v-if="data.closingText !== null && (!editor?.enabled || summary !== undefined)"
     class="turn-tail"
     :data-turn-tail="data.turn"
-    :data-revealed="revealed || undefined"
+    :data-revealed="editor?.enabled || revealed || undefined"
     data-time-hover-root
   >
     <MessageIconActions
       :text="data.closingText"
       :time="data.endedAt"
-      :run-ms="data.durationMs"
+      :run-ms="editor?.enabled ? summary : data.durationMs"
       :ttft-ms="data.ttftMs"
       :tokens-per-second="data.tokensPerSecond"
       clock="end"

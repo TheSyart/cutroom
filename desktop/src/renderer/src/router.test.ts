@@ -6,6 +6,14 @@ describe('Cutroom routes', () => {
   it.each([
     ['/', '/editor', {}],
     ['/git', '/editor', {}],
+    [
+      '/settings/images?projectSession=s',
+      '/editor',
+      { settings: 'images', projectSession: 's' },
+    ],
+    ['/settings/plans', '/editor', { settings: 'plans' }],
+    ['/settings/search', '/editor', { settings: 'search' }],
+    ['/model', '/editor', { settings: 'model' }],
     ['/settings/appearance', '/editor', { settings: 'model' }],
     ['/skills/字幕', '/editor', { settings: 'skills', skill: '字幕' }],
     ['/chat/abc/trajectory', '/editor', { projectSession: 'abc' }],

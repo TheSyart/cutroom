@@ -38,7 +38,7 @@ describe('editor shell usage', () => {
 
   it('keeps only implemented inspector tabs', () => {
     const inspector = read('components/editing/EditorInspector.vue')
-    for (const tab of ['clip', 'canvas', 'speed', 'audio'])
+    for (const tab of ['canvas', 'speed', 'audio'])
       expect(inspector).toContain(`id: '${tab}'`)
     expect(inspector).not.toContain("id: 'assets'")
     for (const unsupported of ['动画', 'AI 效果', '抠像', '蒙版', '美颜'])

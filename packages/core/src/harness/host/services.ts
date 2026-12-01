@@ -9,6 +9,13 @@ import {
 import { join } from 'node:path'
 import { loadLocalConfig } from '../../config/local-config'
 import { loadModelConfig, type ModelConfig } from '../../config/model-config'
+import {
+  ensureCutroomConfig,
+  readCutroomCompactionSettings,
+  type CutroomCompactionSettings,
+} from '../../config/cutroom-config'
+import { ImageGenerationConfigStore } from '../../config/image-generation-config'
+import { WebSearchConfigStore } from '../../config/web-search-config'
 
 import { MemoryStore } from '../../memory/store'
 import { TokenTracker } from '../../memory/token-tracker'
@@ -81,6 +88,10 @@ export interface KeptServicesOptions {
   legacyRuntimeSkillsHandled?: boolean
   /** Host public-HTTPS client (Skill URL imports). */
   webFetchClient?: WebFetchClient | null
+  /** Test hook: override fetch used by DeepSeek web_search. */
+  webSearchFetch?: typeof fetch
+  /** Test hook: override endpoint used by DeepSeek web_search. */
+  webSearchEndpoint?: string
   /**
    * Seals model API keys at rest (SEC-06). The desktop main
    * process passes one over its `LocalSecretStore`; when absent,
@@ -96,9 +107,13 @@ export interface KeptServices {
   /** Where pre-harness sessions were moved on first start, if any. */
   archivedLegacySessions: string | null
   localConfig: Awaited<ReturnType<typeof loadLocalConfig>>
-  /** The one sealer for `model_config.json` and `mcp_config.json` secrets. */
+  /** Cutroom compaction policy loaded from `cutroom.config.json`. */
+  compactionConfig: CutroomCompactionSettings
+  /** The one sealer for `cutroom.config.json` / `model_config.json` and `mcp_config.json` secrets. */
   secretSealer: SecretSealer
   modelConfig: ModelConfig
+  imageGenerationConfig: ImageGenerationConfigStore
+  webSearchConfig: WebSearchConfigStore
   sessionStore: SessionStore
   projectStore: ProjectStore
   tokenTracker: TokenTracker
@@ -155,6 +170,16 @@ export async function createKeptServices(
     })
   }
   ensureRuntimeStateDirs(paths)
+  const secretSealer =
+    opts.secretSealer ?? createLocalKeySealer(paths.stateRoot)
+  await ensureCutroomConfig(paths.stateRoot, {
+    runtimeRoot: root,
+    sealer: secretSealer,
+  })
+  const compactionConfig = await readCutroomCompactionSettings(
+    paths.stateRoot,
+    root,
+  )
   const localConfig = await loadLocalConfig(paths.stateRoot, {
     preserveCorrupt: false,
   })
@@ -165,8 +190,6 @@ export async function createKeptServices(
       ? join(templatesDir, 'init', 'MEMORY.md')
       : null,
   })
-  const secretSealer =
-    opts.secretSealer ?? createLocalKeySealer(paths.stateRoot)
   const modelConfig = await loadModelConfig(paths.stateRoot, {
     create: true,
     sealer: secretSealer,
@@ -206,14 +229,23 @@ export async function createKeptServices(
       skillChangeDetector.notify()
     },
   })
-  return {
+  const kept: KeptServices = {
     paths,
     root,
     templatesDir,
     archivedLegacySessions,
     localConfig,
+    compactionConfig,
     secretSealer,
     modelConfig,
+    imageGenerationConfig: new ImageGenerationConfigStore({
+      stateRoot: paths.stateRoot,
+      getLocalConfig: () => kept.localConfig,
+      setLocalConfig: (config) => {
+        kept.localConfig = config
+      },
+    }),
+    webSearchConfig: undefined as unknown as WebSearchConfigStore,
     sessionStore,
     sharedMemory,
     projectStore,
@@ -225,4 +257,18 @@ export async function createKeptServices(
     skillLibrary,
     skillChangeDetector,
   }
+  const webSearchConfig = new WebSearchConfigStore({
+    stateRoot: paths.stateRoot,
+    sealer: secretSealer,
+    getLocalConfig: () => kept.localConfig,
+    setLocalConfig: (next) => {
+      kept.localConfig = next
+    },
+    getModelConfig: () => kept.modelConfig,
+    ...(opts.webSearchFetch ? { fetch: opts.webSearchFetch } : {}),
+    ...(opts.webSearchEndpoint ? { endpoint: opts.webSearchEndpoint } : {}),
+  })
+  await Promise.all([webSearchConfig.load(), kept.imageGenerationConfig.load()])
+  kept.webSearchConfig = webSearchConfig
+  return kept
 }

@@ -80,11 +80,13 @@ export const RUNTIME_EVENT_NAMES = [
   'subagent_tool_result',
   'update_available',
   'update_status',
+  'video_cover_changed',
   'video_edit_draft_changed',
   'video_project_analysis',
   'video_motion_work',
   'video_project_changed',
   'video_project_focus',
+  'video_project_import_progress',
   'web_tools_changed',
   'workspace_files_changed',
 ] as const

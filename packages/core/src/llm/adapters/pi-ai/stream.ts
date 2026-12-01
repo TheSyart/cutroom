@@ -60,6 +60,8 @@ function classifyPiAiError(message: string): string {
   )
     return 'INVALID_REQUEST'
   if (/\b400\b|invalid.?request/i.test(message)) return 'INVALID_REQUEST'
+  if (/websocket|upstream connect error|reset before headers/i.test(message))
+    return 'TRANSPORT'
   if (/\b5\d\d\b/.test(message)) return 'SERVER'
   if (/\btime(?:d)?\s*out\b|timeout/i.test(message)) return 'TIMEOUT'
   // A stream truncated before the provider's terminal event: each pi-ai provider
@@ -71,7 +73,7 @@ function classifyPiAiError(message: string): string {
   if (/stream ended (?:before|without)\b/i.test(message)) return 'TRANSPORT'
   if (
     /\b(?:network|connection|socket|fetch)\b|\bECONN[A-Z]+\b/i.test(message) ||
-    /\b(?:other side closed|HTTP2 request did not get a response|WebSocket closed unexpectedly)\b/i.test(
+    /\b(?:other side closed|HTTP2 request did not get a response)\b/i.test(
       message,
     ) ||
     // undici renders a mid-stream socket drop as a bare `terminated` (its
@@ -142,9 +144,19 @@ export function mapStopReason(
       }
     case 'error': {
       const text = message.errorMessage ?? 'pi-ai stream error'
+      const code = classifyPiAiError(text)
+      const interruptedTransport = message.diagnostics?.some(
+        (entry) =>
+          entry.type === 'provider_transport_failure' &&
+          entry.details?.phase === 'after_message_stream_start',
+      )
       return {
         kind: 'error',
-        failure: { message: text, code: classifyPiAiError(text) },
+        failure: {
+          message: text,
+          code:
+            code === 'PI_AI_ERROR' && interruptedTransport ? 'TRANSPORT' : code,
+        },
       }
     }
   }

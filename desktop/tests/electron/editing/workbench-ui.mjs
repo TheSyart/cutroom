@@ -145,23 +145,19 @@ try {
     await toggle.click()
     assert.equal(await page.locator('.editor-side').isVisible(), false)
     await toggle.click()
-    await page.getByRole('button', { name: '添加附件与能力' }).click()
-    const sw = page.getByTestId('motion-enabled')
-    await sw.focus()
-    const before = await sw.getAttribute('aria-checked')
-    await page.keyboard.press('Space')
+    const levels = page.getByTestId('motion-intensity')
+    const current = levels.locator('[aria-checked="true"]')
+    await current.focus()
+    const before = await current.getAttribute('data-tab-id')
+    await page.keyboard.press('ArrowRight')
     await page.waitForFunction(
-      (old) =>
-        document
-          .querySelector('[data-testid="motion-enabled"]')
-          .getAttribute('aria-checked') !== old,
+      old => document.querySelector('[data-testid="motion-intensity"] [aria-checked="true"]')?.getAttribute('data-tab-id') !== old,
       before,
     )
     assert.equal(
       await page.getByRole('button', { name: '暂停', exact: true }).count(),
       0,
     )
-    await sw.press('Escape')
     const sep = page.locator('.left-resizer')
     await sep.focus()
     await page.keyboard.press('ArrowRight')

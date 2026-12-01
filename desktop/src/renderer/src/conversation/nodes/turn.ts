@@ -2,7 +2,7 @@
 // context) consumed by the chat snapshot builder.
 import type {
   RequestContext,
-  TodoItem,
+  TodoBoardPayload,
   TokenUsage,
   WireSessionEvent,
 } from '@emperor/core/runtime-contract'
@@ -296,31 +296,30 @@ export const turnTailDefinition: ConversationDefinition<TurnTailState> = {
   },
 }
 
-/** Latest todo list (hidden fact consumed by the snapshot builder). */
-export const todosFactDefinition: ConversationDefinition<readonly TodoItem[]> =
-  {
-    kind: 'fact:todos',
-    target: 'chat',
-    match: (event) =>
-      isEvent(event, 'todo/write')
-        ? { id: String(event.seq), role: 'start' }
-        : null,
-    start: (_context, match) =>
-      isEvent(match.event, 'todo/write') ? match.event.data.todos : [],
-    update: (context) => context.state,
-    buildViewNode: (context) =>
-      context.state === undefined || context.start === undefined
-        ? null
-        : {
-            key: context.key,
-            kind: 'fact:todos',
-            id: context.id,
-            target: 'chat',
-            anchorSeq: context.start.event.seq,
-            visibility: 'hidden',
-            data: context.state,
-          },
-  }
+/** Latest todo board (hidden fact consumed by the snapshot builder). */
+export const todosFactDefinition: ConversationDefinition<TodoBoardPayload> = {
+  kind: 'fact:todos',
+  target: 'chat',
+  match: (event) =>
+    isEvent(event, 'todo/write')
+      ? { id: String(event.seq), role: 'start' }
+      : null,
+  start: (_context, match) =>
+    isEvent(match.event, 'todo/write') ? match.event.data : { todos: [] },
+  update: (context) => context.state,
+  buildViewNode: (context) =>
+    context.state === undefined || context.start === undefined
+      ? null
+      : {
+          key: context.key,
+          kind: 'fact:todos',
+          id: context.id,
+          target: 'chat',
+          anchorSeq: context.start.event.seq,
+          visibility: 'hidden',
+          data: context.state,
+        },
+}
 
 /** Route/window of each request (hidden fact for context usage). */
 export const requestContextFactDefinition: ConversationDefinition<RequestContext> =

@@ -13,8 +13,9 @@ import type {
 } from './service'
 
 const DESCRIPTION =
-  'Ask the user a concise question when you need confirmation, a choice, or missing information before proceeding. ' +
-  'Send one or more questions, each with a stable id that will be echoed in the answer.'
+  'Ask the user one or more structured questions in an interactive card whenever you need confirmation, direction, editorial approach choices, or missing preferences before proceeding. ' +
+  'Prefer this tool over writing A/B/C options in plain text. Use a single decision for alternative treatments of the same target. Ask separate decisions for independently reviewing individual captions. Use selection_mode independent_checklist only for actions on disjoint targets, and supply target_ids on each option; do not add an "Other / Custom" option because the UI always displays a dedicated custom input box alongside the options. ' +
+  'Give each question and option a stable id. Results include selected_option_ids, selected labels and any custom text.'
 
 const askInput = z.object({
   questions: z
@@ -33,7 +34,19 @@ const askInput = z.object({
         options: z
           .array(
             z.looseObject({
+              id: z
+                .string()
+                .trim()
+                .min(1)
+                .describe('Stable option id.')
+                .optional(),
               label: z.string().describe('Short user-facing option label.'),
+              target_ids: z
+                .array(z.string().trim().min(1))
+                .describe(
+                  'Checklist only: stable ids for every item affected by this option, e.g. caption-7.',
+                )
+                .optional(),
               description: z
                 .string()
                 .describe('One sentence explaining the tradeoff or impact.')
@@ -44,11 +57,15 @@ const askInput = z.object({
             'Optional choices to show the user. If you recommend one, put it first and append "(Recommended)" to that label.',
           )
           .optional(),
+        selection_mode: z
+          .enum(['decision', 'independent_checklist'])
+          .describe(
+            'Choose one strategy by default. Only independent actions with disjoint target_ids can be checked together.',
+          )
+          .optional(),
         multi_select: z
           .boolean()
-          .describe(
-            'Whether the user may select more than one option. Defaults to false.',
-          )
+          .describe('Legacy field. This alone never enables a checklist.')
           .optional(),
       }),
     )
@@ -69,6 +86,9 @@ export function renderAnswers(
       {
         id: question.id,
         selected: [...answer.selected],
+        ...(answer.selectedOptionIds
+          ? { selected_option_ids: answer.selectedOptionIds }
+          : {}),
         ...(answer.custom === undefined ? {} : { custom: answer.custom }),
       },
     ]
@@ -98,15 +118,19 @@ export function createAskUserQuestionTool(
           ? {}
           : {
               options: question.options.map((o) => ({
+                ...(o.id === undefined ? {} : { id: o.id }),
                 label: o.label,
+                ...(o.target_ids === undefined
+                  ? {}
+                  : { targetIds: o.target_ids }),
                 ...(o.description === undefined
                   ? {}
                   : { description: o.description }),
               })),
             }),
-        ...(question.multi_select === undefined
+        ...(question.selection_mode === undefined
           ? {}
-          : { multiSelect: question.multi_select }),
+          : { selectionMode: question.selection_mode }),
       }))
       const result = await service.ask({
         agent: context.agent,

@@ -11,6 +11,7 @@ import type {
   SessionEventMap,
   SubagentMode,
   SubagentStopReason,
+  TodoBoardPayload,
   TodoItem,
   TokenUsage,
   TurnBudgetReason,
@@ -21,7 +22,7 @@ import type { ConversationTimeline } from './locationIndex'
 import type { MessageReference } from '../types'
 import type { PlanSummary } from './planSummary'
 
-export type { TodoItem, TokenUsage }
+export type { TodoBoardPayload, TodoItem, TokenUsage }
 
 /** Assistant content classified for rendering. */
 export type AssistantBlock =
@@ -581,6 +582,8 @@ export interface ChatSnapshot {
   } | null
   /** Latest todo/write list. */
   readonly todos: readonly TodoItem[]
+  /** Latest todo board including optional title and overall editing approach. */
+  readonly todoBoard?: TodoBoardPayload | null
   readonly contextUsage: ContextUsage | null
   /** Reference-stable Turn/Step timeline of the window. */
   readonly timeline: ConversationTimeline

@@ -9,6 +9,7 @@ import {
   matchesVideoExport,
   type FileDialogFilter,
   type OpenPathTarget,
+  type ProjectDeleteResult,
   type RemoteImageResult,
   type SelectDirectoryOptions,
   type VideoExportOwner,
@@ -27,13 +28,27 @@ export const CORE_BRIDGE_UNAVAILABLE_MESSAGE =
 
 interface CutroomBridge {
   selectDirectory?: (options?: SelectDirectoryOptions) => Promise<string | null>
+  deleteProject?: (projectPath: string) => Promise<ProjectDeleteResult>
   renderMotionFrame?: (
     scene: unknown,
     frame: number,
     width: number,
+    options?: {
+      canvas?: { width: number; height: number }
+      layerFilter?: 'all' | 'under-pip' | 'over-pip'
+      draft?: boolean
+      cacheScope?: string
+      validatedWorkId?: string
+      refresh?: boolean
+      prefetch?: boolean
+      sessionId?: string
+    },
   ) => Promise<string>
   exportVideo?: (request: VideoExportRequest) => Promise<VideoExportResponse>
   cancelVideoExport?: (owner: VideoExportOwner) => Promise<void>
+  revealVideoExport?: (
+    owner: VideoExportOwner,
+  ) => Promise<{ ok?: boolean; error?: string } | void>
   onVideoExportProgress?: (
     listener: (progress: VideoExportProgress) => void,
   ) => () => void
@@ -81,6 +96,12 @@ interface CutroomBridge {
   onSessionEvents?: (listener: (batch: SessionEventBatch) => void) => () => void
   /** App menu items that act in the window (偏好设置… → 设置). */
   onMenuCommand?: (listener: (command: 'open-settings') => void) => () => void
+  captureMonitorFrame?: () => Promise<Uint8Array>
+  getWindowFullscreen?: () => Promise<boolean>
+  setWindowFullscreen?: (fullscreen: boolean) => Promise<boolean>
+  onWindowFullscreenChange?: (
+    listener: (fullscreen: boolean) => void,
+  ) => () => void
 }
 
 export type SkillFolderScope = 'user' | 'project'
@@ -103,25 +124,52 @@ export async function selectDirectory(
   return typeof picker === 'function' ? picker(options) : null
 }
 
+export async function deleteProject(
+  projectPath: string,
+): Promise<ProjectDeleteResult> {
+  const remove = bridge()?.deleteProject
+  if (!remove) throw new Error(CORE_BRIDGE_UNAVAILABLE_MESSAGE)
+  return remove(projectPath)
+}
+
 export async function desktopMotionFrame(
   scene: unknown,
   frame: number,
   width: number,
+  options?: {
+    canvas?: { width: number; height: number }
+    layerFilter?: 'all' | 'under-pip' | 'over-pip'
+    draft?: boolean
+    cacheScope?: string
+    validatedWorkId?: string
+    refresh?: boolean
+    prefetch?: boolean
+    sessionId?: string
+  },
 ): Promise<string> {
   const invoke = bridge()?.renderMotionFrame
   if (!invoke) throw new Error(CORE_BRIDGE_UNAVAILABLE_MESSAGE)
-  return invoke(scene, frame, width)
+  return options
+    ? invoke(scene, frame, width, options)
+    : invoke(scene, frame, width)
 }
 
 export async function exportVideo(
   request: VideoExportRequest,
-  onProgress: (percent: number) => void,
+  onProgress: (
+    percent: number,
+    meta?: Pick<VideoExportProgress, 'phase' | 'elapsedMs' | 'etaMs'>,
+  ) => void,
 ): Promise<VideoExportResponse> {
   const desktop = bridge()
   if (!desktop?.exportVideo) throw new Error(CORE_BRIDGE_UNAVAILABLE_MESSAGE)
   const unsubscribe = desktop.onVideoExportProgress?.((event) => {
     if (matchesVideoExport(request, event) && Number.isFinite(event.percent))
-      onProgress(Math.min(100, Math.max(0, Math.round(event.percent))))
+      onProgress(Math.min(100, Math.max(0, Math.round(event.percent))), {
+        phase: event.phase,
+        elapsedMs: event.elapsedMs,
+        etaMs: event.etaMs,
+      })
   })
   try {
     return await desktop.exportVideo(request)
@@ -134,6 +182,19 @@ export async function cancelVideoExport(
   owner: VideoExportOwner,
 ): Promise<void> {
   await bridge()?.cancelVideoExport?.(owner)
+}
+
+export async function revealVideoExport(
+  owner: VideoExportOwner,
+): Promise<void> {
+  const { sessionId, projectId, runId } = owner
+  const result = await bridge()?.revealVideoExport?.({
+    sessionId,
+    projectId,
+    runId,
+  })
+  if (result && typeof result === 'object' && result.ok === false)
+    throw new Error(result.error || '无法在访达中显示导出文件')
 }
 
 /** Open the active project, local logs or an installed Skill folder. */
@@ -375,6 +436,41 @@ export function onMenuCommand(
   listener: (command: 'open-settings') => void,
 ): () => void {
   return bridge()?.onMenuCommand?.(listener) ?? (() => {})
+}
+
+export async function captureMonitorFrame(time: number): Promise<File> {
+  const capture = bridge()?.captureMonitorFrame
+  if (!capture) throw new Error('请在 Cutroom 桌面播放器中读取运镜帧。')
+  const bytes = Uint8Array.from(await capture())
+  return new File([bytes], `预览帧-${Math.round(time * 1000)}ms.png`, { type: 'image/png' })
+}
+
+export async function getWindowFullscreen(): Promise<boolean> {
+  const fn = bridge()?.getWindowFullscreen
+  if (typeof fn !== 'function') return false
+  try {
+    return Boolean(await fn())
+  } catch {
+    return false
+  }
+}
+
+export async function setWindowFullscreen(
+  fullscreen: boolean,
+): Promise<boolean> {
+  const fn = bridge()?.setWindowFullscreen
+  if (typeof fn !== 'function') return fullscreen
+  try {
+    return Boolean(await fn(fullscreen))
+  } catch {
+    return fullscreen
+  }
+}
+
+export function onWindowFullscreenChange(
+  listener: (fullscreen: boolean) => void,
+): () => void {
+  return bridge()?.onWindowFullscreenChange?.(listener) ?? (() => {})
 }
 
 function isCoreIpcErrorEnvelope(value: unknown): value is CoreIpcErrorEnvelope {

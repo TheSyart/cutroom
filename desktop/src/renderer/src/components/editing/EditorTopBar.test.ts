@@ -5,6 +5,7 @@ import EditorTopBar from './EditorTopBar.vue'
 
 const mock = vi.hoisted(() => ({
   state: null as any,
+  layout: { value: { clips: [], tracks: [], subtitles: [], totalDuration: 120 } },
   createProject: vi.fn(),
   openFolder: vi.fn(),
   pickWorkspace: vi.fn(),
@@ -13,12 +14,19 @@ const mock = vi.hoisted(() => ({
   openPath: vi.fn(),
   exportVideo: vi.fn(),
   cancelVideoExport: vi.fn(),
+  revealVideoExport: vi.fn(),
+  selectDirectory: vi.fn(),
+  selectAsset: vi.fn(),
+  core: vi.fn(),
 }))
 vi.mock('./editingStore', () => ({
   useEditingWorkspace: () => ({
     ...mock,
     readOnly: computed(() => mock.state.view === 'draft'),
   }),
+}))
+vi.mock('../../api/http', () => ({
+  core: (...args: unknown[]) => mock.core(...args),
 }))
 vi.mock('../settings/useSettingsRoute', () => ({
   useSettingsRoute: () => ({ openSettings: mock.openSettings }),
@@ -45,8 +53,11 @@ vi.mock('../sidebar/SidebarBell.vue', async () => {
   }
 })
 vi.mock('../../api/backend', () => ({
+  onCoreEvent: () => () => {},
   exportVideo: (...args: unknown[]) => mock.exportVideo(...args),
   cancelVideoExport: (...args: unknown[]) => mock.cancelVideoExport(...args),
+  revealVideoExport: (...args: unknown[]) => mock.revealVideoExport(...args),
+  selectDirectory: (...args: unknown[]) => mock.selectDirectory(...args),
   openPath: (...args: unknown[]) => mock.openPath(...args),
 }))
 
@@ -56,13 +67,17 @@ beforeEach(() => {
   mock.state = reactive({
     projectPath: '/tmp/edit',
     sessionId: 'session-1',
+    missingAssetIds: [],
     project: {
       name: 'Launch film',
       projectId: 'project-1',
       revision: 3,
+      assets: [],
       clips: [],
+      canvas: { fit: 'contain', aspectRatio: '16:9', background: '#000000' },
     },
   })
+  mock.core.mockRejectedValue(new Error('not needed'))
   mock.createProject.mockResolvedValue(true)
   mock.openFolder.mockResolvedValue(true)
   mock.pickWorkspace.mockResolvedValue(true)
@@ -83,7 +98,9 @@ async function mount(props: Record<string, unknown> = {}) {
     redo: vi.fn(),
     inspector: vi.fn(),
     toggleAgent: vi.fn(),
+    home: vi.fn(),
     import: vi.fn(),
+    rename: vi.fn(),
   }
   app = createApp(EditorTopBar, {
     hasProject: true,
@@ -97,7 +114,9 @@ async function mount(props: Record<string, unknown> = {}) {
     onRedo: emitted.redo,
     onToggleInspector: emitted.inspector,
     onToggleAgent: emitted.toggleAgent,
+    onHome: emitted.home,
     onImport: emitted.import,
+    onRename: emitted.rename,
   })
   app.mount(root)
   await nextTick()
@@ -117,13 +136,16 @@ describe('editor top bar', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('keeps project, undo/redo, inspector, Agent, import, theme, settings and notifications', async () => {
+  it('keeps back-home, static project title, undo/redo, inspector, Agent, import, theme, settings and notifications', async () => {
     const emitted = await mount()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
     expect(
-      root.querySelector('[data-testid="editor-project-menu"]')?.textContent,
+      root.querySelector('[data-testid="editor-back-home"]'),
+    ).not.toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-project-name"]')?.textContent,
     ).toContain('Launch film')
-    expect(root.textContent).toContain('Launch film')
     expect(root.textContent).toContain('已保存 · r3')
     expect(
       root.querySelector('[data-testid="editor-theme-toggle"]'),
@@ -136,6 +158,9 @@ describe('editor top bar', () => {
     ).not.toBeNull()
     expect(root.querySelector('[data-testid="bell"]')).not.toBeNull()
     root
+      .querySelector<HTMLButtonElement>('[data-testid="editor-back-home"]')!
+      .click()
+    root
       .querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')!
       .click()
     root
@@ -144,6 +169,7 @@ describe('editor top bar', () => {
       )!
       .click()
     await nextTick()
+    expect(emitted.home).toHaveBeenCalledOnce()
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
     expect(emitted.inspector).toHaveBeenCalledOnce()
   })
@@ -165,6 +191,12 @@ describe('editor top bar', () => {
         '[data-testid="editor-export-cancel"]',
       )
     button().click()
+    await nextTick()
+    const confirm = () =>
+      document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="editor-export-confirm"]',
+      )!
+    confirm().click()
     const [request, progress] = mock.exportVideo.mock.calls[0]!
     expect(request).toMatchObject({
       projectId: 'project-1',
@@ -199,6 +231,8 @@ describe('editor top bar', () => {
     await nextTick()
     expect(button().disabled).toBe(false)
     button().click()
+    await nextTick()
+    confirm().click()
     const second = mock.exportVideo.mock.calls[1]!
     expect(second[0].runId).not.toBe(request.runId)
     second[1](20)
@@ -224,24 +258,7 @@ describe('editor top bar', () => {
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
   })
 
-  it('opens the project menu and delegates to the workspace actions', async () => {
-    await mount()
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="editor-project-menu"]')!
-      .click()
-    await nextTick()
-    expect(document.body.textContent).toContain('新建项目')
-    expect(document.body.textContent).toContain('打开文件夹')
-    expect(document.body.textContent).toContain('切换工作区')
-    const item = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((element) => element.textContent?.includes('新建项目'))!
-    item.click()
-    await nextTick()
-    expect(mock.createProject).toHaveBeenCalledOnce()
-  })
-
-  it('hides project actions on the start page but keeps the project entry and settings', async () => {
+  it('leaves the left side empty on the start page and keeps theme, settings and notifications', async () => {
     await mount({
       hasProject: false,
       projectName: '',
@@ -250,14 +267,15 @@ describe('editor top bar', () => {
       canRedo: false,
     })
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-project-menu"]')?.textContent,
-    ).toContain('新建或打开剪辑')
+    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-project-name"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-agent-toggle"]')).toBeNull()
     expect(
       root.querySelector('[data-testid="editor-inspector-toggle"]'),
     ).toBeNull()
     expect(root.textContent).not.toContain('导入素材')
+    expect(root.textContent).not.toContain('新建或打开剪辑')
     expect(
       root.querySelector('[data-testid="editor-theme-toggle"]'),
     ).not.toBeNull()
@@ -275,5 +293,42 @@ describe('editor top bar', () => {
     )!
     settings.click()
     expect(mock.openSettings).toHaveBeenCalledWith('model')
+  })
+
+  it('supports inline project rename on click with Enter to commit and Escape to cancel', async () => {
+    const emitted = await mount()
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="editor-project-name"]')!
+      .click()
+    await nextTick()
+    const input = root.querySelector<HTMLInputElement>(
+      '[data-testid="editor-project-name-input"]',
+    )!
+    expect(input).not.toBeNull()
+    expect(input.value).toBe('Launch film')
+
+    // Escape cancels without emitting.
+    input.value = '放弃的名字'
+    input.dispatchEvent(new Event('input'))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(emitted.rename).not.toHaveBeenCalled()
+    expect(
+      root.querySelector('[data-testid="editor-project-name"]'),
+    ).not.toBeNull()
+
+    // Enter commits trimmed new name.
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="editor-project-name"]')!
+      .click()
+    await nextTick()
+    const inputAgain = root.querySelector<HTMLInputElement>(
+      '[data-testid="editor-project-name-input"]',
+    )!
+    inputAgain.value = '  秋日短片  '
+    inputAgain.dispatchEvent(new Event('input'))
+    inputAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await nextTick()
+    expect(emitted.rename).toHaveBeenCalledWith('秋日短片')
   })
 })

@@ -39,6 +39,96 @@ describe('core IPC bridge (MIG-IPC-002)', () => {
     })
   })
 
+  it('scopes older editor cards to the last opened project in each renderer window', async () => {
+    const ipc = new FakeIpcMain()
+    const left = {}
+    const right = {}
+    const envelope = coreCallEnvelope('global-chat')
+    const answer = vi.fn(() => ({}))
+    let finishSlowOpen!: (result: { sessionId: string }) => void
+    const slowOpen = () =>
+      new Promise((resolve) => {
+        finishSlowOpen = resolve
+      })
+    const failedOpen = {
+      toSafe: () => ({ message: '打开失败', code: 'open_failed' }),
+    }
+    registerCoreIpc(
+      ipc,
+      asCoreApi({
+        control: { answerInteraction: answer },
+        videoProject: {
+          open: ({ sessionId }: { sessionId: string }) => {
+            if (sessionId === 'fail') throw failedOpen
+            return sessionId === 'slow' ? slowOpen() : { sessionId }
+          },
+          editRunStatus: () => null,
+          leaveMotionWorkspace: () => ({}),
+        },
+      }),
+      [
+        'control.answerInteraction',
+        'videoProject.open',
+        'videoProject.leaveMotionWorkspace',
+      ],
+    )
+    const open = (sender: object, sessionId: string) =>
+      ipc.invokeFrom(
+        sender,
+        channelForCoreOperation('videoProject.open'),
+        envelope,
+        { sessionId },
+      )
+    const submit = (sender: object) =>
+      ipc.invokeFrom(
+        sender,
+        channelForCoreOperation('control.answerInteraction'),
+        envelope,
+        'ask_one',
+        { q: { choice: 'A, B' } },
+        {},
+      )
+    await open(left, 'a')
+    await open(right, 'b')
+    await submit(left)
+    expect(answer.mock.lastCall).toMatchObject([
+      'ask_one',
+      { q: { choice: 'A, B' } },
+      {},
+      { sessionId: 'a' },
+    ])
+    const pending = open(left, 'slow')
+    await open(left, 'c')
+    finishSlowOpen({ sessionId: 'slow' })
+    await pending
+    await ipc.invokeFrom(
+      left,
+      channelForCoreOperation('videoProject.leaveMotionWorkspace'),
+      envelope,
+      { sessionId: 'a' },
+    )
+    await submit(left)
+    expect(answer.mock.lastCall?.at(-1)).toEqual({ sessionId: 'c' })
+    const abandoned = open(left, 'slow')
+    await submit(left)
+    expect(answer.mock.lastCall?.at(-1)).toEqual({ sessionId: null })
+    await expect(open(left, 'fail')).resolves.toMatchObject({ ok: false })
+    finishSlowOpen({ sessionId: 'slow' })
+    await abandoned
+    await submit(left)
+    expect(answer.mock.lastCall?.at(-1)).toEqual({ sessionId: 'c' })
+    await submit(right)
+    expect(answer.mock.lastCall?.at(-1)).toEqual({ sessionId: 'b' })
+    await ipc.invokeFrom(
+      left,
+      channelForCoreOperation('videoProject.leaveMotionWorkspace'),
+      envelope,
+      { sessionId: 'c' },
+    )
+    await submit(left)
+    expect(answer.mock.lastCall?.at(-1)).toEqual({ sessionId: null })
+  })
+
   it('rejects malformed arguments before the CoreApi adapter runs', async () => {
     const ipc = new FakeIpcMain()
     const create = vi.fn(() => ({ id: 's1' }))
@@ -398,8 +488,16 @@ class FakeIpcMain {
   }
 
   async invoke(channel: string, ...args: unknown[]): Promise<any> {
+    return this.invokeFrom({}, channel, ...args)
+  }
+
+  async invokeFrom(
+    sender: object,
+    channel: string,
+    ...args: unknown[]
+  ): Promise<any> {
     const handler = this.handlers.get(channel)
     if (!handler) throw new Error(`missing handler: ${channel}`)
-    return handler({}, ...args)
+    return handler({ sender }, ...args)
   }
 }

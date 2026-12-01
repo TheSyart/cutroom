@@ -5,7 +5,7 @@ import type {
   ReasoningControl,
 } from '../metadata/lookup'
 
-export type DiscoveryProtocol = 'openai' | 'anthropic'
+export type DiscoveryProtocol = 'openai' | 'anthropic' | 'google-genai'
 
 /** Which list parser serves a connection (see `registry.ts`). */
 export type ParserId =

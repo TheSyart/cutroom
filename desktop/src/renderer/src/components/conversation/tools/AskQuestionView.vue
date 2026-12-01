@@ -7,9 +7,15 @@
 import { computed } from 'vue'
 import type { ToolChatData } from '../../../conversation/types'
 import { DsCheck } from '../../icons/ds'
+import NarrativeReviewCard from '../takeover/NarrativeReviewCard.vue'
+import { narrativeReceipt, questionNarrative } from '../takeover/narrativeModel'
+import { useChatContext } from '../chatContext'
 import { questionItems } from './toolModel'
 
 const props = defineProps<{ data: ToolChatData }>()
+const chat = useChatContext()
+const structural = computed(() => props.data.question?.questions.find(q => q.id === 'narrative-structure' && q.narrativeReview))
+const narrative = computed(() => questionNarrative(structural.value))
 const items = computed(() => questionItems(props.data))
 const outcome = computed(() => {
   if (props.data.status === 'running') return '等待回答…'
@@ -25,24 +31,32 @@ const outcome = computed(() => {
 </script>
 
 <template>
-  <div class="ask-view">
+  <NarrativeReviewCard
+    v-if="structural && narrative"
+    :review="narrative"
+    :session-id="chat.sessionId()"
+    :receipt="narrativeReceipt(data.question?.answers?.[structural.id], data.question?.outcome)"
+  />
+  <div v-else class="ask-view">
     <div v-for="item in items" :key="item.id" class="question">
       <div v-if="item.header" class="header">{{ item.header }}</div>
       <div class="text">{{ item.question }}</div>
       <ul v-if="item.options.length" class="options">
         <li
           v-for="option in item.options"
-          :key="option.label"
+          :key="option.id ?? option.label"
           class="option"
           :data-selected="item.selected.includes(option.label) || undefined"
         >
           <span class="check" aria-hidden="true">
             <DsCheck v-if="item.selected.includes(option.label)" :size="12" />
           </span>
-          <span class="label">{{ option.label }}</span>
-          <span v-if="option.description" class="description">{{
-            option.description
-          }}</span>
+          <span class="option-body">
+            <span class="label">{{ option.label }}</span>
+            <span v-if="option.description" class="description">{{
+              option.description
+            }}</span>
+          </span>
         </li>
       </ul>
       <div v-if="item.custom" class="custom">
@@ -93,7 +107,7 @@ const outcome = computed(() => {
 .options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-0-5);
+  gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -101,11 +115,19 @@ const outcome = computed(() => {
 
 .option {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-2);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: rgb(var(--text-3));
+}
+
+.option-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+  flex: 1;
 }
 
 .check {
@@ -115,10 +137,16 @@ const outcome = computed(() => {
   justify-content: center;
   width: 14px;
   height: 14px;
-  align-self: center;
+  margin-top: var(--space-0-5);
   border: 1px solid var(--stroke-3);
   border-radius: var(--radius-pill);
   color: rgb(var(--text-inverted));
+}
+
+.label {
+  color: rgb(var(--text-2));
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
 }
 
 [data-selected] .check {
@@ -128,11 +156,14 @@ const outcome = computed(() => {
 
 [data-selected] .label {
   color: rgb(var(--text-1));
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 
 .description {
   min-width: 0;
+  color: rgb(var(--text-3));
+  font-size: var(--fs-xxs);
+  line-height: var(--lh-xxs);
   overflow-wrap: anywhere;
 }
 

@@ -12,7 +12,7 @@ import {
 import { parseWhisperEvidence } from './evidence'
 import { AnalysisConfigStore } from './config'
 import { downsamplePcm } from './pcm'
-import { VideoAnalysisService } from './service'
+import { resolveTtsVoice, VideoAnalysisService } from './service'
 
 const roots: string[] = []
 afterEach(() => {
@@ -256,6 +256,94 @@ describe('local media analysis', () => {
   )
 
   it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+    'reads real JPEG still image frames at timestamp zero without input seek',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'video-analysis-jpg-'))
+      roots.push(root)
+      const asset = {
+        id: 'photo',
+        kind: 'image' as const,
+        path: 'photo.jpg',
+        displayName: 'photo.jpg',
+        duration: null,
+        width: 120,
+        height: 80,
+      }
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=orange:s=120x80',
+        '-frames:v',
+        '1',
+        join(root, asset.path),
+      ])
+      const service = new VideoAnalysisService({ stateRoot: root })
+      const frames = await service.frames(root, asset, [0])
+      expect(frames).toHaveLength(1)
+      expect(frames[0]!.time).toBe(0)
+      expect(frames[0]!.bytes.length).toBeGreaterThan(100)
+    },
+  )
+
+  it('omits -ss for image assets and timestamp zero while keeping -ss for nonzero video times', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'video-analysis-args-'))
+    roots.push(root)
+    const argsLog = join(root, 'args.log')
+    const processor = join(root, 'ffmpeg')
+    writeFileSync(
+      processor,
+      [
+        '#!/bin/bash',
+        `printf '%s\\n' "$*" >> "${argsLog}"`,
+        'printf "\\xff\\xd8\\x01\\xff\\xd9"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+    const imagePath = join(root, 'still.jpg')
+    const videoPath = join(root, 'clip.mp4')
+    writeFileSync(imagePath, 'img')
+    writeFileSync(videoPath, 'vid')
+    const service = new VideoAnalysisService({ stateRoot: root })
+    await service.saveConfig({ ffmpegPath: processor })
+    await service.frames(
+      root,
+      {
+        id: 'still',
+        kind: 'image',
+        path: 'still.jpg',
+        displayName: 'still.jpg',
+        duration: null,
+        width: 100,
+        height: 100,
+      },
+      [0],
+    )
+    await service.frames(
+      root,
+      {
+        id: 'clip',
+        kind: 'video',
+        path: 'clip.mp4',
+        displayName: 'clip.mp4',
+        duration: 5,
+        width: 100,
+        height: 100,
+      },
+      [0, 1.5],
+    )
+    const { readFileSync } = await import('node:fs')
+    const lines = readFileSync(argsLog, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).not.toContain('-ss')
+    expect(lines[1]).not.toContain('-ss')
+    expect(lines[2]).toContain('-ss 1.5')
+  })
+
+  it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     'reads a native-resolution frame with its own cache key',
     async () => {
       const root = mkdtempSync(join(tmpdir(), 'video-analysis-'))
@@ -368,6 +456,9 @@ describe('local media analysis', () => {
     expect(await store.read()).toMatchObject({
       language: 'zh',
       autoTranscribe: false,
+      transcriptionProvider: 'fun-asr',
+      ttsProvider: 'aliyun-qwen-tts',
+      speechPreset: 'cloud',
     })
     await store.write({ language: 'en', autoTranscribe: true })
     expect(await store.read()).toMatchObject({
@@ -383,11 +474,22 @@ describe('local media analysis', () => {
     writeFileSync(join(root, 'media', 'whisper', 'ggml-small.bin'), 'model')
     const service = new VideoAnalysisService({ stateRoot: root })
     await service.saveConfig({
+      transcriptionProvider: 'whisper',
       ffmpegPath: '/bin/echo',
       whisperPath: '/bin/echo',
     })
     const status = await service.status()
     expect(status.ready).toBe(true)
     expect(status.modelPath).toMatch(/ggml-small\.bin$/)
+  })
+
+  it('never leaks cloud-only voices like Cherry into qwen-local-tts', () => {
+    expect(resolveTtsVoice('qwen-local-tts', 'Cherry', 'Cherry')).not.toBe(
+      'Cherry',
+    )
+    expect(resolveTtsVoice('qwen-local-tts', 'Cherry', 'Vivian')).toBe('Vivian')
+    expect(resolveTtsVoice('aliyun-qwen-tts', 'Cherry', 'Vivian')).toBe(
+      'Cherry',
+    )
   })
 })

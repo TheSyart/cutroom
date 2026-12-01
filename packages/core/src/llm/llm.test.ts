@@ -11,7 +11,14 @@ import { serializeRequest } from './adapters/deepseek/serialize'
 import { toStreamChunks } from './adapters/pi-ai/stream'
 import { toPiContext } from './adapters/pi-ai/context'
 import { LlmClient } from './client'
-import { CLEARED_IMAGE_TEXT } from './content'
+import {
+  CLEARED_IMAGE_TEXT,
+  OTHER_RECIPIENT_FRAME_TEXT,
+  PREVIOUS_FRAME_TEXT,
+  DEFAULT_REQUEST_IMAGE_BYTES,
+  offloadRequestImages,
+  offloadMessageImages,
+} from './content'
 import { LlmError } from './error'
 import {
   createAssistantMessage,
@@ -21,7 +28,7 @@ import {
 import { resolveRetryPolicy, retryDelayMs, shouldRetry } from './retry-policy'
 import { routeFromEntry, routeRecipientScope, type RouteSpec } from './route'
 import type { ModelEntry } from '../config/model-config'
-import type { GenerateOptions, StreamChunk } from './types'
+import type { GenerateOptions, Message, StreamChunk } from './types'
 
 function route(overrides: Partial<RouteSpec> = {}): RouteSpec {
   return {
@@ -570,56 +577,111 @@ describe('LlmClient', () => {
     ])
   })
 
-  it('sends approved frame attachments only for the matching destination and reply', async () => {
-    const adapter = scripted(okRun, okRun, okRun, okRun)
-    const client = new LlmClient({ adapterFor: () => adapter })
-    const approved = route({ vision: true })
-    const fallback = route({
-      id: 'fallback',
-      vision: true,
-      baseURL: 'https://another.test',
-    })
-    client.setRoutes([approved, fallback], approved.id)
-    const frame = createToolResultMessage({
-      callId: 'frame',
+  const approved = route({ vision: true })
+  const frame = (callId: string, bytes = 10) =>
+    createToolResultMessage({
+      callId,
       isError: false,
       content: [
         {
           type: 'image',
-          attachment: {
-            attachmentId: 'frame',
-            mediaType: 'image/jpeg',
-            bytes: 10,
-          },
+          attachment: { attachmentId: callId, mediaType: 'image/jpeg', bytes },
           recipientScope: routeRecipientScope(approved),
         },
       ],
     })
-    const answered = createAssistantMessage({
-      content: [{ type: 'text', text: '已分析' }],
+  const step = (id: string, name: string) =>
+    createAssistantMessage({
+      content: [{ type: 'tool-call', id, name, arguments: '{}' }],
       source: { provider: approved.id, model: approved.modelId },
     })
-    for (const [destination, messages] of [
-      [approved, [frame]],
-      [fallback, [frame]],
-      [approved, [frame, answered]],
-      [approved, [frame, userText('新问题')]],
-    ] as const) {
+  const results = (messages: readonly Message[]) =>
+    messages.flatMap((message) =>
+      message.content.flatMap((block) =>
+        block.type === 'tool-result' ? block.content : [],
+      ),
+    )
+
+  it('keeps the two visual reads visible after an edit preview and evicts the oldest tool step at the window boundary', async () => {
+    const adapter = scripted(okRun, okRun, okRun)
+    const client = new LlmClient({ adapterFor: () => adapter })
+    client.setRoutes([approved], approved.id)
+    const messages: Message[] = [
+      userText('终检'),
+      step('a', 'video_read_evidence'),
+      frame('a'),
+      step('b', 'video_read_evidence'),
+      frame('b'),
+      step('c', 'video_preview_edit'),
+      createToolResultMessage({ callId: 'c', isError: false, content: [] }),
+    ]
+    async function send() {
+      await collect(
+        client.stream({
+          provider: approved.id,
+          model: approved.modelId,
+          messages: [...messages],
+        }),
+      )
+      return results(adapter.calls.at(-1)!.messages)
+    }
+    const images = results([frame('a'), frame('b')])
+    expect(await send()).toEqual(images)
+    messages.push(
+      step('d', 'video_preview_edit'),
+      step('e', 'video_preview_edit'),
+    )
+    expect(await send()).toEqual([
+      { type: 'text', text: PREVIOUS_FRAME_TEXT },
+      images[1],
+    ])
+    messages.push(userText('新回合'))
+    expect(await send()).toEqual(
+      images.map(() => ({ type: 'text', text: PREVIOUS_FRAME_TEXT })),
+    )
+    expect(results(messages)).toEqual(images)
+  })
+
+  it.each([
+    ['changed endpoint', { baseURL: 'https://another.test' }, {}],
+    ['changed model in route', { modelId: 'other' }, {}],
+    ['changed wire model', {}, { model: 'other' }],
+    ['auxiliary title', {}, { purpose: 'session-title' }],
+    ['memory extraction', {}, { purpose: 'memory' }],
+    ['compaction', {}, { purpose: 'compaction' }],
+    ['auxiliary request', {}, { purpose: 'auxiliary' }],
+  ] as const)(
+    'hides scoped frames for %s',
+    async (_, routeChanges, overrides) => {
+      const destination = { ...approved, ...routeChanges }
+      const adapter = scripted(okRun)
+      const client = new LlmClient({ adapterFor: () => adapter })
+      client.setRoutes([destination], destination.id)
       await collect(
         client.stream({
           provider: destination.id,
           model: destination.modelId,
-          messages: [...messages],
+          ...overrides,
+          messages: [frame('evidence')],
         }),
       )
-    }
-    const sentTypes = adapter.calls.map((call) => {
-      const result = call.messages[0]?.content[0]
-      return result?.type === 'tool-result'
-        ? result.content[0]?.type
-        : undefined
-    })
-    expect(sentTypes).toEqual(['image', 'text', 'text', 'text'])
+      expect(results(adapter.calls[0]!.messages)).toEqual([
+        { type: 'text', text: OTHER_RECIPIENT_FRAME_TEXT },
+      ])
+    },
+  )
+
+  it('uses the history placeholder for scoped frames dropped by a logged offload or the 20 MiB request limit', () => {
+    const older = frame('older', 9 * 1024 * 1024)
+    const newer = frame('newer', 9 * 1024 * 1024)
+    const omitted = { type: 'text', text: PREVIOUS_FRAME_TEXT }
+    expect(
+      results(
+        offloadRequestImages([older, newer], DEFAULT_REQUEST_IMAGE_BYTES),
+      ),
+    ).toEqual([omitted, ...results([newer])])
+    expect(results([offloadMessageImages(older)])).toEqual([omitted])
+    expect(results([older])[0]?.type).toBe('image')
   })
 })
 

@@ -36,6 +36,9 @@ export const CATALOG_PROVIDER_MAP: Readonly<Record<string, string>> = {
 
 /** Catalog providers models.dev has no list for; lookups go cross-provider. */
 export const UNMAPPED_CATALOG_PROVIDERS: readonly string[] = [
+  'openai_codex',
+  'antigravity_cli',
+  'gemini_cli',
   'byteplus',
   'qianfan',
   'ollama',

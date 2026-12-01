@@ -17,10 +17,13 @@ import Notice from '../../ui/Notice.vue'
 import SearchField from '../../ui/SearchField.vue'
 import Segmented from '../../ui/Segmented.vue'
 import TextField from '../../ui/TextField.vue'
+import SubscriptionAndBridgeGroup from './SubscriptionAndBridgeGroup.vue'
 import { useAddModel } from './addModelController'
 
 const add = useAddModel()
 const advanced = ref(false)
+type AccessTab = 'api_key' | 'codex' | 'cli'
+const accessTab = ref<AccessTab>('api_key')
 
 const needsKey = computed(() => !add.isLocal)
 const canConnect = computed(
@@ -50,48 +53,112 @@ function localLabel(name: string): string {
 }
 
 function protocolLabel(value: string): string {
-  return value === 'anthropic' ? 'Anthropic 协议' : 'OpenAI 兼容'
+  if (value === 'anthropic') return 'Anthropic 协议'
+  if (value === 'google-genai') return 'Gemini 原生协议'
+  return 'OpenAI 兼容'
 }
 </script>
 
 <template>
   <section class="connect" data-step="connect">
-    <SearchField
-      :model-value="add.query"
-      placeholder="搜索供应商或粘贴 API 地址"
-      @update:model-value="add.setQuery"
-    />
-
-    <div v-if="!add.connection.provider" class="providers">
-      <div v-for="group in add.groups" :key="group.key" class="group">
-        <h3 class="group-label">{{ group.label }}</h3>
-        <div class="tiles">
-          <button
-            v-for="item in group.options"
-            :key="item.name"
-            type="button"
-            class="tile"
-            :data-provider="item.name"
-            @click="add.pickProvider(item.name)"
-          >
-            <Avatar
-              kind="logo"
-              :icon-id="item.iconId ?? null"
-              :label="item.displayName ?? item.name"
-              :size="24"
-            />
-            <span class="tile-text">
-              <span class="tile-name">{{ item.displayName ?? item.name }}</span>
-              <span v-if="item.isLocal" class="tile-meta">{{
-                localLabel(item.name)
-              }}</span>
-            </span>
-          </button>
-        </div>
-      </div>
+    <div
+      v-if="!add.connection.provider"
+      class="access-tabs"
+      role="tablist"
+      aria-label="模型接入方式"
+    >
+      <Button
+        size="sm"
+        :variant="accessTab === 'api_key' ? 'primary' : 'secondary'"
+        role="tab"
+        :aria-selected="accessTab === 'api_key'"
+        data-access-tab="api_key"
+        @click="accessTab = 'api_key'"
+      >
+        <Avatar kind="logo" icon-id="deepseek" label="API Key" :size="16" />
+        API Key 与本地
+      </Button>
+      <Button
+        size="sm"
+        :variant="accessTab === 'codex' ? 'primary' : 'secondary'"
+        role="tab"
+        :aria-selected="accessTab === 'codex'"
+        data-access-tab="codex"
+        @click="accessTab = 'codex'"
+      >
+        <Avatar kind="logo" icon-id="codex" label="OpenAI Codex" :size="16" />
+        GPT 订阅
+      </Button>
+      <Button
+        size="sm"
+        :variant="accessTab === 'cli' ? 'primary' : 'secondary'"
+        role="tab"
+        :aria-selected="accessTab === 'cli'"
+        data-access-tab="cli"
+        @click="accessTab = 'cli'"
+      >
+        <Avatar
+          kind="logo"
+          icon-id="antigravity"
+          label="Antigravity 官方 CLI"
+          :size="16"
+        />
+        <Avatar
+          kind="logo"
+          icon-id="gemini"
+          label="Gemini 官方 CLI"
+          :size="16"
+        />
+        官方 CLI 桥接
+      </Button>
     </div>
 
-    <div v-else class="form">
+    <SubscriptionAndBridgeGroup
+      v-if="!add.connection.provider && accessTab !== 'api_key'"
+      :only="accessTab"
+      :entries="add.existingEntries"
+      @saved="add.completeExternal"
+    />
+
+    <template v-else>
+      <SearchField
+        :model-value="add.query"
+        placeholder="搜索供应商或粘贴 API 地址"
+        @update:model-value="add.setQuery"
+      />
+
+      <div v-if="!add.connection.provider" class="providers">
+        <div v-for="group in add.groups" :key="group.key" class="group">
+          <h3 class="group-label">{{ group.label }}</h3>
+          <div class="tiles">
+            <button
+              v-for="item in group.options"
+              :key="item.name"
+              type="button"
+              class="tile"
+              :data-provider="item.name"
+              @click="add.pickProvider(item.name)"
+            >
+              <Avatar
+                kind="logo"
+                :icon-id="item.iconId ?? null"
+                :label="item.displayName ?? item.name"
+                :size="24"
+              />
+              <span class="tile-text">
+                <span class="tile-name">{{
+                  item.displayName ?? item.name
+                }}</span>
+                <span v-if="item.isLocal" class="tile-meta">{{
+                  localLabel(item.name)
+                }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="form">
       <div class="chosen" :data-provider="add.connection.provider">
         <Avatar
           kind="logo"
@@ -220,6 +287,7 @@ function protocolLabel(value: string): string {
         >
       </div>
     </div>
+    </template>
   </section>
 </template>
 
@@ -228,6 +296,13 @@ function protocolLabel(value: string): string {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.access-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .providers {

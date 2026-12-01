@@ -16,16 +16,35 @@ import { basename, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { contentDigest } from '../project-layout'
 import { EditingMediaCache } from '../media-cache'
+import { resolveLinkedVideo } from '../linked-media'
 import { EmperorError } from '../../errors'
 import { writeJsonAtomic } from '../../store/atomic-json'
 import {
   AnalysisConfigStore,
   type AnalysisConfig,
+  type LocalHfMirror,
+  type LocalSpeechModelTier,
   type ResolvedAnalysisConfig,
+  type TranscriptionProvider,
+  type TtsProvider,
 } from './config'
 import type { SecretSealer } from '../../security/secret-sealer'
-import type { TranscriptionProvider } from './config'
+import {
+  SPEECH_VOICE_PRESETS,
+  synthesizeAliyunTts,
+  type SpeechVoicePreset,
+} from './aliyun-tts'
+import {
+  getLocalSpeechHardwareAdvice,
+  type LocalSpeechHardwareAdvice,
+} from './hardware-advisor'
+import {
+  LocalSpeechRuntime,
+  type LocalSpeechRuntimeStatus,
+  type LocalSpeechSetupProgress,
+} from './local-speech-runtime'
 import { probeMedia } from './media-process'
+import { maxEvidenceFrames, type FrameResult } from './evidence-sheets'
 import { collectPcmPeaks } from './pcm'
 import { findExecutable, findWhisperModel } from './paths'
 import type { TranscriptSegment } from './captions'
@@ -47,6 +66,14 @@ export interface AnalysisStatus {
   ready: boolean
   language: ResolvedAnalysisConfig['language']
   autoTranscribe: boolean
+  ttsProvider: TtsProvider
+  ttsVoice: string
+  ttsModel: string
+  ttsReady: boolean
+  localModelTier: LocalSpeechModelTier
+  localHfMirror: LocalHfMirror
+  localRuntime: LocalSpeechRuntimeStatus
+  voices: readonly SpeechVoicePreset[]
 }
 
 export interface AnalysisProgress {
@@ -64,10 +91,7 @@ export interface TranscriptResult {
   model: string
 }
 
-export interface FrameResult {
-  time: number
-  bytes: Buffer
-}
+export type { FrameResult } from './evidence-sheets'
 
 export interface FrameRegion {
   x: number
@@ -164,9 +188,35 @@ function cacheKey(parts: readonly (string | number)[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
+export function resolveTtsVoice(
+  provider: TtsProvider,
+  requested: string | undefined,
+  configured: string,
+): string {
+  const providerVoices = SPEECH_VOICE_PRESETS.filter((preset) =>
+    preset.providers.includes(provider),
+  )
+  const providerIds = new Set(providerVoices.map((preset) => preset.id))
+  const allPresetIds = new Set(SPEECH_VOICE_PRESETS.map((preset) => preset.id))
+  const pick = (candidate: string | undefined): string | null => {
+    const trimmed = candidate?.trim()
+    if (!trimmed) return null
+    if (providerIds.has(trimmed)) return trimmed
+    // Allow custom non-preset voices, but never pass a preset exclusive to the
+    // other TTS provider (e.g. cloud-only 'Cherry' to 'qwen-local-tts').
+    if (!allPresetIds.has(trimmed)) return trimmed
+    return null
+  }
+  return (
+    pick(requested) ?? pick(configured) ?? providerVoices[0]?.id ?? 'Cherry'
+  )
+}
+
 export class VideoAnalysisService {
   readonly mediaCache: EditingMediaCache
   readonly config: AnalysisConfigStore
+  readonly localRuntime: LocalSpeechRuntime
+  private hardwareCache?: { at: number; value: LocalSpeechHardwareAdvice }
   private readonly digests = new Map<string, Promise<string>>()
   private contentHash(path: string, signature: string) {
     const key = JSON.stringify([path, signature])
@@ -192,7 +242,45 @@ export class VideoAnalysisService {
       join(options.stateRoot, 'video-analysis.json'),
       options.sealer,
     )
+    this.localRuntime = new LocalSpeechRuntime(options.stateRoot)
     this.now = options.now ?? (() => new Date())
+  }
+
+  async hardwareAdvice(force = false): Promise<LocalSpeechHardwareAdvice> {
+    if (
+      !force &&
+      this.hardwareCache &&
+      Date.now() - this.hardwareCache.at < 60_000
+    ) {
+      return this.hardwareCache.value
+    }
+    const value = await getLocalSpeechHardwareAdvice(this.options.stateRoot)
+    this.hardwareCache = { at: Date.now(), value }
+    return value
+  }
+
+  async installLocalSpeech(
+    options: {
+      tier?: LocalSpeechModelTier
+      mirror?: LocalHfMirror
+      components?: ('runtime' | 'asr' | 'tts')[]
+      onProgress?: (progress: LocalSpeechSetupProgress) => void
+    } = {},
+  ): Promise<LocalSpeechRuntimeStatus> {
+    const config = await this.config.read()
+    const tier = options.tier ?? config.localModelTier
+    const mirror = options.mirror ?? config.localHfMirror
+    return this.localRuntime.install({
+      tier,
+      mirror,
+      components: options.components,
+      configuredPython: config.localPythonPath,
+      onProgress: options.onProgress,
+    })
+  }
+
+  cancelLocalSpeechInstall(): boolean {
+    return this.localRuntime.cancelInstall()
   }
 
   async readConfig(): Promise<ResolvedAnalysisConfig> {
@@ -204,30 +292,190 @@ export class VideoAnalysisService {
   }
 
   async status(): Promise<AnalysisStatus> {
-    return this.resolveStatus(await this.config.snapshot())
+    const snapshot = await this.config.snapshot()
+    const localRuntime = await this.localRuntime.inspectStatus({
+      tier: snapshot.config.localModelTier,
+      configuredPython: snapshot.config.localPythonPath,
+    })
+    return this.resolveStatus(snapshot, localRuntime)
   }
 
-  private resolveStatus({
-    config,
-    funAsrConfigured,
-  }: Awaited<ReturnType<AnalysisConfigStore['snapshot']>>): AnalysisStatus {
+  private resolveStatus(
+    {
+      config,
+      funAsrConfigured,
+    }: Awaited<ReturnType<AnalysisConfigStore['snapshot']>>,
+    localRuntime: LocalSpeechRuntimeStatus,
+  ): AnalysisStatus {
     const ffmpegPath = findExecutable('ffmpeg', config.ffmpegPath)
     const whisperPath = findExecutable('whisper-cli', config.whisperPath)
     const modelPath = findWhisperModel(this.options.stateRoot, config.modelPath)
+    const cloudReady = this.options.cloudAllowed !== false && funAsrConfigured
+    const asrReady = Boolean(
+      ffmpegPath &&
+      (config.transcriptionProvider === 'fun-asr'
+        ? cloudReady
+        : config.transcriptionProvider === 'qwen-local'
+          ? localRuntime.asrReady
+          : whisperPath && modelPath),
+    )
+    const ttsReady =
+      config.ttsProvider === 'aliyun-qwen-tts'
+        ? cloudReady
+        : localRuntime.ttsReady
     return {
       ffmpegPath,
       whisperPath,
       modelPath,
       transcriptionProvider: config.transcriptionProvider,
       funAsrConfigured,
-      ready: Boolean(
-        ffmpegPath &&
-        (config.transcriptionProvider === 'fun-asr'
-          ? this.options.cloudAllowed !== false && funAsrConfigured
-          : whisperPath && modelPath),
-      ),
+      ready: asrReady,
       language: config.language,
       autoTranscribe: config.autoTranscribe,
+      ttsProvider: config.ttsProvider,
+      ttsVoice: resolveTtsVoice(
+        config.ttsProvider,
+        config.ttsVoice,
+        config.ttsVoice,
+      ),
+      ttsModel: config.ttsModel,
+      ttsReady,
+      localModelTier: config.localModelTier,
+      localHfMirror: config.localHfMirror,
+      localRuntime,
+      voices: SPEECH_VOICE_PRESETS,
+    }
+  }
+
+  async synthesizeSpeech(options: {
+    expectedProvider?: TtsProvider
+    text: string
+    outputPath: string
+    voice?: string
+    language?: 'auto' | 'zh' | 'en'
+    instruct?: string
+    signal?: AbortSignal
+    onProgress?: (percent: number, message: string) => void
+  }): Promise<{
+    path: string
+    duration: number
+    provider: TtsProvider
+    model: string
+    voice: string
+  }> {
+    checkCancelled(options.signal)
+    const text = options.text.trim()
+    if (!text) error('配音文案不能为空。', 'tts_invalid_input')
+    const snapshot = await this.config.snapshot()
+    const localRuntime = await this.localRuntime.inspectStatus({
+      tier: snapshot.config.localModelTier,
+      configuredPython: snapshot.config.localPythonPath,
+    })
+    const status = this.resolveStatus(snapshot, localRuntime)
+    const provider = status.ttsProvider
+    if (options.expectedProvider && options.expectedProvider !== provider)
+      error('配音引擎已切换，请重新确认生成。', 'tts_recipient_changed')
+    const language = options.language ?? status.language
+    const voice = resolveTtsVoice(provider, options.voice, status.ttsVoice)
+
+    if (provider === 'aliyun-qwen-tts') {
+      if (this.options.cloudAllowed === false) {
+        error('当前任务不允许云端语音合成。', 'cloud_transcription_disabled')
+      }
+      const apiKey = snapshot.openKey()
+      const staging = await createEditingStaging(tmpdir())
+      try {
+        const rawPath = join(staging.path, 'raw-tts.audio')
+        options.onProgress?.(20, '正在调用阿里云 Qwen3-TTS 合成语音…')
+        const generated = await synthesizeAliyunTts({
+          text,
+          apiKey,
+          outputPath: rawPath,
+          voice,
+          model: status.ttsModel,
+          language,
+          instruct: options.instruct,
+          signal: options.signal,
+        })
+        options.onProgress?.(80, '正在处理合成音频…')
+        if (status.ffmpegPath) {
+          await this.run(
+            status.ffmpegPath,
+            [
+              '-y',
+              '-v',
+              'error',
+              '-i',
+              rawPath,
+              '-vn',
+              '-ac',
+              '1',
+              '-ar',
+              '24000',
+              '-c:a',
+              'pcm_s16le',
+              options.outputPath,
+            ],
+            {
+              signal: options.signal,
+              failure: 'tts_failed',
+              timeoutMs: 60_000,
+            },
+          )
+        } else {
+          await writeFile(options.outputPath, await readFile(rawPath))
+        }
+        const duration = status.ffmpegPath
+          ? ((
+              await probeMedia(
+                status.ffmpegPath,
+                options.outputPath,
+                options.signal,
+              ).catch(() => null)
+            )?.duration ?? 0)
+          : 0
+        options.onProgress?.(100, '语音合成完成')
+        return {
+          path: options.outputPath,
+          duration,
+          provider,
+          model: generated.model,
+          voice: generated.voice,
+        }
+      } finally {
+        await staging.close()
+      }
+    }
+
+    const localResult = await this.localRuntime.synthesize({
+      text,
+      voice,
+      language,
+      instruct: options.instruct,
+      outputPath: options.outputPath,
+      tier: snapshot.config.localModelTier,
+      mirror: snapshot.config.localHfMirror,
+      configuredPython: snapshot.config.localPythonPath,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    })
+    let duration = localResult.duration
+    if ((!Number.isFinite(duration) || duration <= 0) && status.ffmpegPath) {
+      duration =
+        (
+          await probeMedia(
+            status.ffmpegPath,
+            options.outputPath,
+            options.signal,
+          ).catch(() => null)
+        )?.duration ?? 0
+    }
+    return {
+      path: options.outputPath,
+      duration,
+      provider,
+      model: localResult.model,
+      voice: localResult.voice,
     }
   }
 
@@ -248,42 +496,75 @@ export class VideoAnalysisService {
     if (asset.kind === 'image')
       error('图片没有可以转写的语音。', 'transcription_unsupported')
     const snapshot = await this.config.snapshot()
-    const status = this.resolveStatus(snapshot)
+    const localRuntime = await this.localRuntime.inspectStatus({
+      tier: snapshot.config.localModelTier,
+      configuredPython: snapshot.config.localPythonPath,
+    })
+    const status = this.resolveStatus(snapshot, localRuntime)
     this.checkProvider(status, options)
     const cloud = status.transcriptionProvider === 'fun-asr'
+    const qwenLocal = status.transcriptionProvider === 'qwen-local'
 
     if (!status.ffmpegPath)
       error('没有找到 ffmpeg，请先安装或在设置中指定路径。', 'ffmpeg_missing')
-    if (!cloud && !status.whisperPath)
+    if (qwenLocal && !localRuntime.asrReady)
+      error(
+        '尚未安装本地 Qwen3-ASR 模型，请先在「设置 › 媒体与语音」完成一键安装。',
+        'local_speech_not_installed',
+      )
+    if (!cloud && !qwenLocal && !status.whisperPath)
       error(
         '没有找到 whisper-cli，请先安装 whisper.cpp 或在设置中指定路径。',
         'whisper_missing',
       )
-    if (!cloud && !status.modelPath)
+    if (!cloud && !qwenLocal && !status.modelPath)
       error(
         '没有找到 Whisper 模型，请在设置中选择 ggml-small 等模型文件。',
         'model_missing',
       )
-    const model = cloud ? 'fun-asr' : status.modelPath!
+    const model = cloud
+      ? 'fun-asr'
+      : qwenLocal
+        ? localRuntime.models.asrRepo
+        : status.modelPath!
     const root = await realpath(projectRoot)
-    const assetPath = await realpath(this.insideProject(root, asset.path))
-    if (!assetPath.startsWith(root + sep))
-      error('素材路径超出了项目目录。', 'invalid_asset_path')
+    const assetPath = await this.assetFile(root, asset)
     const hotwords = snapshot.config.funAsrHotwords ?? []
     const [signature, modelSignature] = await Promise.all([
       fileSignature(assetPath),
-      cloud ? cacheKey(hotwords) : fileSignature(model),
+      cloud
+        ? cacheKey(hotwords)
+        : qwenLocal
+          ? cacheKey([
+              localRuntime.backend,
+              localRuntime.models.asrRepo,
+              localRuntime.models.alignerRepo,
+            ])
+          : fileSignature(model),
     ])
     const language = options.language ?? status.language
     const cachePath = await this.transcriptPath(
       projectRoot,
       asset.id,
       true,
-      cloud ? modelSignature : undefined,
+      cloud || qwenLocal ? modelSignature : undefined,
+      language,
     )
     checkCancelled(options.signal)
     if (!options.force) {
-      const cached = await this.readCache(cachePath)
+      const legacyPath =
+        language !== 'auto'
+          ? await this.transcriptPath(
+              projectRoot,
+              asset.id,
+              false,
+              cloud || qwenLocal ? modelSignature : undefined,
+              'auto',
+            )
+          : null
+      const cached =
+        (await this.readCache(cachePath)) ??
+        (legacyPath ? await this.readCache(legacyPath) : null)
       if (
         cached &&
         cached.assetId === asset.id &&
@@ -378,7 +659,11 @@ export class VideoAnalysisService {
         if (cloud) {
           const { transcribeFunAsr } = await import('./fun-asr')
           const updated = await this.config.snapshot()
-          this.checkProvider(this.resolveStatus(updated), {
+          const updatedLocal = await this.localRuntime.inspectStatus({
+            tier: updated.config.localModelTier,
+            configuredPython: updated.config.localPythonPath,
+          })
+          this.checkProvider(this.resolveStatus(updated, updatedLocal), {
             ...options,
             expectedProvider: 'fun-asr',
           })
@@ -388,6 +673,22 @@ export class VideoAnalysisService {
             hotwords,
             language,
             signal: options.signal,
+          })
+        }
+        if (qwenLocal) {
+          return this.localRuntime.transcribe({
+            wav,
+            language,
+            tier: snapshot.config.localModelTier,
+            mirror: snapshot.config.localHfMirror,
+            configuredPython: snapshot.config.localPythonPath,
+            signal: options.signal,
+            onProgress: (percent) => {
+              onProgress?.({
+                stage: 'transcribe',
+                progress: Math.min(92, Math.round(10 + percent * 0.82)),
+              })
+            },
           })
         }
         await this.run(
@@ -505,10 +806,7 @@ export class VideoAnalysisService {
       error('没有找到 ffmpeg，请先安装或在设置中指定路径。', 'ffmpeg_missing')
     this.checkProvider(status, options)
     const projectPath = await realpath(snapshot.projectPath)
-    const sourcePath = this.insideProject(projectPath, asset.path)
-    const path = await realpath(sourcePath)
-    if (!path.startsWith(`${projectPath}${sep}`))
-      error('素材路径超出了项目目录。', 'invalid_asset_path')
+    const path = await this.assetFile(projectPath, asset)
     const signature = await fileSignature(path)
     const result = await measureSource(status.ffmpegPath, path, asset, options)
     let transcription: MediaEvidence['transcription'] = 'unavailable'
@@ -516,18 +814,14 @@ export class VideoAnalysisService {
       result.audio === 'absent' ? '素材没有音频流。' : undefined
     if (result.audio === 'present') {
       try {
-        const transcript = await this.transcribe(
-          projectPath,
-          { ...asset, path },
-          {
-            signal: options.signal,
-            language: options.language,
-            preferTokens: true,
-            expectedProvider:
-              options.expectedProvider ?? status.transcriptionProvider,
-            cloudAllowed: options.cloudAllowed,
-          },
-        )
+        const transcript = await this.transcribe(projectPath, asset, {
+          signal: options.signal,
+          language: options.language,
+          preferTokens: true,
+          expectedProvider:
+            options.expectedProvider ?? status.transcriptionProvider,
+          cloudAllowed: options.cloudAllowed,
+        })
         const withinRange = (event: TranscriptSegment) =>
           event.start < result.end && event.end > result.start
         const segments = transcript.segments.filter(withinRange)
@@ -556,7 +850,10 @@ export class VideoAnalysisService {
       }
     }
     checkCancelled(options.signal)
-    if ((await fileSignature(sourcePath)) !== signature)
+    if (
+      (await this.assetFile(projectPath, asset)) !== path ||
+      (await fileSignature(path)) !== signature
+    )
       error('素材在分析期间发生了变化，请重试。', 'asset_changed')
     const clips = snapshot.project.clips.filter(
       (clip) => clip.assetId === asset.id,
@@ -589,22 +886,22 @@ export class VideoAnalysisService {
     asset: VideoAsset,
     ffmpeg: string | null,
     signal?: AbortSignal,
+    detail: 'overview' | 'timeline' = 'overview',
   ): Promise<number[]> {
     if (!ffmpeg || asset.kind === 'image') return []
     try {
       const root = await realpath(projectRoot)
-      const source = this.insideProject(root, asset.path)
-      if ((await realpath(source)) !== source) return []
+      const source = await this.assetFile(root, asset, true)
       const identity = await fileSignature(source)
       const directory = await this.mediaCache.directory(root, 'waveforms')
       const file = join(
         directory,
-        cacheKey(['peaks-v1', asset.id, identity]) + '.json',
+        cacheKey([detail === 'timeline' ? 'timeline-peaks-v1' : 'peaks-v1', asset.id, identity]) + '.json',
       )
       if ((await lstat(file).catch(() => null))?.isFile()) {
         const data = z
           .array(z.number().min(0).max(1))
-          .max(400)
+          .max(detail === 'timeline' ? 36000 : 400)
           .safeParse(JSON.parse(await readFile(file, 'utf8')))
         if (data.success) return data.data
       }
@@ -615,9 +912,9 @@ export class VideoAnalysisService {
           const probe = await probeMedia(ffmpeg, source, signal)
           const values: number[] = []
           if (probe.audio && (probe.duration ?? asset.duration)) {
-            const collector = collectPcmPeaks(
-              (probe.duration ?? asset.duration)! * 8000,
-            )
+            const duration = (probe.duration ?? asset.duration)!
+            const buckets = detail === 'timeline' ? Math.min(36000, Math.ceil(duration * 20)) : 400
+            const collector = collectPcmPeaks(duration * 8000, buckets)
             await this.run(
               ffmpeg,
               [
@@ -667,44 +964,96 @@ export class VideoAnalysisService {
     projectRoot: string,
     asset: VideoAsset,
     status?: AnalysisStatus,
+    requestedLanguage?: 'auto' | 'zh' | 'en',
   ): Promise<TranscriptCache | null> {
     try {
       const snapshot = await this.config.snapshot()
-      const current = status ?? this.resolveStatus(snapshot)
+      const current =
+        status ??
+        this.resolveStatus(
+          snapshot,
+          await this.localRuntime.inspectStatus({
+            tier: snapshot.config.localModelTier,
+            configuredPython: snapshot.config.localPythonPath,
+          }),
+        )
       if (
         current.transcriptionProvider !== snapshot.config.transcriptionProvider
       )
         return null
       const cloud = current.transcriptionProvider === 'fun-asr'
-      const model = cloud ? 'fun-asr' : current.modelPath
+      const qwenLocal = current.transcriptionProvider === 'qwen-local'
+      const model = cloud
+        ? 'fun-asr'
+        : qwenLocal
+          ? current.localRuntime.models.asrRepo
+          : current.modelPath
       if (!model) return null
-      const cloudSignature = cloud
+      const derivedSignature = cloud
         ? cacheKey(snapshot.config.funAsrHotwords ?? [])
-        : undefined
-      const cache = await this.readCache(
-        await this.transcriptPath(projectRoot, asset.id, false, cloudSignature),
-      )
-      if (
-        !cache ||
-        cache.model !== model ||
-        cache.language !== current.language
-      )
-        return null
+        : qwenLocal
+          ? cacheKey([
+              current.localRuntime.backend,
+              current.localRuntime.models.asrRepo,
+              current.localRuntime.models.alignerRepo,
+            ])
+          : undefined
       const root = await realpath(projectRoot)
-      const source = this.insideProject(root, asset.path)
-      if ((await realpath(source)) !== source || cache.assetId !== asset.id)
-        return null
+      const source = await this.assetFile(root, asset, true)
       const [signature, modelSignature] = await Promise.all([
         fileSignature(source),
-        cloudSignature ?? fileSignature(model),
+        derivedSignature ?? fileSignature(model),
       ])
-      return cache.modelSignature === modelSignature &&
-        (cache.signature === signature ||
-          (cache.contentSha256 &&
-            (await this.contentHash(source, signature)) ===
-              cache.contentSha256))
-        ? cache
-        : null
+      const languagesToTry: Array<'auto' | 'zh' | 'en'> = requestedLanguage
+        ? [requestedLanguage]
+        : [
+            current.language,
+            ...(['auto', 'zh', 'en'] as const).filter(
+              (lang) => lang !== current.language,
+            ),
+          ]
+      for (const lang of languagesToTry) {
+        const candidatePaths = [
+          await this.transcriptPath(
+            projectRoot,
+            asset.id,
+            false,
+            derivedSignature,
+            lang,
+          ),
+          ...(lang !== 'auto'
+            ? [
+                await this.transcriptPath(
+                  projectRoot,
+                  asset.id,
+                  false,
+                  derivedSignature,
+                  'auto',
+                ),
+              ]
+            : []),
+        ]
+        for (const path of candidatePaths) {
+          const cache = await this.readCache(path)
+          if (
+            !cache ||
+            cache.assetId !== asset.id ||
+            cache.model !== model ||
+            cache.modelSignature !== modelSignature
+          )
+            continue
+          if (requestedLanguage && cache.language !== requestedLanguage)
+            continue
+          if (
+            cache.signature === signature ||
+            (cache.contentSha256 &&
+              (await this.contentHash(source, signature)) ===
+                cache.contentSha256)
+          )
+            return cache
+        }
+      }
+      return null
     } catch {
       return null
     }
@@ -728,17 +1077,14 @@ export class VideoAnalysisService {
       error('静态图片只支持在零秒提取画面。', 'frame_time_invalid')
     const filter = frameFilter(region, fullResolution)
     const root = await realpath(projectRoot)
-    const sourcePath = this.insideProject(root, asset.path)
-    const assetPath = await realpath(sourcePath)
-    if (!assetPath.startsWith(`${root}${sep}`))
-      error('素材路径超出了项目目录。', 'invalid_asset_path')
+    const assetPath = await this.assetFile(root, asset)
     const signature = await fileSignature(assetPath)
     const directory = await this.mediaCache.directory(projectRoot, 'frames')
     const result: FrameResult[] = []
     let failure: unknown
     for (const time of [
       ...new Set(times.map((value) => Math.max(0, value))),
-    ].slice(0, 6)) {
+    ].slice(0, maxEvidenceFrames)) {
       checkCancelled(signal)
       const cachePath = join(
         directory,
@@ -762,8 +1108,9 @@ export class VideoAnalysisService {
           [
             '-v',
             'error',
-            '-ss',
-            String(time),
+            ...(asset.kind !== 'image' && time > 0
+              ? ['-ss', String(time)]
+              : []),
             '-i',
             assetPath,
             '-frames:v',
@@ -780,9 +1127,19 @@ export class VideoAnalysisService {
           ],
           { signal, failure: 'frames_failed', timeoutMs: 60_000 },
         )
-        if (!frame.stdout.length) continue
+        if (!frame.stdout.length) {
+          if (asset.kind === 'image')
+            failure ??= new EmperorError(
+              `静态图片「${asset.displayName}」无法解码画面，请确认文件完整。`,
+              'frames_failed',
+            )
+          continue
+        }
         checkCancelled(signal)
-        if ((await fileSignature(sourcePath)) !== signature)
+        if (
+          (await this.assetFile(root, asset)) !== assetPath ||
+          (await fileSignature(assetPath)) !== signature
+        )
           error('素材在抽帧期间发生了变化，请重试。', 'asset_changed')
         const temporary = `${cachePath}.${randomUUID()}.tmp`
         try {
@@ -832,6 +1189,7 @@ export class VideoAnalysisService {
     assetId: string,
     create = false,
     cloudSignature?: string,
+    language: 'auto' | 'zh' | 'en' = 'auto',
   ): Promise<string> {
     const directory = await this.cacheDirectory(
       projectRoot,
@@ -843,9 +1201,12 @@ export class VideoAnalysisService {
     if (cloudSignature)
       return join(
         directory,
-        `fun-asr.${cacheKey([assetId, cloudSignature])}.cache.json`,
+        `fun-asr.${cacheKey([assetId, cloudSignature, ...(language !== 'auto' ? [language] : [])])}.cache.json`,
       )
-    return join(directory, `${filename}.json`)
+    return join(
+      directory,
+      language !== 'auto' ? `${filename}.${language}.json` : `${filename}.json`,
+    )
   }
 
   private async readCache(path: string): Promise<TranscriptCache | null> {
@@ -860,12 +1221,26 @@ export class VideoAnalysisService {
     }
   }
 
-  private insideProject(projectRoot: string, relativePath: string): string {
-    const root = resolve(projectRoot)
-    const target = resolve(root, relativePath)
-    if (target !== root && !target.startsWith(`${root}${sep}`))
+  private async assetFile(
+    root: string,
+    asset: VideoAsset,
+    requireRegularPath = false,
+  ): Promise<string> {
+    if (asset.linkedSource) {
+      const source = await resolveLinkedVideo(root, asset)
+      if (!source) error('视频原片已离线，请重新导入。', 'asset_missing')
+      return source
+    }
+    const target = resolve(root, asset.path)
+    if (!target.startsWith(`${root}${sep}`))
       error('素材路径超出了项目目录。', 'invalid_asset_path')
-    return target
+    const source = await realpath(target)
+    if (
+      !source.startsWith(`${root}${sep}`) ||
+      (requireRegularPath && source !== target)
+    )
+      error('素材路径超出了项目目录。', 'invalid_asset_path')
+    return source
   }
 
   private run(

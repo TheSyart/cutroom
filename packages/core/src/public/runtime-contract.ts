@@ -51,6 +51,7 @@ export type {
 export type {
   AssistantMessage,
   ContentBlock,
+  EditingTodoStage,
   EpochHeader,
   ImageAttachmentRef,
   LlmFailure,
@@ -67,6 +68,7 @@ export type {
   SubagentChildView,
   SubagentMode,
   SubagentStopReason,
+  TodoBoardPayload,
   TodoItem,
   TokenUsage,
   ToolResultMessage,

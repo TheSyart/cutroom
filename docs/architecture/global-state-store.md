@@ -2,26 +2,39 @@
 
 > 文档状态：Active<br>
 > 面向读者：用户、开发者、支持人员<br>
-> 最后核验：2026-11-20<br>
-> 事实源：[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[工程布局](../../packages/core/src/editing/project-layout.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)、[桌面配置](../../desktop/src/main/config.ts)
+> 最后核验：2026-11-28<br>
+> 事实源：[工程读写与撤销](../../packages/core/src/editing/project-store.ts)、[工程设置](../../packages/core/src/editing/project-manifest.ts)、[精剪任务](../../packages/core/src/editing/edit-run.ts)、[旧工程迁移](../../packages/core/src/editing/project-layout.ts)、[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[桌面配置](../../desktop/src/main/config.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)
 
 ## 复制、备份工程
 
-复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材副本 `assets/`、时间线以及导出的文件。新工程写入 `timeline.json`。旧工程可以继续使用 `video-edit.json`。编辑草稿、版本与撤销依据、转写结果和项目 Skills 随 `.cutroom/` 移动。已导出到其他位置的成片需要单独备份。
+复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材副本 `assets/` 和时间线。新工程写入 `timeline.json`，旧工程可以继续使用 `video-edit.json`。导出到其他位置的视频和独立音频需要单独备份。
+
+| 工程内的位置                                         | 恢复后可取回的内容                                                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `.cutroom/project.json`                              | 工程名称、画幅、帧率、动效强度和默认导出设置，包括是否添加品牌片尾。                                     |
+| `.cutroom/workspace.json`                            | 工程与会话的绑定、使用的时间线文件名及动效强度。会话正文随本机配置备份。                                 |
+| `.cutroom/precision/`                                | 精剪任务记录。`latest.json` 指向最近任务，每个任务的 `run.json` 保存带签名的基础时间线、草稿和任务状态。 |
+| `.cutroom/analysis/transcripts/`、`.cutroom/skills/` | 工程转写结果和项目专用 Skills。                                                                          |
+
+普通时间线的撤销、重做栈保存在 Core 进程内存中。重启应用或在新进程中打开备份后，从已保存的时间线继续编辑。要保留一个日后能独立打开的剪辑版本，可以在该版本保存后复制整个工程目录。
 
 首次打开旧工程时，程序将 `.video-edit-agent/` 中的持久数据及旧项目的 `.emperor/skills/` 校验复制到 `.cutroom/`。源目录保留。新旧目录之间有冲突时会提示处理。预览代理与抽帧可以重建。与本机签名绑定的既有精剪授权需要原来的 `precision-run.key`，移动机器或恢复配置时应一并保管。
 
 ## 本机数据
 
-| 位置                                            | 包含的内容                                                                                                                   | 备份方式                                                     |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `~/Library/Application Support/Cutroom`         | 模型与转写设置、加密密钥、精剪签名密钥、会话、附件、Token 记录、用户 Skills、项目索引、界面偏好及存放在配置内的 Whisper 文件 | 退出应用后复制整个目录。单独复制模型配置无法恢复其加密凭据。 |
-| `~/Library/Caches/com.video-edit-agent.desktop` | 按配置与工程分隔的代理、缩略图、波形、抽帧                                                                                   | 可重建。在「设置 › 媒体与转写 › 媒体缓存」清理。             |
-| `~/Library/Logs/Cutroom`                        | 正式配置的桌面与 Core 日志                                                                                                   | 仅在排查时保留需要的日志。                                   |
+默认配置下，模型、转写、网络搜索与生图设置写入数据目录的 `cutroom.config.json`。备份时连同 `secrets/local.key` 一起保存。若通过 `CUTROOM_CONFIG_PATH` 将这份配置指定到了目录外的绝对路径，还须备份该文件。[统一配置迁移](../../packages/core/src/config/cutroom-config.ts) · [配置路径解析](../../packages/core/src/config/cutroom-config-io.ts)
 
-持久转写 JSON 位于工程的 `.cutroom/analysis/transcripts/`。每个配置的可重建媒体缓存在缓存根下按配置路径哈希、工程路径哈希、类别建立子目录，类别为 `proxies/`、`thumbnails/`、`waveforms/` 和 `frames/`。
+| 位置                                            | 包含的内容                                                                                                        | 备份方式                                                     |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `~/Library/Application Support/Cutroom`         | 模型与转写设置、加密密钥、精剪签名密钥、会话、附件、Token 记录、用户 Skills、项目索引、界面偏好及本地开源语音缓存 | 退出应用后复制整个目录。单独复制模型配置无法恢复其加密凭据。 |
+| `~/Library/Caches/com.video-edit-agent.desktop` | 按配置与工程分隔的代理、缩略图、波形、抽帧                                                                        | 可重建。在「设置 › 媒体与转写 › 媒体缓存」清理。             |
+| `~/Library/Logs/Cutroom`                        | 正式配置的桌面与 Core 日志                                                                                        | 仅在排查时保留需要的日志。                                   |
 
-最近工程保存的是访问位置。备份项目索引无法替代工程目录。如果 Whisper 模型放在配置目录之外，请另外复制该文件，并在新电脑的「设置 › 媒体与转写 › Whisper 模型」重新选择。用户安装的 Skills 位于本机配置内，项目专用 Skills 位于工程内。
+可重建媒体缓存在缓存根下按配置路径哈希、工程路径哈希、类别建立子目录，类别为 `proxies/`、`thumbnails/`、`waveforms/` 和 `frames/`。
+
+最近工程索引保存访问位置，迁移时还需复制这些位置上的工程文件夹。新建工程在默认配置下使用 `~/.cutroom/projects/`，指定独立数据目录时默认使用 `<数据目录>/user-projects/`。若已在设置里选择新建项目位置，以选定的目录为准。[工作区路径解析](../../packages/core/src/api/core-api.ts)
+
+本地开源 Qwen3 语音套件保存在 `<数据目录>/speech-runtime/` 中，迁移新电脑后可在「设置 › 媒体与转写 › 本地模型套件」重新校验或下载。用户安装的 Skills 位于本机数据目录的 `skills/`，项目专用 Skills 位于工程内。
 
 ## 旧版配置升级
 

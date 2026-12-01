@@ -40,7 +40,7 @@ describe('UserQuestionService', () => {
     const seen: Array<UserQuestionRequest & { id: string }> = []
     service.setAnswerer(async (request) => {
       seen.push(request)
-      return { mode: { selected: ['safe'] }, bogus: { selected: ['x'] } }
+      return { mode: { selected: ['safe'] } }
     })
     const { agent } = openAgent()
     const outcome = await service.ask({
@@ -51,7 +51,9 @@ describe('UserQuestionService', () => {
     })
     expect(outcome).toEqual({
       outcome: 'answered',
-      answers: { mode: { selected: ['safe'] } },
+      answers: {
+        mode: { selected: ['safe'], selectedOptionIds: [expect.any(String)] },
+      },
     })
     const events = questionEvents(agent.session.events)
     expect(events.map((e) => e.type)).toEqual([
@@ -65,7 +67,9 @@ describe('UserQuestionService', () => {
     })
     expect(events[1]!.data).toEqual({
       id: seen[0]!.id,
-      answers: { mode: { selected: ['safe'] } },
+      answers: {
+        mode: { selected: ['safe'], selectedOptionIds: [expect.any(String)] },
+      },
     })
   })
 
@@ -184,6 +188,7 @@ describe('ask_user_question tool', () => {
       'multi_select',
       'options',
       'question',
+      'selection_mode',
     ])
   })
 
@@ -207,7 +212,7 @@ describe('ask_user_question tool', () => {
                     id: 'mode',
                     question: 'Which mode?',
                     header: 'Mode',
-                    options: [{ label: 'fast' }],
+                    options: [{ id: 'keep-fast', label: 'fast' }],
                     multi_select: true,
                   },
                 ],
@@ -228,8 +233,9 @@ describe('ask_user_question tool', () => {
         id: 'mode',
         question: 'Which mode?',
         header: 'Mode',
-        options: [{ label: 'fast' }],
-        multiSelect: true,
+        options: [{ id: 'keep-fast', label: 'fast' }],
+        multiSelect: false,
+        selectionMode: 'decision',
       },
     ])
     const result = agent.session.lastOf('tool/result')!
@@ -237,11 +243,24 @@ describe('ask_user_question tool', () => {
     expect(block.isError).toBe(false)
     expect(textOf(block.content)).toBe(
       JSON.stringify({
-        answers: [{ id: 'mode', selected: ['fast'], custom: 'but careful' }],
+        answers: [
+          {
+            id: 'mode',
+            selected: ['fast'],
+            selected_option_ids: ['keep-fast'],
+            custom: 'but careful',
+          },
+        ],
       }),
     )
     expect(result.data.meta).toEqual({
-      answers: { mode: { selected: ['fast'], custom: 'but careful' } },
+      answers: {
+        mode: {
+          selected: ['fast'],
+          selectedOptionIds: ['keep-fast'],
+          custom: 'but careful',
+        },
+      },
     })
     expect(agent.session.lastOf('turn/end')?.data.reason).toEqual({
       kind: 'completed',

@@ -84,18 +84,26 @@ function mount() {
   app.mount(root)
 }
 
+async function expand(title: string) {
+  const row = [...root.querySelectorAll<HTMLElement>('.ds-disclosure [role=button]')].find(el => el.textContent?.includes(title))
+  expect(row).toBeDefined()
+  row!.click()
+  await nextTick()
+}
+
 describe('editing inspector', () => {
-  it('shows only four functional task tabs and no future-feature placeholders', () => {
+  it('shows the selected video and its three editable parameter groups', () => {
     mount()
-    expect(root.querySelectorAll('[data-inspector-tab]')).toHaveLength(4)
+    expect(root.querySelectorAll('[data-inspector-tab]')).toHaveLength(3)
     expect(root.querySelector('[data-inspector-tab="assets"]')).toBeNull()
-    expect(root.textContent).toContain('片段 · 第 1 段')
+    expect(root.textContent).toContain('Interview.mp4')
     for (const label of ['导出', '字幕', '动效', '摄像头', '光标', '独立音轨'])
       expect(root.textContent).not.toContain(label)
   })
 
   it('edits source range through the shared mutation store', async () => {
     mount()
+    await expand('源剪口')
     const input = root.querySelector<HTMLInputElement>(
       '[data-field="source-in"]',
     )!
@@ -125,13 +133,18 @@ describe('editing inspector', () => {
     mount()
     mock.state.activeTab = 'canvas'
     await nextTick()
+    await expand('工程画布')
+    expect(root.querySelector('[data-field="aspect-ratio"]')).not.toBeNull()
+    expect(root.textContent).toContain('画布比例')
+    expect(root.textContent).toContain('适配方式')
+    expect(root.textContent).not.toContain('留白底衬')
     const scale = root.querySelector<HTMLInputElement>('[data-field="scale"]')!
     scale.value = '1.25'
     scale.dispatchEvent(new Event('change', { bubbles: true }))
     expect(mock.mutate).toHaveBeenCalledWith({
       type: 'updateClip',
       clipId: 'c1',
-      transform: { scale: 1.25, x: 0, y: 0 },
+      transform: { scale: 1.25 },
     })
     mock.state.activeTab = 'audio'
     await nextTick()
@@ -139,7 +152,7 @@ describe('editing inspector', () => {
     expect(root.textContent).toContain('原声音量')
   })
 
-  it('explains that image clips have no original audio', async () => {
+  it('offers only picture controls for an image', async () => {
     mount()
     mock.state.project.assets[0] = {
       ...project.assets[0]!,
@@ -149,7 +162,7 @@ describe('editing inspector', () => {
     }
     mock.state.activeTab = 'audio'
     await nextTick()
-    expect(root.textContent).toContain('图片片段无原声')
+    expect(root.querySelector('[data-inspector-tab="audio"]')).toBeNull()
     expect(root.querySelector('[data-field="volume"]')).toBeNull()
   })
 
@@ -188,8 +201,9 @@ describe('editing inspector', () => {
     })
   })
 
-  it('keeps the clip controls without the old selection handoff button', () => {
+  it('keeps the clip controls without the old selection handoff button', async () => {
     mount()
+    await expand('源剪口')
     expect(root.querySelector('[data-field="source-in"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="send-to-chat"]')).toBeNull()
   })

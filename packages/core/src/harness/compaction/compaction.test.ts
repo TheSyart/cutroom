@@ -459,4 +459,10 @@ describe('ToolResultPruner protection (KRN-05 #7)', () => {
       pruner.pruneSession(agent.session, { turn: 1, step: 3 }).pruned,
     ).toHaveLength(1)
   })
+
+  it('instructs compaction never to abbreviate or truncate asset UUIDs', async () => {
+    const { COMPACTION_INSTRUCTION } = await import('./engine')
+    expect(COMPACTION_INSTRUCTION).toContain('NEVER abbreviate')
+    expect(COMPACTION_INSTRUCTION).toContain('video_analyze_workspace({})')
+  })
 })

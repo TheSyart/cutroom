@@ -11,13 +11,35 @@ import {
 } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { EditingMediaCache } from './media-cache'
+import { resolveLinkedVideo } from './linked-media'
 import { EmperorError } from '../errors'
 import { probeMedia, runMedia, streamInput } from './analysis/media-process'
 import type { VideoAsset } from './types'
+import { proxyLongEdge, type PlaybackHeight } from './preview-quality'
 
 export type PreviewMediaKind = 'playback' | 'poster'
 const scale = (edge: number) =>
   `scale=w='max(2,trunc(oh*dar/2)*2)':h='max(2,trunc(min(ih,min(${edge},${edge}/dar))/2)*2)',setsar=1`
+const PROXY_CACHE_VERSION = 'v3'
+const POSTER_CONCURRENCY = 3
+
+function parseFrameRate(raw: string | undefined): number {
+  if (!raw) return NaN
+  const [num, den] = raw.split('/').map(Number)
+  if (num === undefined || !Number.isFinite(num)) return NaN
+  if (den === undefined) return num
+  return den > 0 ? num / den : NaN
+}
+
+function playbackCacheKey(fingerprint: string, assetPath: string, height: PlaybackHeight = 540): string {
+  // The original playback proxy already has the 540p profile.
+  const dimensions = height === 540 ? [] : [height]
+  return createHash('sha256')
+    .update(
+      JSON.stringify([PROXY_CACHE_VERSION, fingerprint, assetPath, 'playback', ...dimensions]),
+    )
+    .digest('hex')
+}
 
 function outside(root: string, file: string): boolean {
   const path = relative(root, file)
@@ -31,14 +53,59 @@ export async function previewSourceIdentity(file: string): Promise<string> {
   return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':')
 }
 
-/** Two background workers at most. Repeated requests for the same artifact share a job. */
+/** Lightweight playback proxy worker + concurrent poster extraction. Repeated requests share a job. */
 export class PreviewMediaCache {
   constructor(private readonly storage: EditingMediaCache) {}
 
   private readonly jobs = new Map<string, Promise<void>>()
-  private readonly tails: Record<PreviewMediaKind, Promise<void>> = {
-    playback: Promise.resolve(),
-    poster: Promise.resolve(),
+  private playbackBusy = false
+  private readonly foregroundPlaybackQueue: Array<() => void> = []
+  private readonly backgroundPlaybackQueue: Array<() => void> = []
+  private posterActive = 0
+  private readonly posterWaiters: Array<() => void> = []
+
+  private runPlaybackSlot<T>(
+    priority: 'foreground' | 'background',
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const start = async () => {
+      if (this.playbackBusy) {
+        await new Promise<void>((resolveSlot) => {
+          if (priority === 'foreground')
+            this.foregroundPlaybackQueue.push(resolveSlot)
+          else this.backgroundPlaybackQueue.push(resolveSlot)
+        })
+      }
+      this.playbackBusy = true
+      try {
+        return await task()
+      } finally {
+        this.playbackBusy = false
+        const next =
+          this.foregroundPlaybackQueue.shift() ??
+          this.backgroundPlaybackQueue.shift()
+        next?.()
+      }
+    }
+    return start()
+  }
+
+  private runPosterSlot<T>(task: () => Promise<T>): Promise<T> {
+    const start = async () => {
+      if (this.posterActive >= POSTER_CONCURRENCY) {
+        await new Promise<void>((resolveSlot) =>
+          this.posterWaiters.push(resolveSlot),
+        )
+      }
+      this.posterActive += 1
+      try {
+        return await task()
+      } finally {
+        this.posterActive -= 1
+        this.posterWaiters.shift()?.()
+      }
+    }
+    return start()
   }
 
   async prepare(
@@ -49,6 +116,8 @@ export class PreviewMediaCache {
     force: boolean,
     posterTime = 0,
     posterEnd?: number,
+    priority: 'foreground' | 'background' = 'foreground',
+    height?: PlaybackHeight,
   ): Promise<
     | { path: string; proxy: false }
     | { path: string; proxy: true; signature: string }
@@ -56,8 +125,15 @@ export class PreviewMediaCache {
     const audioPoster = kind === 'poster' && asset.kind === 'audio'
     if (asset.kind !== 'video' && !audioPoster)
       return { path: asset.path, proxy: false }
-    const source = resolve(root, asset.path)
-    if (outside(root, source) || (await realpath(source)) !== source)
+    const source = asset.linkedSource
+      ? await resolveLinkedVideo(root, asset)
+      : resolve(root, asset.path)
+    if (!source)
+      throw new EmperorError('视频原片已离线，请重新导入。', 'asset_missing')
+    if (
+      !asset.linkedSource &&
+      (outside(root, source) || (await realpath(source)) !== source)
+    )
       throw new EmperorError('工程素材路径无效。', 'invalid_asset_path')
     const fingerprint = await previewSourceIdentity(source)
     if (!ffmpeg) {
@@ -65,16 +141,18 @@ export class PreviewMediaCache {
         return { path: asset.path, proxy: false }
       throw new EmperorError('需要 FFmpeg 来生成兼容预览。', 'ffmpeg_missing')
     }
-    if (kind === 'playback' && !force) {
-      const { video } = await probeMedia(ffmpeg, source)
-      const rate =
-        Number(video?.avg_frame_rate?.split('/')[0]) /
-        Number(video?.avg_frame_rate?.split('/')[1])
+    let capTo30Fps = false
+    if (kind === 'playback') {
+      const probed = await probeMedia(ffmpeg, source).catch(() => null)
+      const video = probed?.video
+      const rate = parseFrameRate(video?.avg_frame_rate)
+      capTo30Fps = Number.isFinite(rate) && rate > 30.5
       if (
+        !force &&
         video?.codec_name === 'h264' &&
         source.toLowerCase().endsWith('.mp4') &&
-        Math.max(video.width ?? 0, video.height ?? 0) <= 1920 &&
-        (!Number.isFinite(rate) || rate <= 30.1)
+        Math.max(video.width ?? 0, video.height ?? 0) <= (height ? proxyLongEdge(height) : 1920) &&
+        (!Number.isFinite(rate) || rate <= 30.5)
       )
         return { path: asset.path, proxy: false }
     }
@@ -92,38 +170,63 @@ export class PreviewMediaCache {
       root,
       audioPoster ? 'waveforms' : kind === 'poster' ? 'thumbnails' : 'proxies',
     )
-    const key = createHash('sha256')
-      .update(
-        JSON.stringify([
-          'v2',
-          fingerprint,
-          asset.path,
-          kind,
-          ...(seek ? [seek] : []),
-          ...(waveSeconds ? ['wave', waveSeconds] : []),
-        ]),
-      )
-      .digest('hex')
+    const key =
+      kind === 'playback'
+        ? playbackCacheKey(fingerprint, asset.path, height)
+        : createHash('sha256')
+            .update(
+              JSON.stringify([
+                PROXY_CACHE_VERSION,
+                fingerprint,
+                asset.path,
+                kind,
+                ...(seek ? [seek] : []),
+                ...(waveSeconds ? ['wave', waveSeconds] : []),
+              ]),
+            )
+            .digest('hex')
     const file = join(cache, key + (kind === 'poster' ? '.jpg' : '.mp4'))
     if (!(await this.cached(file))) {
       let job = this.jobs.get(file)
       if (!job) {
-        const finish = this.storage.begin(file)
-        job = this.tails[kind].then(() =>
-          this.build(
-            cache,
-            file,
-            source,
-            fingerprint,
-            ffmpeg,
-            kind,
-            seek,
-            waveSeconds,
-          ),
-        )
-        job = job.finally(finish)
+        // Register the job synchronously before any await to prevent duplicate
+        // FFmpeg processes (TOCTOU) and guarantee storage.begin() release.
+        const runner = async () => {
+          const finish = this.storage.begin(file)
+          try {
+            if (await this.cached(file)) return
+            let decodeSource = source
+            if (kind === 'poster' && !audioPoster) {
+              const proxyDir = await this.storage.directory(root, 'proxies')
+              const existingProxy = join(
+                proxyDir,
+                playbackCacheKey(fingerprint, asset.path) + '.mp4',
+              )
+              if (await this.cached(existingProxy)) decodeSource = existingProxy
+            }
+            const runBuild = () =>
+              this.build(
+                cache,
+                file,
+                source,
+                decodeSource,
+                fingerprint,
+                ffmpeg,
+                kind,
+                seek,
+                waveSeconds,
+                capTo30Fps,
+                height ?? 540,
+              )
+            if (kind === 'playback')
+              await this.runPlaybackSlot(priority, runBuild)
+            else await this.runPosterSlot(runBuild)
+          } finally {
+            finish()
+          }
+        }
+        job = runner()
         this.jobs.set(file, job)
-        this.tails[kind] = job.catch(() => undefined)
         void job.finally(() => this.jobs.delete(file)).catch(() => undefined)
       }
       await job
@@ -143,11 +246,14 @@ export class PreviewMediaCache {
     cache: string,
     file: string,
     source: string,
+    decodeSource: string,
     fingerprint: string,
     ffmpeg: string,
     kind: PreviewMediaKind,
     seek: number,
     waveSeconds: number,
+    capTo30Fps: boolean,
+    height: PlaybackHeight,
   ) {
     if ((await previewSourceIdentity(source)) !== fingerprint)
       throw new EmperorError(
@@ -158,6 +264,11 @@ export class PreviewMediaCache {
     const work = staging.path
     const poster = kind === 'poster'
     const result = join(work, poster ? 'poster.jpg' : 'proxy.mp4')
+    const filter = poster
+      ? scale(360)
+      : capTo30Fps
+        ? `${scale(proxyLongEdge(height))},fps=30`
+        : scale(proxyLongEdge(height))
     try {
       const transcode = (hardware: boolean) =>
         runMedia(
@@ -166,13 +277,9 @@ export class PreviewMediaCache {
             '-nostdin',
             '-v',
             'error',
-            '-threads',
-            '2',
-            '-filter_threads',
-            '2',
             ...(hardware ? ['-hwaccel', 'videotoolbox'] : []),
             ...(seek ? ['-ss', String(seek)] : []),
-            ...streamInput(source),
+            ...streamInput(decodeSource),
             '-map',
             '0:V:0',
             '-map_metadata',
@@ -180,14 +287,13 @@ export class PreviewMediaCache {
             '-map_chapters',
             '-1',
             '-vf',
-            scale(poster ? 360 : 1280),
+            filter,
             ...(poster
               ? ['-frames:v', '1', '-an', '-q:v', '3', '-update', '1']
               : [
                   '-map',
                   '0:a:0?',
-                  '-fps_mode',
-                  'passthrough',
+                  ...(capTo30Fps ? [] : ['-fps_mode', 'passthrough']),
                   ...(hardware
                     ? [
                         '-c:v',
@@ -195,28 +301,28 @@ export class PreviewMediaCache {
                         '-allow_sw',
                         '0',
                         '-b:v',
-                        '3500k',
+                        { 540: '2200k', 720: '4000k', 1080: '6500k' }[height],
+                        '-g',
+                        '30',
                       ]
                     : [
                         '-c:v',
                         'libx264',
                         '-threads',
-                        '2',
+                        '4',
                         '-preset',
                         'ultrafast',
                         '-crf',
-                        '23',
+                        '24',
+                        '-g',
+                        '30',
                       ]),
                   '-pix_fmt',
                   'yuv420p',
-                  '-g',
-                  '30',
-                  '-force_key_frames',
-                  'expr:gte(t,n_forced*0.5)',
                   '-c:a',
                   'aac',
                   '-b:a',
-                  '160k',
+                  '128k',
                   '-movflags',
                   '+faststart',
                 ]),

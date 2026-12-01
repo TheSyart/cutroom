@@ -244,8 +244,8 @@ describe('parameters', () => {
       model('zz-unknown-9000', { source: 'fallback' }),
       { local: false },
     )
-    expect(draft.contextWindowTokens).toBe(128_000)
-    expect(draft.maxTokens).toBe(8_192)
+    expect(draft.contextWindowTokens).toBe(1_000_000)
+    expect(draft.maxTokens).toBe(32_768)
     expect(draft.unknown).toEqual(['contextWindowTokens', 'maxTokens'])
     expect(needsConfirmation([draft])).toBe(true)
     expect(needsConfirmation([{ ...draft, confirmed: true }])).toBe(false)
@@ -276,7 +276,7 @@ describe('parameters', () => {
       local: true,
     })
     expect([local.contextWindowTokens, local.maxTokens]).toEqual([
-      32_768, 4_096,
+      65_536, 8_192,
     ])
   })
 

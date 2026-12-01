@@ -92,9 +92,20 @@ export type TurnBudgetReason =
       unpricedRoutes?: string[]
     }
 
+export type EditingTodoStage =
+  'diagnose' | 'align' | 'cut' | 'audit' | 'captions' | 'motion' | 'deliver'
+
 export interface TodoItem {
   content: string
   status: 'pending' | 'in_progress' | 'completed'
+  stage?: EditingTodoStage
+}
+
+export interface TodoBoardPayload {
+  title?: string
+  /** Concise overall editing approach / strategy shown at the top of the workflow strip. */
+  approach?: string
+  todos: TodoItem[]
 }
 
 /** The request-header epoch: everything outside the message list that shapes a request. */
@@ -152,7 +163,7 @@ export interface SessionEventMap {
     error?: { name: string; code: string }
     meta?: JsonValue
   }
-  'todo/write': { todos: TodoItem[] }
+  'todo/write': TodoBoardPayload
   'request/header': { header: EpochHeader; reason: RequestHeaderReason }
   'request/context': RequestContext
   /**

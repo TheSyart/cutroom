@@ -209,13 +209,17 @@ describe('GrantPanel', () => {
       (button) => button.textContent?.trim() === '允许',
     )!
     allow.click()
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('grant_g1', {
-      grant: {
-        option_id: 'session',
-        choice: '本会话',
-        freeform: '',
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'grant_g1',
+      {
+        grant: {
+          option_id: 'session',
+          choice: '本会话',
+          freeform: '',
+        },
       },
-    })
+      undefined,
+    )
     // One-shot: a second click is ignored.
     allow.click()
     expect(ctx.sendInteractionAnswer).toHaveBeenCalledTimes(1)
@@ -262,9 +266,13 @@ describe('GrantPanel', () => {
       (button) => button.textContent?.trim() === '拒绝',
     )!
     deny.click()
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('grant_g1', {
-      grant: { option_id: 'deny', choice: '拒绝', freeform: '' },
-    })
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'grant_g1',
+      {
+        grant: { option_id: 'deny', choice: '拒绝', freeform: '' },
+      },
+      undefined,
+    )
   })
 })
 

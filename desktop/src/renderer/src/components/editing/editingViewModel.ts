@@ -1,5 +1,7 @@
 import type { VideoAsset, VideoClip } from '@emperor/core/editing'
 
+export type MotionTrackScope = 'all' | 'context' | 'scene'
+
 export function formatTimecode(value: number): string {
   const cents = Math.round(
     Math.max(0, Number.isFinite(value) ? value : 0) * 100,

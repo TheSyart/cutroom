@@ -2,13 +2,32 @@
  * Provider Registry。
  *
  * ProviderSpec 只描述访问方式，不内嵌 model 列表。
- * 对外协议固定为 OpenAI Chat Completions 与 Anthropic Messages。
+ * 对外协议支持：
+ * - 通用 API Key：OpenAI Chat Completions (`openai`)、Anthropic Messages (`anthropic`)、Google Gemini 原生 (`google-genai`)
+ * - GPT 订阅：OpenAI Codex Responses (`openai-codex`)
+ * - 官方 CLI 桥接：Antigravity / Gemini CLI (`cli-bridge`)
  */
 
-export type ProviderProtocol = 'openai' | 'anthropic'
+export type ProviderProtocol =
+  | 'openai'
+  | 'anthropic'
+  | 'openai-codex'
+  | 'google-genai'
+  | 'cli-bridge'
+
+export type ProviderAccessKind =
+  | 'subscription'
+  | 'cli_bridge'
+  | 'api_key'
+  | 'local'
 
 export type ProviderModelDiscovery =
-  'openai_compat' | 'anthropic' | 'unsupported'
+  | 'openai_compat'
+  | 'anthropic'
+  | 'google_genai'
+  | 'codex_oauth'
+  | 'cli_bridge'
+  | 'unsupported'
 
 export type ProviderDiscoveryByProtocol = Readonly<
   Partial<Record<ProviderProtocol, ProviderModelDiscovery>>
@@ -17,6 +36,7 @@ export type ProviderDiscoveryByProtocol = Readonly<
 export type ProviderReasoningAdapter =
   | 'openai_effort'
   | 'anthropic'
+  | 'google_thinking'
   | 'thinking_toggle'
   | 'enable_thinking_toggle'
   | 'reasoning_split_toggle'
@@ -32,6 +52,7 @@ export type ProviderRegion =
 export interface ProviderSpec {
   name: string
   displayName: string
+  accessKind: ProviderAccessKind
   protocols: readonly ProviderProtocol[]
   defaultProtocol: ProviderProtocol | null
   apiBases: Readonly<Partial<Record<ProviderProtocol, string>>>
@@ -70,6 +91,7 @@ export interface ProviderSpec {
 export interface ProviderOption {
   name: string
   displayName: string
+  accessKind: ProviderAccessKind
   protocols: readonly ProviderProtocol[]
   defaultProtocol: ProviderProtocol | null
   apiBases: Readonly<Partial<Record<ProviderProtocol, string>>>
@@ -92,6 +114,7 @@ type SpecInput = Pick<RegistryProviderSpec, 'name' | 'displayName'> &
   Partial<
     Omit<
       RegistryProviderSpec,
+      | 'accessKind'
       | 'protocols'
       | 'defaultProtocol'
       | 'apiBases'
@@ -100,6 +123,10 @@ type SpecInput = Pick<RegistryProviderSpec, 'name' | 'displayName'> &
       | 'reasoningAdapter'
     >
   > & {
+    accessKind?: ProviderAccessKind
+    protocols?: readonly ProviderProtocol[]
+    defaultProtocol?: ProviderProtocol | null
+    apiBases?: Readonly<Partial<Record<ProviderProtocol, string>>>
     modelDiscovery?: ProviderModelDiscovery
     iconId?: string | null
   }
@@ -133,30 +160,46 @@ const OPENAI_REASONING_ADAPTERS: Readonly<
 
 function spec(input: SpecInput): RegistryProviderSpec {
   const protocols: readonly ProviderProtocol[] =
-    input.name === 'anthropic'
+    input.protocols ??
+    (input.name === 'anthropic'
       ? ['anthropic']
-      : input.name === 'custom' || ANTHROPIC_API_BASES[input.name]
-        ? ['openai', 'anthropic']
-        : ['openai']
+      : input.name === 'gemini'
+        ? ['openai', 'google-genai']
+        : input.name === 'custom' || ANTHROPIC_API_BASES[input.name]
+          ? ['openai', 'anthropic']
+          : ['openai'])
   const defaultProtocol: ProviderProtocol | null =
-    input.name === 'custom'
-      ? null
-      : input.name === 'anthropic'
-        ? 'anthropic'
-        : 'openai'
-  const apiBases: Partial<Record<ProviderProtocol, string>> = {}
-  if (input.defaultApiBase) apiBases.openai = input.defaultApiBase
+    input.defaultProtocol !== undefined
+      ? input.defaultProtocol
+      : input.name === 'custom'
+        ? null
+        : input.name === 'anthropic'
+          ? 'anthropic'
+          : (protocols[0] ?? 'openai')
+  const apiBases: Partial<Record<ProviderProtocol, string>> = {
+    ...(input.apiBases ?? {}),
+  }
+  if (input.defaultApiBase && !apiBases.openai && protocols.includes('openai'))
+    apiBases.openai = input.defaultApiBase
   if (input.name === 'anthropic')
     apiBases.anthropic = 'https://api.anthropic.com'
   else if (ANTHROPIC_API_BASES[input.name])
     apiBases.anthropic = ANTHROPIC_API_BASES[input.name]
+  if (input.name === 'gemini' && !apiBases['google-genai'])
+    apiBases['google-genai'] = 'https://generativelanguage.googleapis.com/v1beta'
   const discovery: Partial<Record<ProviderProtocol, ProviderModelDiscovery>> =
     {}
   for (const protocol of protocols)
     discovery[protocol] =
       protocol === 'anthropic'
         ? 'anthropic'
-        : (input.modelDiscovery ?? 'openai_compat')
+        : protocol === 'google-genai'
+          ? 'google_genai'
+          : protocol === 'openai-codex'
+            ? 'codex_oauth'
+            : protocol === 'cli-bridge'
+              ? 'cli_bridge'
+              : (input.modelDiscovery ?? 'openai_compat')
   const reasoningAdapter: Partial<
     Record<ProviderProtocol, ProviderReasoningAdapter>
   > = {}
@@ -164,7 +207,14 @@ function spec(input: SpecInput): RegistryProviderSpec {
     reasoningAdapter[protocol] =
       protocol === 'anthropic'
         ? 'anthropic'
-        : (OPENAI_REASONING_ADAPTERS[input.name] ?? 'openai_effort')
+        : protocol === 'google-genai'
+          ? 'google_thinking'
+          : protocol === 'openai-codex' || protocol === 'cli-bridge'
+            ? 'openai_effort'
+            : (OPENAI_REASONING_ADAPTERS[input.name] ?? 'openai_effort')
+  const accessKind: ProviderAccessKind =
+    input.accessKind ??
+    (input.isLocal ? 'local' : input.isOauth ? 'subscription' : 'api_key')
 
   return {
     websiteUrl: null,
@@ -187,6 +237,7 @@ function spec(input: SpecInput): RegistryProviderSpec {
     reasoningAsContent: false,
     modelOverrides: [],
     ...input,
+    accessKind,
     protocols,
     defaultProtocol,
     apiBases,
@@ -203,6 +254,48 @@ function spec(input: SpecInput): RegistryProviderSpec {
 }
 
 export const PROVIDERS: readonly RegistryProviderSpec[] = [
+  // ─── 订阅账号与官方 CLI 桥接 ───
+  spec({
+    name: 'openai_codex',
+    displayName: 'OpenAI Codex (GPT 订阅)',
+    accessKind: 'subscription',
+    iconId: 'codex',
+    protocols: ['openai-codex'],
+    defaultProtocol: 'openai-codex',
+    apiBases: { 'openai-codex': 'https://chatgpt.com/backend-api' },
+    keywords: ['codex', 'chatgpt', 'gpt', 'subscription', '订阅'],
+    region: 'foreign',
+    isOauth: true,
+    supportsMaxCompletionTokens: true,
+    supportsPromptCaching: true,
+    websiteUrl: 'https://chatgpt.com',
+  }),
+  spec({
+    name: 'antigravity_cli',
+    displayName: 'Antigravity CLI (agy)',
+    accessKind: 'cli_bridge',
+    iconId: 'antigravity',
+    protocols: ['cli-bridge'],
+    defaultProtocol: 'cli-bridge',
+    apiBases: { 'cli-bridge': 'cli://antigravity' },
+    keywords: ['antigravity', 'agy', 'gemini', 'cli', '桥接'],
+    region: 'foreign',
+    isOauth: true,
+    websiteUrl: 'https://antigravity.google',
+  }),
+  spec({
+    name: 'gemini_cli',
+    displayName: 'Gemini CLI (gemini)',
+    accessKind: 'cli_bridge',
+    iconId: 'gemini',
+    protocols: ['cli-bridge'],
+    defaultProtocol: 'cli-bridge',
+    apiBases: { 'cli-bridge': 'cli://gemini' },
+    keywords: ['gemini-cli', 'gemini', 'cli', 'google', '桥接'],
+    region: 'foreign',
+    isOauth: true,
+    websiteUrl: 'https://geminicli.com',
+  }),
   // ─── 海外大厂 ───
   spec({
     name: 'openai',
@@ -531,6 +624,19 @@ export function normalizeApiBase(
   url: string,
 ): string {
   const trimmed = url.trim().replace(/\/+$/, '')
+  if (protocol === 'cli-bridge') return trimmed
+  if (protocol === 'openai-codex') {
+    for (const suffix of ['/codex/responses', '/responses']) {
+      if (trimmed.toLowerCase().endsWith(suffix))
+        return trimmed.slice(0, -suffix.length).replace(/\/+$/, '')
+    }
+    return trimmed
+  }
+  if (protocol === 'google-genai') {
+    return trimmed.toLowerCase().endsWith('/models')
+      ? trimmed.slice(0, -'/models'.length).replace(/\/+$/, '')
+      : trimmed
+  }
   const resource = protocol === 'openai' ? '/chat/completions' : '/v1/messages'
   return trimmed.toLowerCase().endsWith(resource)
     ? trimmed.slice(0, -resource.length).replace(/\/+$/, '')
@@ -542,6 +648,7 @@ export function providerOptions(): ProviderOption[] {
   return PROVIDERS.filter((s) => s.selectable !== false).map((s) => ({
     name: s.name,
     displayName: s.displayName,
+    accessKind: s.accessKind,
     protocols: s.protocols,
     defaultProtocol: s.defaultProtocol,
     apiBases: s.apiBases,

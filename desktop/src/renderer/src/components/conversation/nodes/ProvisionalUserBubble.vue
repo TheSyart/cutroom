@@ -8,17 +8,38 @@
  *
  * Props: prompt (ProvisionalPrompt).
  */
+import { computed } from 'vue'
+import TimelineReferenceChip from '../../editing/TimelineReferenceChip.vue'
+import { separateTimelineReferences } from '../../composer/editor/referenceText'
 import type { ProvisionalPrompt } from '../../../types'
 import { DsClock } from '../../icons/ds'
 import ReferencedText from '../parts/ReferencedText.vue'
 
-defineProps<{ prompt: ProvisionalPrompt }>()
+const props = defineProps<{ prompt: ProvisionalPrompt }>()
+const body = computed(() =>
+  separateTimelineReferences(props.prompt.content, props.prompt.references),
+)
 </script>
 
 <template>
   <div class="provisional-row" data-provisional-prompt>
     <div class="user-bubble">
-      <ReferencedText :text="prompt.content" :references="prompt.references" />
+      <div
+        v-if="body.timelineAttachments.length"
+        class="message-attachments"
+        aria-label="消息附件"
+      >
+        <TimelineReferenceChip
+          v-for="reference in body.timelineAttachments"
+          :key="reference.id"
+          :reference="reference"
+        />
+      </div>
+      <ReferencedText
+        v-if="body.text"
+        :text="body.text"
+        :references="body.references"
+      />
     </div>
     <span class="pending" role="status">
       <DsClock :size="12" aria-hidden="true" />等这一步结束后加入
@@ -44,6 +65,14 @@ defineProps<{ prompt: ProvisionalPrompt }>()
   font: var(--type-body) var(--font-sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+.message-attachments:has(+ *) {
+  margin-bottom: var(--space-2);
 }
 .pending {
   display: inline-flex;

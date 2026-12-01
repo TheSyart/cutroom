@@ -19,11 +19,17 @@ const workspace = useEditingWorkspace()
 const settings = useSettingsRoute()
 const status = ref<AnalysisStatus | null>(null)
 const cloud = computed(() => status.value?.transcriptionProvider === 'fun-asr')
+const qwenLocal = computed(
+  () => status.value?.transcriptionProvider === 'qwen-local',
+)
 const setupHint = computed(() => {
   const items = []
   if (!status.value?.ffmpegPath) items.push('FFmpeg')
   if (cloud.value) {
     if (!status.value?.funAsrConfigured) items.push('阿里云北京地域的 API Key')
+  } else if (qwenLocal.value) {
+    if (!status.value?.localRuntime?.asrReady)
+      items.push('本地开源 Qwen3-ASR 语音套件')
   } else {
     if (!status.value?.whisperPath) items.push('whisper-cli')
     if (!status.value?.modelPath) items.push('ggml 模型')
@@ -70,7 +76,11 @@ const stageLabel = computed(() => {
     case 'extract-audio':
       return '提取音频'
     case 'transcribe':
-      return cloud.value ? 'Fun-ASR 转写中' : '本地转写中'
+      return cloud.value
+        ? 'Fun-ASR 转写中'
+        : qwenLocal.value
+          ? 'Qwen3-ASR 本地转写中'
+          : '本地转写中'
     case 'cache':
       return '写入缓存'
     default:
@@ -230,7 +240,9 @@ onBeforeUnmount(() => {
           {{
             cloud
               ? '使用阿里云 Fun-ASR 识别台词。转写时只发送提取的音频，视频文件保留在本机。'
-              : '使用本地 Whisper 识别台词，转写音频留在本机。'
+              : qwenLocal
+                ? '使用本地开源 Qwen3-ASR 识别台词，转写音频留在本机。'
+                : '当前使用旧版 Whisper 引擎，建议在「设置 › 媒体与转写」切换至阿里云云端或本地开源 Qwen3。'
           }}
         </template>
         生成后会替换所选片段时间范围内的字幕。
@@ -279,7 +291,10 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="error" class="dialog-error" role="alert">{{ error }}</p>
       <div v-if="busy" class="progress">
-        <span>{{ stageLabel }}</span>
+        <div class="progress-head">
+          <span>{{ stageLabel }}</span>
+          <span class="progress-percent">{{ Math.round(progress) }}%</span>
+        </div>
         <div class="progress-track">
           <i :style="{ width: `${progress}%` }" />
         </div>
@@ -320,22 +335,27 @@ onBeforeUnmount(() => {
 }
 .scope {
   display: flex;
-  gap: var(--space-1);
+  gap: 2px;
+  padding: 2px;
+  border: 0.5px solid rgb(var(--editor-line));
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-canvas));
 }
 .scope :deep(.ds-button) {
-  height: 28px;
+  flex: 1;
+  height: 26px;
   padding: 0 var(--space-3);
-  border: 0.5px solid var(--stroke-1);
-  border-radius: var(--r-sm);
+  border: 0;
+  border-radius: var(--r-xs);
   background: transparent;
   color: rgb(var(--text-2));
   font-size: var(--fs-xxxs);
   cursor: pointer;
 }
 .scope :deep(.ds-button.active) {
-  border-color: rgb(var(--editor-accent));
   background: rgb(var(--editor-accent-soft));
   color: rgb(var(--editor-accent));
+  font-weight: var(--weight-semibold);
 }
 .scope :deep(.ds-button:disabled) {
   opacity: 0.4;
@@ -373,19 +393,32 @@ onBeforeUnmount(() => {
 .progress {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  color: rgb(var(--text-3));
+  gap: var(--space-1-5);
+  color: rgb(var(--text-2));
   font-size: var(--fs-xxxs);
 }
+.progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.progress-percent {
+  color: rgb(var(--editor-accent));
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
 .progress-track {
-  height: 3px;
+  height: 5px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--surface-hover);
 }
 .progress-track i {
   display: block;
   height: 100%;
+  border-radius: var(--r-full);
   background: rgb(var(--editor-accent));
 }
 </style>

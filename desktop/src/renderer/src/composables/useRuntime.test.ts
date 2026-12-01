@@ -1149,9 +1149,7 @@ describe('useRuntime IPC runtime path (MIG-IPC-010)', () => {
       turn_id: 'turn-owner',
       interaction: { id: 'ask_owner', kind: 'ask', status: 'waiting' },
     })
-    expect(boot.value.control?.pending).toEqual(
-      expect.objectContaining({ id: 'ask_owner' }),
-    )
+    expect(boot.value.control?.pending).toBeNull()
     expect(runtime.pendingInteractionsBySession).toMatchObject({
       'session-owner': expect.objectContaining({ id: 'ask_owner' }),
     })
@@ -1466,7 +1464,9 @@ describe('useRuntime IPC runtime path (MIG-IPC-010)', () => {
     const runtime = useRuntime(testOptions())
 
     expect(
-      runtime.sendInteractionAnswer('ask_1', { scope: { choice: '完整' } }),
+      await runtime.sendInteractionAnswer('ask_1', {
+        scope: { choice: '完整' },
+      }),
     ).toBe(true)
     await Promise.resolve()
 
@@ -1476,7 +1476,40 @@ describe('useRuntime IPC runtime path (MIG-IPC-010)', () => {
     expect(runtime.busy.value).toBe(false)
   })
 
-  it('rolls back optimistic control resume UI and refreshes state when Core IPC rejects', async () => {
+  it('does not install a late answer receipt into the newly opened session', async () => {
+    let settle!: (value: unknown) => void
+    g.window = fakeWindow({
+      invokeCore: async (key: string) =>
+        key === 'control.answerInteraction'
+          ? new Promise((resolve) => {
+              settle = resolve
+            })
+          : { ok: true },
+      onCoreEvent: () => () => {},
+    })
+    const options = testOptions()
+    const runtime = useRuntime(options)
+    runtime.switchSession('a')
+    const answer = runtime.sendInteractionAnswer(
+      'ask_a',
+      { q: { selected_option_ids: ['keep'] } },
+      'a',
+    )
+    runtime.switchSession('b')
+    const next = { id: 'ask_b', kind: 'ask', status: 'waiting' }
+    options.boot.value!.control = {
+      pending: next,
+    } as BootstrapPayload['control']
+    settle({
+      interactionId: 'ask_a',
+      sessionId: 'a',
+      control: { pending: null },
+    })
+    await expect(answer).resolves.toBe(true)
+    expect(options.boot.value!.control?.pending?.id).toBe('ask_b')
+  })
+
+  it('keeps the answer open and refreshes state when Core IPC rejects', async () => {
     const calls: unknown[][] = []
     const refreshSessions = vi.fn(async () => {})
     const showToast = vi.fn()
@@ -1512,8 +1545,10 @@ describe('useRuntime IPC runtime path (MIG-IPC-010)', () => {
     })
 
     expect(
-      runtime.sendInteractionAnswer('ask_1', { scope: { choice: '完整' } }),
-    ).toBe(true)
+      await runtime.sendInteractionAnswer('ask_1', {
+        scope: { choice: '完整' },
+      }),
+    ).toBe(false)
     await flushPromises()
 
     expect(calls.map((call) => call[0])).toEqual([
@@ -1540,14 +1575,14 @@ describe('useRuntime IPC runtime path (MIG-IPC-010)', () => {
           throw err
         }
         calls.push(args)
-        return { resume: true }
+        return { interactionId: 'ask_1', sessionId: 's1' }
       },
       onCoreEvent: () => () => {},
     })
     const runtime = useRuntime(testOptions())
     const answers = reactive({ scope: { choice: '完整', freeform: '' } })
 
-    expect(runtime.sendInteractionAnswer('ask_1', answers)).toBe(true)
+    expect(await runtime.sendInteractionAnswer('ask_1', answers)).toBe(true)
     await Promise.resolve()
 
     expect(cloneError).toBeNull()

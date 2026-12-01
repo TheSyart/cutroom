@@ -1,9 +1,18 @@
 import type { TimelineChip } from '@emperor/core/editing'
-import type { CommandCompletion } from '@emperor/core/api'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import type { CommandCompletion, MotionIntensity } from '@emperor/core/api'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CapabilityPickerItem } from '../../capabilities/capabilityPicker'
 import type { SlashPaletteItem } from '../../commands'
 import type { ComposerLifecycleMode } from '../../composables/composerLifecycle'
+import {
+  separateTimelineReferences,
+  serializeTimelineAttachments,
+} from '../composer/editor/referenceText'
+import {
+  bindComposerDraft,
+  returnComposerDraft,
+  saveComposerDraft,
+} from '../../composables/useComposerDrafts'
 import { useAttachments } from '../../composables/useAttachments'
 import type {
   ChatSendPayload,
@@ -13,6 +22,7 @@ import type {
   ModelEntry,
   ProviderOption,
   RequestedSkill,
+  SessionContextBreakdown,
 } from '../../types'
 import type {
   ComposerOutput,
@@ -26,8 +36,8 @@ import {
 } from './composerControls'
 import {
   EMPTY_DRAFT,
-  isEmptyDraft,
   mergeDrafts,
+  sameTimelineAttachment,
   type ComposerDraft,
 } from './composerDraft'
 import { useComposerModelControl } from './composerModelControl'
@@ -42,10 +52,14 @@ import { findSecrets, maskSecrets } from './secretScan'
  * controls (composerModelControl.ts) it is built from.
  */
 export interface ComposerControllerProps {
+  /** The project owning this keyed composer and its pending uploads/sends. */
+  draftSessionId?: string
   busy: boolean
   commands: SlashPaletteItem[]
   contextUsed: number
   contextMax: number
+  contextBreakdown?: SessionContextBreakdown | null
+  compacting?: boolean
   control?: ControlPayload | null
   currentModel?: CurrentModelConfig | null
   modelEntries: ModelEntry[]
@@ -80,8 +94,11 @@ export interface ComposerEmit {
   (event: 'set-permission', mode: ControlModeValue): void
   (event: 'switch-model', entryId: string): void
   (event: 'set-reasoning-effort', level: string | null): void
+  (event: 'set-motion-intensity', level: MotionIntensity): void
   (event: 'activate-plan'): void
   (event: 'dismiss-lifecycle'): void
+  (event: 'compact'): void
+  (event: 'refresh-context'): void
 }
 
 export const COMPOSER_ACCEPT_LIST =
@@ -96,7 +113,6 @@ export const COMPOSER_UPLOADING_MESSAGE = '附件还在上传，上传完成后�
 export interface ComposerEditorHandle {
   focus(): void
   setContent(text: string, references?: readonly MessageReference[]): void
-  insertTimelineReference(reference: TimelineChip): void
   insertChip(kind: ComposerReferenceKind, id: string, label: string): void
   replaceWithChip(
     from: number,
@@ -117,18 +133,29 @@ export function useComposerController(
   props: Readonly<ComposerControllerProps>,
   emit: ComposerEmit,
 ) {
+  const draftOwner = props.draftSessionId
+  let releaseDraft: (() => void) | undefined
   const value = ref('')
   const editor = ref<ComposerEditorHandle | null>(null)
   /** Chips in `value`. */
   const references = ref<MessageReference[]>([])
+  const timelineAttachments = ref<TimelineChip[]>([])
   /** A `/` or `@` being typed at the caret. */
   const trigger = ref<ComposerTrigger | null>(null)
   const shell = ref<HTMLElement | null>(null)
   const fileInput = ref<HTMLInputElement | null>(null)
   const attachments = useAttachments({
+    onLateUpload: draftOwner
+      ? (file) =>
+          returnComposerDraft(draftOwner, {
+            text: '',
+            references: [],
+            attachments: [file],
+          })
+      : undefined,
     onError: (message) => emit('error', message),
   })
-  const { drafts, uploading, takeDrafts, restoreDrafts } = attachments
+  const { drafts, uploading, takeDrafts } = attachments
   /** A message that looks like it holds a key, waiting for the user's choice. */
   const secretPrompt = ref<ChatSendPayload | null>(null)
   const palette = useComposerPalette(props, { value, trigger, shell })
@@ -142,14 +169,17 @@ export function useComposerController(
       composerSendDisabled({
         busy: props.busy,
         content: value.value,
-        attachmentCount: drafts.value.length,
+        attachmentCount: drafts.value.length + timelineAttachments.value.length,
         queueOccupied: props.queueOccupied,
         sendBlockedReason: props.sendBlockedReason || null,
       }),
   )
   /** Nothing to send yet: the send slot holds the microphone. */
   const hasDraft = computed(
-    () => value.value.trim().length > 0 || drafts.value.length > 0,
+    () =>
+      value.value.trim().length > 0 ||
+      drafts.value.length > 0 ||
+      timelineAttachments.value.length > 0,
   )
   const stopPresentation = computed(() => composerStopPresentation())
 
@@ -183,8 +213,8 @@ export function useComposerController(
     }
     const normalized = composed()
     const content = normalized.content
+    if (!hasDraft.value) return
     if (props.busy) {
-      if (!content && drafts.value.length === 0) return
       if (props.queueOccupied) {
         emit('error', COMPOSER_QUEUE_FULL_MESSAGE)
         return
@@ -195,7 +225,6 @@ export function useComposerController(
       emit('error', COMPOSER_UPLOADING_MESSAGE)
       return
     }
-    if (!content && drafts.value.length === 0) return
     const payload: ChatSendPayload = {
       content,
       attachments: [...drafts.value],
@@ -242,27 +271,38 @@ export function useComposerController(
    * anything typed since.
    */
   function dispatch(payload: ChatSendPayload): void {
-    const sent: ComposerDraft = {
-      text: value.value,
-      references: references.value.map((reference) => ({ ...reference })),
-      attachments: takeDrafts(),
-    }
+    const sent = takeSnapshot()
+    const wire = serializeTimelineAttachments(
+      payload.content,
+      payload.references ?? [],
+      timelineAttachments.value,
+    )
+    takeDrafts()
+    timelineAttachments.value = []
     setText('')
     closeComposerMenus()
     let outcome: boolean | Promise<boolean> | void
     try {
-      outcome = props.onSend?.({ ...payload, attachments: sent.attachments })
+      outcome = props.onSend?.({
+        ...payload,
+        content: payload.content || wire.displayContent,
+        displayContent: wire.displayContent,
+        ...(wire.references.length ? { references: wire.references } : {}),
+        attachments: sent.attachments,
+      })
     } catch (error) {
       emit('error', errorText(error))
       outcome = false
     }
+    const restore = () =>
+      draftOwner ? returnComposerDraft(draftOwner, sent) : putBack(sent)
     void Promise.resolve(outcome).then(
       (accepted) => {
-        if (accepted === false) putBack(sent)
+        if (accepted === false) restore()
       },
       (error: unknown) => {
         emit('error', errorText(error))
-        putBack(sent)
+        restore()
       },
     )
   }
@@ -273,6 +313,9 @@ export function useComposerController(
       text: value.value,
       references: references.value.map((reference) => ({ ...reference })),
       attachments: [...drafts.value],
+      ...(timelineAttachments.value.length
+        ? { timelineAttachments: [...timelineAttachments.value] }
+        : {}),
     }
   }
 
@@ -280,7 +323,12 @@ export function useComposerController(
   function applySnapshot(draft: ComposerDraft | null): void {
     secretPrompt.value = null
     const next = draft ?? EMPTY_DRAFT
-    setText(next.text, next.references)
+    const body = separateTimelineReferences(next.text, next.references)
+    setText(body.text, body.references)
+    timelineAttachments.value = [
+      ...(next.timelineAttachments ?? []),
+      ...body.timelineAttachments,
+    ]
     drafts.value = [...next.attachments]
   }
 
@@ -366,16 +414,8 @@ export function useComposerController(
    * draft). Text already there stays; the new text goes after it.
    */
   function setDraft(text: string, refs?: readonly MessageReference[]): void {
-    if (isEmptyDraft(takeSnapshot())) setText(text, refs)
-    else {
-      const merged = mergeDrafts(takeSnapshot(), {
-        text,
-        references: [...(refs ?? [])],
-        attachments: [],
-      })
-      // Without chip data the editor rebuilds chips from known names.
-      setText(merged.text, merged.references)
-    }
+    const body = separateTimelineReferences(text, refs)
+    applySnapshot(mergeDrafts(takeSnapshot(), { ...body, attachments: [] }))
     void nextTick(focusInput)
   }
 
@@ -385,18 +425,16 @@ export function useComposerController(
 
   /** A message that came back (an edited queued prompt): text, chips, files. */
   function restoreDraft(payload: ChatSendPayload): void {
-    const text = String(payload.displayContent || payload.content || '')
-    if (isEmptyDraft(takeSnapshot())) {
-      setText(text, payload.references)
-      restoreDrafts(payload.attachments || [])
-    } else
-      applySnapshot(
-        mergeDrafts(takeSnapshot(), {
-          text,
-          references: [...(payload.references ?? [])],
-          attachments: [...(payload.attachments ?? [])],
-        }),
-      )
+    const body = separateTimelineReferences(
+      payload.displayContent ?? payload.content,
+      payload.references,
+    )
+    applySnapshot(
+      mergeDrafts(takeSnapshot(), {
+        ...body,
+        attachments: [...(payload.attachments ?? [])],
+      }),
+    )
     void nextTick(focusInput)
   }
 
@@ -460,7 +498,19 @@ export function useComposerController(
     fileInput.value?.click()
   }
 
-  onBeforeUnmount(closeComposerMenus)
+  onMounted(() => {
+    if (draftOwner)
+      releaseDraft = bindComposerDraft(draftOwner, (draft) => {
+        applySnapshot(mergeDrafts(takeSnapshot(), draft))
+      })
+  })
+  onBeforeUnmount(() => {
+    if (draftOwner) {
+      saveComposerDraft(draftOwner, takeSnapshot())
+      releaseDraft?.()
+    }
+    closeComposerMenus()
+  })
 
   return {
     value,
@@ -473,6 +523,12 @@ export function useComposerController(
     fileInput,
     ...attachments,
     hasDraft,
+    timelineAttachments,
+    removeTimelineAttachment: (id: string) => {
+      timelineAttachments.value = timelineAttachments.value.filter(
+        (item) => item.id !== id,
+      )
+    },
     unknownSlashHint: palette.unknownSlashHint,
     secretPrompt,
     resolveSecretPrompt,
@@ -491,8 +547,15 @@ export function useComposerController(
     closeComposerMenus,
     pickFiles,
     expose: {
-      insertTimelineReference: (reference: TimelineChip) =>
-        editor.value?.insertTimelineReference(reference),
+      insertTimelineReference: (reference: TimelineChip) => {
+        if (
+          !timelineAttachments.value.some((item) =>
+            sameTimelineAttachment(item, reference),
+          )
+        )
+          timelineAttachments.value.push(reference)
+        focusInput()
+      },
       setDraft,
       focusInput,
       restoreDraft,

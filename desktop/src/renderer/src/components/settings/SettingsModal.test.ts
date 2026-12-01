@@ -104,6 +104,9 @@ describe('Cutroom settings', () => {
     ]
     expect(buttons.map((b) => b.dataset.section)).toEqual([
       'model',
+      'plans',
+      'search',
+      'images',
       'skills',
       'voice',
       'media',

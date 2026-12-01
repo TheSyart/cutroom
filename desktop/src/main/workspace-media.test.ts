@@ -92,6 +92,22 @@ describe('parseByteRange (BUG-05 5)', () => {
     for (const header of ['items=0-1', 'bytes=abc', 'bytes=5-2', 'bytes=', ''])
       expect(parseByteRange(header, SIZE), header).toBeNull()
   })
+
+  it('serves full open-ended ranges for large videos so Chromium does not hit a false EOF', () => {
+    const huge = 5 * 1024 * 1024 * 1024
+    expect(parseByteRange('bytes=0-', huge)).toEqual({
+      start: 0,
+      end: huge - 1,
+    })
+    expect(parseByteRange('bytes=16777216-', huge)).toEqual({
+      start: 16_777_216,
+      end: huge - 1,
+    })
+    expect(parseByteRange('bytes=1000-99999999', huge)).toEqual({
+      start: 1000,
+      end: 99_999_999,
+    })
+  })
 })
 
 describe('app://workspace-media (BUG-05 5)', () => {

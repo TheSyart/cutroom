@@ -44,6 +44,7 @@ describe('local config', () => {
         askWhereToSave: false,
       },
       webTools: { webFetch: true, webSearch: true },
+      mediaTools: { imageGeneration: true },
       sessions: { defaultPermission: 'workspace-write' },
       taskBudget: {
         maxSteps: 400,
@@ -53,6 +54,7 @@ describe('local config', () => {
         maxNoticeWakes: 32,
       },
       updates: { check: true },
+      editing: { defaultProjectsDir: null },
     })
 
     const loaded = await loadLocalConfig(dir)
@@ -228,6 +230,8 @@ describe('local config', () => {
     expect(Object.keys(parsed).sort()).toEqual([
       'browser',
       'desktopPet',
+      'editing',
+      'mediaTools',
       'prompt',
       'sessions',
       'taskBudget',
@@ -260,6 +264,8 @@ describe('local config', () => {
     expect(Object.keys(loaded).sort()).toEqual([
       'browser',
       'desktopPet',
+      'editing',
+      'mediaTools',
       'prompt',
       'sessions',
       'taskBudget',
@@ -279,6 +285,8 @@ describe('local config', () => {
     ).toEqual([
       'browser',
       'desktopPet',
+      'editing',
+      'mediaTools',
       'prompt',
       'sessions',
       'taskBudget',
@@ -287,6 +295,30 @@ describe('local config', () => {
       'webTools',
       'webui',
     ])
+  })
+
+  it('keeps only an absolute editing defaultProjectsDir', async () => {
+    expect((await loadLocalConfig(dir)).editing).toEqual({
+      defaultProjectsDir: null,
+    })
+    const customDir = join(dir, 'custom-projects')
+    await saveLocalConfig(dir, {
+      ...(await loadLocalConfig(dir)),
+      editing: { defaultProjectsDir: customDir },
+    })
+    expect((await loadLocalConfig(dir)).editing).toEqual({
+      defaultProjectsDir: customDir,
+    })
+    await writeFile(
+      localConfigPath(dir),
+      JSON.stringify({
+        editing: { defaultProjectsDir: 'relative/path' },
+      }),
+      'utf8',
+    )
+    expect((await loadLocalConfig(dir)).editing).toEqual({
+      defaultProjectsDir: null,
+    })
   })
 
   it('keeps the network tool switches, defaulting both on', async () => {

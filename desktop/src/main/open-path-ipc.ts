@@ -51,7 +51,8 @@ export function parseOpenPathTarget(payload: unknown): OpenPathTarget | null {
     case 'diagnostic':
       return record.rowId === 'global-state-root' ||
         record.rowId === 'active-project-path' ||
-        record.rowId === 'logs-path'
+        record.rowId === 'logs-path' ||
+        record.rowId === 'cutroom-config'
         ? { kind: 'diagnostic', rowId: record.rowId, sessionId }
         : null
     case 'skill':
@@ -79,6 +80,10 @@ export function resolveOpenPathTarget(
   switch (target.kind) {
     case 'diagnostic':
       if (target.rowId === 'logs-path') return sources.logsFolder?.() || null
+      if (target.rowId === 'cutroom-config') {
+        const home = sources.emperorHome()
+        return home ? path.join(home, 'cutroom.config.json') : null
+      }
       return target.rowId === 'global-state-root'
         ? sources.emperorHome() || null
         : sources.sessionProject(target.sessionId ?? null) || null
@@ -117,6 +122,10 @@ export function registerOpenPathIpc(input: {
     }
     if (!folder || !path.isAbsolute(folder))
       return { ok: false, error: NOT_ALLOWED }
+    if (target?.kind === 'diagnostic' && target.rowId === 'cutroom-config') {
+      input.showItemInFolder(folder)
+      return { ok: true }
+    }
     if (!input.isDirectory(folder)) return { ok: false, error: MISSING }
     if (BUNDLE.test(folder)) {
       input.showItemInFolder(folder)

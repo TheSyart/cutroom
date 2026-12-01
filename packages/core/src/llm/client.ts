@@ -272,7 +272,9 @@ export class LlmClient {
       if (hasImages) {
         const scoped = projectRecipientImages(
           options.messages,
-          route.vision && options.purpose === undefined
+          route.vision &&
+            route.modelId === options.model &&
+            options.purpose === undefined
             ? routeRecipientScope(route)
             : undefined,
         )

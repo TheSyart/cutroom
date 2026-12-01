@@ -98,6 +98,42 @@ describe('MarkdownHtml document links', () => {
     },
   )
 
+  it('groups actual reply images, retaining the clicked reference for a fresh original-file grant', async () => {
+    const { links, version } = source({})
+    const url = 'app://workspace-media/' + 'a'.repeat(32)
+    links.image = async (href) => ({ src: url, referenceId: 'ref-' + href })
+    const { root } = mount({ text: '![一](a.png) 和 [二](b.png)' }, links)
+    await flushPromises()
+    const image = root.querySelector<HTMLImageElement>('img[data-md-preview]')!
+    image.click()
+    expect(imageViewer.value).toMatchObject({
+      owner: 's1',
+      index: 1,
+      trigger: image,
+      items: [
+        {
+          name: '一',
+          src: url,
+          file: { target: { referenceId: 'ref-a.png' } },
+        },
+        {
+          name: '二',
+          src: url,
+          file: {
+            target: {
+              source: 'reference',
+              sessionId: 's1',
+              referenceId: 'ref-b.png',
+            },
+          },
+        },
+      ],
+    })
+    version.value++
+    await flushPromises()
+    expect(root.querySelector('img[data-md-preview]')).toBe(image)
+  })
+
   it.each(['Enter', ' '])(
     'opens a reply image with %j from the keyboard',
     async (key) => {

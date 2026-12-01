@@ -12,7 +12,15 @@
  * the blocks before it stay (a selection in them survives). The element
  * holds exactly the whole-document HTML, as `v-html` would.
  */
-import { inject, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  inject,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useId,
+  watch,
+} from 'vue'
 import { MarkdownBlockView } from '../../../composables/markdownBlocks'
 import {
   handleMarkdownClick,
@@ -25,7 +33,11 @@ import { LINK_STATUS_KEY, type LinkStatus } from './linkStatus'
 import { documentIcon } from '../../../documentIcons'
 import { hydrateMarkdownSiteIcons } from '../resources/siteIcons'
 import { useChatContext } from '../chatContext'
-import { openImageViewer } from '../../ui/imageViewer'
+import {
+  openImageViewer,
+  updateImageViewerGroup,
+  type ViewerImage,
+} from '../../ui/imageViewer'
 
 const props = withDefaults(
   defineProps<{
@@ -83,22 +95,63 @@ function onKeydown(event: KeyboardEvent): void {
   if (!openImage(event)) handleMarkdownKeydown(event, linkOptions)
 }
 
+const groupId = 'markdown:' + useId()
+const references = new WeakMap<HTMLImageElement, string>()
+function replyImages() {
+  return [
+    ...(root.value?.querySelectorAll<HTMLImageElement>(
+      'img[role="button"][src]:not(.site-icon)',
+    ) ?? []),
+  ]
+}
+function viewerItems(nodes: HTMLImageElement[]): ViewerImage[] {
+  const owner = chat.sessionId()
+  const occurrences = new Map<string, number>()
+  return nodes.map((image, index) => {
+    const referenceId = references.get(image)
+    const source =
+      image.dataset.mdImage ||
+      image.dataset.mdPreviewHref ||
+      referenceId ||
+      'image-' + index
+    const occurrence = (occurrences.get(source) ?? 0) + 1
+    occurrences.set(source, occurrence)
+    return {
+      id: source + ':' + occurrence,
+      src: image.currentSrc || image.src,
+      name: image.alt || '图片',
+      ...(referenceId
+        ? {
+            file: {
+              owner,
+              target: {
+                source: 'reference' as const,
+                sessionId: owner,
+                referenceId,
+              },
+            },
+          }
+        : {}),
+    }
+  })
+}
+function refreshViewerGroup() {
+  updateImageViewerGroup(chat.sessionId(), groupId, viewerItems(replyImages()))
+}
+
 function openImage(event: MouseEvent | KeyboardEvent): boolean {
+  const nodes = replyImages()
   const image = event.target
-  if (!(image instanceof HTMLImageElement) || !image.getAttribute('src'))
+  if (!(image instanceof HTMLImageElement) || !nodes.includes(image))
     return false
-  if (image.classList.contains('site-icon')) return false
   event.preventDefault()
   event.stopPropagation()
   openImageViewer({
     owner: chat.sessionId(),
-    items: [
-      {
-        id: image.currentSrc || image.src,
-        src: image.currentSrc || image.src,
-        name: image.alt || '图片',
-      },
-    ],
+    groupId,
+    trigger: image,
+    items: viewerItems(nodes),
+    index: nodes.indexOf(image),
   })
   return true
 }
@@ -137,8 +190,10 @@ async function markLinks(): Promise<void> {
   if (!element) return
   restoreRemoteImages(element)
   element.querySelectorAll<HTMLImageElement>('img[src]').forEach(enablePreview)
-  if (!links || props.streaming) return
-  element.querySelectorAll('[data-md-preview]').forEach((node) => node.remove())
+  if (!links || props.streaming) {
+    refreshViewerGroup()
+    return
+  }
   const anchors = element.querySelectorAll<HTMLAnchorElement>(
     'a.md-link-chip[data-md-link="file"]',
   )
@@ -167,10 +222,16 @@ async function markLinks(): Promise<void> {
         node.getAttribute(
           node instanceof HTMLImageElement ? 'data-md-image' : 'href',
         ) ?? ''
-      if (node instanceof HTMLImageElement) node.removeAttribute('src')
-      const src = await links.image!(href, props.sourceMessageId)
+      const resolved = await links.image!(href, props.sourceMessageId)
       if (current !== generation || !node.isConnected) return
-      if (!src) {
+      const sibling = node.nextElementSibling
+      const previous =
+        sibling instanceof HTMLImageElement &&
+        sibling.hasAttribute('data-md-preview')
+          ? sibling
+          : null
+      if (!resolved) {
+        if (!(node instanceof HTMLImageElement)) previous?.remove()
         if (node instanceof HTMLImageElement) {
           const fallback = document.createElement('a')
           fallback.className = 'md-link-chip'
@@ -182,17 +243,24 @@ async function markLinks(): Promise<void> {
         return
       }
       const image =
-        node instanceof HTMLImageElement ? node : document.createElement('img')
+        node instanceof HTMLImageElement
+          ? node
+          : (previous ?? document.createElement('img'))
       image.classList.add('md-image-preview')
       image.alt ||= node.textContent || '图片'
-      image.src = src
+      const src = typeof resolved === 'string' ? resolved : resolved.src
+      if (typeof resolved !== 'string')
+        references.set(image, resolved.referenceId)
+      if (image.getAttribute('src') !== src) image.src = src
       enablePreview(image)
       if (!(node instanceof HTMLImageElement)) {
         image.dataset.mdPreview = 'true'
-        node.after(image)
+        image.dataset.mdPreviewHref = href
+        if (!previous) node.after(image)
       }
     }),
   )
+  if (current === generation) refreshViewerGroup()
 }
 
 function mark(anchor: HTMLAnchorElement, status: LinkStatus): void {

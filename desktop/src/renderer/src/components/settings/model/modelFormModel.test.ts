@@ -62,14 +62,15 @@ describe('model editor vocabulary', () => {
     ).toBe('https://api.x.com')
   })
 
-  it('offers 200K and 1M contexts and 128K outputs (MOD-05)', () => {
+  it('offers 200K, 1M and 2M contexts and 128K outputs (MOD-05)', () => {
     expect(INPUT_TOKEN_PRESETS.map(formatTokenPreset)).toEqual([
-      '32K',
       '64K',
       '128K',
       '200K',
       '256K',
+      '512K',
       '1M',
+      '2M',
     ])
     expect(OUTPUT_TOKEN_PRESETS.map(formatTokenPreset)).toEqual([
       '8K',

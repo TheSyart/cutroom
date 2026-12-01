@@ -13,6 +13,10 @@ describe('providerIcons', () => {
   it.each([
     ['openai', 'openai.svg'],
     ['codex', 'codex.svg'],
+    ['openai_codex', 'codex.svg'],
+    ['antigravity', 'antigravity.svg'],
+    ['antigravity_cli', 'antigravity.svg'],
+    ['gemini_cli', 'gemini.svg'],
     ['claude-code', 'claude.svg'],
     ['anthropic', 'anthropic.svg'],
     ['dashscope', 'qwen.svg'],
@@ -30,7 +34,11 @@ describe('providerIcons', () => {
   })
   it('keeps external agent logos readable as monochrome masks in both themes', () => {
     expect(providerIconIsMonochrome('codex')).toBe(true)
+    expect(providerIconIsMonochrome('openai_codex')).toBe(true)
+    expect(providerIconIsMonochrome('antigravity')).toBe(true)
+    expect(providerIconIsMonochrome('antigravity_cli')).toBe(true)
     expect(providerIconIsMonochrome('claude-code')).toBe(true)
+    expect(providerIconIsMonochrome('gemini_cli')).toBe(false)
   })
 
   it('returns null for providers without a copied upstream asset', () => {

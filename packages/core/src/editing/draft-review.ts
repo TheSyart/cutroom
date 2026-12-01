@@ -11,7 +11,9 @@ import {
   streamInput,
   strictDecode,
 } from './analysis/media-process'
+import type { MasterAudioCalibration } from './master-audio'
 import { renderVideoProject } from './export'
+import { maxEvidenceFrames } from './analysis/evidence-sheets'
 import { reviewCaptionFrames, type CaptionReview } from './caption-review'
 import type { DraftReviewIssue, VideoProjectResult } from './types'
 export type { DraftReviewIssue } from './types'
@@ -22,6 +24,7 @@ export interface DraftReview {
   expectedDuration: number
   completeDecode: boolean
   peakDb: number | null
+  masterAudio?: MasterAudioCalibration
   issues: DraftReviewIssue[]
   captions?: CaptionReview
 }
@@ -34,12 +37,18 @@ export async function reviewEditDraft(
     signal?: AbortSignal
     onProgress?: (percent: number) => void
     renderMotionFrame?: import('./motion-export').RenderMotionFrame
+    renderPipAssets?: import('./motion-export').RenderPipAssets
+    resolveMotionAssets?: (
+      scene: import('./motion').MotionScene,
+      signal?: AbortSignal,
+    ) => Promise<Record<string, string>>
     inspectCaptions?: boolean
   },
 ): Promise<DraftReview> {
   const { ffmpegPath, signal, onProgress } = options
   const rendered = await renderVideoProject(snapshot, {
     ...options,
+    brandOutro: false,
     onProgress: (percent) => onProgress?.(Math.floor(percent * 0.72)),
   })
   const media = await probeMedia(ffmpegPath, rendered.path, signal)
@@ -230,6 +239,7 @@ export async function reviewEditDraft(
     expectedDuration: rendered.duration,
     completeDecode,
     peakDb: stats.peakDb,
+    ...(rendered.masterAudio && { masterAudio: rendered.masterAudio }),
     issues,
     ...(captions ? { captions } : {}),
   }
@@ -246,7 +256,7 @@ export async function readDraftFrames(
   for (const time of times) {
     if (!Number.isFinite(time) || time < 0 || time > 86_400) continue
     requested.add(time)
-    if (requested.size === 6) break
+    if (requested.size === maxEvidenceFrames) break
   }
   const frames: Array<{ time: number; bytes: Buffer }> = []
   for (const time of requested) {

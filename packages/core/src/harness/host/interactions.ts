@@ -8,8 +8,9 @@
  * `grant_<id>` (Computer Use grant cards).
  */
 
-import type { ApprovalAnswerer, ApprovalOutcome } from '../approval/service'
+import type { ApprovalAnswerer, ApprovalAnswer } from '../approval/service'
 import {
+  GRANT_QUESTION_ID,
   parseGrantAnswer,
   type GrantAnswer,
 } from '../computer-use/grants/answer'
@@ -17,16 +18,21 @@ import type { GrantAnswerer } from '../computer-use/grants/ask'
 import type { UiGrantScope } from '../computer-use/types'
 import {
   PERMISSION_ALLOW,
+  PERMISSION_PROJECT,
   PERMISSION_QUESTION_ID,
+  PERMISSION_DENY,
   PLAN_APPROVE_LABEL,
   PLAN_KEEP_LABEL,
 } from '../projection/interactions'
 import {
   UserQuestionDismissed,
+  UserQuestionError,
   type UserAnswers,
   type UserQuestionAnswerer,
   type UserQuestionItem,
 } from '../questions/service'
+
+import { validateQuestionAnswers } from '../questions/protocol'
 
 export class InteractionNotPendingError extends Error {
   readonly code = 'interaction_not_pending'
@@ -40,7 +46,8 @@ interface PendingApproval {
   kind: 'approval'
   id: string
   sessionId: string
-  resolve(outcome: ApprovalOutcome): void
+  offerProjectGrant: boolean
+  resolve(outcome: ApprovalAnswer): void
 }
 
 interface PendingQuestion {
@@ -65,30 +72,6 @@ type Pending = PendingApproval | PendingQuestion | PendingGrant
 
 /** UI answer shape: `{ [questionId]: { option_id?, choice, freeform } }` (legacy `answers` arrays also accepted). */
 export type UiAnswers = Record<string, unknown>
-
-function uiAnswer(value: unknown): {
-  optionId?: string
-  choice: string
-  freeform: string
-} {
-  if (typeof value === 'string') return { choice: value, freeform: '' }
-  if (typeof value !== 'object' || value === null)
-    return { choice: '', freeform: '' }
-  const record = value as Record<string, unknown>
-  const selected = Array.isArray(record.selected)
-    ? record.selected.map(String)
-    : undefined
-  return {
-    ...(typeof record.option_id === 'string'
-      ? { optionId: record.option_id }
-      : {}),
-    choice:
-      selected !== undefined
-        ? selected.join('\u0000')
-        : String(record.choice ?? ''),
-    freeform: String(record.freeform ?? record.custom ?? ''),
-  }
-}
 
 export class PendingInteractions {
   private readonly pending = new Map<string, Pending>()
@@ -143,26 +126,28 @@ export class PendingInteractions {
   }
 
   readonly approvalAnswerer: ApprovalAnswerer = (request) =>
-    new Promise<ApprovalOutcome>((resolve) => {
+    new Promise<ApprovalAnswer>((resolve) => {
+      const wireId = `approval_${request.id}`
+      const abort = () => {
+        if (this.pending.get(wireId) !== entry) return
+        this.pending.delete(wireId)
+        this.changed(entry.sessionId)
+        entry.resolve('cancelled')
+      }
       const entry: PendingApproval = {
         kind: 'approval',
+        offerProjectGrant: request.offerProjectGrant === true,
         id: request.id,
         sessionId: request.agent.id,
-        resolve,
-      }
-      const wireId = this.wireId(entry)
-      this.pending.set(wireId, entry)
-      request.signal?.addEventListener(
-        'abort',
-        () => {
-          if (this.pending.get(wireId) === entry) {
-            this.pending.delete(wireId)
-            this.changed(entry.sessionId)
-          }
+        resolve: (outcome) => {
+          request.signal?.removeEventListener('abort', abort)
+          resolve(outcome)
         },
-        { once: true },
-      )
-      this.changed(entry.sessionId)
+      }
+      this.pending.set(wireId, entry)
+      request.signal?.addEventListener('abort', abort, { once: true })
+      if (request.signal?.aborted) abort()
+      else this.changed(entry.sessionId)
     })
 
   readonly questionAnswerer: UserQuestionAnswerer = (request) =>
@@ -249,60 +234,57 @@ export class PendingInteractions {
     const entry = this.pending.get(wireId)
     if (entry === undefined) throw new InteractionNotPendingError(wireId)
     if (entry.kind === 'grant') {
-      this.take(wireId)
-      entry.resolve(
-        parseGrantAnswer(answers, entry.allowedScopes, entry.backgroundOffered),
+      const decision = parseGrantAnswer(
+        answers,
+        entry.allowedScopes,
+        entry.backgroundOffered,
       )
+      if (
+        Object.keys(answers).length !== 1 ||
+        !Object.hasOwn(answers, GRANT_QUESTION_ID) ||
+        decision.invalid
+      )
+        throw new UserQuestionError(
+          '请在权限卡上选择有效的授权范围或拒绝。',
+          'validation_error',
+        )
+      this.take(wireId)
+      entry.resolve(decision)
       return
     }
     if (entry.kind === 'approval') {
-      const answer = uiAnswer(
-        answers[PERMISSION_QUESTION_ID] ?? Object.values(answers)[0],
+      const item = answers[PERMISSION_QUESTION_ID]
+      const optionId =
+        typeof item === 'object' && item !== null && 'option_id' in item
+          ? item.option_id
+          : undefined
+      if (
+        Object.keys(answers).length !== 1 ||
+        (optionId !== PERMISSION_ALLOW &&
+          optionId !== PERMISSION_DENY &&
+          !(entry.offerProjectGrant && optionId === PERMISSION_PROJECT))
       )
-      // Only the allow option id allows: free text like 「不允许」 never does.
+        throw new UserQuestionError(
+          '请在权限卡上明确选择允许或拒绝。',
+          'validation_error',
+        )
       this.take(wireId)
       entry.resolve(
-        answer.optionId === PERMISSION_ALLOW ? 'allowed-once' : 'rejected',
+        optionId === PERMISSION_PROJECT
+          ? 'allowed-project'
+          : optionId === PERMISSION_ALLOW
+            ? 'allowed-once'
+            : 'rejected',
       )
       return
     }
     if (entry.kind === 'plan') {
-      const review =
-        answers[entry.questions[0]?.id ?? ''] ?? Object.values(answers)[0]
-      const answer = uiAnswer(review)
-      this.take(wireId)
-      entry.resolve({
-        [entry.questions[0]?.id ?? 'plan-review']:
-          answer.choice === PLAN_APPROVE_LABEL && answer.freeform === ''
-            ? { selected: [PLAN_APPROVE_LABEL] }
-            : {
-                selected: [PLAN_KEEP_LABEL],
-                ...(answer.freeform === '' ? {} : { custom: answer.freeform }),
-              },
-      })
-      return
-    }
-    const out: UserAnswers = {}
-    for (const question of entry.questions) {
-      const answer = uiAnswer(answers[question.id])
-      const selected =
-        answer.choice === ''
-          ? []
-          : answer.choice
-              .split('\u0000')
-              .flatMap((part) => part.split(/\s*,\s*/))
-              .filter(Boolean)
-      const labels = new Set(
-        (question.options ?? []).map((option) => option.label),
+      throw new UserQuestionError(
+        '请在计划卡上批准计划或提交修改意见。',
+        'validation_error',
       )
-      const picked = selected.filter((label) => labels.has(label))
-      const unmatched = selected.filter((label) => !labels.has(label))
-      const custom = [answer.freeform, ...unmatched].filter(Boolean).join(' · ')
-      out[question.id] = {
-        selected: picked,
-        ...(custom === '' ? {} : { custom }),
-      }
     }
+    const out = validateQuestionAnswers(entry.questions, answers)
     this.take(wireId)
     entry.resolve(out)
   }

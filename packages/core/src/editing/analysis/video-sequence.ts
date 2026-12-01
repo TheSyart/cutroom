@@ -14,7 +14,7 @@ interface SequenceOptions {
   path: string
   start: number
   end: number
-  fps: 2 | 4 | 8
+  fps: 0.25 | 2 | 4 | 8
   signal?: AbortSignal
 }
 
@@ -29,6 +29,10 @@ interface FrameSheet {
 
 const ticksPerSecond = 1_000_000
 const cadenceFramesPerPage = 16
+export const skimFps = 0.25
+export function videoPageSeconds(fps: SequenceOptions['fps']): number {
+  return fps === skimFps ? 32 : cadenceFramesPerPage / fps
+}
 const maximumSceneChanges = 3
 const multipartBoundary = 'video-sequence'
 const mediaTimeoutMs = 60_000
@@ -134,12 +138,12 @@ export async function readVideoSequence(
   const startTick = Math.round(start * ticksPerSecond)
   const endTick = Math.round(end * ticksPerSecond)
   if (
-    ![2, 4, 8].includes(fps) ||
+    ![skimFps, 2, 4, 8].includes(fps) ||
     !Number.isSafeInteger(startTick) ||
     !Number.isSafeInteger(endTick) ||
     start < 0 ||
     endTick <= startTick ||
-    endTick - startTick > (cadenceFramesPerPage * ticksPerSecond) / fps
+    endTick - startTick > videoPageSeconds(fps) * ticksPerSecond
   )
     throw new EmperorError('视频帧时间范围无效。', 'analysis_range_invalid')
 
@@ -167,6 +171,7 @@ export async function readVideoSequence(
   const columns = Math.ceil(Math.sqrt(framesPerSheet))
   const rows = Math.ceil(framesPerSheet / columns)
   const select = timestamps.map((timestamp) => `eq(pts,${timestamp})`).join('+')
+  const cellEdge = fps === skimFps ? 320 : 384
   const output = await runMedia(
     ffmpegPath,
     [
@@ -175,7 +180,7 @@ export async function readVideoSequence(
       [
         trim,
         `select='${select}'`,
-        "scale=w='max(2,trunc(min(384,384*dar)/2)*2)':h='max(2,trunc(min(384,384/dar)/2)*2)',setsar=1",
+        `scale=w='max(2,trunc(min(${cellEdge},${cellEdge}*dar)/2)*2)':h='max(2,trunc(min(${cellEdge},${cellEdge}/dar)/2)*2)',setsar=1`,
         `tile=${columns}x${rows}:nb_frames=${framesPerSheet}:margin=2:padding=2`,
       ].join(','),
       '-fps_mode',

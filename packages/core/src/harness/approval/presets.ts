@@ -11,8 +11,16 @@
 import type { Session } from '../../session-log/session'
 import type { SessionEvent } from '../../session-log/types'
 import type { Agent } from '../agent/agent'
-import type { SandboxMode, SandboxPolicyService } from '../sandbox/policy'
-import type { ApprovalPolicy, ApprovalService } from './service'
+import {
+  effectiveSandboxMode,
+  type SandboxMode,
+  type SandboxPolicyService,
+} from '../sandbox/policy'
+import {
+  effectiveApprovalPolicy,
+  type ApprovalPolicy,
+  type ApprovalService,
+} from './service'
 
 declare module '../../session-log/types' {
   interface SessionEventMap {
@@ -47,7 +55,7 @@ export const DEFAULT_PRESETS: Readonly<Record<string, PresetSpec>> =
     },
     'danger-full-access': {
       sandbox: 'danger-full-access',
-      approval: 'never',
+      approval: 'auto-allow',
       name: '完全访问',
       description: 'Full file access without approval prompts.',
     },
@@ -61,26 +69,20 @@ export interface KnobState {
 
 const EMPTY_KNOBS: KnobState = { preset: null, sandbox: null, approval: null }
 
-export function applyKnobEvent(
-  state: KnobState,
-  event: SessionEvent,
-): KnobState {
-  switch (event.type) {
-    case 'permission/preset':
-      return { ...state, preset: event.data.preset }
-    case 'sandbox/mode':
-      return { ...state, sandbox: event.data.mode }
-    case 'approval/policy':
-      return { ...state, approval: event.data.policy }
-    default:
-      return state
-  }
-}
-
 export function foldKnobs(events: readonly SessionEvent[]): KnobState {
-  let state = EMPTY_KNOBS
-  for (const event of events) state = applyKnobEvent(state, event)
-  return state
+  let preset: string | null = null
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type === 'permission/preset') {
+      preset = event.data.preset
+      break
+    }
+  }
+  return {
+    preset,
+    sandbox: effectiveSandboxMode(events) ?? null,
+    approval: effectiveApprovalPolicy(events) ?? null,
+  }
 }
 
 export interface PresetOption {

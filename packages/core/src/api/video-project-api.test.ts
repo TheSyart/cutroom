@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CoreApi } from './core-api'
 import { invokeCoreOperation } from './operations'
@@ -13,6 +13,34 @@ afterEach(async () => {
 })
 
 describe('video project Core operations', () => {
+  it('grants media for a linked original and refreshes it after reimport', async () => {
+    const { api, root } = await makeApi()
+    apis.push(api)
+    const projectPath = join(root, 'workspace')
+    mkdirSync(projectPath)
+    const { sessionId } = await api.videoProject.open({ projectPath, initialize: true })
+    const source = join(root, 'original.mp4')
+    const moved = join(root, 'moved.mp4')
+    writeFileSync(source, 'footage')
+    const imported = await api.videoProject.importAssets({ sessionId, sourcePaths: [source] })
+    const asset = imported.project.assets[0]!
+    const request = { source: 'project' as const, sessionId, path: asset.path }
+    const before = await api.files.mediaUrl(request)
+    expect(api.files.mediaGrant(before.url.split('/').at(-1)!)).toMatchObject({
+      absPath: realpathSync(source),
+      identity: expect.any(String),
+    })
+    renameSync(source, moved)
+    await expect(api.files.mediaUrl(request)).rejects.toMatchObject({ code: 'asset_missing' })
+    const repaired = await api.videoProject.importAssets({ sessionId, sourcePaths: [moved] })
+    expect(repaired.project.assets.map((item) => item.id)).toEqual([asset.id])
+    const after = await api.files.mediaUrl(request)
+    expect(api.files.mediaGrant(after.url.split('/').at(-1)!)).toMatchObject({
+      absPath: realpathSync(moved),
+      identity: expect.any(String),
+    })
+  })
+
   it('opens a persistent Build workspace, edits, and authorizes imported media', async () => {
     const { api, root } = await makeApi()
     apis.push(api)
@@ -39,7 +67,13 @@ describe('video project Core operations', () => {
     const imported = await invokeCoreOperation(
       api,
       'videoProject.importAssets',
-      [{ sessionId: opened.sessionId, sourcePaths: [source] }],
+      [
+        {
+          sessionId: opened.sessionId,
+          expectedRevision: opened.project.revision,
+          sourcePaths: [source],
+        },
+      ],
     )
     const asset = imported.project.assets[0]!
     const added = await invokeCoreOperation(api, 'videoProject.mutate', [
@@ -91,6 +125,7 @@ describe('video project Core operations', () => {
       invokeCoreOperation(api, 'videoProject.importAssets', [
         {
           sessionId: 'draft:unsafe',
+          expectedRevision: 0,
           sourcePaths: ['/tmp/source.png'],
         },
       ]),
@@ -182,3 +217,174 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     await invokeCoreOperation(api, 'videoProject.clearMediaCache', [])
   },
 )
+
+it('summarizes local video projects with real size, timeline duration, cover grant and missing fallback', async () => {
+  const { api } = await makeApi()
+  apis.push(api)
+  const projectPath = join(tmp('cutroom-home-summary-'), 'vlog-cut')
+  mkdirSync(projectPath, { recursive: true })
+  const opened = await api.videoProject.open({ projectPath, initialize: true })
+  const photo = join(tmp('cutroom-home-photo-'), 'cover.png')
+  writeFileSync(photo, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2]))
+  const imported = await api.videoProject.importAssets({
+    sessionId: opened.sessionId,
+    sourcePaths: [photo],
+  })
+  const asset = imported.project.assets[0]!
+  const withClip = await api.videoProject.mutate({
+    sessionId: opened.sessionId,
+    expectedRevision: imported.project.revision,
+    command: { type: 'addClip', assetId: asset.id, duration: 4.5 },
+  })
+  const missingPath = join(tmp('cutroom-home-missing-'), 'gone')
+  const summaries = await invokeCoreOperation(
+    api,
+    'videoProject.listSummaries',
+    [{ projectPaths: [opened.projectPath, missingPath] }],
+  )
+  const found = summaries.find(
+    (item) => item.projectPath === opened.projectPath,
+  )
+  expect(found).toMatchObject({
+    projectPath: opened.projectPath,
+    name: withClip.project.name,
+    sessionId: opened.sessionId,
+    assetCount: 1,
+    clipCount: 1,
+    durationSeconds: 4.5,
+    missing: false,
+  })
+  expect(found?.sizeBytes).toBeGreaterThan(0)
+  expect(found?.coverUrl).toMatch(/^app:\/\/workspace-media\/[0-9a-f]{32}$/)
+  const token = new URL(found!.coverUrl!).pathname.slice(1)
+  expect(api.files.mediaGrant(token)?.mimeType).toBe('image/jpeg')
+  expect(api.files.mediaGrant(token)?.absPath).toContain('.cutroom/cover.jpg')
+  expect(summaries.find((item) => item.projectPath === missingPath)).toEqual({
+    projectPath: missingPath,
+    missing: true,
+  })
+})
+
+it('creates projects inside isolated default workspace, discovers them on Home, renames and configures workspace path', async () => {
+  const { api, stateRoot } = await makeApi()
+  apis.push(api)
+  const initialConfig = await invokeCoreOperation(
+    api,
+    'videoProject.workspaceConfig',
+    [],
+  )
+  expect(initialConfig.source).toBe('default')
+  expect(initialConfig.configuredDir).toBeNull()
+  expect(initialConfig.effectiveDir).toBe(join(stateRoot, 'user-projects'))
+
+  const created = await invokeCoreOperation(api, 'videoProject.create', [
+    { name: '默认工作区工程', settings: { fps: 60 } },
+  ])
+  expect(
+    created.projectPath.startsWith(realpathSync(initialConfig.effectiveDir)),
+  ).toBe(true)
+  expect(created.project.name).toBe('默认工作区工程')
+
+  // Home listSummaries discovers default workspace projects even when no paths are passed.
+  const summaries = await invokeCoreOperation(
+    api,
+    'videoProject.listSummaries',
+    [{ projectPaths: [] }],
+  )
+  expect(
+    summaries.find((item) => item.projectPath === created.projectPath),
+  ).toMatchObject({
+    projectPath: created.projectPath,
+    name: '默认工作区工程',
+    sessionId: created.sessionId,
+    settings: { fps: 60 },
+    missing: false,
+  })
+
+  // Rename updates project manifest, timeline and session title.
+  const renamed = await invokeCoreOperation(api, 'videoProject.rename', [
+    {
+      sessionId: created.sessionId,
+      expectedRevision: created.project.revision,
+      name: '新名字剪辑',
+    },
+  ])
+  expect(renamed.name).toBe('新名字剪辑')
+  expect(
+    api.sessions.list().find((item) => item.id === created.sessionId)?.title,
+  ).toBe('新名字剪辑')
+
+  // Manifest settings round-trip via Core operations.
+  const updatedManifest = await invokeCoreOperation(
+    api,
+    'videoProject.updateSettings',
+    [
+      {
+        sessionId: created.sessionId,
+        settings: {
+          resolution: { preset: '9:16', width: 1080, height: 1920 },
+          defaultExport: { codec: 'hevc' },
+        },
+      },
+    ],
+  )
+  expect(updatedManifest.settings.resolution.preset).toBe('9:16')
+  expect(updatedManifest.settings.defaultExport.codec).toBe('hevc')
+  expect(
+    (
+      await invokeCoreOperation(api, 'videoProject.getManifest', [
+        { sessionId: created.sessionId },
+      ])
+    ).name,
+  ).toBe('新名字剪辑')
+
+  // Custom workspace directory can be configured and reset to default.
+  const customDir = join(tmp('cutroom-custom-ws-'), 'my-projects')
+  const updatedConfig = await invokeCoreOperation(
+    api,
+    'videoProject.setWorkspaceConfig',
+    [{ defaultProjectsDir: customDir }],
+  )
+  expect(updatedConfig).toMatchObject({
+    configuredDir: customDir,
+    effectiveDir: customDir,
+    source: 'config',
+  })
+  const inCustom = await invokeCoreOperation(api, 'videoProject.create', [])
+  expect(inCustom.projectPath.startsWith(realpathSync(customDir))).toBe(true)
+
+  const resetConfig = await invokeCoreOperation(
+    api,
+    'videoProject.setWorkspaceConfig',
+    [{ defaultProjectsDir: null }],
+  )
+  expect(resetConfig.configuredDir).toBeNull()
+  expect(resetConfig.effectiveDir).toBe(join(stateRoot, 'user-projects'))
+})
+
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('publishes an exact mastered playback grant outside the project, reuses it, and regenerates it after clearing', async () => {
+  const { api, root } = await makeApi()
+  apis.push(api)
+  const folder = join(root, 'master-project')
+  mkdirSync(folder)
+  const { sessionId } = await api.videoProject.open({projectPath:folder,initialize:true})
+  const path = join(root,'source.wav')
+  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=f=350:d=3',path])
+  const added = await api.videoProject.importAssets({sessionId,sourcePaths:[path]})
+  const assetId = added.project.assets[0]!.id
+  const withDuration=await api.videoProject.updateAssetMetadata({sessionId,expectedRevision:added.project.revision,assetId,duration:3,width:null,height:null})
+  await api.videoProject.mutate({sessionId,expectedRevision:withDuration.project.revision,command:{type:'addClip',assetId}})
+  const read=()=>invokeCoreOperation(api,'videoProject.masterAudio',[{sessionId}])
+  const first=await read()
+  expect(first.calibration.targetStatus).toBe('matched')
+  const grant=api.files.mediaGrant(new URL(first.url!).pathname.slice(1))!
+  expect(grant.mimeType).toBe('audio/mp4')
+  expect(grant.absPath.startsWith(folder+'/')).toBe(false)
+  const rerun=await read()
+  expect(rerun.handle).toBe(first.handle)
+  expect(api.files.mediaGrant(new URL(rerun.url!).pathname.slice(1))!.absPath).toBe(grant.absPath)
+  expect(await invokeCoreOperation(api,'videoProject.clearMediaCache',[])).toMatchObject({removedFiles:1})
+  const rebuilt=await read()
+  expect(rebuilt.calibration).toEqual(first.calibration)
+  expect(readFileSync(api.files.mediaGrant(new URL(rebuilt.url!).pathname.slice(1))!.absPath).byteLength).toBeGreaterThan(1024)
+})

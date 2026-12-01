@@ -1,3 +1,4 @@
+import { restoreAttachmentDescriptors } from '../api/attachments'
 import { writableReferences } from '../components/composer/editor/referenceText'
 import { reactive, ref, type Ref } from 'vue'
 import { isRuntimeEventWire } from '@emperor/core/runtime-contract'
@@ -554,9 +555,14 @@ export function useRuntime(options: {
           (Boolean(record.displayContent) &&
             record.displayContent !== record.content),
         ...(record.references?.length ? { references: record.references } : {}),
-        ...(sent.has(record.clientMessageId)
-          ? { payload: sent.get(record.clientMessageId) }
-          : {}),
+        payload: sent.get(record.clientMessageId) ?? {
+          content: record.displayContent,
+          displayContent: record.displayContent,
+          references: record.references ?? [],
+          attachments: restoreAttachmentDescriptors(
+            record.attachments ?? record.attachmentIds.map((id) => ({ id })),
+          ),
+        },
       }))
     } catch (error) {
       reportError(error)
@@ -603,33 +609,42 @@ export function useRuntime(options: {
   function sendInteractionAnswer(
     interactionId: string,
     answers: Record<string, unknown>,
+    owner?: string,
   ) {
     return sendControlPayload(
       { type: 'interaction_answer', interaction_id: interactionId, answers },
       '已回答',
+      owner,
     )
   }
 
-  function sendPlanComment(interactionId: string, comment: string) {
+  function sendPlanComment(
+    interactionId: string,
+    comment: string,
+    owner?: string,
+  ) {
     const text = comment.trim()
-    if (!text) return false
+    if (!text) return Promise.resolve(false)
     return sendControlPayload(
       { type: 'plan_comment', interaction_id: interactionId, comment: text },
       `反馈计划：${text.slice(0, 80)}`,
+      owner,
     )
   }
 
-  function approvePlan(interactionId: string) {
+  function approvePlan(interactionId: string, owner?: string) {
     return sendControlPayload(
       { type: 'plan_approve', interaction_id: interactionId },
       '批准计划，开始执行',
+      owner,
     )
   }
 
-  function cancelInteraction(interactionId: string) {
+  function cancelInteraction(interactionId: string, owner?: string) {
     return sendControlPayload(
       { type: 'interaction_cancel', interaction_id: interactionId },
       '已取消等待中的交互',
+      owner,
     )
   }
 
@@ -685,70 +700,94 @@ export function useRuntime(options: {
    * Answers resolve the interaction the running turn is blocked on; the same
    * turn continues on its own (no resume turn), so this works while busy.
    */
-  function sendControlPayload(
+  async function sendControlPayload(
     payload: Record<string, unknown>,
     userLabel: string,
-  ) {
+    owner?: string,
+  ): Promise<boolean> {
     if (!hasCoreBridge()) {
       markCoreBridgeUnavailable(true)
       return false
     }
     connectSocket()
     const interactionId = String(payload.interaction_id || '')
-    let call: Promise<unknown>
-    if (payload.type === 'interaction_answer') {
-      call = invokeCore(
-        'control.answerInteraction',
-        interactionId,
-        toPlainRecord(payload.answers || {}),
-        {},
+    const origin =
+      owner ||
+      Object.entries(pendingInteractionsBySession).find(
+        ([, card]) => card.id === interactionId,
+      )?.[0] ||
+      sessionId.value ||
+      undefined
+    const scope = origin ? { sessionId: origin } : {}
+    try {
+      let receipt: Record<string, unknown>
+      if (payload.type === 'interaction_answer') {
+        receipt = await invokeCore(
+          'control.answerInteraction',
+          interactionId,
+          toPlainRecord(payload.answers || {}),
+          scope,
+        )
+      } else if (payload.type === 'plan_comment') {
+        receipt = await invokeCore(
+          'control.commentPlan',
+          interactionId,
+          String(payload.comment || ''),
+          scope,
+        )
+      } else if (payload.type === 'plan_approve') {
+        receipt = await invokeCore('control.approvePlan', interactionId, scope)
+      } else if (payload.type === 'interaction_cancel') {
+        receipt = await invokeCore(
+          'control.cancelInteraction',
+          interactionId,
+          scope,
+        )
+      } else {
+        return false
+      }
+      if (
+        receipt.interactionId !== interactionId ||
+        (origin && receipt.sessionId !== origin)
       )
-    } else if (payload.type === 'plan_comment') {
-      call = invokeCore(
-        'control.commentPlan',
-        interactionId,
-        String(payload.comment || ''),
-        {},
+        return false
+      const current = origin ? pendingInteractionsBySession[origin] : null
+      if (current && current.id !== interactionId) return true
+      const control = receipt.control as BootstrapPayload['control'] | undefined
+      if (origin && current?.id === interactionId)
+        indexPendingInteraction(origin, control?.pending)
+      if (
+        receipt.sessionId === sessionId.value &&
+        options.boot.value &&
+        control &&
+        (!options.boot.value.control?.pending ||
+          options.boot.value.control.pending.id === interactionId)
+      ) {
+        options.boot.value.control = control
+        updatePending(userLabel, '', 'running', 2000)
+      }
+      return true
+    } catch (error) {
+      if (
+        !origin ||
+        origin === sessionId.value ||
+        pendingInteractionsBySession[origin]?.id === interactionId
       )
-    } else if (payload.type === 'plan_approve') {
-      call = invokeCore('control.approvePlan', interactionId, {})
-    } else if (payload.type === 'interaction_cancel') {
-      call = invokeCore('control.cancelInteraction', interactionId)
-    } else {
-      handleChatError(
-        `unsupported control payload: ${String(payload.type || '')}`,
-      )
+        reportError(error)
+      if (!origin || origin === sessionId.value)
+        await refreshControlAndSessions()
       return false
     }
-    updatePending(userLabel, '', 'running', 2000)
-    void call
-      .then((result) => {
-        const control =
-          result && typeof result === 'object'
-            ? (result as Record<string, unknown>).control
-            : null
-        if (control && typeof control === 'object' && options.boot.value)
-          options.boot.value.control = control as BootstrapPayload['control']
-      })
-      .catch((err) => {
-        void handleControlPayloadError(err)
-      })
-    return true
-  }
-
-  async function handleControlPayloadError(error: unknown) {
-    updatePending()
-    reportError(error)
-    await refreshControlAndSessions()
   }
 
   async function refreshControlAndSessions() {
+    const origin = sessionId.value
     try {
       const control = await invokeCore(
         'control.get',
-        isDraftSessionId(sessionId.value) ? null : sessionId.value || null,
+        isDraftSessionId(origin) ? null : origin || null,
       )
-      if (options.boot.value)
+      if (options.boot.value && origin === sessionId.value)
         options.boot.value.control =
           control as unknown as BootstrapPayload['control']
     } catch {
@@ -912,7 +951,8 @@ export function useRuntime(options: {
       data.interaction
     ) {
       indexPendingInteraction(ownerSessionId, data.interaction)
-      setBootControlPending(data.interaction)
+      if (ownerSessionId === sessionId.value)
+        setBootControlPending(data.interaction)
       options.onSessionControlPendingChanged?.(ownerSessionId, data.interaction)
       return
     }
@@ -937,7 +977,7 @@ export function useRuntime(options: {
         !bootPending ||
         bootPending.id === terminalInteractionId
       )
-        clearBootControlPending()
+        if (ownerSessionId === sessionId.value) clearBootControlPending()
       options.onSessionControlPendingChanged?.(ownerSessionId, null)
     }
   }

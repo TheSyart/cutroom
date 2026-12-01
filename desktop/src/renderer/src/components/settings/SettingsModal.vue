@@ -26,8 +26,13 @@ import { settingsPageKey, useSettingsRoute } from './useSettingsRoute'
 
 const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
   {
-    skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
     model: defineAsyncComponent(() => import('./ModelSection.vue')),
+    plans: defineAsyncComponent(() => import('./PlansSection.vue')),
+    search: defineAsyncComponent(
+      () => import('./model/DeepSeekWebSearchGroup.vue'),
+    ),
+    images: defineAsyncComponent(() => import('./ImageGenerationSection.vue')),
+    skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
     voice: defineAsyncComponent(() => import('./VoiceSettingsSection.vue')),
     media: defineAsyncComponent(
       () => import('./mediaAnalysis/MediaAnalysisSection.vue'),
@@ -168,11 +173,7 @@ watch(
               :data-section="section"
               :data-page="header.page.value ?? undefined"
             >
-              <component
-                :is="body"
-                :key="section"
-                v-bind="section === 'model' ? { editingOnly: true } : {}"
-              />
+              <component :is="body" :key="section" />
             </div>
           </div>
         </div>
@@ -318,7 +319,7 @@ watch(
 }
 
 @container settings-panel (max-width: 639px) {
-  .settings-layout:not(.editor-layout) {
+  .settings-layout {
     flex-direction: column;
   }
 
@@ -333,6 +334,16 @@ watch(
 
   .section-title {
     padding-left: var(--space-1-5);
+  }
+}
+@media (max-height: 590px) {
+  .settings-header {
+    min-height: 42px;
+    padding-block: var(--space-1);
+  }
+  .settings-options {
+    padding-block: var(--space-2);
+    overscroll-behavior: contain;
   }
 }
 @media (max-width: 640px) {

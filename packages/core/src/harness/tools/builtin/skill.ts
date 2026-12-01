@@ -10,6 +10,9 @@
  */
 
 import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { open, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { contextMessage, type UserMessage } from '../../../llm/message'
 import type { Session } from '../../../session-log/session'
@@ -18,6 +21,7 @@ import type {
   ResolvedSkill,
 } from '../../../skills/file-loader'
 import { isSkillName, skillGesturePattern } from '../../../skills/name'
+import { referencedPaths } from '../../../skills/validate'
 import type { Agent } from '../../agent/agent'
 import type { PreStepMiddleware } from '../../agent/middleware'
 import { defineTool, ToolError, type ToolDefinition } from '../definition'
@@ -25,6 +29,48 @@ import { defineTool, ToolError, type ToolDefinition } from '../definition'
 export const SKILL_CATALOG_PRODUCER = 'skill-catalog'
 export const SKILL_INVOCATION_PRODUCER = 'skill-invocation'
 const DESCRIPTION_MAX = 500
+
+const skillReads = new WeakMap<
+  Session,
+  { cursor: number; instructions: Map<string, string> }
+>()
+
+/** Index successful native loads, including those shadowed by compaction. */
+export function loadedSkills(session: Session): ReadonlyMap<string, string> {
+  const state = skillReads.get(session) ?? {
+    cursor: session.header.seedLength ?? 0,
+    instructions: new Map<string, string>(),
+  }
+  const events = session.events
+  for (; state.cursor < events.length; state.cursor++) {
+    const event = events[state.cursor]!
+    let content
+    if (
+      event.type === 'user/message' &&
+      event.data.source.kind === 'context' &&
+      event.data.source.producer === SKILL_INVOCATION_PRODUCER
+    ) {
+      content = event.data.content
+    } else if (event.type === 'tool/result' && event.surfaceOp === 'append') {
+      const call = events[event.sourceEventSeqs?.[0] ?? -1]
+      const result = event.data.message.content[0]
+      if (
+        call?.type !== 'tool/call' ||
+        call.data.name !== 'skill' ||
+        result.isError
+      )
+        continue
+      content = result.content
+    }
+    const block = content?.[0]
+    if (block?.type !== 'text') continue
+    const name = /^<skill_content name="([^"]+)">\n/.exec(block.text)?.[1]
+    if (isSkillName(name) && block.text.endsWith('</skill_content>'))
+      state.instructions.set(name, block.text)
+  }
+  skillReads.set(session, state)
+  return state.instructions
+}
 
 export interface SkillCatalogEntry {
   name: string
@@ -87,6 +133,11 @@ export function renderSkillContent(skill: ResolvedSkill): string {
     `<skill_content name="${escapeAttr(skill.name)}">`,
     '<skill_resources>',
     `Resources for this skill live under ${escapeText(skill.root)}. Load referenced files only as needed (relative paths resolve against that directory).`,
+    ...(skill.source === 'builtin' && !skill.flat
+      ? [
+          'To read a linked references/ document, call skill with the same name and its reference path.',
+        ]
+      : []),
     '</skill_resources>',
     '',
     '<skill_instructions>',
@@ -112,7 +163,7 @@ function renderCatalog(
       ...list,
       '</available_skills>',
       '',
-      "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+      "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions unless the current session already loaded it. The host checkpoint lists loadedSkills. Follow those instructions directly. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
       'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
       '</system-reminder>',
     ].join('\n')
@@ -124,7 +175,7 @@ function renderCatalog(
           'A user may still invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool for it.',
         ]
       : [
-          'Use only names in this replacement catalog. If the user names a listed skill, or the task clearly matches its description, call the `skill` tool with the exact name before acting.',
+          'Use only names in this replacement catalog. If the user names a listed skill, or the task clearly matches its description, load it by exact name if the session has not already loaded it.',
           'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
         ]
   return [
@@ -166,19 +217,93 @@ function catalogHistory(session: Session): {
   return { published }
 }
 
+/** Only published text references in directory-based built-in skills are readable here. */
+async function readSkillReference(
+  skill: ResolvedSkill,
+  reference: string,
+): Promise<string> {
+  const match =
+    /^(references\/[\w./-]+\.(?:md|txt))(?:#([A-Za-z][A-Za-z0-9_-]*))?$/.exec(
+      reference,
+    )
+  const relative = match?.[1]
+  if (
+    !relative ||
+    skill.source !== 'builtin' ||
+    skill.flat ||
+    relative
+      .split('/')
+      .some((part) => !part || part === '.' || part === '..') ||
+    !referencedPaths(skill.content).includes(relative)
+  )
+    throw new ToolError(
+      'Choose a local text reference linked from this built-in skill.',
+    )
+  const path = join(await realpath(skill.root), relative)
+  if ((await realpath(path)) !== path)
+    throw new ToolError('Skill reference must be a regular bundled file.')
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  )
+  let body: string
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.size > 256 * 1024)
+      throw new ToolError('Invalid or oversized skill reference.')
+    body = await file.readFile('utf8')
+  } finally {
+    await file.close()
+  }
+  const headings = [
+    ...body.matchAll(/^### ([A-Za-z][A-Za-z0-9_-]*) · [^\n]+$/gm),
+  ]
+  const section = match?.[2]
+  if (!section) {
+    if (!headings.length) return body
+    return [
+      body.slice(0, headings[0]!.index).trimEnd(),
+      ...headings.map((h) => h[0]),
+      'Append # and the entry ID to read its full recipe.',
+    ].join('\n')
+  }
+  const index = headings.findIndex((h) => h[1] === section)
+  if (index < 0)
+    throw new ToolError(
+      `Unknown reference section "${section}". Read the reference index for available IDs.`,
+    )
+  return body
+    .slice(headings[index]!.index, headings[index + 1]?.index)
+    .trimEnd()
+}
+
 export function createSkillTool(source: SkillSource): ToolDefinition {
   return defineTool({
     name: 'skill',
     category: 'config',
     description:
-      'Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill.',
+      'Load applicable skill instructions by exact catalog name. Reuse skills already listed in the session checkpoint. Pass reference to read a linked built-in document or indexed entry. Pass reload to inspect the main instructions again.',
     input: z.object({
       name: z
         .string()
         .describe('The exact skill name from the available skills list.'),
+      reference: z
+        .string()
+        .min(1)
+        .max(300)
+        .optional()
+        .describe(
+          'Linked references/ path, optionally followed by # and an entry ID.',
+        ),
+      reload: z
+        .boolean()
+        .optional()
+        .describe(
+          'Request the full instructions again when an exact rule is needed.',
+        ),
     }),
     isConcurrencySafe: () => true,
-    async execute({ name }, context) {
+    async execute({ name, reference, reload }, context) {
       if (!isSkillName(name))
         throw new ToolError(`invalid skill name "${name}"`)
       const skill = source.loaderFor(context.agent).resolve(name)
@@ -188,8 +313,23 @@ export function createSkillTool(source: SkillSource): ToolDefinition {
         throw new ToolError(
           `skill "${name}" is not available for model invocation`,
         )
+      if (reference !== undefined)
+        return {
+          content: await readSkillReference(skill, reference),
+          meta: { name, source: skill.source, root: skill.root, reference },
+        }
+      const content = renderSkillContent(skill)
+      if (
+        !reload &&
+        context.agent &&
+        loadedSkills(context.agent.session).get(name) === content
+      )
+        return {
+          content: `本会话已加载技能 ${name}。可继续执行；需要核对原文时传 reload: true。`,
+          meta: { name, alreadyLoaded: true },
+        }
       return {
-        content: renderSkillContent(skill),
+        content,
         meta: { name: skill.name, source: skill.source, root: skill.root },
       }
     },

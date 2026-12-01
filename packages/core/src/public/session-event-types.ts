@@ -55,6 +55,7 @@ export type SessionEventAugmentations = [
 ]
 
 export type {
+  EditingTodoStage,
   EpochHeader,
   JsonValue,
   RequestContext,
@@ -64,6 +65,7 @@ export type {
   SessionEventType,
   SessionHeader,
   SurfaceOp,
+  TodoBoardPayload,
   TodoItem,
   TurnBudgetReason,
   TurnEndReason,

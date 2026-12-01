@@ -54,6 +54,46 @@ function result(patch: Partial<VideoProjectResult> = {}): VideoProjectResult {
   }
 }
 
+function offlineResult() {
+  const copy = structuredClone(project)
+  copy.assets[0]!.linkedSource = {
+    path: '/Volumes/摄像盘/a.mp4',
+    sha256: 'a'.repeat(64),
+  }
+  return result({ project: copy, missingAssetIds: ['asset-1'] })
+}
+
+it('offers reconnection once per open and scopes the file picker to the selected offline asset', async () => {
+  const { workspace, core, selectMediaFiles } = setup()
+  core.mockResolvedValueOnce(offlineResult())
+  await workspace.openProject({ sessionId: 'session-1' })
+  expect(workspace.state.offlineRelink).toEqual({
+    assetIds: ['asset-1'],
+    selectedId: 'asset-1',
+  })
+  workspace.closeOfflineRelink()
+  core.mockResolvedValueOnce(offlineResult())
+  await workspace.refreshFromDisk('session-1')
+  expect(workspace.state.offlineRelink).toBeNull()
+  workspace.openOfflineRelink('asset-1')
+  const restored = offlineResult()
+  restored.project.assets[0]!.linkedSource!.path = '/tmp/source.mp4'
+  restored.project.revision = 1
+  restored.missingAssetIds = []
+  core.mockResolvedValueOnce({ result: restored, reconnectedAssetIds: ['asset-1'] })
+  await expect(workspace.reconnectOfflineVideos('file', ['asset-1'])).resolves.toEqual(['asset-1'])
+  expect(selectMediaFiles).toHaveBeenCalledOnce()
+  expect(core).toHaveBeenLastCalledWith('videoProject.reconnectLinkedVideos', {
+    sessionId: 'session-1',
+    expectedRevision: 0,
+    assetIds: ['asset-1'],
+    selection: { kind: 'file', path: '/tmp/source.mp4' },
+  })
+  expect(workspace.offlineLinkedAssets.value).toEqual([])
+  expect(workspace.state.project?.clips).toEqual(project.clips)
+  expect(workspace.state.offlineRelink?.assetIds).toEqual(['asset-1'])
+})
+
 function draft(generation: number, sourceOut = 3) {
   const copy = structuredClone(project)
   copy.clips[0]!.sourceOut = sourceOut
@@ -77,6 +117,10 @@ function setup() {
   >(async () => '/tmp/edit')
   const selectMediaFiles = vi.fn(async () => ['/tmp/source.mp4'])
   const confirm = vi.fn(async () => true)
+  const deleteProject = vi.fn<
+    () => Promise<import('../../../../shared/ipc-contract').ProjectDeleteResult>
+  >(async () => ({ status: 'deleted' }))
+
   const values = new Map<string, string>()
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -91,6 +135,7 @@ function setup() {
     core,
     selectDirectory,
     selectMediaFiles,
+    deleteProject,
     confirm,
     storage,
   })
@@ -98,6 +143,7 @@ function setup() {
     core,
     selectDirectory,
     selectMediaFiles,
+    deleteProject,
     confirm,
     storage,
     values,
@@ -108,6 +154,72 @@ function setup() {
 beforeEach(() => vi.clearAllMocks())
 
 describe('editing workspace store', () => {
+  it('removes a recent entry only after the desktop confirms deletion', async () => {
+    const { core, deleteProject, values, workspace } = setup()
+    core.mockResolvedValueOnce(result())
+    await workspace.openProject({ sessionId: 'session-1' })
+    workspace.closeProject()
+    deleteProject.mockResolvedValueOnce({ status: 'cancelled' })
+    await workspace.deleteRecentProject('/tmp/edit')
+    expect(workspace.state.recentProjects).toHaveLength(1)
+    deleteProject.mockResolvedValueOnce({
+      status: 'failed',
+      message: '工程正在导出',
+    })
+    await workspace.deleteRecentProject('/tmp/edit')
+    expect(workspace.state.recentProjects).toHaveLength(1)
+    expect(workspace.state.error).toBe('工程正在导出')
+    await workspace.deleteRecentProject('/tmp/edit')
+    expect(deleteProject).toHaveBeenCalledWith('/tmp/edit')
+    expect(workspace.state.recentProjects).toHaveLength(0)
+    expect(values.get('video-edit-agent:hidden-recent-projects')).toContain(
+      '/tmp/edit',
+    )
+  })
+
+  it('keeps the latest Agent preview choice across a delayed device-preference read', async () => {
+    const { workspace, core } = setup()
+    core.mockResolvedValueOnce(result())
+    await workspace.openProject({ sessionId: 'session-1' })
+    let resolve!: (value: number) => void
+    core.mockReturnValueOnce(new Promise<number>(done => { resolve = done }))
+    const hydration = workspace.setPreviewQuality()
+    workspace.applyPreviewQuality(720)
+    resolve(540)
+    await hydration
+    expect(workspace.previewQuality.value).toBe(720)
+    core.mockResolvedValueOnce(1080)
+    await workspace.setPreviewQuality(1080)
+    expect(core).toHaveBeenLastCalledWith('videoProject.previewQuality', { sessionId: 'session-1', quality: 1080 })
+    expect(workspace.previewQuality.value).toBe(1080)
+  })
+
+  it('keeps an explicit empty-track selection through live refresh and draft generations', async () => {
+    const { workspace, core } = setup()
+    core.mockResolvedValueOnce(result())
+    await workspace.openProject({ sessionId: 'session-1' })
+    expect(workspace.state.selectedClipId).toBe('clip-1')
+    workspace.selectCanvas()
+    core.mockResolvedValueOnce(result())
+    await workspace.refreshFromDisk()
+    expect(workspace.state.selectedClipId).toBeNull()
+    expect(workspace.state.selectedTrackId).toBeNull()
+    core.mockResolvedValueOnce(draft(1))
+    await workspace.refreshDraft()
+    expect(workspace.state.selectedClipId).toBeNull()
+    workspace.selectClip('clip-1')
+    workspace.selectCanvas()
+    core.mockResolvedValueOnce(draft(2))
+    await workspace.refreshDraft()
+    expect(workspace.state.selectedClipId).toBeNull()
+    expect(workspace.state.selectedTrackId).toBeNull()
+    workspace.selectView('live')
+    expect(workspace.state.activeTab).toBe('canvas')
+    expect(workspace.state.selectedClipId).toBeNull()
+    workspace.selectClip('clip-1')
+    expect(workspace.state.selectedClipId).toBe('clip-1')
+  })
+
   it('shows the first draft without changing the live timeline or opening live write paths', async () => {
     const { workspace, core, selectMediaFiles } = setup()
     core.mockResolvedValueOnce(result())
@@ -199,6 +311,34 @@ describe('editing workspace store', () => {
     expect(workspace.readOnly.value).toBe(true)
   })
 
+  it('keeps both versions of an already staged conflict available and starts with the user timeline', async () => {
+    const { workspace, core } = setup()
+    const current = { ...project, revision: 31 }
+    core.mockResolvedValueOnce(result({ project: current }))
+    await workspace.openProject({ sessionId: 'session-1' })
+    core.mockResolvedValueOnce({
+      ...draft(2),
+      state: 'conflict',
+      revision: 30,
+      currentProject: current,
+    })
+    await workspace.refreshDraft()
+    expect(workspace.draftAvailable.value).toBe(true)
+    expect(workspace.state.view).toBe('live')
+    workspace.selectView('draft')
+    expect(workspace.readOnly.value).toBe(true)
+    core.mockResolvedValueOnce({
+      ...draft(2),
+      state: 'conflict',
+      revision: 30,
+      currentProject: current,
+    })
+    await workspace.refreshDraft()
+    expect(workspace.state.view).toBe('draft')
+    workspace.selectView('live')
+    expect(workspace.displayProject.value?.revision).toBe(31)
+  })
+
   it('keeps a delivered draft visible until the committed revision loads', async () => {
     const { workspace, core } = setup()
     core.mockResolvedValueOnce(result())
@@ -278,25 +418,92 @@ describe('editing workspace store', () => {
     })
   })
 
-  it('creates a project in a chosen folder after confirmation', async () => {
+  it('creates a project directly in the default workspace without prompting for a folder', async () => {
+    const context = setup()
+    context.core.mockResolvedValueOnce(
+      result({
+        projectPath: '/Users/me/.cutroom/projects/20261121-未命名剪辑',
+        project: { ...project, name: '未命名剪辑 11-21', revision: 0 },
+      }),
+    )
+    await expect(context.workspace.createProject()).resolves.toBe(true)
+    expect(context.selectDirectory).not.toHaveBeenCalled()
+    expect(context.confirm).not.toHaveBeenCalled()
+    expect(context.core).toHaveBeenCalledWith('videoProject.create')
+    expect(context.workspace.state.project?.name).toBe('未命名剪辑 11-21')
+    expect(context.workspace.state.projectPath).toBe(
+      '/Users/me/.cutroom/projects/20261121-未命名剪辑',
+    )
+    expect(context.workspace.state.recentProjects[0]?.projectPath).toBe(
+      '/Users/me/.cutroom/projects/20261121-未命名剪辑',
+    )
+  })
+
+  it('renames the open project and updates recent project metadata in place', async () => {
     const context = setup()
     context.core
-      .mockRejectedValueOnce(
-        Object.assign(new Error('initialize'), {
-          code: 'project_not_initialized',
-        }),
-      )
       .mockResolvedValueOnce(result())
-    await expect(context.workspace.createProject()).resolves.toBe(true)
-    expect(context.selectDirectory).toHaveBeenCalledWith({
-      title: '选择新项目文件夹',
-      createDirectory: true,
+      .mockResolvedValueOnce({
+        projectPath: '/tmp/edit',
+        sessionId: 'session-1',
+        name: '最终交付版',
+        revision: 2,
+      })
+      .mockResolvedValueOnce(
+        result({ project: { ...project, name: '最终交付版', revision: 2 } }),
+      )
+    await context.workspace.openProject({ projectPath: '/tmp/edit' })
+    await expect(
+      context.workspace.renameProject({ name: '最终交付版' }),
+    ).resolves.toBe(true)
+    expect(context.core).toHaveBeenCalledWith('videoProject.rename', {
+      expectedRevision: 0,
+      sessionId: 'session-1',
+      name: '最终交付版',
     })
-    expect(context.confirm).toHaveBeenCalledOnce()
-    expect(context.core).toHaveBeenLastCalledWith('videoProject.open', {
-      projectPath: '/tmp/edit',
-      initialize: true,
+    expect(context.workspace.state.project?.name).toBe('最终交付版')
+    expect(context.workspace.state.project?.revision).toBe(2)
+    expect(context.workspace.state.recentProjects[0]?.name).toBe('最终交付版')
+  })
+
+  it('absorbs workspace-discovered projects and manifest lastOpenedAt on refreshRecentProjects', async () => {
+    const context = setup()
+    context.core.mockImplementation(async (op: string) => {
+      if (op === 'projects.list') return []
+      if (op === 'videoProject.listSummaries') {
+        return [
+          {
+            projectPath: '/Users/me/.cutroom/projects/20261121-vlog',
+            name: '海边日记',
+            sessionId: 'session-9',
+            updatedAt: '2026-11-21T08:00:00.000Z',
+            lastOpenedAt: '2026-11-21T09:15:00.000Z',
+            assetCount: 3,
+            offlineSourceCount: 1,
+            clipCount: 2,
+            durationSeconds: 18,
+            sizeBytes: 4096,
+            missing: false,
+          },
+        ]
+      }
+      return []
     })
+    await context.workspace.refreshRecentProjects()
+    expect(context.workspace.state.recentProjects).toEqual([
+      expect.objectContaining({
+        projectPath: '/Users/me/.cutroom/projects/20261121-vlog',
+        name: '海边日记',
+        sessionId: 'session-9',
+        openedAt: '2026-11-21T09:15:00.000Z',
+        assetCount: 3,
+        offlineSourceCount: 1,
+        clipCount: 2,
+        durationSeconds: 18,
+        sizeBytes: 4096,
+        missing: false,
+      }),
+    ])
   })
 
   it('opens only an existing project and never initializes an empty folder', async () => {
@@ -452,6 +659,64 @@ describe('editing workspace store', () => {
     expect(context.workspace.state.recentProjects[0]?.clipCount).toBeUndefined()
   })
 
+  it('enriches recent projects with read-only summaries and remembers removed entries until reopened', async () => {
+    const context = setup()
+    context.core
+      .mockResolvedValueOnce([
+        {
+          project_id: 'p1',
+          project_path: '/tmp/vlog',
+          project_name: 'vlog',
+          updated_at: '2026-11-21T01:00:00.000Z',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          projectPath: '/tmp/vlog',
+          name: 'Vlog 2',
+          sessionId: 'session-vlog',
+          assetCount: 60,
+          offlineSourceCount: 4,
+          clipCount: 3,
+          durationSeconds: 42,
+          sizeBytes: 2_048_000,
+          width: 1920,
+          height: 1080,
+          coverUrl: 'app://workspace-media/1234567890abcdef1234567890abcdef',
+          missing: false,
+        },
+      ])
+    await context.workspace.refreshRecentProjects()
+    expect(context.workspace.state.recentProjects[0]).toMatchObject({
+      projectPath: '/tmp/vlog',
+      name: 'Vlog 2',
+      sessionId: 'session-vlog',
+      assetCount: 60,
+      offlineSourceCount: 4,
+      clipCount: 3,
+      durationSeconds: 42,
+      sizeBytes: 2_048_000,
+      coverUrl: 'app://workspace-media/1234567890abcdef1234567890abcdef',
+    })
+    // Ephemeral cover grant tokens are never persisted to localStorage.
+    expect(
+      context.values.get('video-edit-agent:recent-projects'),
+    ).not.toContain('workspace-media')
+    context.workspace.removeRecentProject('/tmp/vlog')
+    expect(context.workspace.state.recentProjects).toHaveLength(0)
+    // Subsequent Core project discovery respects the dismissal.
+    context.core.mockResolvedValueOnce([
+      {
+        project_id: 'p1',
+        project_path: '/tmp/vlog',
+        project_name: 'vlog',
+        updated_at: '2026-11-21T01:00:00.000Z',
+      },
+    ])
+    await context.workspace.refreshRecentProjects()
+    expect(context.workspace.state.recentProjects).toHaveLength(0)
+  })
+
   it('loads only the opened project’s assets when switching projects', async () => {
     const context = setup()
     context.core.mockResolvedValueOnce(result())
@@ -508,14 +773,24 @@ describe('editing workspace store', () => {
     const context = setup()
     context.core.mockResolvedValueOnce(result())
     await context.workspace.openProject({ sessionId: 'session-1' })
-    const imported = result({ project: { ...project, revision: 1 } })
+    const imported = result({
+      project: {
+        ...project,
+        revision: 1,
+        assets: [
+          ...project.assets,
+          { ...project.assets[0]!, id: 'asset-2', displayName: 'source.mp4' },
+        ],
+      },
+    })
     context.core.mockResolvedValueOnce(imported)
     await context.workspace.importAssets()
     expect(context.core).toHaveBeenLastCalledWith('videoProject.importAssets', {
+      expectedRevision: 0,
       sessionId: 'session-1',
       sourcePaths: ['/tmp/source.mp4'],
     })
-    expect(context.workspace.state.selectedAssetId).toBe('asset-1')
+    expect(context.workspace.state.selectedAssetId).toBe('asset-2')
     expect(context.workspace.state.activeTab).toBe('clip')
   })
 
@@ -597,6 +872,31 @@ describe('editing workspace store', () => {
     expect(
       context.core.mock.calls.slice(1).map((call) => call[1].expectedRevision),
     ).toEqual([0, 1])
+  })
+
+  it('applies a rapid clip setting and reset in order, including overlapping transform edits', async () => {
+    const { workspace, core } = setup()
+    let current = structuredClone(project)
+    core.mockResolvedValueOnce(result({ project: current }))
+    await workspace.openProject({ sessionId: 'session-1' })
+    core.mockImplementation(async (_op, input) => {
+      expect(input.expectedRevision).toBe(current.revision)
+      current = structuredClone(current)
+      const clip = current.clips[0]!
+      if (input.command.speed !== undefined) clip.speed = input.command.speed
+      Object.assign(clip.transform, input.command.transform)
+      current.revision++
+      return result({ project: current })
+    })
+    const clipId = current.clips[0]!.id
+    await Promise.all([
+      workspace.mutate({ type: 'updateClip', clipId, speed: 1.5 }),
+      workspace.mutate({ type: 'updateClip', clipId, speed: 1 }),
+      workspace.mutate({ type: 'updateClip', clipId, transform: { x: 12 } }),
+      workspace.mutate({ type: 'updateClip', clipId, transform: { y: -8 } }),
+    ])
+    expect(current.clips[0]).toMatchObject({ speed: 1, transform: { scale: 1, x: 12, y: -8 } })
+    expect(current.revision).toBe(4)
   })
 
   it('ignores an older workspace open that finishes after a newer one', async () => {
@@ -1049,6 +1349,43 @@ describe('motion work and timeline ownership', () => {
     expect(workspace.state.motionWork).toBeNull()
   })
 
+  it('reads a saved motion level, refreshes it after Agent changes, and reflects undo at an unchanged timeline revision', async () => {
+    const { workspace, core } = setup()
+    core.mockResolvedValueOnce(result({ motionIntensity: 'low' }))
+    await workspace.openProject({ sessionId: 'session-1' })
+    expect(workspace.state.motionIntensity).toBe('low')
+    core.mockResolvedValueOnce({ enabled: true, motionIntensity: 'high' })
+      .mockResolvedValueOnce(result({ motionIntensity: 'high', canUndo: true }))
+    await workspace.setMotionIntensity('high')
+    expect(core).toHaveBeenCalledWith('videoProject.setMotionIntensity', { sessionId: 'session-1', motionIntensity: 'high' })
+    expect(core).toHaveBeenLastCalledWith('videoProject.open', { sessionId: 'session-1' })
+    expect(workspace.state).toMatchObject({ motionIntensity: 'high', motionEnabled: true, canUndo: true })
+    core.mockResolvedValueOnce(result({ motionIntensity: 'medium', canUndo: true }))
+    await workspace.refreshFromDisk()
+    expect(workspace.state.motionIntensity).toBe('medium')
+    core.mockResolvedValueOnce(result({ motionIntensity: 'none', canRedo: true }))
+    await workspace.undo()
+    expect(workspace.state).toMatchObject({ motionIntensity: 'none', motionEnabled: false, canRedo: true })
+  })
+
+  it('ignores a late motion preference write originating from a previous project', async () => {
+    const { workspace, core } = setup()
+    let complete!: (value: unknown) => void
+    core.mockImplementation((key: string, input: {sessionId: string}) => {
+      if (key === 'videoProject.open') return Promise.resolve(result({
+        sessionId: input.sessionId, motionIntensity: input.sessionId === 'session-1' ? 'none' : 'low',
+      }))
+      if (key === 'videoProject.setMotionIntensity') return new Promise(resolve => { complete = resolve })
+      return Promise.resolve(undefined)
+    })
+    await workspace.openProject({ sessionId: 'session-1' })
+    const pending = workspace.setMotionIntensity('high')
+    await workspace.openProject({ sessionId: 'session-2' })
+    complete({ enabled: true, motionIntensity: 'high' })
+    await pending
+    expect(workspace.state).toMatchObject({ sessionId: 'session-2', motionIntensity: 'low', motionSettingsBusy: false })
+  })
+
   it('ignores stale settings and work hydration after opening another project', async () => {
     const { workspace, core } = setup()
     core.mockResolvedValueOnce(result())
@@ -1083,5 +1420,103 @@ describe('motion work and timeline ownership', () => {
       enabled: true,
     })
     expect(workspace.state.motionEnabled).toBe(true)
+  })
+})
+
+it.each(['disjoint', 'same-field', 'undo'] as const)(
+  'refreshes a concurrent agent-motion revision and replays only disjoint writes (%s)',
+  async (scenario) => {
+    const { workspace, core } = setup()
+    const base = result({ canUndo: true })
+    const latest = structuredClone(base)
+    latest.project.revision = 1
+    latest.project.motionScenes = [
+      {
+        id: 'nj-02-clinic',
+        name: '第二幕',
+        story: '复现',
+        mode: 'overlay',
+        version: 1,
+        startFrame: 30,
+        sourceInFrame: 0,
+        durationFrames: 30,
+        objects: [
+          {
+            id: 'label',
+            name: '标题',
+            html: '<b>A</b>',
+            draw: '',
+            bounds: { x: 0, y: 0, width: 20, height: 20 },
+            markers: [],
+          },
+        ],
+      },
+    ]
+    latest.project.canvas.background =
+      scenario === 'same-field' ? '#123456' : base.project.canvas.background
+    latest.project.lastMutation = {
+      source: 'agent-motion',
+      summary: '第二幕',
+      revision: 1,
+      at: latest.project.updatedAt,
+    }
+    const saved = structuredClone(latest)
+    saved.project.revision = 2
+    saved.project.canvas.background = '#aabbcc'
+    core.mockResolvedValueOnce(base)
+    await workspace.openProject({ sessionId: base.sessionId })
+    core
+      .mockRejectedValueOnce(
+        Object.assign(new Error('版本冲突'), { code: 'revision_conflict' }),
+      )
+      .mockResolvedValueOnce(latest)
+      .mockResolvedValueOnce(saved)
+    const writing =
+      scenario === 'undo'
+        ? workspace.undo()
+        : workspace.mutate({ type: 'updateCanvas', background: '#aabbcc' })
+    if (scenario === 'disjoint') await expect(writing).resolves.toBeUndefined()
+    else await expect(writing).rejects.toThrow()
+    expect(core.mock.calls.map(([op]) => op)).toEqual([
+      'videoProject.open',
+      scenario === 'undo' ? 'videoProject.undo' : 'videoProject.mutate',
+      'videoProject.open',
+      ...(scenario === 'disjoint' ? ['videoProject.mutate'] : []),
+    ])
+    if (scenario === 'disjoint')
+      expect(core.mock.calls.at(-1)?.[1].expectedRevision).toBe(1)
+    expect(workspace.state.project?.motionScenes?.[0]?.id).toBe('nj-02-clinic')
+    expect(workspace.state.project?.revision).toBe(
+      scenario === 'disjoint' ? 2 : 1,
+    )
+  },
+)
+
+describe('source monitor preview state', () => {
+  it('does not auto-select an asset on project open, opens SourceMonitor on explicit request, and returns to timeline on clip/playhead selection', async () => {
+    const { workspace, core } = setup()
+    core.mockResolvedValueOnce(result())
+    await workspace.openProject({ sessionId: 'session-1' })
+
+    expect(workspace.state.selectedAssetId).toBeNull()
+    expect(workspace.previewSourceAsset.value).toBeNull()
+
+    workspace.selectAsset('asset-1')
+    expect(workspace.state.selectedAssetId).toBe('asset-1')
+    expect(workspace.previewSourceAsset.value).toBeNull()
+
+    workspace.openSourcePreview('asset-1', true)
+    expect(workspace.previewSourceAsset.value?.id).toBe('asset-1')
+    expect(workspace.state.sourcePlaying).toBe(true)
+    expect(workspace.state.playing).toBe(false)
+
+    workspace.selectClip('clip-1', false)
+    expect(workspace.previewSourceAsset.value).toBeNull()
+    expect(workspace.state.sourcePlaying).toBe(false)
+
+    workspace.openSourcePreview('asset-1', true)
+    expect(workspace.previewSourceAsset.value?.id).toBe('asset-1')
+    workspace.setPlayhead(2)
+    expect(workspace.previewSourceAsset.value).toBeNull()
   })
 })

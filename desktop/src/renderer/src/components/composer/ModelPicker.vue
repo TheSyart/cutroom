@@ -2,28 +2,42 @@
 /**
  * ModelPicker — dsh ModelSelect: a 28px trigger (provider logo + model name
  * + caption effort + chevron) opening an upward two-level menu. The root
- * pane has two rows, 「模型 › name」 and 「思考强度 › level」; each drills into
- * its list. The model list is grouped by provider (sticky logo + name
- * headers) with a search box once there are many entries; a model without
- * reasoning choices opens straight on the model list. Escape backs out of a
- * list to the root before closing; ↑ / ↓ move between rows. Selection flows
- * back through the composer controller (switch-model /
- * set-reasoning-effort).
+ * pane opens the model list, reasoning choices, and project motion choices
+ * when the editor supplies them. Escape returns to the previous root row
+ * before closing; ↑ / ↓ move between rows.
  */
 import EmptyState from '../ui/EmptyState.vue'
 import IconButton from '../ui/IconButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
+import { Box, Spline } from 'lucide-vue-next'
+import type { MotionIntensity } from '@emperor/core/api'
 import type { ModelEntry, ProviderOption } from '../../types'
 import { DsChevronLeft, DsChevronRight, DsThink } from '../icons/ds'
-import { groupEntriesByProvider } from '../../model/providerGroups'
+import {
+  accessModeLabel,
+  groupEntriesByProvider,
+} from '../../model/providerGroups'
+import Badge from '../ui/Badge.vue'
 import Chip from '../ui/Chip.vue'
 import Menu from '../ui/Menu.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import Avatar from '../ui/Avatar.vue'
 import SearchField from '../ui/SearchField.vue'
+import { elementOf } from '../ui/elementOf'
 
 /** Entries above this count get a search box in the model list. */
 const SEARCH_THRESHOLD = 6
+
+const motionOptions: ReadonlyArray<{
+  value: MotionIntensity
+  label: string
+  description: string
+}> = [
+  { value: 'none', label: '无', description: '沿用已有画面，本次不新增动效。' },
+  { value: 'low', label: '低', description: '强调。用克制的局部动作指出重点。' },
+  { value: 'medium', label: '中', description: '解释。用前后状态讲清过程或关系。' },
+  { value: 'high', label: '高', description: '编排。主次动作配合铺垫、重音、交接与停留。' },
+]
 
 const props = defineProps<{
   entries: ModelEntry[]
@@ -37,6 +51,8 @@ const props = defineProps<{
     description?: string
   }>
   providerOptions: readonly ProviderOption[]
+  motionIntensity?: MotionIntensity
+  motionIntensityDisabled?: boolean
   disabled?: boolean
   title?: string
 }>()
@@ -44,11 +60,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   'select-model': [entryId: string]
   'select-reasoning': [value: string | null]
+  'select-motion-intensity': [value: MotionIntensity]
   /** 添加模型… at the bottom of the model pane (MOD-04). */
   'add-model': []
 }>()
 
-type Pane = 'root' | 'model' | 'effort'
+type Section = 'model' | 'effort' | 'motion'
+type Pane = 'root' | Section
 
 const open = ref(false)
 const pane = ref<Pane>('root')
@@ -57,7 +75,17 @@ const anchor = ref<HTMLElement | null>(null)
 const panes = ref<HTMLElement | null>(null)
 
 const entries = computed(() => props.entries.filter((entry) => entry.entryId))
-const hasEffort = computed(() => props.reasoningOptions.length > 1)
+const hasEffort = computed(
+  () => entries.value.length > 0 && props.reasoningOptions.length > 1,
+)
+const hasMotion = computed(() => props.motionIntensity !== undefined)
+const hasRoot = computed(() => hasEffort.value || hasMotion.value)
+const motionLabel = computed(
+  () => motionOptions.find((option) => option.value === props.motionIntensity)?.label,
+)
+const triggerDisabled = computed(
+  () => props.disabled && (!hasMotion.value || props.motionIntensityDisabled),
+)
 const showEffort = computed(
   () => hasEffort.value && props.reasoningValue !== '',
 )
@@ -91,13 +119,32 @@ function effortSelected(value: string | null): boolean {
 watch(open, (value) => {
   if (!value) return
   query.value = ''
-  pane.value = hasEffort.value ? 'root' : 'model'
+  pane.value = hasRoot.value ? 'root' : 'model'
 })
 
-async function show(next: Pane): Promise<void> {
+async function toggleMenu(focus: boolean): Promise<void> {
+  open.value = !open.value
+  if (!open.value || !focus) return
+  await nextTick()
+  focusRow(0)
+}
+
+async function show(next: Section): Promise<void> {
   pane.value = next
   await nextTick()
   focusRow(0)
+}
+
+async function backToRoot(): Promise<void> {
+  const previous = pane.value
+  pane.value = 'root'
+  await nextTick()
+  panes.value?.querySelector<HTMLElement>(`[data-pane-target="${previous}"]`)?.focus()
+}
+
+function selectMotion(value: MotionIntensity): void {
+  emit('select-motion-intensity', value)
+  anchor.value?.focus()
 }
 
 function rows(): HTMLElement[] {
@@ -115,10 +162,10 @@ function focusRow(index: number): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && pane.value !== 'root' && hasEffort.value) {
+  if (event.key === 'Escape' && pane.value !== 'root' && hasRoot.value) {
     // Escape backs out of a drilled list first; the Menu closes on the next.
     event.stopPropagation()
-    void show('root')
+    void backToRoot()
     return
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -130,16 +177,18 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <span ref="anchor" class="model-picker">
+  <span class="model-picker">
     <Chip
+      :ref="(element) => (anchor = elementOf(element))"
       chevron
       :active="open"
-      :disabled="disabled"
+      :disabled="triggerDisabled"
       :title="title"
       aria-haspopup="menu"
       aria-label="模型与思考"
       :aria-expanded="open"
-      @click="open = !open"
+      @click="toggleMenu($event.detail === 0)"
+      @keydown.down.prevent="open ? focusRow(0) : toggleMenu(true)"
     >
       <template v-if="activeGroup" #icon>
         <Avatar
@@ -149,14 +198,19 @@ function onKeydown(event: KeyboardEvent): void {
           :size="16"
         />
       </template>
-      <span class="name">{{ label }}</span>
+      <span class="name">{{ entries.length ? label : '模型与思考' }}</span>
       <span v-if="showEffort" class="effort">{{ reasoningLabel }}</span>
     </Chip>
   </span>
   <Menu v-model:open="open" :anchor="anchor" :width="300" label="模型与思考">
     <div ref="panes" class="panes" :data-pane="pane" @keydown="onKeydown">
       <template v-if="pane === 'root'">
-        <MenuItem keep-open @select="show('model')">
+        <MenuItem
+          :disabled="disabled"
+          data-pane-target="model"
+          keep-open
+          @select="show('model')"
+        >
           <template #icon>
             <Avatar
               kind="logo"
@@ -165,18 +219,39 @@ function onKeydown(event: KeyboardEvent): void {
               :label="activeGroup.label"
               :size="16"
             />
+            <Box v-else :size="16" />
           </template>
           模型
           <template #trailing>
-            <span class="cell-value">{{ label }}</span>
+            <span class="cell-value">{{ entries.length ? label : '未配置' }}</span>
             <DsChevronRight :size="14" class="cell-chevron" />
           </template>
         </MenuItem>
-        <MenuItem keep-open @select="show('effort')">
+        <MenuItem
+          v-if="hasEffort"
+          :disabled="disabled"
+          data-pane-target="effort"
+          keep-open
+          @select="show('effort')"
+        >
           <template #icon><DsThink :size="16" /></template>
           思考强度
           <template #trailing>
             <span class="cell-value">{{ reasoningLabel }}</span>
+            <DsChevronRight :size="14" class="cell-chevron" />
+          </template>
+        </MenuItem>
+        <MenuItem
+          v-if="hasMotion"
+          data-pane-target="motion"
+          data-testid="motion-intensity-menu"
+          keep-open
+          @select="show('motion')"
+        >
+          <template #icon><Spline :size="16" /></template>
+          动效强度
+          <template #trailing>
+            <span class="cell-value">{{ motionLabel }}</span>
             <DsChevronRight :size="14" class="cell-chevron" />
           </template>
         </MenuItem>
@@ -185,12 +260,12 @@ function onKeydown(event: KeyboardEvent): void {
       <template v-else-if="pane === 'model'">
         <div class="pane-head">
           <IconButton
-            v-if="hasEffort"
+            v-if="hasRoot"
             class="back"
             data-pane-back
             label="返回"
             size="xs"
-            @click="show('root')"
+            @click="backToRoot"
           >
             <DsChevronLeft :size="14" />
           </IconButton>
@@ -217,6 +292,14 @@ function onKeydown(event: KeyboardEvent): void {
               :size="16"
             />
             <span>{{ group.label }}</span>
+            <Badge
+              v-if="accessModeLabel(group)"
+              :tone="
+                accessModeLabel(group) === 'GPT 订阅' ? 'accent' : 'info'
+              "
+            >
+              {{ accessModeLabel(group) }}
+            </Badge>
           </div>
           <MenuItem
             v-for="entry in group.entries"
@@ -240,14 +323,14 @@ function onKeydown(event: KeyboardEvent): void {
         </MenuItem>
       </template>
 
-      <template v-else>
+      <template v-else-if="pane === 'effort'">
         <div class="pane-head">
           <IconButton
             class="back"
             data-pane-back
             label="返回"
             size="xs"
-            @click="show('root')"
+            @click="backToRoot"
           >
             <DsChevronLeft :size="14" />
           </IconButton>
@@ -264,6 +347,31 @@ function onKeydown(event: KeyboardEvent): void {
           >
             {{ option.label }}
           </MenuItem>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="pane-head">
+          <IconButton class="back" data-pane-back label="返回" size="xs" @click="backToRoot">
+            <DsChevronLeft :size="14" />
+          </IconButton>
+          <span class="pane-title">动效强度</span>
+        </div>
+        <div role="group" aria-label="动效强度">
+          <MenuItem
+            v-for="option in motionOptions"
+            :key="option.value"
+            :description="option.description"
+            :selected="option.value === motionIntensity"
+            :disabled="motionIntensityDisabled"
+            @select="selectMotion(option.value)"
+          >
+            {{ option.label }}
+          </MenuItem>
+          <MenuItem variant="separator" />
+          <p class="motion-hint">
+            随工程保存 · 仅影响新建或返修的动效，保留字幕与原声。
+          </p>
         </div>
       </template>
     </div>
@@ -326,6 +434,13 @@ function onKeydown(event: KeyboardEvent): void {
   line-height: var(--lh-xxs);
   font-weight: var(--weight-medium);
   color: rgb(var(--text-3));
+}
+
+.motion-hint {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  color: rgb(var(--text-3));
+  font: var(--font-xxxs);
 }
 
 .back {

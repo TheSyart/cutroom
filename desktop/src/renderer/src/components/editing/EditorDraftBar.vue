@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { LocateFixed } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
+import Popover from '../ui/Popover.vue'
+import { elementOf } from '../ui/elementOf'
 import { useEditingWorkspace } from './editingStore'
 import { editRunLabels } from './editorPrecisionRun'
 import { formatTimecode } from './editingViewModel'
@@ -12,6 +14,8 @@ const available = workspace.draftAvailable
 const readOnly = workspace.readOnly
 const coverage = computed(() => draft.value?.coverage)
 const reviewedTimeline = computed(() => coverage.value?.draft)
+const coverageOpen = ref(false)
+const coverageAnchor = ref<HTMLElement | null>(null)
 const sources = computed(() => coverage.value?.source ?? [])
 
 type Coverage = {
@@ -71,70 +75,91 @@ const reviewProgress = computed(() => {
         data-testid="editor-draft-view"
         :aria-pressed="readOnly"
         @click="workspace.selectView('draft')"
-        >Agent 草稿</Button
+        >{{ draft.state === 'conflict' ? '候选草稿' : 'Agent 草稿' }}</Button
       >
     </div>
     <span v-if="available" class="draft-status" role="status">
       {{ editRunLabels[draft.state]
       }}<template v-if="readOnly"> · 只读</template>
     </span>
-    <details
+    <div
       v-if="sources.length || reviewedTimeline"
       class="coverage"
       data-testid="editor-draft-coverage"
     >
-      <summary>
+      <Button
+        size="sm"
+        :ref="(el) => (coverageAnchor = elementOf(el))"
+        aria-haspopup="dialog"
+        :aria-expanded="coverageOpen"
+        @click="coverageOpen = !coverageOpen"
+      >
         <span v-if="sources.length">素材已读 {{ sourceProgress }}%</span>
         <span v-if="reviewedTimeline">草稿已审 {{ reviewProgress }}%</span>
-      </summary>
-      <div class="coverage-panel">
-        <div v-if="reviewedTimeline" class="coverage-entry">
-          <strong>草稿时间线</strong>
-          <span
-            >{{ formatTimecode(reviewedTimeline.readSeconds) }} /
-            {{ formatTimecode(scopedSeconds(reviewedTimeline)) }}</span
+      </Button>
+      <Popover
+        v-model:open="coverageOpen"
+        :anchor="coverageAnchor"
+        label="素材与草稿审阅进度"
+        placement="top"
+        :width="320"
+      >
+        <div class="coverage-panel">
+          <div v-if="reviewedTimeline" class="coverage-entry">
+            <strong>草稿时间线</strong>
+            <span
+              >{{ formatTimecode(reviewedTimeline.readSeconds) }} /
+              {{ formatTimecode(scopedSeconds(reviewedTimeline)) }}</span
+            >
+            <ul v-if="reviewedTimeline.unread.length" aria-label="草稿待审区间">
+              <li v-for="range in reviewedTimeline.unread" :key="range.start">
+                待审 {{ formatTimecode(range.start) }}–{{
+                  formatTimecode(range.end)
+                }}
+              </li>
+            </ul>
+            <ul
+              v-if="reviewedTimeline.noPicture?.length"
+              aria-label="草稿无画面区间"
+            >
+              <li
+                v-for="range in reviewedTimeline.noPicture"
+                :key="range.start"
+              >
+                无画面 {{ formatTimecode(range.start) }}–{{
+                  formatTimecode(range.end)
+                }}
+              </li>
+            </ul>
+          </div>
+          <div
+            v-for="item in sources"
+            :key="item.assetId"
+            class="coverage-entry"
           >
-          <ul v-if="reviewedTimeline.unread.length" aria-label="草稿待审区间">
-            <li v-for="range in reviewedTimeline.unread" :key="range.start">
-              待审 {{ formatTimecode(range.start) }}–{{
-                formatTimecode(range.end)
-              }}
-            </li>
-          </ul>
-          <ul
-            v-if="reviewedTimeline.noPicture?.length"
-            aria-label="草稿无画面区间"
-          >
-            <li v-for="range in reviewedTimeline.noPicture" :key="range.start">
-              无画面 {{ formatTimecode(range.start) }}–{{
-                formatTimecode(range.end)
-              }}
-            </li>
-          </ul>
+            <strong>{{ item.name }}</strong>
+            <span
+              >{{ formatTimecode(item.readSeconds) }} /
+              {{ formatTimecode(scopedSeconds(item)) }}</span
+            >
+            <ul v-if="item.unread.length" aria-label="素材未读区间">
+              <li v-for="range in item.unread" :key="range.start">
+                未读 {{ formatTimecode(range.start) }}–{{
+                  formatTimecode(range.end)
+                }}
+              </li>
+            </ul>
+            <ul v-if="item.noPicture?.length" aria-label="素材无画面区间">
+              <li v-for="range in item.noPicture" :key="range.start">
+                无画面 {{ formatTimecode(range.start) }}–{{
+                  formatTimecode(range.end)
+                }}
+              </li>
+            </ul>
+          </div>
         </div>
-        <div v-for="item in sources" :key="item.assetId" class="coverage-entry">
-          <strong>{{ item.name }}</strong>
-          <span
-            >{{ formatTimecode(item.readSeconds) }} /
-            {{ formatTimecode(scopedSeconds(item)) }}</span
-          >
-          <ul v-if="item.unread.length" aria-label="素材未读区间">
-            <li v-for="range in item.unread" :key="range.start">
-              未读 {{ formatTimecode(range.start) }}–{{
-                formatTimecode(range.end)
-              }}
-            </li>
-          </ul>
-          <ul v-if="item.noPicture?.length" aria-label="素材无画面区间">
-            <li v-for="range in item.noPicture" :key="range.start">
-              无画面 {{ formatTimecode(range.start) }}–{{
-                formatTimecode(range.end)
-              }}
-            </li>
-          </ul>
-        </div>
-      </div>
-    </details>
+      </Popover>
+    </div>
     <Button
       v-if="available && draft.change"
       class="change-button"
@@ -162,17 +187,21 @@ const reviewProgress = computed(() => {
 }
 .view-switch {
   display: flex;
+  gap: 2px;
   padding: 2px;
+  border: 0.5px solid rgb(var(--editor-line));
   border-radius: var(--r-sm);
   background: rgb(var(--editor-canvas));
 }
 .view-switch :deep(.ds-button) {
   height: 24px;
+  border-radius: var(--r-xs);
   color: rgb(var(--editor-muted));
 }
 .view-switch :deep([aria-pressed='true']) {
   background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-text));
+  color: rgb(var(--editor-accent));
+  font-weight: var(--weight-semibold);
 }
 .draft-status {
   white-space: nowrap;
@@ -181,31 +210,18 @@ const reviewProgress = computed(() => {
   position: relative;
   margin-left: auto;
 }
-.coverage summary {
-  padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--r-sm);
-  cursor: pointer;
+.coverage .ds-button {
+  height: 24px;
 }
-.coverage summary:hover {
-  background: var(--surface-hover);
-}
-.coverage summary span + span::before {
-  margin-inline: var(--space-1-5);
+.coverage .ds-button span + span::before {
+  margin-inline: var(--space-1);
   content: '·';
 }
 .coverage-panel {
-  position: absolute;
-  z-index: var(--z-overlay);
-  top: calc(100% + var(--space-2));
-  right: 0;
-  width: min(320px, 65vw);
-  max-height: min(20vh, 160px);
+  max-height: min(40vh, 240px);
   overflow: auto;
-  padding: var(--space-2);
-  border: 0.5px solid rgb(var(--editor-line));
-  border-radius: var(--r-sm);
-  background: rgb(var(--editor-panel-raised));
-  box-shadow: var(--elev-3);
+  color: rgb(var(--editor-text));
+  font-size: var(--fs-xs);
 }
 .coverage-entry {
   display: grid;

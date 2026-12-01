@@ -31,6 +31,9 @@ describe('trusted renderer policy wiring', () => {
       'MOTION_FRAME_CHANNEL',
       'VIDEO_EXPORT_CHANNEL',
       'VIDEO_EXPORT_CANCEL_CHANNEL',
+      'VIDEO_EXPORT_REVEAL_CHANNEL',
+      'MONITOR_FRAME_CHANNEL',
+      'WINDOW_FULLSCREEN_CHANNEL',
     ]) {
       expect(source).toMatch(
         new RegExp(
@@ -40,6 +43,7 @@ describe('trusted renderer policy wiring', () => {
     }
     for (const register of [
       'registerOpenPathIpc',
+      'registerProjectDeleteIpc',
       'registerRemoteImageIpc',
       'registerDiagnosticsBundleIpc',
       'registerDictationIpc',

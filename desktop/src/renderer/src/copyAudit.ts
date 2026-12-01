@@ -90,6 +90,7 @@ const ALLOWED_PHRASES = [
  * vocabulary, units. Compared case-sensitively after stripping punctuation.
  */
 const ALLOWED_WORDS = new Set([
+  'dBTP',
   'Cutroom',
   'Emperor',
   'Agent',

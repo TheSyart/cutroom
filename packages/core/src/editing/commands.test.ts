@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { canReplayCommand } from './command-replay'
+import { applyDraftCommands } from './draft-observation'
+import { assertValidVideoProject } from './commands'
 import {
   applyVideoProjectCommand,
   clipTimelineDuration,
@@ -112,6 +115,39 @@ describe('video project commands', () => {
       volume: 1,
     })
     expect(withImage.selectedClipId).toBe('generated-2')
+  })
+
+  it('finds compatible free room for the full inserted interval, never underneath the requested visual track', () => {
+    const command = { type: 'addClip', placement: 'available', assetId: image.id,
+      timelineStart: 2, trackId: main.id } as const
+    const base = project([clip], [main, overlay])
+    const reused = applyVideoProjectCommand(base, command, ids()).project
+    expect(reused.tracks).toHaveLength(2)
+    expect(reused.clips.at(-1)).toMatchObject({ trackId: overlay.id, timelineStart: 2 })
+    const upperOccupied = project([{ ...clip, trackId: overlay.id, timelineStart: 4 }], [main, overlay])
+    const stacked = applyVideoProjectCommand(upperOccupied, { ...command, trackId: overlay.id }, ids()).project
+    expect(stacked.tracks).toHaveLength(3)
+    expect(stacked.clips.at(-1)).toMatchObject({ trackId: stacked.tracks[2]!.id, timelineStart: 2 })
+    expect(upperOccupied.tracks).toHaveLength(2)
+    const atBoundary = applyVideoProjectCommand(base, { ...command, timelineStart: 4 }, ids()).project
+    expect(atBoundary.clips.at(-1)?.trackId).toBe(main.id)
+    const full = project([clip], [main, ...Array.from({ length: 7 }, (_, i) =>
+      ({ kind: 'audio' as const, name: '声音', id: 'audio-' + i, index: i + 1 }))])
+    expect(() => applyVideoProjectCommand(full, command)).toThrow('8 条媒体轨')
+    expect(full.clips).toHaveLength(1)
+  })
+
+  it('places audio dropped over a picture into an audio track, creating a second one on overlap', () => {
+    const base = project()
+    base.assets.push({ ...video, kind: 'audio', id: 'music' })
+    const command = { type: 'addClip', placement: 'available', assetId: 'music',
+      timelineStart: 1, trackId: main.id } as const
+    const create = ids()
+    const first = applyVideoProjectCommand(base, command, create).project
+    const second = applyVideoProjectCommand(first, command, create).project
+    expect(second.tracks.map(t => t.kind)).toEqual(['video', 'audio', 'audio'])
+    expect(second.clips.map(c => c.timelineStart)).toEqual([0, 1, 1])
+    expect(new Set(second.clips.map(c => c.trackId)).size).toBe(3)
   })
 
   it('adds a clip at an explicit track and time and rejects overlaps', () => {
@@ -261,7 +297,7 @@ describe('video project commands', () => {
     }
   })
 
-  it('ripple-deletes only the clip’s own track', () => {
+  it('deletes just the selected clip and leaves later clips and subtitles at their authored times', () => {
     const second: VideoClip = {
       ...clip,
       id: 'clip-b',
@@ -282,7 +318,11 @@ describe('video project commands', () => {
       timelineStart: 4,
     }
     const result = applyVideoProjectCommand(
-      project([clip, second, third, other], [main, overlay]),
+      project(
+        [clip, second, third, other],
+        [main, overlay],
+        [{ id: 'caption', start: 6, end: 7, text: '第三段' }],
+      ),
       { type: 'deleteClip', clipId: second.id },
     )
     expect(result.project.clips.map((item) => item.id)).toEqual([
@@ -292,13 +332,15 @@ describe('video project commands', () => {
     ])
     expect(
       result.project.clips.find((item) => item.id === 'clip-c')?.timelineStart,
-    ).toBe(4)
+    ).toBe(6)
+    expect(timelineClipAt(result.project, 5, undefined)?.clip.id).toBe(other.id)
+    expect(result.project.subtitles[0]?.start).toBe(6)
     expect(
       result.project.clips.find((item) => item.id === 'clip-other')
         ?.timelineStart,
     ).toBe(4)
     expect(result.selectedClipId).toBe('clip-c')
-    expect(timelineLayout(result.project).totalDuration).toBe(6)
+    expect(timelineLayout(result.project).totalDuration).toBe(8)
   })
 
   it('ripples a timeline range across video, image and independent audio tracks', () => {
@@ -523,6 +565,174 @@ describe('video project commands', () => {
     ])
   })
 
+  it('cutSourceRanges atomically removes multiple source intervals, absorbs slivers, applies micro-fades and retimes subtitles', () => {
+    const clip = {
+      id: 'c1',
+      trackId: main.id,
+      assetId: video.id,
+      timelineStart: 0,
+      sourceIn: 0,
+      sourceOut: 10,
+      speed: 1,
+      volume: 1,
+      muted: false,
+      transform: { scale: 1, x: 0, y: 0 },
+    }
+    const original = project(
+      [clip],
+      [main],
+      [
+        { id: 's1', start: 0, end: 1.5, text: '开头' },
+        { id: 's2', start: 2, end: 3.5, text: '卡壳' },
+        { id: 's3', start: 8, end: 9.5, text: '结尾' },
+      ],
+    )
+    // Includes a near-edge cut (0.04..1.0 leaving a <0.1s sliver) + middle cut (2.0..3.5) + late cut (6.0..7.5)
+    const cut = applyVideoProjectCommand(
+      original,
+      {
+        type: 'cutSourceRanges',
+        assetId: video.id,
+        ranges: [
+          { start: 0.04, end: 1.0 },
+          { start: 2.0, end: 3.5 },
+          { start: 6.0, end: 7.5 },
+        ],
+        guardSeconds: 0.02,
+        fadeSeconds: 0.02,
+      },
+      ids('part'),
+    )
+    expect(cut.project.clips.length).toBe(3)
+    // Near-edge sliver was absorbed cleanly so first kept clip starts right after 1.0 - guard
+    expect(cut.project.clips[0]!.timelineStart).toBe(0)
+    expect(cut.project.clips[0]!.sourceIn).toBeCloseTo(0.98, 2)
+    // Internal splice edges received micro-fades to prevent audio pops
+    expect(cut.project.clips[0]!.fadeOut).toBeCloseTo(0.02, 3)
+    expect(cut.project.clips[1]!.fadeIn).toBeCloseTo(0.02, 3)
+    expect(cut.project.clips[1]!.fadeOut).toBeCloseTo(0.02, 3)
+    expect(cut.project.clips[2]!.fadeIn).toBeCloseTo(0.02, 3)
+    // Total duration reduced by ~3.9s cleanly without throwing invalid_edit
+    const total = cut.project.clips.reduce(
+      (sum, c) => sum + (c.sourceOut - c.sourceIn) / c.speed,
+      0,
+    )
+    expect(total).toBeCloseTo(6.1, 1)
+    // Surviving tail subtitle shifted left consistently
+    const tailSub = cut.project.subtitles.find((s) => s.text === '结尾')
+    expect(tailSub).toBeDefined()
+    expect(tailSub!.start).toBeLessThan(5)
+  })
+
+  it('maps a reused source on every track before unioning overlapping ripples', () => {
+    const background = { ...clip, sourceIn: 0, sourceOut: 12, speed: 1 }
+    const foreground = {
+      ...clip,
+      id: 'foreground',
+      trackId: overlay.id,
+      timelineStart: 1,
+      sourceIn: 6,
+      sourceOut: 12,
+      speed: 2,
+    }
+    const pictureInPicture = { ...overlay, id: 'pip', index: 2 }
+    const duplicate = {
+      ...foreground,
+      id: 'duplicate',
+      trackId: pictureInPicture.id,
+      timelineStart: 1.25,
+    }
+    const original = project(
+      [background, foreground, duplicate],
+      [main, overlay, pictureInPicture],
+      [
+        { id: 'early', start: 2.6, end: 2.8, text: '第一次' },
+        { id: 'late', start: 8.25, end: 8.5, text: '第二次' },
+      ],
+    )
+    const result = applyVideoProjectCommand(original, {
+      type: 'cutSourceRanges',
+      assetId: video.id,
+      ranges: [{ start: 8, end: 9 }],
+      guardSeconds: 0,
+    })
+    // One occurrence at 8..9, overlapping 2x occurrences at 2..2.5 and 2.25..2.75.
+    expect(
+      result.project.clips
+        .filter((c) => c.trackId === main.id)
+        .map((c) => [c.sourceIn, c.sourceOut]),
+    ).toEqual([
+      [0, 2],
+      [2.75, 8],
+      [9, 12],
+    ])
+    expect(result.project.subtitles).toEqual([])
+    expect(timelineLayout(result.project).totalDuration).toBe(10.25)
+  })
+
+  it('maps previously reported caption repairs through all source cuts in one staged batch', () => {
+    const original = project(
+      [{ ...clip, sourceIn: 0, sourceOut: 12, speed: 1 }],
+      [main],
+      [{ id: 'repair', start: 7, end: 10, text: '待修剪' }],
+    )
+    const batch = applyDraftCommands(original, [
+      { type: 'rippleDeleteRange', start: 8, end: 9 },
+      {
+        type: 'cutSourceRanges',
+        assetId: video.id,
+        ranges: [
+          { start: 1, end: 2 },
+          { start: 4, end: 5 },
+        ],
+        guardSeconds: 0,
+      },
+    ])
+    expect(batch.retimeSubtitles).toEqual([{ start: 5, end: 7 }])
+  })
+
+  it('retains the full source mapping for a short valid cut at 4x speed', () => {
+    const fast = { ...clip, sourceIn: 0, sourceOut: 12, speed: 4 }
+    const result = applyVideoProjectCommand(project([fast]), {
+      type: 'cutSourceRanges',
+      assetId: video.id,
+      ranges: [{ start: 4, end: 4.03125 }],
+      guardSeconds: 0,
+    })
+    expect(result.project.clips.map((c) => [c.sourceIn, c.sourceOut])).toEqual([
+      [0, 4],
+      [4.03125, 12],
+    ])
+  })
+
+  it('preserves a legal fast fragment between nearby cuts on different tracks', () => {
+    const fast = { ...clip, sourceIn: 0, sourceOut: 12, speed: 2 }
+    const other = {
+      ...fast,
+      id: 'other',
+      trackId: overlay.id,
+      timelineStart: 0.5625,
+    }
+    const result = applyVideoProjectCommand(
+      project([fast, other], [main, overlay]),
+      {
+        type: 'cutSourceRanges',
+        assetId: video.id,
+        ranges: [{ start: 4, end: 5 }],
+        guardSeconds: 0,
+      },
+    )
+    expect(
+      result.project.clips
+        .filter((c) => c.trackId === main.id)
+        .map((c) => [c.sourceIn, c.sourceOut]),
+    ).toEqual([
+      [0, 4],
+      [5, 5.125],
+      [6.125, 12],
+    ])
+  })
+
   it('adds an overlay track and refuses to remove a non-empty or main track', () => {
     const added = applyVideoProjectCommand(
       project(),
@@ -633,6 +843,11 @@ describe('video project commands', () => {
       transform: { scale: 1.4, x: 12, y: -8 },
     })
     expect(clipTimelineDuration(result.project.clips[0]!)).toBe(8)
+    const moved = applyVideoProjectCommand(result.project, {
+      type: 'updateClip', clipId: clip.id, transform: { y: 3 },
+    })
+    expect(moved.project.clips[0]!.transform).toEqual({ scale: 1.4, x: 12, y: 3 })
+    expect(result.project.clips[0]!.transform.y).toBe(-8)
   })
 
   it('does not give an image speed controls', () => {
@@ -855,4 +1070,74 @@ it('creates an independent sound track for a narration asset and validates empha
       },
     }),
   ).toThrow()
+})
+
+it('validates motion scene asset references against project assets', () => {
+  // Dangling motion scene asset reference must fail validation
+  const badMotion = project()
+  badMotion.motionScenes = [
+    {
+      id: 'ms-bad-asset',
+      name: 'Bad Asset Scene',
+      startFrame: 0,
+      durationFrames: 30,
+      sourceInFrame: 0,
+      version: 1,
+      mode: 'stage',
+      story: 'test scene',
+      assets: [{ key: 'logo', assetId: 'non-existent-asset' }],
+      objects: [
+        {
+          id: 'obj-1',
+          name: 'Obj',
+          html: '<div></div>',
+          draw: '',
+          bounds: { x: 0, y: 0, width: 100, height: 100 },
+          markers: [],
+        },
+      ],
+    },
+  ]
+  expect(() => assertValidVideoProject(badMotion)).toThrow(
+    /动效引用了不存在的素材/,
+  )
+})
+
+it('rebases across independent fields in one clip and detects ripple effects on a newly added cue', () => {
+  const base = project()
+  const concurrent = structuredClone(base)
+  concurrent.clips[0]!.volume = 0.4
+  expect(
+    canReplayCommand(base, concurrent, {
+      type: 'updateClip',
+      clipId: clip.id,
+      muted: true,
+    }),
+  ).toBe(true)
+  expect(
+    canReplayCommand(base, concurrent, {
+      type: 'updateClip',
+      clipId: clip.id,
+      volume: 0.2,
+    }),
+  ).toBe(false)
+  const withSubtitle = structuredClone(base)
+  withSubtitle.subtitles = [
+    { id: 'concurrent', start: 2, end: 3, text: '新增' },
+  ]
+  expect(
+    canReplayCommand(base, withSubtitle, {
+      type: 'rippleDeleteRange',
+      start: 0.5,
+      end: 1,
+    }),
+  ).toBe(false)
+  expect(
+    canReplayCommand(base, withSubtitle, {
+      type: 'addSubtitle',
+      start: 4,
+      end: 5,
+      text: '独立',
+    }),
+  ).toBe(true)
 })

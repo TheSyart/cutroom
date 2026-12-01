@@ -333,7 +333,8 @@ export function resourceMarkdownSegments(
       lines.slice(from, to).join('\n'),
       sourceMessageId,
     )
-    if (!resource) continue
+    // Keep ordinary image links in the reply, where MarkdownHtml shows the original alongside the link.
+    if (!resource || resource.kind === 'image') continue
     if (from > last && lines.slice(last, from).join('\n').trim())
       segments.push({
         kind: 'markdown',

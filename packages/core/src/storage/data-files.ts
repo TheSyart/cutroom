@@ -57,6 +57,13 @@ export const USER_OWNED_FILES: readonly string[] = [
 
 export const DATA_FILES: readonly DataFileSpec[] = [
   file('installation', 'installation.json', 'schemaVersion', 1, '安装信息'),
+  file(
+    'cutroomConfig',
+    'cutroom.config.json',
+    'schemaVersion',
+    1,
+    'Cutroom 配置',
+  ),
   file('settings', 'settings.json', 'version', 1, '设置'),
   file('modelConfig', 'model_config.json', 'schemaVersion', 2, '模型配置'),
   file('scheduler', 'scheduler/jobs.json', 'version', 1, '定时任务'),

@@ -1,7 +1,11 @@
+import { evaluateCameraClip, listCameraClips } from './camera'
+import { cameraTime as frameTime, clipWindowFrame, fittedPictureRect, presenterCameraFrame } from './camera-render'
+import { resolveCanvasSize } from './canvas-size'
+import { resolveCaptionStyle } from './caption-layout'
 import { z } from 'zod'
 import { ToolError } from '../harness/tools/definition'
 import { MOTION_FPS } from './motion'
-import { timelineLayout } from './timeline'
+import { timelineClipsAt, timelineLayout } from './timeline'
 import type { VideoProject } from './types'
 
 const id = z.string().trim().min(1).max(128)
@@ -20,6 +24,9 @@ export const timelineQueryFields = {
   subtitleOffset: offset.optional(),
   annotationOffset: offset.optional(),
   motionOffset: offset.optional(),
+  cameraOffset: offset.optional(),
+  cameraTime: timelineSecond.optional().describe('Project seconds at which to sample the active camera state and resolved window in canvas pixels.'),
+  cameraIds: z.array(id).min(1).max(5000).optional(),
 }
 
 type TimelineQuery = z.infer<z.ZodObject<typeof timelineQueryFields>>
@@ -28,6 +35,30 @@ function page<T>(items: readonly T[], offset: number, limit: number) {
   const entries = items.slice(offset, offset + limit)
   const nextOffset = offset + entries.length
   return { entries, nextOffset: nextOffset < items.length ? nextOffset : null }
+}
+
+function sampleCamera(project: VideoProject, camera: ReturnType<typeof listCameraClips>[number], seconds: number) {
+  const time = frameTime(seconds)
+  const state = camera.targetMissing ? null : evaluateCameraClip(camera, time)
+  if (!state) return { time, state: null }
+  const canvas = resolveCanvasSize(project.canvas)
+  const target = camera.target
+  const pictureOf = (clip: VideoProject['clips'][number]) => fittedPictureRect(
+    canvas, project.assets.find(a => a.id === clip.assetId) ?? {}, project.canvas.fit, clip.transform,
+  )
+  if (target.kind === 'clip' && (camera.from.window || camera.to.window)) {
+    const clip = project.clips.find(c => c.id === target.clipId)!
+    const frame = clipWindowFrame(camera, time, canvas, pictureOf(clip))
+    return { time, state: frame.state, windowPixels: frame.rect, pictureCropPixels: frame.crop }
+  }
+  if (target.kind === 'presenter') {
+    const scene = project.motionScenes!.find(s => s.id === target.sceneId)!
+    const topPicture = timelineClipsAt(project, time).filter(hit => hit.track.kind === 'video').at(-1)
+    const picture = topPicture ? pictureOf(topPicture.clip) : { x: 0, y: 0, width: canvas.width, height: canvas.height }
+    const frame = presenterCameraFrame(scene, [camera], time, canvas, picture)
+    return frame ? { time, state: frame.state, windowPixels: frame.rect, pictureCropPixels: frame.crop } : { time, state: null }
+  }
+  return { time, state }
 }
 
 /** Clip pages follow the editor's track order, then start time within each track. */
@@ -97,6 +128,11 @@ export function queryTimeline(
     DEFAULT_LIMIT,
   )
 
+  const cameras = listCameraClips(project)
+  const cameraIds = query.cameraIds && new Set(query.cameraIds)
+  const cameraMatches = cameras.filter(c => overlaps(c) && (!cameraIds || cameraIds.has(c.id)))
+  const cameraPage = page(cameraMatches, query.cameraOffset ?? 0, DEFAULT_LIMIT)
+
   const motion = (project.motionScenes ?? []).filter((scene) =>
     overlaps({
       start: scene.startFrame / MOTION_FPS,
@@ -118,12 +154,21 @@ export function queryTimeline(
     matchedClips: matches.length,
     truncated: clipPage.nextOffset !== null,
     nextClipOffset: clipPage.nextOffset,
-    subtitles: subtitlePage.entries,
+    subtitles: subtitlePage.entries.map(cue => ({ ...cue, effectiveStyle: resolveCaptionStyle(project.captionStyle, cue.style) })),
     totalSubtitles: layout.subtitles.length,
     matchedSubtitles: subtitleMatches.length,
     subtitleOffset,
     subtitlesTruncated: subtitlePage.nextOffset !== null,
     nextSubtitleOffset: subtitlePage.nextOffset,
+    cameraClips: cameraPage.entries.map(clip => ({
+      ...clip,
+      hold: Math.max(0, clip.end - clip.start - clip.enter - clip.exit),
+      ...(query.cameraTime !== undefined || cameraIds ? { frame: sampleCamera(project, clip,
+        query.cameraTime ?? Math.ceil(clip.start * MOTION_FPS - 1e-8) / MOTION_FPS) } : {}),
+    })),
+    totalCameraClips: cameras.length,
+    matchedCameraClips: cameraMatches.length,
+    nextCameraOffset: cameraPage.nextOffset,
     motionScenes: motionPage.entries.map(({ objects, ...scene }) => ({
       ...scene,
       objectCount: objects.length,

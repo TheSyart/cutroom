@@ -167,7 +167,7 @@ function memberKey(member: ProcessMember): string {
 <style scoped>
 .chat-seat {
   min-width: 0;
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-2);
 }
 
 .process {

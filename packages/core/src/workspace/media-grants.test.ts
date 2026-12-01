@@ -65,4 +65,18 @@ describe('WorkspaceMediaGrants', () => {
     expect(grants.lookup('')).toBeNull()
     expect(grants.lookup('../clip.mp4')).toBeNull()
   })
+
+  it('extends active playback grants when sliding is enabled while still expiring idle tokens', () => {
+    let now = 0
+    const grants = new WorkspaceMediaGrants(() => now)
+    const first = grants.grant(FILE, { sliding: true, ttlMs: 30 * 60_000 })
+    now = 20 * 60_000
+    const touched = grants.lookup(first.token)
+    expect(touched).not.toBeNull()
+    expect(touched?.expiresAt).toBe(50 * 60_000)
+    now = 45 * 60_000
+    expect(grants.lookup(first.token)).not.toBeNull()
+    now = 80 * 60_000
+    expect(grants.lookup(first.token)).toBeNull()
+  })
 })

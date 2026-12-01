@@ -11,11 +11,13 @@ import {
   screen,
   session,
   shell,
+  type MessageBoxOptions,
   type OpenDialogOptions,
   type SaveDialogOptions,
 } from 'electron'
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
+import * as fsPromises from 'node:fs/promises'
 import * as os from 'node:os'
 
 import * as path from 'node:path'
@@ -80,6 +82,8 @@ import { defaultSessionPermission } from './renderer-permissions'
 import { hardenSession } from './session-hardening'
 import { registerOpenPathIpc } from './open-path-ipc'
 import { registerAppVersionIpc } from './app-version-ipc'
+import { registerProjectDeleteIpc } from './project-delete-ipc'
+import { isProjectOpenOrOpening } from './ipc'
 import { registerRemoteImageIpc } from './remote-image-ipc'
 
 import {
@@ -132,7 +136,12 @@ import {
   MOTION_FRAME_CHANNEL,
   VIDEO_EXPORT_CHANNEL,
   VIDEO_EXPORT_PROGRESS_CHANNEL,
+  VIDEO_EXPORT_REVEAL_CHANNEL,
+  MONITOR_FRAME_CHANNEL,
+  WINDOW_FULLSCREEN_CHANNEL,
+  WINDOW_FULLSCREEN_CHANGE_CHANNEL,
   matchesVideoExport,
+  type VideoExportOptions,
   type VideoExportOwner,
   type VideoExportResponse,
   type AppMenuCommand,
@@ -387,18 +396,169 @@ async function motionPainter(): Promise<MotionPainter> {
 }
 const exportMotionFrame: MotionPainter['exportMotionFrame'] = async (...args) =>
   (await motionPainter()).exportMotionFrame(...args)
+const renderPipAssets: MotionPainter['renderPipAssets'] = async (...args) =>
+  (await motionPainter()).renderPipAssets(...args)
+
+type AssetInput = { path: string; fingerprint: string }
+type ResolvedMotionAssets = {
+  assets: Record<string, string>
+  inputs: AssetInput[]
+}
+const motionAssetCache = new Map<string, Promise<ResolvedMotionAssets>>()
+
+async function fingerprint(path: string): Promise<string> {
+  const stat = await fs.promises.lstat(path, { bigint: true })
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
+}
+
+async function cachedMotionAssets(
+  sessionId: string,
+  scene: Parameters<CoreApi['videoProject']['resolveMotionAssets']>[2],
+  cacheScope: string | undefined,
+  draft: boolean,
+): Promise<Record<string, string> | undefined> {
+  if (!coreApi || !scene.assets?.length) return
+  const api = coreApi
+  const key = JSON.stringify([
+    sessionId,
+    cacheScope,
+    draft,
+    scene.id,
+    scene.version,
+    scene.assets,
+  ])
+  const hit = motionAssetCache.get(key)
+  if (hit) {
+    const cached = await hit
+    const matches = await Promise.all(
+      cached.inputs.map(
+        async (input) =>
+          (await fingerprint(input.path).catch(() => '')) === input.fingerprint,
+      ),
+    )
+    if (matches.every(Boolean)) return cached.assets
+  }
+  const pending = (async () => {
+    const live = await api.videoProject.inspect(sessionId)
+    const project = draft
+      ? (await api.videoProject.editRunDraft({ sessionId }))?.project
+      : live.project
+    if (!project) throw new Error('当前动效草稿已关闭。')
+    const ids = new Set(scene.assets?.map((ref) => ref.assetId))
+    const inputs = await Promise.all(
+      project.assets
+        .filter((asset) => ids.has(asset.id))
+        .map(async (asset) => {
+          const file = path.join(live.projectPath, asset.path)
+          return { path: file, fingerprint: await fingerprint(file) }
+        }),
+    )
+    const assets = await api.videoProject.resolveMotionAssets(
+      sessionId,
+      project,
+      scene,
+    )
+    return { assets, inputs }
+  })()
+  motionAssetCache.set(key, pending)
+  while (motionAssetCache.size > 24)
+    motionAssetCache.delete(motionAssetCache.keys().next().value!)
+  try {
+    return (await pending).assets
+  } catch (error) {
+    if (motionAssetCache.get(key) === pending) motionAssetCache.delete(key)
+    throw error
+  }
+}
 
 ipcMain.handle(MOTION_FRAME_CHANNEL, async (event, input) => {
   trustedRendererPolicy.authorizeIpc(event)
-  const png = await (
+  if (shutdownRequested || event.sender.isDestroyed())
+    throw new Error('窗口已关闭。')
+  const opts =
+    input?.options && typeof input.options === 'object'
+      ? (input.options as {
+          canvas?: { width: number; height: number }
+          layerFilter?: 'all' | 'under-pip' | 'over-pip'
+          draft?: boolean
+          cacheScope?: string
+          validatedWorkId?: string
+          refresh?: boolean
+          prefetch?: boolean
+          sessionId?: string
+        })
+      : undefined
+  let assets: Record<string, string> | undefined
+  if (opts?.sessionId && input?.scene?.assets?.length && coreApi) {
+    assets = await cachedMotionAssets(
+      opts.sessionId,
+      input.scene,
+      opts.cacheScope,
+      opts.draft === true,
+    )
+  }
+  if (shutdownRequested || event.sender.isDestroyed())
+    throw new Error('窗口已关闭。')
+  const rendered = await (
     await motionPainter()
-  ).previewMotionFrame(input?.scene, input?.frame, input?.width)
-  return 'data:image/png;base64,' + png.toString('base64')
+  ).previewMotionFrame(input?.scene, input?.frame, input?.width, false, {
+    ...(opts?.canvas ? { canvas: opts.canvas } : {}),
+    ...(opts?.sessionId && typeof opts.cacheScope === 'string'
+      ? { cacheScope: JSON.stringify([opts.sessionId, opts.cacheScope]) }
+      : {}),
+    ...(typeof opts?.validatedWorkId === 'string' && opts.validatedWorkId
+      ? { validatedWorkId: opts.validatedWorkId }
+      : {}),
+    prefetch: opts?.prefetch === true,
+    refresh: opts?.refresh === true,
+    ...(opts?.layerFilter ? { layerFilter: opts.layerFilter } : {}),
+    ...(assets && Object.keys(assets).length ? { assets } : {}),
+  })
+  return `data:${rendered.mime};base64,${rendered.bytes.toString('base64')}`
+})
+
+// Chromium composites the projected planes, rounded mask, motion layers and captions.
+ipcMain.handle(MONITOR_FRAME_CHANNEL, async (event) => {
+  trustedRendererPolicy.authorizeIpc(event)
+  const contents = mainWindow?.webContents
+  if (!contents || contents !== event.sender || contents.isDestroyed()) throw new Error('当前播放器不可用。')
+  const rect = await contents.executeJavaScript(`(() => {
+    const view = document.querySelector('.monitor-canvas .monitor-viewport')
+    const b = view?.getBoundingClientRect()
+    if (!b || b.width < 1 || b.height < 1) return null
+    return { x: b.x, y: b.y, width: b.width, height: b.height }
+  })()`) as { x: number; y: number; width: number; height: number } | null
+  if (!rect) throw new Error('没有可读取的时间线画面。')
+  const zoom = contents.getZoomFactor()
+  const image = await contents.capturePage({
+    x: Math.round(rect.x * zoom), y: Math.round(rect.y * zoom),
+    width: Math.round(rect.width * zoom), height: Math.round(rect.height * zoom),
+  })
+  return image.resize({ width: 1280 }).toPNG()
+})
+
+ipcMain.handle(WINDOW_FULLSCREEN_CHANNEL, (event, input) => {
+  trustedRendererPolicy.authorizeIpc(event)
+  const win = mainWindow
+  if (!win || win.isDestroyed() || event.sender !== win.webContents)
+    return false
+  const req =
+    input && typeof input === 'object'
+      ? (input as { action?: unknown; fullscreen?: unknown })
+      : {}
+  if (req.action === 'set' && typeof req.fullscreen === 'boolean') {
+    if (win.isFullScreen() !== req.fullscreen) win.setFullScreen(req.fullscreen)
+  }
+  return win.isFullScreen()
 })
 
 const videoExports = new Map<
   number,
   { owner: VideoExportOwner; controller: AbortController }
+>()
+const completedVideoExports = new Map<
+  string,
+  { owner: VideoExportOwner; path: string; audioPath?: string }
 >()
 
 ipcMain.handle(
@@ -408,10 +568,13 @@ ipcMain.handle(
     const api = coreApi
     if (!api || !input || typeof input !== 'object')
       return { kind: 'failed', message: '剪辑工作区尚未就绪。' }
-    const { sessionId, projectId, runId, expectedRevision } = input as Record<
-      string,
-      unknown
-    >
+    const {
+      sessionId,
+      projectId,
+      runId,
+      expectedRevision,
+      options: exportOptsRaw,
+    } = input as Record<string, unknown>
     if (
       typeof sessionId !== 'string' ||
       !sessionId ||
@@ -427,6 +590,10 @@ ipcMain.handle(
       expectedRevision < 0
     )
       return { kind: 'failed', message: '导出请求无效，请重新打开工程。' }
+    const exportOpts =
+      exportOptsRaw && typeof exportOptsRaw === 'object'
+        ? (exportOptsRaw as VideoExportOptions)
+        : undefined
     const owner = event.sender
     if (videoExports.has(owner.id))
       return { kind: 'failed', message: '此窗口正在导出另一个视频。' }
@@ -441,37 +608,126 @@ ipcMain.handle(
       const current = await api.videoProject.inspect(sessionId)
       if (!matches(current.project))
         return { kind: 'failed', message: '工程已发生变化，请重新导出。' }
+      const usedMissing = new Set(current.missingAssetIds ?? [])
+      if (current.project.clips.some((clip) => usedMissing.has(clip.assetId)))
+        return {
+          kind: 'failed',
+          message: '时间线中有离线素材，请先重新定位后再导出。',
+        }
       const { ffmpegPath } = await api.videoProject.analysisStatus()
       if (!ffmpegPath)
         return { kind: 'failed', message: '请先在媒体分析设置中配置 FFmpeg。' }
-      const filename = current.project.name
+      const baseFilename = (
+        typeof exportOpts?.filename === 'string' && exportOpts.filename.trim()
+          ? path.basename(exportOpts.filename.trim())
+          : current.project.name
+      )
         .replace(/[\\/:\0]/g, '_')
-        .slice(0, 100)
-      const options: SaveDialogOptions = {
-        title: '导出 MP4',
-        defaultPath: path.join(current.projectPath, `${filename}.mp4`),
-        filters: [{ name: 'MP4 视频', extensions: ['mp4'] }],
+        .slice(0, 100) || 'export'
+      const exportVideo = exportOpts?.exportVideo !== false
+      const exportAudio = exportOpts?.exportAudio === true
+      if (!exportVideo && !exportAudio)
+        return { kind: 'failed', message: '请至少选择视频导出或音频导出。' }
+      if (exportOpts?.brandOutro !== undefined && typeof exportOpts.brandOutro !== 'boolean')
+        return { kind: 'failed', message: '品牌片尾设置无效。' }
+      const format = exportOpts?.format === 'mov' ? 'mov' : 'mp4'
+      const audioFormat =
+        exportOpts?.audioFormat === 'wav' || exportOpts?.audioFormat === 'm4a'
+          ? exportOpts.audioFormat
+          : 'mp3'
+
+      let targetFilePath: string
+      if (
+        typeof exportOpts?.directory === 'string' &&
+        exportOpts.directory.trim() &&
+        path.isAbsolute(exportOpts.directory)
+      ) {
+        const dirReal = await fsPromises.realpath(exportOpts.directory)
+        const dirStat = await fsPromises.lstat(dirReal)
+        if (!dirStat.isDirectory())
+          return { kind: 'failed', message: '导出位置不是有效的文件夹。' }
+        const ext = exportVideo ? format : audioFormat
+        targetFilePath = path.join(dirReal, `${baseFilename}.${ext}`)
+      } else {
+        const dialogExt = exportVideo ? format : audioFormat
+        const options: SaveDialogOptions = {
+          title: exportVideo ? `导出 ${dialogExt.toUpperCase()}` : `导出 ${dialogExt.toUpperCase()} 音频`,
+          defaultPath: path.join(
+            current.projectPath,
+            `${baseFilename}.${dialogExt}`,
+          ),
+          filters: [
+            {
+              name: `${dialogExt.toUpperCase()} 文件`,
+              extensions: [dialogExt],
+            },
+          ],
+        }
+        const window = BrowserWindow.fromWebContents(owner)
+        const target = window
+          ? await dialog.showSaveDialog(window, options)
+          : await dialog.showSaveDialog(options)
+        if (target.canceled || !target.filePath || job.signal.aborted)
+          return { kind: 'cancelled' }
+        targetFilePath = target.filePath
       }
-      const window = BrowserWindow.fromWebContents(owner)
-      const target = window
-        ? await dialog.showSaveDialog(window, options)
-        : await dialog.showSaveDialog(options)
-      if (target.canceled || !target.filePath || job.signal.aborted)
-        return { kind: 'cancelled' }
+
       const snapshot = await api.videoProject.inspect(sessionId)
       if (!matches(snapshot.project))
         return { kind: 'failed', message: '工程已发生变化，请重新导出。' }
       const result = await renderVideoProject(snapshot, {
         ffmpegPath,
-        destination: target.filePath,
+        destination: targetFilePath,
         recordWorkspaceOutput: true,
+        deliveryFolder: exportVideo,
+        exportVideo,
+        brandOutro: exportOpts?.brandOutro,
+        brandOutroDirectory: app.isPackaged
+          ? path.join(process.resourcesPath, 'brand-outro')
+          : path.resolve(mainDir, '../../../assets/brand/outro'),
+        ...(exportOpts?.resolutionPreset
+          ? { resolutionPreset: exportOpts.resolutionPreset }
+          : {}),
+        format,
+        ...(exportOpts?.codec ? { codec: exportOpts.codec } : {}),
+        ...(exportOpts?.quality ? { quality: exportOpts.quality } : {}),
+        ...(exportOpts?.fps ? { fps: exportOpts.fps } : {}),
+        ...(exportAudio
+          ? {
+              audioExport: {
+                enabled: true,
+                format: audioFormat,
+              },
+            }
+          : {}),
         renderMotionFrame: exportMotionFrame,
+        renderPipAssets,
+        resolveMotionAssets: (scene, signal) =>
+          api.videoProject.resolveMotionAssets(
+            sessionId,
+            snapshot.project,
+            scene,
+            signal,
+          ),
         signal: job.signal,
-        onProgress: (percent) => {
+        onProgress: (percent, meta) => {
           if (!owner.isDestroyed())
-            owner.send(VIDEO_EXPORT_PROGRESS_CHANNEL, { ...identity, percent })
+            owner.send(VIDEO_EXPORT_PROGRESS_CHANNEL, {
+              ...identity,
+              percent,
+              ...(meta ?? {}),
+            })
         },
       })
+      completedVideoExports.set(runId, {
+        owner: identity,
+        path: result.path,
+        ...(result.audioPath ? { audioPath: result.audioPath } : {}),
+      })
+      if (completedVideoExports.size > 32) {
+        const oldest = completedVideoExports.keys().next().value
+        if (oldest) completedVideoExports.delete(oldest)
+      }
       return { kind: 'done', ...result }
     } catch (error) {
       return job.signal.aborted
@@ -488,6 +744,66 @@ ipcMain.handle(VIDEO_EXPORT_CANCEL_CHANNEL, (event, owner: unknown) => {
   trustedRendererPolicy.authorizeIpc(event)
   const job = videoExports.get(event.sender.id)
   if (job && matchesVideoExport(job.owner, owner)) job.controller.abort()
+})
+
+ipcMain.handle(VIDEO_EXPORT_REVEAL_CHANNEL, (event, owner: unknown) => {
+  trustedRendererPolicy.authorizeIpc(event)
+  const runId =
+    owner &&
+    typeof owner === 'object' &&
+    typeof (owner as Partial<VideoExportOwner>).runId === 'string'
+      ? (owner as VideoExportOwner).runId
+      : ''
+  const entry = runId ? completedVideoExports.get(runId) : undefined
+  if (!entry || !matchesVideoExport(entry.owner, owner))
+    return { ok: false, error: '找不到已导出的文件。' }
+  shell.showItemInFolder(entry.path)
+  return { ok: true }
+})
+
+registerProjectDeleteIpc({
+  ipcMain,
+  authorize: (event) => trustedRendererPolicy.authorizeIpc(event),
+  workspaceRoot: async () => {
+    if (!coreApi || shutdownRequested) throw new Error('剪辑工作区未就绪。')
+    return (await coreApi.getVideoWorkspaceConfig()).effectiveDir
+  },
+  inspect: async (projectPath) => {
+    if (!coreApi) throw new Error('剪辑工作区未就绪。')
+    return coreApi.videoProject.inspectDeletionTarget(projectPath)
+  },
+  isBusy: async (project) => {
+    const api = coreApi
+    return (
+      !api ||
+      (await api.isEditingProjectBusy(project.path)) ||
+      coreApi !== api ||
+      shutdownRequested ||
+      isProjectOpenOrOpening(api, mainWindow?.webContents, project.path) ||
+      [...videoExports.values()].some(
+        ({ owner }) => owner.projectId === project.projectId,
+      )
+    )
+  },
+  confirm: async ({ name, path }) => {
+    const owner = mainWindow
+    if (!owner || owner.isDestroyed() || shutdownRequested) return false
+    const options: MessageBoxOptions = {
+      type: 'warning',
+      title: '删除项目',
+      message: `永久删除「${name}」？`,
+      detail: `${path}\n\n这会永久删除整个工程目录，包括素材副本、时间线和精剪数据。外部原片会保留。`,
+      buttons: ['取消', '永久删除'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }
+    return (await dialog.showMessageBox(owner, options)).response === 1
+  },
+  withLock: (projectPath, action) => {
+    if (!coreApi || shutdownRequested) throw new Error('剪辑工作区未就绪。')
+    return coreApi.videoProject.withProjectDeletionLock(projectPath, action)
+  },
 })
 
 // REL-05: the renderer's app version is app.getVersion(), never the preload's.
@@ -842,7 +1158,11 @@ function diagnosticsSystemFacts(): Record<string, unknown> {
   }
 }
 
+let appProtocolRegistered = false
+
 function registerAppProtocol(): void {
+  if (appProtocolRegistered) return
+  appProtocolRegistered = true
   const devUrl = developmentRendererUrl({
     isPackaged: app.isPackaged,
     env: process.env,
@@ -1038,11 +1358,21 @@ function createWindow(): void {
     mainLoadFailures.onLoaded(),
   )
 
+  mainWindow.on('enter-full-screen', () => {
+    if (!mainContents.isDestroyed())
+      mainContents.send(WINDOW_FULLSCREEN_CHANGE_CHANNEL, true)
+  })
+  mainWindow.on('leave-full-screen', () => {
+    if (!mainContents.isDestroyed())
+      mainContents.send(WINDOW_FULLSCREEN_CHANGE_CHANNEL, false)
+  })
+
   mainWindow.on('close', () => {
     if (!mainWindow) return
+    if (mainWindow.isFullScreen() || mainWindow.isMinimized()) return
     try {
       fs.mkdirSync(path.dirname(boundsPath), { recursive: true })
-      const payload = pickBounds(mainWindow.getBounds())
+      const payload = pickBounds(mainWindow.getNormalBounds())
       fs.writeFileSync(
         boundsPath,
         `${JSON.stringify(payload, null, 2)}\n`,
@@ -1053,6 +1383,7 @@ function createWindow(): void {
     }
   })
   mainWindow.on('closed', () => {
+    motionAssetCache.clear()
     painter?.closeMotionPainters()
     coreEventBridge.detach(mainContents)
     sessionEventBridge.detach(mainContents)
@@ -1124,11 +1455,19 @@ async function startup(): Promise<void> {
         assertRequestInvariant:
           !app.isPackaged || process.env.EMPEROR_ASSERT_INVARIANT === '1',
         renderMotionFrame: exportMotionFrame,
-        validateMotionFrame: async (scene, frame) => {
-          await (
-            await motionPainter()
-          ).previewMotionFrame(scene, frame, 640, true)
+        renderPipAssets,
+        openExternal: (url) => {
+          if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
         },
+        validateMotionFrame: async (scene, frame, signal, options) =>
+          (await motionPainter()).validateMotionFrame(
+            scene,
+            frame,
+            signal,
+            options,
+          ),
+        inspectMotionScene: async (scene, options) =>
+          (await motionPainter()).inspectMotionScene(scene, options),
         appVersion: app.getVersion(),
         ...(packagedRuntimeRevision
           ? { runtimeRevision: packagedRuntimeRevision }
@@ -1183,7 +1522,7 @@ async function startup(): Promise<void> {
     })
     dictation = createDictationService()
     registerDictationIpc({
-      ipcMain,
+      ipcMain: startupIpc,
       authorize: (event) => trustedRendererPolicy.authorizeIpc(event),
       service: dictation,
       ...(process.platform === 'darwin'

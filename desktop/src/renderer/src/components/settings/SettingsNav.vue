@@ -2,6 +2,9 @@
 import {
   Activity,
   Cpu,
+  CreditCard,
+  Globe,
+  Image,
   BookOpen,
   ChartNoAxesCombined,
   AudioLines,
@@ -14,6 +17,9 @@ defineProps<{ active: SettingsModalSection; titleId: string }>()
 const emit = defineEmits<{ select: [section: SettingsModalSection] }>()
 const icons = {
   model: Cpu,
+  plans: CreditCard,
+  search: Globe,
+  images: Image,
   skills: BookOpen,
   media: AudioLines,
   voice: Activity,
@@ -158,61 +164,47 @@ const sections = Object.keys(labels) as SettingsModalSection[]
 }
 
 @container settings-panel (max-width: 639px) {
-  .settings-nav:not(.editor-nav) {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-2);
+  .settings-nav {
     width: 100%;
-    padding: var(--space-3-5) var(--space-3) var(--space-1);
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .settings-nav:not(.editor-nav) .nav-title {
-    flex: none;
-    padding: 0 var(--space-2) 0 var(--space-1-5);
-  }
-
-  .settings-nav:not(.editor-nav) .nav-list,
-  .settings-nav:not(.editor-nav) .nav-group {
-    flex-direction: row;
-    gap: var(--space-1);
-    padding-bottom: 0;
-  }
-
-  .nav-group-label {
-    display: none;
-  }
-
-  .settings-nav:not(.editor-nav) .nav-cell {
-    flex: none;
-    padding: 0 var(--space-3);
-  }
-
-  .nav-label {
+    padding: var(--space-2);
+    border-right: none;
+    border-bottom: 0.5px solid var(--stroke-1);
     overflow: visible;
   }
-}
-.editor-nav .nav-list {
-  margin-top: var(--space-3);
-}
-@container settings-panel (max-width: 639px) {
-  .editor-nav {
-    width: 126px;
+  .nav-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-}
-@container settings-panel (max-width: 480px) {
-  .editor-nav {
-    width: 90px;
+  .nav-list {
+    padding: 0;
+  }
+  .nav-group {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .nav-cell {
+    justify-content: center;
+    height: 28px;
     padding-inline: var(--space-1);
+    text-align: center;
   }
-  .editor-nav .nav-cell {
-    padding-inline: var(--space-2);
-    gap: var(--space-1);
-    font-size: var(--fs-xs);
+  .nav-label {
+    flex: initial;
   }
-  .editor-nav .nav-cell svg {
-    width: 13px;
+  .nav-cell svg {
+    display: none;
+  }
+}
+@container settings-panel (min-width: 640px) {
+  .editor-nav .nav-list {
+    margin-top: var(--space-3);
+  }
+  [data-section='skills'] {
+    margin-top: var(--space-3);
   }
 }
 </style>

@@ -67,6 +67,67 @@ export function referencesFit(
   return true
 }
 
+/** Project persisted offset-based references into the tray and the authored body. */
+export function separateTimelineReferences(
+  text: string,
+  references: readonly MessageReference[] = [],
+): {
+  text: string
+  references: MessageReference[]
+  timelineAttachments: TimelineChip[]
+} {
+  if (
+    !references.some((ref) => ref.kind === 'timeline') ||
+    !referencesFit(text, references)
+  )
+    return { text, references: [...references], timelineAttachments: [] }
+
+  const timelineAttachments: TimelineChip[] = []
+  const inline: MessageReference[] = []
+  let body = ''
+  let cursor = 0
+  let removed = 0
+  for (const ref of references) {
+    if (ref.kind === 'timeline') {
+      body += text.slice(cursor, ref.start)
+      cursor = ref.end
+      removed += ref.end - ref.start
+      timelineAttachments.push({
+        kind: ref.kind,
+        id: ref.id,
+        label: ref.label,
+        timeline: ref.timeline,
+      })
+    } else
+      inline.push({
+        ...ref,
+        start: ref.start - removed,
+        end: ref.end - removed,
+      })
+  }
+  return {
+    text: body + text.slice(cursor),
+    references: inline,
+    timelineAttachments,
+  }
+}
+
+/** Keep the versioned host contract and the user's skill offsets intact. */
+export function serializeTimelineAttachments(
+  text: string,
+  inline: readonly MessageReference[],
+  timeline: readonly TimelineChip[],
+): { displayContent: string; references: MessageReference[] } {
+  let displayContent = text
+  const references = [...inline]
+  for (const reference of timeline) {
+    const start = displayContent.length
+    displayContent += `【${reference.label}】`
+    references.push({ ...reference, start, end: displayContent.length })
+  }
+  return { displayContent, references }
+}
+
 /** One piece of a line: a chip, a replacement, or plain text between them. */
 export interface ReferenceSpan {
   start: number

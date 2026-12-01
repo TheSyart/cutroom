@@ -194,24 +194,36 @@ describe('process groups (UI-S03)', () => {
     ).toBeTruthy()
   })
 
-  it('3 · clicking the folded line expands every step and clicking again folds it', async () => {
+  it('3 · clicking a folded line expands its tool burst and clicking again folds it', async () => {
     const { root } = mount('showcase', showcaseScenario(Date.now()).sessions)
     await settle()
-    const [group] = groups(root)
-    expect(groups(root)).toHaveLength(1)
-    // The subagent is a row of its own after the group (UI-S14).
-    expect(text(header(group!))).toMatch(/^已处理 10 步 · 用时 /u)
-    expect(header(group!).getAttribute('aria-expanded')).toBe('false')
-    header(group!).click()
+    const allGroups = groups(root)
+    // Visible narration stays in the main flow; consecutive tool/thinking
+    // bursts each fold into their own compact process row.
+    expect(allGroups.length).toBeGreaterThanOrEqual(2)
+    for (const group of allGroups) {
+      expect(text(header(group))).toMatch(/^已处理 \d+ 步/u)
+      expect(header(group).getAttribute('aria-expanded')).toBe('false')
+    }
+    for (const group of allGroups) header(group).click()
     await settle()
-    expect(header(group!).getAttribute('aria-expanded')).toBe('true')
-    expect(
-      group!.querySelectorAll('[data-process-body] [data-process-step]'),
-    ).toHaveLength(10)
-    expect(group!.querySelectorAll('.tool-row')).toHaveLength(9)
-    header(group!).click()
+    const totalSteps = allGroups.reduce(
+      (sum, group) =>
+        sum +
+        group.querySelectorAll('[data-process-body] [data-process-step]')
+          .length,
+      0,
+    )
+    const totalTools = allGroups.reduce(
+      (sum, group) => sum + group.querySelectorAll('.tool-row').length,
+      0,
+    )
+    expect(totalSteps).toBe(10)
+    expect(totalTools).toBe(9)
+    for (const group of allGroups) header(group).click()
     await settle()
-    expect(group!.querySelector('[data-process-body]')).toBeNull()
+    for (const group of allGroups)
+      expect(group.querySelector('[data-process-body]')).toBeNull()
   })
 
   it('4 · 始终展开 shows every step without a click', async () => {

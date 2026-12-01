@@ -1,6 +1,47 @@
 import { z } from 'zod'
-import { motionFrameSchema, motionSceneSchema } from './motion-schema'
-export type { MotionScene, MotionObject, MotionAnchor } from './motion-schema'
+import { cameraClipSchema, cameraCommandSchemas } from './camera-schema'
+export type { CameraClip, CameraState, CameraTarget, CameraWindow } from './camera-schema'
+import {
+  CANVAS_ASPECT_PRESETS,
+  CANVAS_ASPECT_RATIOS,
+  resolveCanvasSize,
+  type CanvasAspectRatio,
+  type CanvasBackdrop,
+  type ResolvedCanvasSize,
+} from './canvas-size'
+import {
+  motionFrameSchema,
+  motionPipSchema,
+  motionSceneSchema,
+} from './motion-schema'
+export {
+  CANVAS_ASPECT_PRESETS,
+  CANVAS_ASPECT_RATIOS,
+  resolveCanvasSize,
+  type CanvasAspectRatio,
+  type CanvasBackdrop,
+  type ResolvedCanvasSize,
+}
+export type {
+  MotionScene,
+  MotionObject,
+  MotionAnchor,
+  MotionMode,
+  NormalizedMotionMode,
+  MotionObjectLayer,
+  MotionPipSpec,
+  MotionPipCrop,
+  MotionPipFocus,
+  MotionPipPreset,
+  MotionPipPlacement,
+  MotionPipTransition,
+  MotionPipFramingSegment,
+  MotionAssetRef,
+  MotionDesignBrief,
+  MotionCue,
+  MotionEnterPreset,
+  MotionExitPreset,
+} from './motion-schema'
 
 const id = z.string().trim().min(1).max(128)
 const sessionId = z.string().trim().min(1).max(256)
@@ -10,18 +51,94 @@ const dimensions = z.number().int().min(1).max(32_768).nullable()
 
 const transformSchema = z
   .object({
-    scale: finite.min(0.5).max(2),
+    scale: finite.min(0.1).max(2.4),
     x: finite.min(-100).max(100),
     y: finite.min(-100).max(100),
   })
   .strict()
 
+export const canvasAspectRatioSchema = z.enum(CANVAS_ASPECT_RATIOS)
+
+export const canvasBackdropSchema = z.enum(['solid', 'blur'])
+
 const canvasSchema = z
   .object({
     fit: z.enum(['contain', 'cover']),
     background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    aspectRatio: canvasAspectRatioSchema.optional(),
+    width: z.number().int().min(360).max(3840).optional(),
+    height: z.number().int().min(360).max(3840).optional(),
+    backdrop: canvasBackdropSchema.optional(),
   })
   .strict()
+
+export const coverReferenceSchema = z
+  .object({
+    assetId: id,
+    time: z.number().finite().min(0).max(86400).optional(),
+    role: z.enum(['style', 'identity', 'brand', 'edit-target', 'subject']),
+    note: z.string().max(240).optional(),
+  })
+  .strict()
+
+export const generatedImageMetadataSchema = z
+  .object({
+    provider: z.enum(['gpt_subscription', 'gemini_subscription']),
+    source: z.enum([
+      'cutroom_oauth',
+      'codex_cli',
+      'antigravity_cli',
+      'gemini_cli',
+      'none',
+    ]),
+    prompt: z.string().min(1).max(16_000),
+    revisedPrompt: z.string().max(64_000).optional(),
+    quality: z.enum(['standard', 'high']),
+    aspectRatio: canvasAspectRatioSchema,
+    requestedSize: z
+      .string()
+      .regex(/^\d+x\d+$/)
+      .optional(),
+    originalSize: z
+      .object({ width: dimensions.unwrap(), height: dimensions.unwrap() })
+      .optional(),
+    outputSize: z
+      .object({ width: dimensions.unwrap(), height: dimensions.unwrap() })
+      .optional(),
+    canvasAdjustment: z
+      .enum(['none', 'transparent-padding', 'edge-padding'])
+      .optional(),
+    transparentBackground: z.boolean(),
+    referenceImages: z
+      .array(
+        z
+          .object({ assetId: id, time: finite.min(0).max(86400).optional() })
+          .strict(),
+      )
+      .max(8),
+    createdAt: z.string().datetime(),
+    /** Links an imported original to the tool call that produced it, including while that call is running. */
+    chatCall: z.object({ sessionId: z.string(), callId: z.string() }).strict().optional(),
+    redrawnFromAssetId: id.optional(),
+    cover: z
+      .object({
+        setId: z.string().uuid(),
+        variantId: z.string().uuid(),
+        baseVariantId: z.string().uuid().optional(),
+        version: z.number().int().positive().optional(),
+        references: z.array(coverReferenceSchema).max(8).optional(),
+        pngSha256: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+export type GeneratedImageMetadata = z.infer<
+  typeof generatedImageMetadataSchema
+>
 
 export const videoAssetSchema = z
   .object({
@@ -29,6 +146,15 @@ export const videoAssetSchema = z
     kind: z.enum(['video', 'image', 'audio']),
     path: z.string().min(1).max(4096),
     displayName: z.string().min(1).max(512),
+    generation: generatedImageMetadataSchema.optional(),
+    linkedSource: z
+      .object({
+        path: z.string().min(1).max(4096),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        identity: z.string().max(256).optional(),
+      })
+      .strict()
+      .optional(),
     duration: finite.positive().max(86_400).nullable(),
     width: dimensions,
     height: dimensions,
@@ -62,18 +188,12 @@ export const videoClipSchema = z
   })
   .strict()
 
-export const subtitleCueSchema = z
-  .object({
-    id,
-    start: finite.nonnegative().max(86_400),
-    end: finite.positive().max(86_400),
-    text: z.string().trim().min(1).max(500),
-  })
-  .strict()
-
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 export const captionStyleSchema = z
   .object({
+    fontFamily: z.enum(['Hiragino Sans GB', 'PingFang SC', 'Songti SC']).optional(),
+    bold: z.boolean().optional(),
+    align: z.enum(['left', 'center', 'right']).optional(),
     fontSize: finite.int().min(12).max(120),
     color,
     position: z.enum(['top', 'bottom']),
@@ -83,6 +203,16 @@ export const captionStyleSchema = z
     outlineWidth: finite.min(0).max(12).optional(),
   })
   .strict()
+export const subtitleCueSchema = z
+  .object({
+    id,
+    style: captionStyleSchema.partial().optional(),
+    start: finite.nonnegative().max(86_400),
+    end: finite.positive().max(86_400),
+    text: z.string().trim().min(1).max(500),
+  })
+  .strict()
+
 const fraction = finite.min(0).max(1)
 const annotation = z
   .object({
@@ -97,10 +227,26 @@ const annotation = z
   })
   .strict()
 export type Annotation = z.infer<typeof annotation> & { id: string }
+export const masterLoudnessSchema = z.object({
+  targetLufs: finite.min(-36).max(-5),
+  truePeakDbtp: finite.min(-9).max(0),
+}).strict()
+export { DEFAULT_MASTER_LOUDNESS } from './loudness-reference'
+
 export const videoProjectSchema = z
   .object({
     schemaVersion: z.literal(2),
     projectId: id,
+    precisionCommitId: z.string().uuid().optional(),
+    lastMutation: z
+      .object({
+        revision,
+        source: z.enum(['agent-motion', 'agent-edit', 'user-ui', 'user-undo']),
+        generatedAssetId: id.optional(),
+        summary: z.string(),
+        at: z.string().datetime(),
+      })
+      .optional(),
     name: z.string().trim().min(1).max(256),
     revision,
     createdAt: z.string().datetime(),
@@ -108,7 +254,9 @@ export const videoProjectSchema = z
     assets: z.array(videoAssetSchema).max(2000),
     tracks: z.array(videoTrackSchema).min(1).max(8),
     clips: z.array(videoClipSchema).max(5000),
+    cameraClips: z.array(cameraClipSchema).max(5000).optional(),
     motionScenes: z.array(motionSceneSchema).max(5000).optional(),
+    masterLoudness: masterLoudnessSchema.optional(),
     captionStyle: captionStyleSchema.optional(),
     annotations: z.array(annotation.extend({ id })).max(5000).optional(),
     subtitles: z.array(subtitleCueSchema).max(5000),
@@ -155,6 +303,12 @@ export interface VideoProjectCommitDraftInput {
   expectedRevision: number
   draft: VideoProject
   workspaceAssetIds?: readonly string[]
+  mutation?: Pick<
+    NonNullable<VideoProject['lastMutation']>,
+    'source' | 'summary'
+  >
+  commitId?: string
+  confirmUnchanged?: boolean
   signal?: AbortSignal
 }
 export type VideoClipV1 = z.infer<typeof videoClipSchemaV1>
@@ -164,6 +318,7 @@ const target = { clipId: id } as const
 const addClipSchema = z
   .object({
     type: z.literal('addClip'),
+    placement: z.literal('available').optional().describe('At timelineStart, use an available compatible track or create one. Visuals stack above the requested track.'),
     sourceIn: finite.nonnegative().max(86400).optional(),
     sourceOut: finite.positive().max(86400).optional(),
     assetId: id,
@@ -197,7 +352,7 @@ const updateClipSchema = z
     fadeIn: finite.nonnegative().max(86400).optional(),
     fadeOut: finite.nonnegative().max(86400).optional(),
     muted: z.boolean().optional(),
-    transform: transformSchema.optional(),
+    transform: transformSchema.partial().optional(),
   })
   .strict()
 
@@ -215,6 +370,7 @@ const subtitleInputSchema = z
 const updateSubtitleSchema = z
   .object({
     type: z.literal('updateSubtitle'),
+    style: captionStyleSchema.partial().nullable().optional(),
     subtitleId: id,
     start: finite.nonnegative().max(86_400).optional(),
     end: finite.positive().max(86_400).optional(),
@@ -225,11 +381,13 @@ const updateSubtitleSchema = z
     (value) =>
       value.start !== undefined ||
       value.end !== undefined ||
-      value.text !== undefined,
+      value.text !== undefined || value.style !== undefined,
     { message: 'updateSubtitle requires a change' },
   )
 
 export const videoProjectCommandSchema = z.discriminatedUnion('type', [
+  ...cameraCommandSchemas,
+  z.object({ type: z.literal('setMasterLoudness'), settings: masterLoudnessSchema.nullable() }).strict(),
   z
     .object({ type: z.literal('upsertMotionScene'), scene: motionSceneSchema })
     .strict(),
@@ -273,6 +431,7 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
       startFrame: motionFrameSchema,
       sourceInFrame: motionFrameSchema,
       durationFrames: motionFrameSchema.min(1),
+      extendToProjectEnd: z.boolean().optional(),
     })
     .strict(),
   z
@@ -280,6 +439,14 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
       type: z.literal('splitMotionScene'),
       sceneId: id,
       frame: motionFrameSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('updateMotionPip'),
+      sceneId: id,
+      expectedVersion: z.number().int().positive().optional(),
+      pip: motionPipSchema,
     })
     .strict(),
   z
@@ -333,6 +500,52 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
     }),
   z
     .object({
+      type: z.literal('cutSourceRanges'),
+      assetId: id,
+      ranges: z
+        .array(
+          z
+            .object({
+              start: finite.nonnegative().max(86_400),
+              end: finite.positive().max(86_400),
+            })
+            .strict()
+            .refine(({ start, end }) => end > start, {
+              message: 'cutSourceRanges requires end > start',
+            }),
+        )
+        .min(1)
+        .max(2000),
+      guardSeconds: finite.min(0).max(0.15).optional(),
+      fadeSeconds: finite.min(0).max(0.25).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('assembleRoughCut'),
+      trackId: id.optional(),
+      beats: z
+        .array(
+          z
+            .object({
+              assetId: id,
+              sourceIn: finite.nonnegative().max(86_400),
+              sourceOut: finite.positive().max(86_400),
+              label: z.string().trim().min(1).max(200).optional(),
+            })
+            .strict()
+            .refine(({ sourceIn, sourceOut }) => sourceOut > sourceIn, {
+              message: 'assembleRoughCut requires sourceOut > sourceIn',
+            }),
+        )
+        .min(1)
+        .max(300),
+      allowNonLinear: z.boolean().optional(),
+      fadeSeconds: finite.min(0).max(0.25).optional(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('moveClip'),
       ...target,
       trackId: id,
@@ -368,6 +581,10 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
         .string()
         .regex(/^#[0-9a-fA-F]{6}$/)
         .optional(),
+      aspectRatio: canvasAspectRatioSchema.optional(),
+      width: z.number().int().min(360).max(3840).optional(),
+      height: z.number().int().min(360).max(3840).optional(),
+      backdrop: canvasBackdropSchema.optional(),
     })
     .strict(),
 ])
@@ -386,9 +603,26 @@ export const videoProjectOpenInputSchema = z.union([
 export const videoProjectImportInputSchema = z
   .object({
     sessionId,
+    expectedRevision: revision.optional(),
     sourcePaths: z.array(z.string().trim().min(1).max(4096)).min(1).max(64),
   })
   .strict()
+export const videoProjectReconnectInputSchema = z
+  .object({
+    sessionId,
+    expectedRevision: revision,
+    assetIds: z.array(id).min(1).max(2000),
+    selection: z
+      .object({
+        kind: z.enum(['file', 'folder']),
+        path: z.string().trim().min(1).max(4096),
+      })
+      .strict(),
+  })
+  .strict()
+export type VideoProjectReconnectInput = z.infer<
+  typeof videoProjectReconnectInputSchema
+>
 export const videoProjectRemoveMissingAssetInputSchema = z
   .object({
     sessionId,
@@ -461,6 +695,7 @@ export interface VideoProjectSession {
 }
 
 export interface VideoProjectResult {
+  motionIntensity?: import('./motion-intensity').MotionIntensity
   readOnlyReason?: string
   editRunRecovery?: string
   project: VideoProject
@@ -469,6 +704,7 @@ export interface VideoProjectResult {
   selectedClipId?: string | null
   selectedSubtitleId?: string | null
   selectedMotionSceneId?: string | null
+  selectedCameraClipId?: string | null
   missingAssetIds?: string[]
   canUndo: boolean
   canRedo: boolean

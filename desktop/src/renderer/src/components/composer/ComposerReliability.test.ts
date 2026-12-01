@@ -159,6 +159,72 @@ describe('composer reliability', () => {
     )
   })
 
+  it('edits a queued legacy reference alongside a skill, a literal matching label and two files', async () => {
+    const onSend = vi.fn(async () => true)
+    const { component, view } = mount({ onSend, busy: true })
+    const timeline = {
+      sessionId: 's',
+      projectId: 'p',
+      projectName: 'Film',
+      revision: 1,
+      target: { kind: 'point' as const, time: 2 },
+      start: 2,
+      end: 2,
+    }
+    const files = [
+      attachment('a'),
+      {
+        ...attachment('b'),
+        name: 'note.txt',
+        kind: 'text' as const,
+        mime: 'text/plain',
+      },
+    ]
+    component.restoreDraft({
+      content: 'model context only',
+      displayContent: '【头】 【头】 /review',
+      references: [
+        {
+          kind: 'timeline',
+          id: 'ref',
+          label: '头',
+          start: 0,
+          end: 3,
+          timeline,
+        },
+        { kind: 'skill', id: 'review', label: '审阅', start: 8, end: 15 },
+      ],
+      attachments: files,
+    })
+    await nextTick()
+    expect(visibleText(view)).toBe(' 【头】 审阅')
+    expect(
+      container!.querySelectorAll(
+        '.composer-attachments-tray .timeline-reference',
+      ),
+    ).toHaveLength(1)
+    pressKey(view, 'Enter')
+    await flush()
+    expect(onSend).toHaveBeenCalledWith({
+      delivery: 'queue',
+      content: '【头】 /review',
+      displayContent: '【头】 /review【头】',
+      requestedSkills: [{ name: 'review', source: 'slash' }],
+      references: [
+        { kind: 'skill', id: 'review', label: '审阅', start: 4, end: 11 },
+        {
+          kind: 'timeline',
+          id: 'ref',
+          label: '头',
+          start: 11,
+          end: 14,
+          timeline,
+        },
+      ],
+      attachments: files,
+    })
+  })
+
   it('turns a pasted screenshot into an attachment, not text', async () => {
     const { view } = mount()
     pasteFiles(view.dom, [

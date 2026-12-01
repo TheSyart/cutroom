@@ -27,6 +27,8 @@ describe('Python runtime data compatibility (MIG-REL-003)', () => {
     expect(Object.keys(settings).sort()).toEqual([
       'browser',
       'desktopPet',
+      'editing',
+      'mediaTools',
       'prompt',
       'sessions',
       'taskBudget',

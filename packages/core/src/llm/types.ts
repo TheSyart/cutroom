@@ -130,7 +130,7 @@ export interface ImageAttachmentRef {
 export interface ImageBlock {
   type: 'image'
   attachment: ImageAttachmentRef
-  /** Owner-approved destination for a tool image, scoped to its immediate reply. */
+  /** Owner-approved route for a tool image in the current conversation turn. */
   recipientScope?: string
 }
 

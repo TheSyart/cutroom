@@ -23,7 +23,10 @@ import {
   type ApprovalAction,
 } from './approvalModel'
 
-const props = defineProps<{ interaction: ControlInteraction }>()
+const props = defineProps<{
+  interaction: ControlInteraction
+  sessionId?: string
+}>()
 const ctx = useAppContext()
 const answered = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -43,12 +46,13 @@ onMounted(() => {
   void nextTick(() => root.value?.focus({ preventScroll: true }))
 })
 
-function decide(action: ApprovalAction) {
+async function decide(action: ApprovalAction) {
   if (answered.value) return
   answered.value = true
-  const ok = ctx.sendInteractionAnswer(
+  const ok = await ctx.sendInteractionAnswer(
     props.interaction.id,
     approvalAnswer(props.interaction, action),
+    props.sessionId,
   )
   if (!ok) answered.value = false
 }

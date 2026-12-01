@@ -24,13 +24,19 @@ const dualProtocolBases: Record<string, string> = {
 }
 
 describe('provider registry', () => {
-  it('only exposes the two public protocols', () => {
+  it('exposes the five supported tri-mode protocols', () => {
     const protocols = new Set(
       PROVIDERS.flatMap((provider) => provider.protocols),
     )
 
     expect(protocols).toEqual(
-      new Set<ProviderProtocol>(['openai', 'anthropic']),
+      new Set<ProviderProtocol>([
+        'openai',
+        'anthropic',
+        'openai-codex',
+        'google-genai',
+        'cli-bridge',
+      ]),
     )
     expect(findByName('anthropic')).toMatchObject({
       protocols: ['anthropic'],
@@ -82,16 +88,31 @@ describe('provider registry', () => {
     'azure-openai',
     'AZURE_OPENAI',
     'bedrock',
-    'openai_codex',
-    'openai-codex',
     'github_copilot',
     'github-copilot',
   ])('does not resolve removed provider alias %s', (name) => {
     expect(findByName(name)).toBeUndefined()
   })
 
-  it('preserves existing provider metadata and OpenAI bases', () => {
-    expect(PROVIDERS).toHaveLength(27)
+  it('preserves existing provider metadata and registers tri-mode providers', () => {
+    expect(PROVIDERS).toHaveLength(30)
+    expect(findByName('openai_codex')).toMatchObject({
+      accessKind: 'subscription',
+      iconId: 'codex',
+      protocols: ['openai-codex'],
+      defaultProtocol: 'openai-codex',
+      isOauth: true,
+    })
+    expect(findByName('antigravity_cli')).toMatchObject({
+      accessKind: 'cli_bridge',
+      iconId: 'antigravity',
+      protocols: ['cli-bridge'],
+    })
+    expect(findByName('gemini_cli')).toMatchObject({
+      accessKind: 'cli_bridge',
+      iconId: 'gemini',
+      protocols: ['cli-bridge'],
+    })
     expect(findByName('moonshot')).toMatchObject({
       websiteUrl: 'https://platform.moonshot.cn',
       apiBases: { openai: 'https://api.moonshot.cn/v1' },
@@ -101,7 +122,7 @@ describe('provider registry', () => {
         ['kimi-k2.6', { temperature: 1 }],
       ],
     })
-    expect(findByName('gemini')?.protocols).toEqual(['openai'])
+    expect(findByName('gemini')?.protocols).toEqual(['openai', 'google-genai'])
     expect(findByName('ollama')).toMatchObject({
       region: 'local',
       isLocal: true,
@@ -139,7 +160,10 @@ describe('provider registry', () => {
 
     expect(options).toHaveLength(PROVIDERS.length)
     expect(options.some((option) => option.name === 'azure_openai')).toBe(false)
-    expect(options.some((option) => option.name === 'openai_codex')).toBe(false)
+    expect(options.some((option) => option.name === 'github_copilot')).toBe(
+      false,
+    )
+    expect(options.some((option) => option.name === 'openai_codex')).toBe(true)
     expect(deepseek).toMatchObject({
       protocols: ['openai', 'anthropic'],
       defaultProtocol: 'openai',

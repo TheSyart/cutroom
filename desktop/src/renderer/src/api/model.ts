@@ -1,14 +1,17 @@
 import type {
+  ModelAccessOverviewPayload,
   ModelConfigPayload,
   ModelDiscoveryResult,
   ModelEntrySaveInput,
   ModelExecutionPolicy,
   ModelProfilePreviewInput,
+  ModelProtocol,
   ModelTestResult,
   ResolvedModelProfile,
 } from '../types'
 import type {
   CoreOperationArgs,
+  CoreOperationResult,
   ModelConnectionInput,
   ModelDefaultsInput,
   ModelDiscoveryPayload,
@@ -85,7 +88,7 @@ export async function testModelEntry(
 export async function discoverProviderModels(settings: {
   entryId?: string
   provider?: string
-  protocol?: 'openai' | 'anthropic'
+  protocol?: ModelProtocol
   apiBase?: string
   apiKey?: string | null
   extraHeaders?: Record<string, unknown> | null
@@ -134,4 +137,86 @@ export async function lookupModelDefaults(
   input: ModelDefaultsInput,
 ): Promise<{ facts: ModelFacts; source: ModelFactsSource }> {
   return invokeCore('model.lookupDefaults', input)
+}
+
+/** Fast synchronous GPT Codex subscription status (used for OAuth login polling). */
+export async function getCodexStatus(): Promise<
+  CoreOperationResult<'model.getCodexStatus'>
+> {
+  return invokeCore('model.getCodexStatus')
+}
+
+/** Tri-mode access overview: GPT Codex subscription + official CLI bridges. */
+export async function getModelAccessOverview(
+  options?: CoreOperationArgs<'model.getAccessOverview'>[0],
+): Promise<ModelAccessOverviewPayload> {
+  return options
+    ? invokeCore('model.getAccessOverview', options)
+    : invokeCore('model.getAccessOverview')
+}
+
+export async function getCutroomConfig(): Promise<
+  CoreOperationResult<'cutroomConfig.get'>
+> {
+  return invokeCore('cutroomConfig.get')
+}
+
+export async function updateCutroomConfig(
+  patch: CoreOperationArgs<'cutroomConfig.update'>[0],
+): Promise<CoreOperationResult<'cutroomConfig.update'>> {
+  return invokeCore('cutroomConfig.update', patch)
+}
+
+export async function startCodexLogin(
+  input?: CoreOperationArgs<'model.startCodexLogin'>[0],
+): Promise<CoreOperationResult<'model.startCodexLogin'>> {
+  return invokeCore('model.startCodexLogin', input)
+}
+
+export async function cancelCodexLogin(): Promise<
+  CoreOperationResult<'model.cancelCodexLogin'>
+> {
+  return invokeCore('model.cancelCodexLogin')
+}
+
+export async function useLocalCodex(): Promise<
+  CoreOperationResult<'model.useLocalCodex'>
+> {
+  return invokeCore('model.useLocalCodex')
+}
+
+export async function disconnectCodex(): Promise<
+  CoreOperationResult<'model.disconnectCodex'>
+> {
+  return invokeCore('model.disconnectCodex')
+}
+
+export async function syncCodexModels(
+  input: CoreOperationArgs<'model.syncCodexModels'>[0] = {},
+): Promise<CoreOperationResult<'model.syncCodexModels'>> {
+  return invokeCore('model.syncCodexModels', input)
+}
+
+export async function refreshCliBridges(): Promise<
+  CoreOperationResult<'model.refreshCliBridges'>
+> {
+  return invokeCore('model.refreshCliBridges')
+}
+
+export async function startCliSignIn(
+  input: CoreOperationArgs<'model.startCliSignIn'>[0],
+): Promise<CoreOperationResult<'model.startCliSignIn'>> {
+  return invokeCore('model.startCliSignIn', input)
+}
+
+export async function saveCliModels(
+  input: CoreOperationArgs<'model.saveCliModels'>[0],
+): Promise<CoreOperationResult<'model.saveCliModels'>> {
+  return invokeCore('model.saveCliModels', input)
+}
+
+export async function setExternalCliMcp(
+  input: CoreOperationArgs<'model.setExternalCliMcp'>[0],
+): Promise<CoreOperationResult<'model.setExternalCliMcp'>> {
+  return invokeCore('model.setExternalCliMcp', input)
 }

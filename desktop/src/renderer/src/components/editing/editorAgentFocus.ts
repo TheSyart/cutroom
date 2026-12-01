@@ -6,6 +6,7 @@ export type EditorAgentFocusTarget = 'composer' | 'setup'
 export interface EditorAgentFocusRequest {
   id: number
   target: EditorAgentFocusTarget
+  coverSessionId?: string
 }
 
 const request = ref<EditorAgentFocusRequest | null>(null)
@@ -15,9 +16,10 @@ export const editorAgentFocus = readonly(request)
 
 export function requestEditorAgentFocus(
   target: EditorAgentFocusTarget,
+  coverSessionId?: string,
 ): number {
   nextId += 1
-  request.value = { id: nextId, target }
+  request.value = { id: nextId, target, ...(coverSessionId ? { coverSessionId } : {}) }
   return nextId
 }
 

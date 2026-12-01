@@ -1,5 +1,20 @@
 import type {
+  CliBridgeId,
+  CliBridgeModel,
+  CliBridgeProviderId,
+  CliBridgeStatus,
+  CodexCatalogModel,
+  CodexLoginMethod,
+  CodexSubscriptionStatus,
   CompactionDecision as CoreCompactionDecision,
+  ContextBreakdownCategory,
+  ContextBreakdownCategoryKey,
+  ContextCompactDisabledReason,
+  ContextLastUsageSummary,
+  CutroomCompactionSettings,
+  CutroomConfigPatch,
+  CutroomConfigSummary,
+  CutroomModelDefaults,
   CoreHookAuditRecordPayload,
   CoreHookMatchItemPayload,
   CoreHooksAuditPayload,
@@ -10,17 +25,38 @@ import type {
   CoreHooksValidationPayload,
   CoreTaskRecord,
   DiscardedItem as CoreDiscardedItem,
+  ExternalCliMcpState,
   MemoryScope as CoreMemoryScope,
   CoreOperationResult,
+  ModelAccessOverviewOptions,
+  ModelAccessOverviewPayload,
+  ModelAuthMode,
+  ModelCliBridgeConfig,
   ModelEntryDetected,
   ModelEntryLifecycle,
   ModelEntryLimits,
   ModelEntryMetadata,
   ModelEntrySampling,
   ModelMetadataField,
+  ModelProtocol,
   ModelTestRecord,
   RejectedModelEntryPayload,
+  SessionContextBreakdown,
+  SubscriptionProviderId,
 } from '@emperor/core/api'
+
+export type {
+  ContextBreakdownCategory,
+  ContextBreakdownCategoryKey,
+  ContextCompactDisabledReason,
+  ContextLastUsageSummary,
+  CutroomCompactionSettings,
+  CutroomConfigPatch,
+  CutroomConfigSummary,
+  CutroomModelDefaults,
+  ModelAccessOverviewOptions,
+  SessionContextBreakdown,
+}
 import type {
   RuntimeEvent as CoreRuntimeEvent,
   UpdateDiagnostics,
@@ -121,14 +157,27 @@ export interface McpStatusPayload {
 
 // Hooks: Claude Code `hooks.json` payloads owned by Core `hooks.*`.
 export type {
+  CliBridgeId,
+  CliBridgeModel,
+  CliBridgeProviderId,
+  CliBridgeStatus,
+  CodexCatalogModel,
+  CodexLoginMethod,
+  CodexSubscriptionStatus,
+  ExternalCliMcpState,
+  ModelAccessOverviewPayload,
+  ModelAuthMode,
+  ModelCliBridgeConfig,
   ModelEntryDetected,
   ModelEntryLifecycle,
   ModelEntryLimits,
   ModelEntryMetadata,
   ModelEntrySampling,
   ModelMetadataField,
+  ModelProtocol,
   ModelTestRecord,
   RejectedModelEntryPayload,
+  SubscriptionProviderId,
 }
 export type HooksConfigPayload = CoreHooksConfigPayload
 export type HooksValidationPayload = CoreHooksValidationPayload
@@ -404,26 +453,38 @@ export interface TokenUsageRecord {
 export type ProviderRegion =
   'foreign' | 'aggregator' | 'cloud' | 'cn' | 'local' | 'other'
 
+export type ProviderAccessKind =
+  | 'subscription'
+  | 'cli_bridge'
+  | 'api_key'
+  | 'local'
+
 export interface ProviderOption {
   name: string
   displayName?: string
-  protocols?:
-    Array<'openai' | 'anthropic'> | readonly ('openai' | 'anthropic')[]
-  defaultProtocol?: 'openai' | 'anthropic' | null
-  apiBases?: Partial<Record<'openai' | 'anthropic', string>>
+  protocols?: ModelProtocol[] | readonly ModelProtocol[]
+  defaultProtocol?: ModelProtocol | null
+  apiBases?: Partial<Record<ModelProtocol, string>>
   iconId?: string | null
   websiteUrl?: string
   apiKeyUrl?: string
   modelDiscovery?: Partial<
     Record<
-      'openai' | 'anthropic',
-      'openai_compat' | 'anthropic' | 'unsupported'
+      ModelProtocol,
+      | 'openai_compat'
+      | 'anthropic'
+      | 'google_genai'
+      | 'codex_oauth'
+      | 'cli_bridge'
+      | 'unsupported'
     >
   >
   region?: ProviderRegion
+  accessKind?: ProviderAccessKind
   isGateway?: boolean
   isLocal?: boolean
   isOauth?: boolean
+  isCliBridge?: boolean
   isDirect?: boolean
   thinkingStyle?: string | null
 }
@@ -431,7 +492,10 @@ export interface ProviderOption {
 export interface ModelEntry {
   entryId: string
   provider: string
-  protocol: 'openai' | 'anthropic'
+  protocol: ModelProtocol
+  authMode?: ModelAuthMode
+  oauthProvider?: SubscriptionProviderId
+  cliBridge?: ModelCliBridgeConfig
   /**
    * KRN-07: a DeepSeek entry on the official host travels over Anthropic
    * Messages unless this keeps it on chat-completions.
@@ -508,7 +572,10 @@ export interface ResolvedModelProfile {
 export interface ModelEntrySaveInput {
   entryId?: string
   provider?: string
-  protocol?: 'openai' | 'anthropic'
+  protocol?: ModelProtocol
+  authMode?: ModelAuthMode
+  oauthProvider?: SubscriptionProviderId
+  cliBridge?: ModelCliBridgeConfig
   modelId?: string
   displayName?: string
   apiKey?: string | null
@@ -530,7 +597,7 @@ export interface ModelEntrySaveInput {
 
 export interface ModelProfilePreviewInput {
   provider: string
-  protocol: 'openai' | 'anthropic'
+  protocol: ModelProtocol
   modelId: string
   capabilityOverrides?: ModelCapabilityOverrides
   contextWindowTokens?: number
@@ -541,11 +608,11 @@ export interface AttachmentRef {
   id: string // "att_2026-05_abc12345"
   name: string
   mime: string
-  size: number
+  size?: number
   kind: 'image' | 'document' | 'text'
-  hasText: boolean
-  hasImage: boolean
-  path: string
+  hasText?: boolean
+  hasImage?: boolean
+  path?: string
   textPath?: string | null
 }
 
@@ -580,7 +647,7 @@ export interface DiscoveredModel {
 export interface ModelDiscoveryResult {
   ok: boolean
   provider?: string
-  protocol?: 'openai' | 'anthropic'
+  protocol?: ModelProtocol
   apiBase?: string | null
   source?: string
   models: DiscoveredModel[]
@@ -592,7 +659,8 @@ export interface CurrentModelConfig {
   entryId: string
   provider: string
   providerLabel: string
-  protocol: 'openai' | 'anthropic'
+  protocol: ModelProtocol
+  authMode?: ModelAuthMode
   modelId: string
   displayName: string | null
   effectiveDisplayName: string
@@ -1167,6 +1235,8 @@ export interface TodoItem {
   blocked_reason?: string | null
 }
 
+export type NarrativeReview = NonNullable<import('@emperor/core/runtime-contract').SessionEventMap['question/asked']['questions'][number]['narrativeReview']>
+
 export interface ControlQuestionOption {
   id?: string
   label: string
@@ -1174,6 +1244,7 @@ export interface ControlQuestionOption {
 }
 
 export interface ControlQuestion {
+  narrativeReview?: NarrativeReview
   id: string
   header: string
   question: string

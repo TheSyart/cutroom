@@ -4,6 +4,10 @@ import type {
   ModelEntryV2,
   ModelProtocol,
 } from '../config/model-config'
+import {
+  DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
+  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
+} from '../config/cutroom-defaults'
 import { findByName } from '../llm/catalog'
 
 export const REASONING_EFFORT_ORDER = [
@@ -67,6 +71,7 @@ interface ResolvedCapability {
 }
 
 const GPT5_FAMILY_RE = /(?:^|\/)gpt-5(?:[.-]|$)/
+const GPT6_PLUS_FAMILY_RE = /(?:^|\/)gpt-(?:[6-9]|\d{2,})(?:[.-]|$)/
 const GPT5_VERSION_RE = /(?:^|\/)gpt-5[.-](\d+)(?:[.-]|$)/
 const GPT5_PRO_RE = /(?:^|\/)gpt-5[.-]?pro(?:[.-]|$)/
 const GPT5_VERSIONED_PRO_RE = /(?:^|\/)gpt-5[.-]\d+[.-]pro(?:[.-]|$)/
@@ -74,6 +79,8 @@ const GPT5_VERSIONED_PRO_RE = /(?:^|\/)gpt-5[.-]\d+[.-]pro(?:[.-]|$)/
 const BASE_GPT5_EFFORTS = ['minimal', 'low', 'medium', 'high'] as const
 const GPT5_1_EFFORTS = ['none', 'low', 'medium', 'high'] as const
 const GPT5_2_PLUS_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const
+const GPT5_6_PLUS_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+const GEMINI_THINKING_EFFORTS = ['none', 'low', 'medium', 'high'] as const
 const GPT5_PRO_EFFORTS = ['high'] as const
 const GPT5_VERSIONED_PRO_EFFORTS = ['medium', 'high', 'xhigh'] as const
 const GPT5_CHAT_EFFORTS = ['medium'] as const
@@ -130,9 +137,12 @@ export function resolveModelProfile(
   )
   const contextWindowTokens = positiveTokenLimit(
     entry.contextWindowTokens,
-    128_000,
+    DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
   )
-  const maxTokens = positiveTokenLimit(entry.maxTokens, 8_000)
+  const maxTokens = positiveTokenLimit(
+    entry.maxTokens,
+    DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
+  )
   const reasoningConfig = reasoning.value
     ? withDetectedEfforts(
         resolveReasoningConfig(entry.provider, entry.protocol, id),
@@ -245,9 +255,11 @@ function withDetectedEfforts(
 
 function inferCapabilities(id: string): InferredCapabilities {
   const result: InferredCapabilities = {}
-  const isGpt5 = GPT5_FAMILY_RE.test(id)
+  const isGpt5 = GPT5_FAMILY_RE.test(id) || GPT6_PLUS_FAMILY_RE.test(id)
   const isOpenAiOSeries = /(?:^|\/)o(?:1|3|4)(?:[.-]|$)/.test(id)
   const isClaude = /(?:^|[/_-])claude(?:[._-]|$)/.test(id)
+  const isGeminiReasoning =
+    /(?:^|[/_-])gemini[-_.]?(?:2\.5|3(?:\.\d+)?)/.test(id)
   const isDeepSeekReasoning =
     id.includes('deepseek-reasoner') ||
     id.includes('deepseek-r1') ||
@@ -259,7 +271,7 @@ function inferCapabilities(id: string): InferredCapabilities {
   const isMiniMaxReasoning =
     id.includes('minimax') && /(?:^|[-_.])m[23](?:[-_.]|$)/.test(id)
 
-  if (isGpt5 || isClaude) {
+  if (isGpt5 || isClaude || isGeminiReasoning) {
     result.toolCall = true
     result.vision = true
     result.reasoning = true
@@ -304,8 +316,14 @@ function resolveReasoningConfig(
   efforts: readonly ReasoningEffort[]
 } {
   if (protocol === 'anthropic') return resolveAnthropicReasoning(id)
+  if (protocol === 'google-genai' || /(?:^|[/_-])gemini[-_.]/.test(id)) {
+    return {
+      adapter: 'openai_effort',
+      efforts: GEMINI_THINKING_EFFORTS,
+    }
+  }
 
-  const providerAdapter = findByName(provider)?.reasoningAdapter.openai
+  const providerAdapter = findByName(provider)?.reasoningAdapter[protocol]
   if (
     providerAdapter === 'thinking_toggle' ||
     providerAdapter === 'enable_thinking_toggle' ||
@@ -322,6 +340,7 @@ function resolveReasoningConfig(
 function gpt5ReasoningEfforts(
   id: string,
 ): readonly ReasoningEffort[] | undefined {
+  if (GPT6_PLUS_FAMILY_RE.test(id)) return GPT5_6_PLUS_EFFORTS
   if (!GPT5_FAMILY_RE.test(id)) return undefined
   const version = Number(GPT5_VERSION_RE.exec(id)?.[1]) || undefined
   if (id.includes('-chat') && version !== undefined) return GPT5_CHAT_EFFORTS
@@ -334,6 +353,7 @@ function gpt5ReasoningEfforts(
   }
   if (GPT5_VERSIONED_PRO_RE.test(id)) return GPT5_VERSIONED_PRO_EFFORTS
   if (version === 1) return GPT5_1_EFFORTS
+  if (version !== undefined && version >= 6) return GPT5_6_PLUS_EFFORTS
   if (version !== undefined && version >= 2) return GPT5_2_PLUS_EFFORTS
   return BASE_GPT5_EFFORTS
 }

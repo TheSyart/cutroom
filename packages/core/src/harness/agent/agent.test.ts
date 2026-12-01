@@ -384,6 +384,33 @@ describe('Agent loop', () => {
     ).toHaveLength(1)
   })
 
+  it('discards text and pending tool calls from a broken transport before retrying', async () => {
+    const log: string[] = []
+    const lost = { id: 'lost', name: 'echo', args: { value: 'orphan' } }
+    const h = createTestHarness({
+      replies: [
+        [
+          ...replyChunks({ text: '|', tools: [lost] }).slice(0, -1),
+          ...replyChunks({ error: 'WebSocket error', code: 'TRANSPORT' }),
+        ],
+        { tools: [{ id: 'kept', name: 'echo', args: { value: 'once' } }] },
+        { text: 'complete' },
+      ],
+    })
+    h.tools.register(echoTool({ log }))
+    const agent = h.agent()
+    agent.followup(userText('go'))
+    await agent.whenIdle()
+    expect(log).toEqual(['start:once', 'end:once'])
+    expect(h.adapter.requests[1]?.messages).toEqual(
+      h.adapter.requests[0]?.messages,
+    )
+    expect(JSON.stringify(agent.session.deriveMessages())).not.toContain(
+      'orphan',
+    )
+    expect(agent.session.lastOf('turn/end')?.data.reason.kind).toBe('completed')
+  })
+
   it('ends the turn with the failure when the error is not retryable', async () => {
     const h = createTestHarness({
       replies: [{ error: 'bad key', code: 'AUTH' }],

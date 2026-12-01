@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { formatTokenCount } from '../components/settings/model/modelFormModel'
 import type { ModelEntry, ProviderOption } from '../types'
 import {
+  accessModeLabel,
   credentialSourceEntry,
   groupEntriesByProvider,
   providerCredentialState,
@@ -148,6 +149,52 @@ describe('provider groups', () => {
       ),
     ).toEqual(['openai', 'openrouter'])
     expect(providerSections(options, 'nothing')).toEqual([])
+  })
+
+  it('recognizes GPT subscription OAuth and Official CLI bridge groups without missing-key warnings', () => {
+    const [codexGroup, agyGroup] = groupEntriesByProvider(
+      [
+        entry({
+          entryId: 'codex-1',
+          provider: 'openai_codex',
+          protocol: 'openai-codex',
+          authMode: 'oauth',
+          modelId: 'gpt-5.6-sol',
+          apiKey: '',
+          apiBase: 'https://chatgpt.com/backend-api',
+        }),
+        entry({
+          entryId: 'agy-1',
+          provider: 'antigravity_cli',
+          protocol: 'cli-bridge',
+          authMode: 'external_cli',
+          cliBridge: { cli: 'antigravity_cli', slug: 'gemini-3-pro' },
+          modelId: 'gemini-3-pro',
+          apiKey: '',
+          apiBase: '',
+        }),
+      ],
+      [
+        {
+          name: 'openai_codex',
+          displayName: 'OpenAI Codex (GPT 订阅)',
+          iconId: 'codex',
+          isOauth: true,
+        },
+        {
+          name: 'antigravity_cli',
+          displayName: 'Antigravity CLI (agy)',
+          iconId: 'antigravity',
+          isCliBridge: true,
+        },
+      ],
+    )
+    expect(providerCredentialState(codexGroup!)).toBe('oauth')
+    expect(providerCredentialState(agyGroup!)).toBe('cli_bridge')
+    expect(accessModeLabel(codexGroup!)).toBe('GPT 订阅')
+    expect(accessModeLabel(agyGroup!)).toBe('官方 CLI 桥接')
+    expect(providerEndpointSummary(codexGroup!)).toContain('Codex OAuth')
+    expect(providerEndpointSummary(agyGroup!)).toContain('内置 cutroom-mcp 桥接')
   })
 })
 

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "models": {
+    "defaults": {
+      "contextWindowTokens": 1000000,
+      "maxTokens": 32768,
+      "localContextWindowTokens": 65536,
+      "localMaxTokens": 8192
+    }
+  },
+  "compaction": {
+    "auto": true,
+    "thresholdRatio": 0.85,
+    "headroomTokens": 65536,
+    "retainRatio": 0.16,
+    "maxTokens": 32768
+  },
+  "editing": {
+    "defaultProjectsDir": null
+  },
+  "media": {
+    "language": "zh",
+    "autoTranscribe": false,
+    "transcriptionProvider": "fun-asr",
+    "speechPreset": "cloud",
+    "ttsProvider": "aliyun-qwen-tts",
+    "ttsVoice": "Cherry",
+    "ttsModel": "qwen3-tts-flash",
+    "localModelTier": "0.6b",
+    "localHfMirror": "official"
+  },
+  "webSearch": {
+    "enabled": true,
+    "provider": "deepseek"
+  },
+  "imageGeneration": {
+    "enabled": true,
+    "preferredProvider": "auto",
+    "defaultQuality": "standard"
+  }
+}

@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Captions,
   Film,
   AudioLines,
+  ChevronDown,
+  ChevronRight,
   Import,
   Layers2,
+  Magnet,
+  Clock3,
+  MoreHorizontal,
   MessageSquareText,
+  Mic,
   Plus,
   Scissors,
   Trash2,
+  Unlink2,
   BetweenHorizontalEnd,
   Volume2,
   VolumeX,
@@ -20,10 +27,12 @@ import {
   clipTimelineDuration,
   minSplitTimelineOffset,
   MOTION_FPS,
+  planAssetPlacement,
   type SubtitleCue,
   type TimelineChip,
   type VideoAsset,
   type VideoClip,
+  type VideoProjectCommand,
   type VideoTrack,
 } from '@emperor/core/editing'
 import {
@@ -35,9 +44,12 @@ import {
 import Button from '../ui/Button.vue'
 import Menu from '../ui/Menu.vue'
 import MenuItem from '../ui/MenuItem.vue'
+import { elementOf } from '../ui/elementOf'
 import MotionLane from './MotionLane.vue'
 import AssetThumbnail from './AssetThumbnail.vue'
 import SubtitleGenerateDialog from './SubtitleGenerateDialog.vue'
+import RangeInput from '../ui/RangeInput.vue'
+import VoiceoverGenerateDialog from './VoiceoverGenerateDialog.vue'
 import { core } from '../../api/http'
 import {
   useEditingWorkspace,
@@ -46,18 +58,74 @@ import {
 
 const emit = defineEmits<{
   import: []
+  'inspect-clip': []
+  'inspect-canvas': []
+  'inspect-agent': []
   'add-reference': [reference: TimelineChip]
 }>()
 const workspace = useEditingWorkspace()
 const pixelsPerSecond = ref(80)
+const snap = ref(true)
+const motionRail = ref<HTMLElement | null>(null)
+const cameraRail = ref<HTMLElement | null>(null)
+const mediaExpanded = ref(false)
+const scrollElement = ref<HTMLElement | null>(null)
+const verticalScroll = ref(0)
+const horizontalScroll = ref(0)
+function syncScroll(event: Event) {
+  const element = event.currentTarget as HTMLElement
+  verticalScroll.value = element.scrollTop
+  horizontalScroll.value = element.scrollLeft
+}
+const viewportWidth = ref(0)
+const ghost = ref<
+  | (ReturnType<typeof planAssetPlacement> & { assetId: string; hit?: string })
+  | null
+>(null)
+const lastDropMessage = ref('')
+const dropError = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let lastDragY = NaN
+let lastDragScroll = 0
+function clearDrop() {
+  ghost.value = null
+  dropError.value = ''
+  dropTrackId.value = ''
+  lastDragY = NaN
+}
+function notifyDrop(message: string) {
+  lastDropMessage.value = message
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    lastDropMessage.value = ''
+  }, 4500)
+}
 const draggingClipId = ref('')
 const dragOffset = ref(0)
 const dropTrackId = ref('')
 const trimHint = ref('')
 const cueDraft = ref<{ id: string; start: number; end: number } | null>(null)
 const subtitleDialogOpen = ref(false)
+const voiceoverDialogOpen = ref(false)
 const peaks = ref<Record<string, number[]>>({})
 const project = workspace.displayProject
+const missingAssetIds = computed(
+  () => new Set(workspace.displayMissingAssetIds.value),
+)
+function offlineSource(asset: VideoAsset | undefined): boolean {
+  return Boolean(
+    asset?.kind === 'video' &&
+    asset.linkedSource &&
+    missingAssetIds.value.has(asset.id),
+  )
+}
+const cameraCount = computed(() =>
+  (project.value?.cameraClips?.length ?? 0) +
+  (project.value?.annotations?.filter(item => item.kind === 'zoom').length ?? 0),
+)
+const effectLanes = computed<('motion' | 'camera')[]>(() =>
+  cameraCount.value ? ['motion', 'camera'] : ['motion'],
+)
 const counts = computed(() => {
   const clips = project.value?.clips.length ?? 0
   const cues = project.value?.subtitles.length ?? 0
@@ -66,6 +134,7 @@ const counts = computed(() => {
     ...(clips || !motions ? [`${clips} 个片段`] : []),
     ...(cues || !motions ? [`${cues} 条字幕`] : []),
     ...(motions ? [`${motions} 幕动效`] : []),
+    ...(cameraCount.value ? [`${cameraCount.value} 段镜头`] : []),
   ].join(' · ')
 })
 const readOnly = workspace.readOnly
@@ -90,8 +159,9 @@ watch([readOnly, () => project.value?.revision], () => {
   if (readOnly.value) {
     cancelGesture?.()
     draggingClipId.value = ''
-    dropTrackId.value = ''
+    clearDrop()
     subtitleDialogOpen.value = false
+    voiceoverDialogOpen.value = false
   }
 })
 watch(
@@ -110,44 +180,143 @@ const referenceFocus = computed(() => {
   const cited = workspace.state.referenceFocus
   return cited && !workspace.referenceUnavailable(cited) ? cited : null
 })
+let scrubbingRuler = false
+watch(
+  scrollElement,
+  (scroll, _, onCleanup) => {
+    viewportWidth.value = scroll?.clientWidth ?? 0
+    verticalScroll.value = scroll?.scrollTop ?? 0
+    if (!scroll || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      viewportWidth.value = scroll.clientWidth
+    })
+    observer.observe(scroll)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
+
+function scrollRail(event: WheelEvent) {
+  if (!scrollElement.value || !event.deltaY) return
+  event.preventDefault()
+  const unit =
+    event.deltaMode === 1
+      ? 16
+      : event.deltaMode === 2
+        ? scrollElement.value.clientHeight
+        : 1
+  scrollElement.value.scrollTop += event.deltaY * unit
+}
+function ensurePlayheadVisible(time = workspace.state.playhead): void {
+  if (scrubbingRuler) return
+  const scroll = scrollElement.value
+  const visibleWidth = scroll?.clientWidth ?? 0
+  if (!scroll || visibleWidth <= 24) return
+  const x = time * pixelsPerSecond.value
+  const leftEdge = scroll.scrollLeft
+  const rightEdge = leftEdge + visibleWidth - 24
+  if (x < leftEdge || x > rightEdge)
+    scroll.scrollLeft = Math.max(0, x - visibleWidth * 0.28)
+}
 watch(
   referenceFocus,
   async (cited) => {
     if (!cited) return
     await nextTick()
-    const scroll = ruler.value?.closest<HTMLElement>('.timeline-scroll')
-    if (!scroll) return
-    const x = cited.start * pixelsPerSecond.value
-    const labelWidth = ruler.value?.offsetLeft ?? 0
-    if (
-      x < scroll.scrollLeft ||
-      x > scroll.scrollLeft + scroll.clientWidth - labelWidth - 12
-    )
-      scroll.scrollLeft = Math.max(0, x - scroll.clientWidth / 3)
+    ensurePlayheadVisible(cited.start)
+  },
+  { flush: 'post' },
+)
+watch(
+  () => workspace.state.playhead,
+  (time) => {
+    if (workspace.state.playing) ensurePlayheadVisible(time)
+  },
+  { flush: 'post' },
+)
+watch(
+  () => workspace.state.seekRevision,
+  async () => {
+    await nextTick()
+    ensurePlayheadVisible(workspace.state.playhead)
   },
   { flush: 'post' },
 )
 const contentWidth = computed(() =>
-  Math.max(1, layout.value.totalDuration * pixelsPerSecond.value),
+  Math.max(
+    viewportWidth.value,
+    layout.value.totalDuration * pixelsPerSecond.value + 80,
+  ),
 )
-const displayTracks = computed<VideoTrack[]>(() =>
-  project.value
-    ? [...project.value.tracks].sort((a, b) => b.index - a.index)
-    : [],
+const minimumScale = computed(() =>
+  Math.min(
+    20,
+    Math.max(1, viewportWidth.value - 56) /
+      Math.max(1, layout.value.totalDuration),
+  ),
+)
+const pendingTrackId = '__pending-track__'
+const displayTracks = computed<VideoTrack[]>(() => {
+  const tracks = [...(project.value?.tracks ?? [])]
+  const target = ghost.value
+  if (target && !target.trackId)
+    tracks.push({
+      id: pendingTrackId,
+      kind: target.kind,
+      name: '新建' + (target.kind === 'audio' ? '音轨' : '画面轨'),
+      index: Math.max(0, ...tracks.map((t) => t.index)) + 1,
+    })
+  return tracks.sort((a, b) =>
+    a.kind === b.kind
+      ? a.kind === 'audio'
+        ? a.index - b.index
+        : b.index - a.index
+      : a.kind === 'video'
+        ? -1
+        : 1,
+  )
+})
+const primaryTrack = computed(() => displayTracks.value.find(t => t.kind === 'video' && t.index === 0)
+  ?? displayTracks.value.find(t => t.kind === 'video'))
+const secondaryTracks = computed(() => displayTracks.value.filter(t => t !== primaryTrack.value))
+const shownTracks = computed(() => [
+  ...(primaryTrack.value ? [primaryTrack.value] : []),
+  ...secondaryTracks.value.filter(t => mediaExpanded.value || t.id === dropTrackId.value)
+])
+watch(() => workspace.state.sessionId, () => { mediaExpanded.value = false })
+watch(() => workspace.state.selectedClipId, id => {
+  const trackId=project.value?.clips.find(c => c.id === id)?.trackId
+  if (trackId && trackId !== primaryTrack.value?.id) mediaExpanded.value=true
+})
+const dropHint = computed(() => {
+  if (dropError.value) return dropError.value
+  const preview = ghost.value
+  if (!preview) return lastDropMessage.value
+  return (
+    (preview.trackId ? preview.name : '新建' + preview.name) +
+    ' · ' +
+    formatTimecode(preview.start) +
+    ' · ' +
+    assetsById.value.get(preview.assetId)?.displayName
+  )
+})
+watch(
+  () => workspace.state.draggedAssetId,
+  (id) => {
+    if (!id) clearDrop()
+  },
+)
+watch(
+  () => workspace.state.sessionId,
+  () => {
+    workspace.state.draggedAssetId = ''
+    clearDrop()
+    lastDropMessage.value = ''
+  },
 )
 
 const currentAtPlayhead = computed(workspace.splitTarget)
 const canSplit = computed(() => {
-  const scene = workspace.selectedMotionScene.value
-  if (scene) {
-    const frame = Math.round(workspace.state.playhead * MOTION_FPS)
-    return (
-      !workspace.state.selectedMotionObjectId &&
-      workspace.canEditMotionScene(scene.id) &&
-      frame > scene.startFrame &&
-      frame < scene.startFrame + scene.durationFrames
-    )
-  }
   const current = currentAtPlayhead.value
   return Boolean(
     current &&
@@ -156,58 +325,119 @@ const canSplit = computed(() => {
       minSplitTimelineOffset(current.clip.speed),
   )
 })
-const tickStep = computed(() =>
-  pixelsPerSecond.value < 45 ? 5 : pixelsPerSecond.value < 90 ? 2 : 1,
-)
+const tickStep = computed(() => {
+  const scale = pixelsPerSecond.value
+  if (scale >= 90) return 1
+  if (scale >= 45) return 2
+  if (scale >= 20) return 5
+  return (
+    [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find(
+      (step) => step * scale >= 68,
+    ) ?? 14400
+  )
+})
 const ticks = computed(() => {
   const result: number[] = []
-  for (
-    let time = 0;
-    time <= layout.value.totalDuration + tickStep.value && result.length < 1000;
-    time += tickStep.value
+  const step = tickStep.value
+  const scale = pixelsPerSecond.value
+  const start = Math.max(
+    0,
+    Math.floor(horizontalScroll.value / (scale * step)) * step,
   )
-    result.push(time)
+  const end =
+    Math.min(
+      contentWidth.value,
+      horizontalScroll.value + (viewportWidth.value || 1000),
+    ) / scale
+  for (let time = start; time <= end; time += step) result.push(time)
   return result
 })
+
+const peaksSourceByAsset = new Map<string, string>()
+const peaksUnavailable = new Set<string>()
 
 async function loadPeaks(): Promise<void> {
   const origin = workspace.captureProject()
   const sessionId = origin.sessionId
-  if (!project.value || !sessionId) return
-  const assetIds = [
-    ...new Set(
-      project.value.clips
-        .map((clip) =>
-          project.value?.assets.find((asset) => asset.id === clip.assetId),
-        )
-        .filter(
-          (asset): asset is VideoAsset => !!asset && asset.kind !== 'image',
-        )
-        .map((asset) => asset.id),
-    ),
-  ]
-  for (const assetId of assetIds) {
+  if (workspace.state.loading || !project.value || !sessionId) return
+  const seen = new Set<string>()
+  const targets: VideoAsset[] = []
+  for (const clip of project.value.clips) {
+    const asset = project.value.assets.find((item) => item.id === clip.assetId)
+    if (
+      !asset ||
+      asset.kind === 'image' ||
+      seen.has(asset.id) ||
+      offlineSource(asset)
+    )
+      continue
+    seen.add(asset.id)
+    targets.push(asset)
+  }
+  for (const asset of targets) {
     if (!workspace.isCurrent(origin)) return
-    if (peaks.value[assetId]?.length) continue
+    const sourceKey = waveformSourceKey(asset)
+    const previousSource = peaksSourceByAsset.get(asset.id)
+    if (previousSource && previousSource !== sourceKey) {
+      peaksSourceByAsset.delete(asset.id)
+      const nextPeaks = { ...peaks.value }
+      delete nextPeaks[asset.id]
+      peaks.value = nextPeaks
+    }
+    const cacheKey = `${sessionId}::${asset.id}::${sourceKey}`
+    if (peaks.value[asset.id]?.length || peaksUnavailable.has(cacheKey))
+      continue
     try {
-      const result = await core('videoProject.transcript', {
+      const values = await core('videoProject.waveform', {
         sessionId,
-        assetId,
+        assetId: asset.id,
       })
-      const values = result?.transcript?.peaks
-      if (workspace.isCurrent(origin) && values?.length)
-        peaks.value = { ...peaks.value, [assetId]: values }
+      if (workspace.isCurrent(origin)) {
+        if (values?.length) {
+          peaksSourceByAsset.set(asset.id, sourceKey)
+          peaks.value = { ...peaks.value, [asset.id]: values }
+        } else {
+          peaksUnavailable.add(cacheKey)
+        }
+      }
     } catch {
-      // No transcript cache yet; the strip shows volume state instead.
+      // Negative-cache unavailable waveforms per source so edits
+      // do not re-query Core on every revision.
+      peaksUnavailable.add(cacheKey)
     }
   }
 }
+function waveformSourceKey(asset: VideoAsset): string {
+  return JSON.stringify([asset.path, asset.linkedSource])
+}
+watch(
+  () => workspace.state.sessionId,
+  () => {
+    peaks.value = {}
+    peaksSourceByAsset.clear()
+    peaksUnavailable.clear()
+  },
+)
+watch(
+  () => [
+    workspace.state.importJob?.phase,
+    project.value?.subtitles.length ?? 0,
+    workspace.displayMissingAssetIds.value.join('|'),
+  ],
+  () => {
+    peaksUnavailable.clear()
+  },
+)
 watch(
   () =>
     [
       workspace.state.sessionId,
-      project.value?.revision ?? 0,
+      workspace.state.loading,
       project.value?.clips.map((clip) => clip.assetId).join('|') ?? '',
+      workspace.displayMissingAssetIds.value.join('|'),
+      project.value?.assets
+        .map((asset) => `${asset.id}:${waveformSourceKey(asset)}:${asset.duration ?? ''}`)
+        .join('|') ?? '',
     ].join('::'),
   () => void loadPeaks(),
   { immediate: true },
@@ -222,16 +452,30 @@ function waveBars(clip: VideoClip): number[] {
     Math.ceil((clip.sourceOut / asset.duration) * values.length),
   )
   const slice = values.slice(from, to)
-  const bars = 24
+  const bars = Math.min(
+    256,
+    Math.max(
+      1,
+      Math.ceil((clipTimelineDuration(clip) * pixelsPerSecond.value) / 3),
+    ),
+  )
   return Array.from({ length: bars }, (_, index) => {
     const start = Math.floor((index / bars) * slice.length)
     const end = Math.max(
       start + 1,
       Math.floor(((index + 1) / bars) * slice.length),
     )
-    return Math.max(...slice.slice(start, end), 0.05)
+    // Keep quiet speech legible in the narrow audio band. A silent bin stays silent.
+    return Math.sqrt(Math.max(...slice.slice(start, end), 0))
   })
 }
+
+const clipWaveforms = computed(
+  () =>
+    new Map(
+      (project.value?.clips ?? []).map((clip) => [clip.id, waveBars(clip)]),
+    ),
+)
 
 const assetsById = computed(
   () => new Map(project.value?.assets.map((asset) => [asset.id, asset])),
@@ -286,6 +530,7 @@ function clipStyle(clipId: string) {
     ? {
         left: `${item.start * pixelsPerSecond.value}px`,
         width: `${item.duration * pixelsPerSecond.value}px`,
+        '--label-inset': Math.max(0,horizontalScroll.value-item.start*pixelsPerSecond.value)+'px',
         ...clipHits.value.get(clipId),
       }
     : {}
@@ -295,12 +540,18 @@ function cueStyle(cue: SubtitleCue) {
   return {
     left: `${draft.start * pixelsPerSecond.value}px`,
     width: `${(draft.end - draft.start) * pixelsPerSecond.value}px`,
+    '--label-inset': Math.max(0,horizontalScroll.value-draft.start*pixelsPerSecond.value)+'px',
     ...cueHits.value.get(cue.id),
   }
 }
-function timeAt(clientX: number): number {
+function timeAt(clientX: number, clampToTotal = true): number {
   const container = ruler.value
   if (!container) return 0
+  if (!clampToTotal) {
+    const raw =
+      (clientX - container.getBoundingClientRect().left) / pixelsPerSecond.value
+    return Number.isFinite(raw) ? Math.max(0, raw) : 0
+  }
   return pointerTimelineTime({
     clientX,
     left: container.getBoundingClientRect().left,
@@ -331,22 +582,13 @@ function openContextMenu(event: MouseEvent): void {
       : null
 
   let target: TimelineReferenceTarget
-  const motion = element.closest<HTMLElement>(
-    '[data-motion-scene],[data-motion-scene-detail]',
-  )
-  const sceneId =
-    motion?.dataset.motionScene ?? motion?.dataset.motionSceneDetail
-  if (sceneId) {
-    target = {
-      kind: 'motion',
-      id: sceneId,
-      objectId: element.closest<HTMLElement>('[data-motion-object]')?.dataset
-        .motionObject,
-    }
-    const marker = element.closest<HTMLElement>('[data-motion-marker]')?.dataset
-      .motionMarker
-    if (marker !== undefined) target.markerFrame = Number(marker)
-  } else if (clip) target = { kind: 'clip', id: clip }
+  const sceneId = element.closest<HTMLElement>('[data-motion-scene]')?.dataset.motionScene
+  const cameraId = element.closest<HTMLElement>('[data-camera-id]')?.dataset.cameraId
+  const annotationId = element.closest<HTMLElement>('[data-annotation-id]')?.dataset.annotationId
+  if (sceneId) target = {kind:'motion',id:sceneId}
+  else if (cameraId) target = {kind:'camera',id:cameraId}
+  else if (annotationId) target = {kind:'annotation',id:annotationId}
+  else if (clip) target = { kind: 'clip', id: clip }
   else if (cue) target = { kind: 'subtitle', id: cue }
   else if (track) target = { kind: 'track', id: track }
   else if (element.closest('[data-timeline-subtitles]'))
@@ -382,21 +624,66 @@ function seek(event: MouseEvent, anchor = workspace.state.playhead): void {
       : null
   workspace.setPlayhead(time)
 }
+function clickBlank(event: MouseEvent) {
+  if (!event.shiftKey) {
+    workspace.selectCanvas()
+    emit('inspect-canvas')
+  }
+  seek(event)
+}
 function scrubRuler(event: PointerEvent): void {
   if (event.button !== 0 || event.ctrlKey) return
   event.preventDefault()
+  workspace.takeMotionControl()
+  const wasPlaying = workspace.state.playing
+  if (wasPlaying) workspace.state.playing = false
+  scrubbingRuler = true
   const initial = workspace.state.playhead
+  let lastTime = timeAt(event.clientX)
   seek(event, initial)
-  const scrub = (pointer: PointerEvent) => seek(pointer, initial)
-  trackPointer(scrub, scrub, event.pointerId)
+  const move = (pointer: PointerEvent) => {
+    const next = timeAt(pointer.clientX)
+    if (Math.abs(next - lastTime) <= 1e-4) return
+    lastTime = next
+    seek(pointer, initial)
+  }
+  const finish = (pointer?: PointerEvent) => {
+    if (pointer) {
+      const next = timeAt(pointer.clientX)
+      if (Math.abs(next - lastTime) > 1e-4) {
+        lastTime = next
+        seek(pointer, initial)
+      }
+    }
+    scrubbingRuler = false
+    if (
+      wasPlaying &&
+      workspace.state.playhead < layout.value.totalDuration - 0.001
+    )
+      workspace.state.playing = true
+  }
+  trackPointer(move, finish, event.pointerId, () => finish())
 }
-function selectClip(clipId: string): void {
+function selectClip(clipId: string, event?: MouseEvent): void {
   rippleRange.value = null
-  workspace.selectClip(clipId)
+  const clip = clipLayout(clipId)
+  if (clip && event?.detail) {
+    workspace.selectClip(clipId, false)
+    const time = Math.round(timeAt(event.clientX) * MOTION_FPS) / MOTION_FPS
+    workspace.setPlayhead(Math.max(clip.start, Math.min(clip.end, time)))
+  } else {
+    workspace.selectClip(clipId)
+  }
+  emit('inspect-clip')
+}
+function relinkClip(clip: VideoClip): void {
+  if (!readOnly.value && offlineSource(assetFor(clip)))
+    workspace.openOfflineRelink(clip.assetId)
 }
 function selectSubtitle(subtitleId: string): void {
   rippleRange.value = null
-  workspace.selectSubtitle(subtitleId, readOnly.value)
+  workspace.selectSubtitle(subtitleId, true)
+  workspace.openSubtitleModal()
 }
 function rippleDelete(): void {
   if (readOnly.value || !rippleTarget.value) return
@@ -404,11 +691,185 @@ function rippleDelete(): void {
     .rippleDeleteSelection(rippleTarget.value)
     .catch(() => undefined)
 }
+const actionStrip = ref<HTMLElement | null>(null)
+const toolMenuAnchor = ref<HTMLElement | null>(null)
+const toolMenuOpen = ref(false)
+const toolMenu = ref<InstanceType<typeof Menu> | null>(null)
+watch(toolMenuOpen, async (open) => {
+  if (open) {
+    await nextTick()
+    toolMenu.value?.focusFirst()
+  }
+})
+const actionWidth = ref(Infinity)
+let actionObserver: ResizeObserver | undefined
+onMounted(() => {
+  const strip = actionStrip.value
+  if (!strip) return
+  function measure() {
+    if (strip && strip.clientWidth > 0) actionWidth.value = strip.clientWidth
+  }
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    actionObserver = new ResizeObserver(measure)
+    actionObserver.observe(strip)
+  }
+})
+onBeforeUnmount(() => actionObserver?.disconnect())
+const tools = computed(() => [
+  {
+    id: 'subtitle',
+    label: '字幕',
+    icon: Captions,
+    title: '转写并生成字幕',
+    disabled: readOnly.value || !project.value?.clips.length,
+    activate: () => {
+      subtitleDialogOpen.value = true
+    },
+    minWidth: 540,
+  },
+  {
+    id: 'voice',
+    label: '配音',
+    icon: Mic,
+    title: '生成 AI 旁白配音并插入时间线',
+    disabled: readOnly.value || !project.value,
+    activate: () => {
+      voiceoverDialogOpen.value = true
+    },
+    minWidth: 540,
+    testId: 'timeline-voiceover-btn',
+  },
+  {
+    id: 'audio',
+    label: '配乐轨',
+    icon: Plus,
+    title: '添加独立的配乐或旁白轨道',
+    disabled: readOnly.value || displayTracks.value.length >= 8,
+    activate: () => {
+      mediaExpanded.value = true
+      return workspace.mutate({ type: 'addTrack', kind: 'audio' }).catch(() => undefined)
+    },
+    minWidth: 540,
+  },
+  {
+    id: 'track',
+    label: '叠加画面',
+    icon: Plus,
+    title: '添加一层叠加视频或图片',
+    disabled: readOnly.value || displayTracks.value.length >= 8,
+    activate: addTrack,
+    minWidth: 540,
+  },
+  {
+    id: 'split',
+    label: '分割',
+    icon: Scissors,
+    title: '在播放头一起分割画面和原声（S）',
+    disabled: readOnly.value || !canSplit.value,
+    activate: () => workspace.splitAtPlayhead(),
+    minWidth: 125,
+  },
+  {
+    id: 'delete',
+    label: workspace.selectedMotionScene.value ? '删除' : workspace.deleteLabel.value,
+    icon: Trash2,
+    title:
+      workspace.state.selectedEffect || workspace.state.selectedMotionSceneId
+        ? '选中整段后，可让 Agent 修改或删除'
+        : workspace.state.selectedClipId
+          ? '删除片段，后续片段保留原位'
+          : workspace.deleteLabel.value,
+    disabled: !workspace.canDelete.value || Boolean(workspace.selectedMotionScene.value),
+    activate: () => workspace.deleteSelection().catch(() => undefined),
+    minWidth: 185,
+    testId: 'timeline-delete-selection',
+  },
+  {
+    id: 'ripple',
+    label: '波纹删除',
+    icon: BetweenHorizontalEnd,
+    title: '删除所选时间范围，画面、声音、字幕、标注与动效同步收拢',
+    disabled: readOnly.value || !rippleTarget.value || Boolean(workspace.selectedMotionScene.value && !rippleRange.value),
+    activate: rippleDelete,
+    minWidth: 270,
+  },
+  {
+    id: 'snap',
+    label: '吸附剪口',
+    icon: Magnet,
+    title: '拖放素材时吸附到播放头或剪口',
+    disabled: false,
+    activate: () => {
+      snap.value = !snap.value
+    },
+    minWidth: 420,
+    iconOnly: true,
+  },
+  {
+    id: 'out',
+    label: '缩小时间线',
+    icon: ZoomOut,
+    title: '缩小时间线',
+    disabled: false,
+    activate: () => zoom(-20),
+    minWidth: 345,
+    iconOnly: true,
+  },
+  {
+    id: 'in',
+    label: '放大时间线',
+    icon: ZoomIn,
+    title: '放大时间线',
+    disabled: false,
+    activate: () => zoom(20),
+    minWidth: 345,
+    iconOnly: true,
+  },
+])
+const visibleTools = computed(() =>
+  tools.value.filter((tool) => actionWidth.value >= tool.minWidth),
+)
+const overflowTools = computed(() =>
+  tools.value.filter((tool) => actionWidth.value < tool.minWidth),
+)
+watch(overflowTools, (items) => {
+  if (!items.length) toolMenuOpen.value = false
+})
+const menuTarget = computed(() => contextReference.value?.timeline)
+function deleteContext(ripple: boolean) {
+  const target = menuTarget.value
+  if (readOnly.value || !target || workspace.referenceUnavailable(target))
+    return
+  workspace.revealTimelineReference(target)
+  if (ripple) {
+    void workspace
+      .rippleDeleteSelection({ start: target.start, end: target.end })
+      .catch(() => undefined)
+  } else {
+    void workspace.deleteSelection().catch(() => undefined)
+  }
+}
 function zoom(delta: number): void {
+  const scroll = scrollElement.value
+  const time = workspace.state.playhead
+  const anchor = scroll
+    ? Math.max(
+        0,
+        Math.min(
+          scroll.clientWidth - 15,
+          time * pixelsPerSecond.value - scroll.scrollLeft,
+        ),
+      )
+    : 0
   pixelsPerSecond.value = Math.max(
-    20,
+    minimumScale.value,
     Math.min(240, pixelsPerSecond.value + delta),
   )
+  if (scroll)
+    void nextTick(() => {
+      scroll.scrollLeft = Math.max(0, time * pixelsPerSecond.value - anchor)
+    })
 }
 function startClipDrag(event: DragEvent, clip: VideoClip): void {
   if (readOnly.value) {
@@ -426,58 +887,177 @@ function startClipDrag(event: DragEvent, clip: VideoClip): void {
     ),
   )
   event.dataTransfer?.setData('text/x-video-clip', clip.id)
+  event.dataTransfer?.setData(
+    'text/plain',
+    assetFor(clip)?.displayName ?? clip.id,
+  )
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
 }
-function onLaneDragOver(event: DragEvent, trackId: string): void {
-  if (readOnly.value) return
+function dropStart(clientX: number): number {
+  const raw = Math.min(layout.value.totalDuration, timeAt(clientX, false))
+  if (snap.value) {
+    const anchors = [
+      0,
+      workspace.state.playhead,
+      ...layout.value.clips.flatMap((c) => [c.start, c.end]),
+    ]
+    const nearest = anchors.reduce((best, t) =>
+      Math.abs(raw - t) < Math.abs(raw - best) ? t : best,
+    )
+    if (Math.abs(raw - nearest) * pixelsPerSecond.value <= 7) return nearest
+  }
+  return Math.round(raw * MOTION_FPS) / MOTION_FPS
+}
+
+function dropHit(event: DragEvent): string | undefined {
+  const scroll = scrollElement.value?.scrollTop ?? 0
+  const hit =
+    (event.target as Element | null)
+      ?.closest('[data-timeline-track]')
+      ?.getAttribute('data-timeline-track') ?? undefined
+  // Inserting a preview row under a stationary pointer must not change the requested lane.
   if (
-    !event.dataTransfer?.types.includes('text/x-video-asset') &&
-    !event.dataTransfer?.types.includes('text/x-video-clip')
+    ghost.value &&
+    (hit === pendingTrackId ||
+      (lastDragY === event.clientY && lastDragScroll === scroll))
+  )
+    return ghost.value.hit
+  lastDragY = event.clientY
+  lastDragScroll = scroll
+  return hit
+}
+function previewAsset(event: DragEvent, assetId: string) {
+  const current = project.value
+  const asset = assetsById.value.get(assetId)
+  if (
+    !current ||
+    !asset ||
+    workspace.displayMissingAssetIds.value.includes(assetId)
+  )
+    throw new Error('素材文件缺失。')
+  const hit = dropHit(event)
+  const plan = planAssetPlacement(current, asset, {
+    timelineStart: dropStart(event.clientX),
+    trackId: hit,
+  })
+  return { ...plan, assetId, hit }
+}
+function onLaneDragOver(event: DragEvent): void {
+  const transfer = event.dataTransfer
+  if (readOnly.value || !transfer) return
+  const isAsset = transfer.types.includes('text/x-video-asset')
+  if (!isAsset && !transfer.types.includes('text/x-video-clip')) return
+  const scroller = scrollElement.value
+  if (scroller) {
+    const rect = scroller.getBoundingClientRect()
+    if (rect.width > 48) {
+      if (event.clientX > rect.right - 22) scroller.scrollLeft += 14
+      else if (event.clientX < rect.left + 22) scroller.scrollLeft -= 14
+    }
+    if (rect.height > 60) {
+      if (event.clientY > rect.bottom - 18) scroller.scrollTop += 8
+      else if (event.clientY < rect.top + 18) scroller.scrollTop -= 8
+    }
+  }
+  if (!isAsset) {
+    const hit = dropHit(event)
+    if (!hit) return
+    event.preventDefault()
+    transfer.dropEffect = 'move'
+    dropTrackId.value = hit
+    return
+  }
+  event.preventDefault()
+  try {
+    // Chromium protects getData during dragover. The source publishes the ID for previews.
+    const preview = previewAsset(
+      event,
+      workspace.state.draggedAssetId || transfer.getData('text/x-video-asset'),
+    )
+    ghost.value = preview
+    dropTrackId.value = preview.trackId ?? pendingTrackId
+    dropError.value = ''
+    transfer.dropEffect = 'copy'
+  } catch (error) {
+    clearDrop()
+    dropError.value = error instanceof Error ? error.message : '无法放置素材。'
+    transfer.dropEffect = 'none'
+  }
+}
+function leaveTimeline(event: DragEvent): void {
+  if (
+    event.relatedTarget instanceof Node &&
+    scrollElement.value?.contains(event.relatedTarget)
   )
     return
-  event.preventDefault()
-  dropTrackId.value = trackId
-  if (event.dataTransfer)
-    event.dataTransfer.dropEffect = event.dataTransfer.types.includes(
-      'text/x-video-clip',
-    )
-      ? 'move'
-      : 'copy'
+  clearDrop()
 }
-function onLaneDrop(event: DragEvent, trackId: string): void {
+async function onLaneDrop(event: DragEvent): Promise<void> {
   event.preventDefault()
-  dropTrackId.value = ''
-  if (!project.value || readOnly.value) return
-  const assetId = event.dataTransfer?.getData('text/x-video-asset') || ''
-  const clipId =
-    draggingClipId.value ||
-    event.dataTransfer?.getData('text/x-video-clip') ||
-    ''
-  const at = timeAt(event.clientX)
-  if (assetId) {
-    const asset = project.value.assets.find((item) => item.id === assetId)
-    if (!asset || (asset.kind !== 'image' && asset.duration === null)) return
-    void workspace
-      .mutate({
+  const transfer = event.dataTransfer
+  if (!project.value || readOnly.value || !transfer) {
+    clearDrop()
+    return
+  }
+  const assetId = transfer.getData('text/x-video-asset')
+  const clipId = draggingClipId.value || transfer.getData('text/x-video-clip')
+  let command: VideoProjectCommand
+  try {
+    if (assetId) {
+      const target = previewAsset(event, assetId)
+      command = {
         type: 'addClip',
         assetId,
-        trackId,
-        timelineStart: at,
-      })
-      .catch(() => undefined)
-  } else if (clipId) {
-    void workspace
-      .mutate({
+        placement: 'available',
+        timelineStart: target.start,
+        ...(target.hit ? { trackId: target.hit } : {}),
+      }
+    } else {
+      const hit = dropHit(event)
+      if (!clipId || !hit) return
+      command = {
         type: 'moveClip',
         clipId,
-        trackId,
-        timelineStart: Math.max(0, at - dragOffset.value),
-      })
-      .catch(() => undefined)
+        trackId: hit,
+        timelineStart: Math.max(
+          0,
+          timeAt(event.clientX, false) - dragOffset.value,
+        ),
+      }
+    }
+  } catch (error) {
+    notifyDrop(error instanceof Error ? error.message : '无法放置素材。')
+    return
+  } finally {
+    // Release this gesture before an asynchronous save; a second drag may already be starting when it resolves.
+    clearDrop()
+    draggingClipId.value = ''
+    workspace.state.draggedAssetId = ''
   }
-  draggingClipId.value = ''
+  const origin = workspace.captureProject()
+  try {
+    await workspace.mutate(command, origin)
+    if (!assetId || !workspace.isCurrent(origin) || readOnly.value) return
+    const added = project.value?.clips.find(
+      (clip) => clip.id === workspace.state.selectedClipId,
+    )
+    if (added?.assetId !== assetId) return
+    const track = project.value?.tracks.find((t) => t.id === added.trackId)
+    workspace.selectAsset(assetId)
+    selectClip(added.id)
+    notifyDrop(
+      '已添加到' +
+        (track?.name ?? '时间线') +
+        ' · ' +
+        formatTimecode(added.timelineStart),
+    )
+  } catch (error) {
+    if (workspace.isCurrent(origin))
+      notifyDrop(error instanceof Error ? error.message : '无法放置素材。')
+  }
 }
 function addTrack(): void {
+  mediaExpanded.value=true
   void workspace.mutate({ type: 'addTrack' }).catch(() => undefined)
 }
 function removeTrack(trackId: string): void {
@@ -508,6 +1088,7 @@ function trackPointer(
   move: (event: PointerEvent) => void,
   up: (event: PointerEvent) => void,
   id: number,
+  onCancel?: () => void,
 ) {
   cancelGesture?.()
   const onMove = (event: PointerEvent) => {
@@ -515,13 +1096,20 @@ function trackPointer(
   }
   const onUp = (event: PointerEvent) => {
     if (event.pointerId !== id) return
+    try {
+      up(event)
+    } finally {
+      cleanup()
+    }
+  }
+  const onAbort = () => {
     cleanup()
-    up(event)
+    onCancel?.()
   }
   function cleanup() {
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
-    window.removeEventListener('pointercancel', cleanup)
+    window.removeEventListener('pointercancel', onAbort)
     trimHint.value = ''
     cueDraft.value = null
     cancelGesture = undefined
@@ -529,9 +1117,12 @@ function trackPointer(
   cancelGesture = cleanup
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
-  window.addEventListener('pointercancel', cleanup)
+  window.addEventListener('pointercancel', onAbort)
 }
-onBeforeUnmount(() => cancelGesture?.())
+onBeforeUnmount(() => {
+  cancelGesture?.()
+  clearTimeout(noticeTimer)
+})
 function beginTrim(
   event: PointerEvent,
   clip: VideoClip,
@@ -542,6 +1133,8 @@ function beginTrim(
   event.stopPropagation()
   const asset = assetFor(clip)
   if (!asset) return
+  // Image clips always anchor at sourceIn === 0; only the right edge adjusts duration.
+  if (asset.kind === 'image' && edge === 'left') return
   const origin = workspace.captureProject()
   const startX = event.clientX
   const original = { ...clip }
@@ -569,12 +1162,11 @@ function beginTrim(
           original.sourceIn + (bound - item.start) * original.speed,
         )
     } else {
-      const bound = neighbourBounds(original, 'left')
-      if (bound !== null)
-        next.sourceIn = Math.max(
-          next.sourceIn,
-          original.sourceOut - (item.end - bound) * original.speed,
-        )
+      const minStart = neighbourBounds(original, 'left') ?? 0
+      next.sourceIn = Math.max(
+        next.sourceIn,
+        original.sourceOut - (item.end - minStart) * original.speed,
+      )
     }
     return next
   }
@@ -604,26 +1196,31 @@ function beginCueMove(event: PointerEvent, cue: SubtitleCue): void {
   const origin = workspace.captureProject()
   const startX = event.clientX
   const original = { ...cue }
-  const move = (moveEvent: PointerEvent) => {
-    const delta = (moveEvent.clientX - startX) / pixelsPerSecond.value
+  const compute = (clientX: number) => {
+    const delta = (clientX - startX) / pixelsPerSecond.value
     const shift = Math.max(-original.start, delta)
-    cueDraft.value = {
+    return {
       id: cue.id,
+      shift,
       start: original.start + shift,
       end: original.end + shift,
     }
   }
-  const up = () => {
+  const move = (moveEvent: PointerEvent) => {
+    const next = compute(moveEvent.clientX)
+    cueDraft.value = { id: next.id, start: next.start, end: next.end }
+  }
+  const up = (upEvent: PointerEvent) => {
     if (!workspace.isCurrent(origin)) return
-    const draft = cueDraft.value
+    const next = compute(upEvent.clientX)
     cueDraft.value = null
-    if (!draft) return
+    if (Math.abs(next.shift) < 1e-4) return
     void workspace
       .mutate({
         type: 'updateSubtitle',
         subtitleId: cue.id,
-        start: draft.start,
-        end: draft.end,
+        start: next.start,
+        end: next.end,
       })
       .catch(() => undefined)
   }
@@ -689,149 +1286,130 @@ function beginCueTrim(
         <strong>时间线</strong>
         <span>{{ counts }}</span>
       </div>
-      <slot name="versions" />
-      <div class="timeline-actions">
-        <span v-if="trimHint" class="trim-hint">{{ trimHint }}</span>
+      <div ref="actionStrip" class="timeline-actions">
+        <template v-for="tool in visibleTools" :key="tool.id">
+          <RangeInput
+            v-if="tool.id === 'in' && actionWidth >= 620"
+            class="timeline-zoom"
+            tone="editor"
+            aria-label="时间线缩放"
+            :min="Math.min(minimumScale, pixelsPerSecond)"
+            :max="240"
+            :value="pixelsPerSecond"
+            step="any"
+            @input="
+              zoom(
+                Number(($event.target as HTMLInputElement).value) -
+                  pixelsPerSecond,
+              )
+            "
+          />
+          <Button
+            size="sm"
+            type="button"
+            :disabled="tool.disabled"
+            :title="tool.title"
+            :aria-label="tool.iconOnly ? tool.label : undefined"
+            :class="{
+              square: tool.iconOnly,
+              'snap-enabled': tool.id === 'snap' && snap,
+            }"
+            :aria-pressed="tool.id === 'snap' ? snap : undefined"
+            :data-testid="tool.testId"
+            @click="tool.activate"
+          >
+            <component :is="tool.icon" :size="14" aria-hidden="true" /><template
+              v-if="!tool.iconOnly"
+              >{{ tool.label }}</template
+            >
+          </Button>
+        </template>
         <Button
+          v-if="overflowTools.length"
+          :ref="(el) => (toolMenuAnchor = elementOf(el))"
           type="button"
           size="sm"
-          :disabled="readOnly || !project?.clips.length"
-          title="转写并生成字幕"
-          @click="subtitleDialogOpen = true"
+          aria-haspopup="menu"
+          :aria-expanded="toolMenuOpen"
+          data-testid="timeline-more"
+          @click="toolMenuOpen = !toolMenuOpen"
+          @keydown.down.prevent="toolMenuOpen = true"
+          ><MoreHorizontal :size="14" aria-hidden="true" />更多</Button
         >
-          <Captions :size="14" />字幕
-        </Button>
-        <Button
-          size="sm"
-          :disabled="readOnly || displayTracks.length >= 8"
-          @click="
-            workspace
-              .mutate({ type: 'addTrack', kind: 'audio' })
-              .catch(() => undefined)
-          "
-          >＋音轨</Button
+        <Menu
+          ref="toolMenu"
+          v-model:open="toolMenuOpen"
+          :anchor="toolMenuAnchor"
+          label="更多时间线工具"
+          placement="bottom"
+          dense
         >
-        <Button
-          type="button"
-          size="sm"
-          :disabled="readOnly || displayTracks.length >= 8"
-          title="新增一条并行视频轨道"
-          @click="addTrack"
-        >
-          <Plus :size="14" />画面轨
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :disabled="readOnly || !canSplit"
-          title="在播放头拆分"
-          @click="workspace.splitAtPlayhead"
-        >
-          <Scissors :size="14" />拆分
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :disabled="!workspace.canDelete.value"
-          :title="
-            workspace.state.selectedMotionMarkerFrame !== null
-              ? '动作标记用于定位播放头'
-              : workspace.deleteLabel.value
-          "
-          data-testid="timeline-delete-selection"
-          @click="workspace.deleteSelection().catch(() => undefined)"
-        >
-          <Trash2 :size="14" />{{ workspace.deleteLabel.value }}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          :disabled="readOnly || !rippleTarget"
-          title="删除所选时间范围并左移所有轨道。选中片段或字幕，或在标尺上按住 Shift 点击以选定范围。"
-          @click="rippleDelete"
-        >
-          <BetweenHorizontalEnd :size="14" />波纹删除
-        </Button>
-        <span class="toolbar-separator" />
-        <Button
-          type="button"
-          size="sm"
-          class="square"
-          aria-label="缩小时间线"
-          @click="zoom(-20)"
-        >
-          <ZoomOut :size="14" />
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          class="square"
-          aria-label="放大时间线"
-          @click="zoom(20)"
-        >
-          <ZoomIn :size="14" />
-        </Button>
+          <MenuItem
+            v-for="tool in overflowTools"
+            :key="tool.id"
+            :disabled="tool.disabled"
+            :data-testid="tool.testId"
+            :description="
+              tool.id === 'delete' || tool.id === 'ripple'
+                ? tool.title
+                : undefined
+            "
+            @select="tool.activate"
+          >
+            <template #icon><component :is="tool.icon" :size="16" /></template
+            >{{ tool.label }}
+          </MenuItem>
+        </Menu>
       </div>
+      <span v-if="trimHint" class="trim-hint">{{ trimHint }}</span>
+      <div class="timeline-versions"><slot name="versions" /></div>
     </header>
 
     <SubtitleGenerateDialog v-model:open="subtitleDialogOpen" />
-    <div v-if="project" class="timeline-scroll">
-      <div
-        class="sequence-content"
-        :style="{
-          width: `calc(var(--track-label-width) + ${contentWidth}px)`,
-          minWidth: '100%',
-          '--tick-width': pixelsPerSecond * tickStep + 'px',
-        }"
-        @contextmenu.prevent="openContextMenu"
-      >
+    <VoiceoverGenerateDialog v-model:open="voiceoverDialogOpen" />
+    <div
+      v-if="project"
+      class="track-area"
+      @contextmenu.prevent="openContextMenu"
+    >
+      <div class="track-rail" data-testid="timeline-rail" @wheel="scrollRail">
+        <div class="ruler-space">分∶秒</div>
         <div
-          ref="ruler"
-          class="timeline-ruler"
-          @pointerdown="scrubRuler"
-          @click="!$event.detail && seek($event)"
+          class="rail-rows"
+          :style="{ transform: 'translateY(-' + verticalScroll + 'px)' }"
         >
-          <Button
-            v-for="tick in ticks"
-            :key="tick"
-            type="button"
-            class="ruler-tick"
-            :style="{ left: `${tick * pixelsPerSecond}px` }"
-            tabindex="-1"
+          <div ref="motionRail" />
+          <div v-if="cameraCount" ref="cameraRail" />
+          <div v-if="!primaryTrack" class="track-label media-head"><Film :size="14" />画面</div>
+          <div
+            v-for="track in shownTracks"
+            :key="track.id"
+            class="track-label media-head"
+            :data-head-kind="track.kind"
+            :data-timeline-track="track.id"
+            :class="{ target: dropTrackId === track.id }"
+            :data-reference-focus="
+              (referenceFocus?.target.kind === 'track' &&
+                referenceFocus.target.id === track.id) ||
+              undefined
+            "
+            :data-agent-change="changedTracks.has(track.id) || undefined"
+            tabindex="0"
           >
-            {{ formatTimecode(tick).slice(0, -3) }}
-          </Button>
-        </div>
-        <MotionLane
-          v-if="
-            workspace.state.motionEnabled ||
-            workspace.motionScenes.value.length ||
-            workspace.visibleMotionWork.value
-          "
-          :scale="pixelsPerSecond"
-          @seek="seek"
-          @reference="addReference(workspace.timelineReference($event))"
-        />
-        <div
-          v-for="track in displayTracks"
-          :key="track.id"
-          class="track-row media-row"
-          :data-track-kind="track.kind"
-          :data-reference-focus="
-            (referenceFocus?.target.kind === 'track' &&
-              referenceFocus.target.id === track.id) ||
-            undefined
-          "
-          :class="{ 'drop-target': dropTrackId === track.id }"
-          :data-agent-change="changedTracks.has(track.id) || undefined"
-        >
-          <div class="track-label" :data-timeline-track="track.id" tabindex="0">
             <AudioLines v-if="track.kind === 'audio'" :size="14" />
             <Film v-else-if="track.index === 0" :size="14" />
             <Layers2 v-else :size="14" />
-            <span :title="track.name">{{ track.name }}</span>
+            <span :title="track.name">{{ track === primaryTrack ? '画面' : track.name }}</span>
+            <Button v-if="track === primaryTrack && secondaryTracks.length" type="button" class="media-disclosure" :aria-expanded="mediaExpanded" :title="mediaExpanded ? '收起附加素材' : '展开叠加画面、配音和配乐'" @click="mediaExpanded=!mediaExpanded">
+              <component :is="mediaExpanded?ChevronDown:ChevronRight" :size="12" />{{ secondaryTracks.length }}
+            </Button>
             <Button
-              v-if="!readOnly && track.index > 0 && trackEmpty(track.id)"
+              v-if="
+                !readOnly &&
+                track.id !== pendingTrackId &&
+                track.index > 0 &&
+                trackEmpty(track.id)
+              "
               type="button"
               class="track-remove"
               :aria-label="`删除轨道 ${track.name}`"
@@ -842,196 +1420,298 @@ function beginCueTrim(
             </Button>
           </div>
           <div
-            class="lane"
-            @click.self="seek"
-            @dragover="onLaneDragOver($event, track.id)"
-            @dragleave="dropTrackId = ''"
-            @drop="onLaneDrop($event, track.id)"
+            class="track-label subtitle-head"
+            :data-reference-focus="
+              referenceFocus?.target.kind === 'subtitle-track' || undefined
+            "
+            data-timeline-subtitles
+            tabindex="0"
           >
-            <div
-              v-for="clip in trackClips(track.id)"
-              :key="clip.id"
-              class="timeline-clip video-clip"
-              :class="{
-                selected: workspace.state.selectedClipId === clip.id,
-                dragging: draggingClipId === clip.id,
-              }"
-              :style="clipStyle(clip.id)"
-              :data-clip-id="clip.id"
-              :data-agent-change="changedClips.has(clip.id) || undefined"
-              role="button"
-              tabindex="0"
-              :draggable="!readOnly"
-              :aria-label="`片段 ${clipNumber(clip.id)}：${assetFor(clip)?.displayName ?? clip.assetId}`"
-              :title="`${assetFor(clip)?.displayName ?? clip.assetId} · ${formatTimecode(clip.timelineStart)}–${formatTimecode(clip.timelineStart + clipTimelineDuration(clip))}`"
-              @click.stop="selectClip(clip.id)"
-              @keydown.enter="selectClip(clip.id)"
-              @dragstart="startClipDrag($event, clip)"
-              @dragend="draggingClipId = ''"
-            >
-              <span class="hit-area" aria-hidden="true" />
-              <div class="segment-face">
-                <AssetThumbnail
-                  v-if="track.kind !== 'audio' && assetFor(clip)"
-                  class="clip-poster"
-                  :asset="assetFor(clip)!"
-                  :session-id="workspace.state.sessionId"
-                />
-                <span class="clip-shade" />
-                <span class="clip-index">{{ clipNumber(clip.id) }}</span>
-                <span class="clip-copy">
-                  <strong>{{ assetFor(clip)?.displayName }}</strong>
-                  <span
-                    class="clip-audio"
-                    :class="{
-                      muted: assetFor(clip)?.kind === 'image' || clip.muted,
-                    }"
-                  >
-                    <VolumeX
-                      v-if="assetFor(clip)?.kind === 'image' || clip.muted"
-                      :size="12"
-                    />
-                    <Volume2 v-else :size="12" />
-                    <span>
-                      {{
-                        assetFor(clip)?.kind === 'image'
-                          ? '无原声'
-                          : clip.muted
-                            ? '已静音'
-                            : `${Math.round(clip.volume * 100)}% ${track.kind === 'audio' ? '音量' : '原声'}`
-                      }}
-                    </span>
-                    <span
-                      v-if="waveBars(clip).length"
-                      class="clip-wave"
-                      aria-hidden="true"
-                    >
-                      <i
-                        v-for="(peak, index) in waveBars(clip)"
-                        :key="index"
-                        :style="{ height: `${Math.round(peak * 100)}%` }"
-                      />
-                    </span>
-                    <span
-                      v-else-if="
-                        assetFor(clip)?.kind !== 'image' && !clip.muted
-                      "
-                      class="clip-audio-level"
-                      :style="{ width: `${Math.round(clip.volume * 100)}%` }"
-                    />
-                  </span>
-                </span>
-              </div>
-              <span
-                v-if="!readOnly"
-                class="trim-handle left"
-                @pointerdown="beginTrim($event, clip, 'left')"
-              />
-              <span
-                v-if="!readOnly"
-                class="trim-handle right"
-                @pointerdown="beginTrim($event, clip, 'right')"
-              />
-            </div>
-          </div>
-        </div>
-        <div
-          class="track-row subtitle-row"
-          data-track-kind="subtitle"
-          :data-reference-focus="
-            referenceFocus?.target.kind === 'subtitle-track' || undefined
-          "
-        >
-          <div class="track-label" data-timeline-subtitles tabindex="0">
             <Captions :size="14" aria-hidden="true" />
             <span>字幕</span>
           </div>
-          <div class="lane" @click.self="seek">
-            <div
-              v-for="cue in layout.subtitles"
-              :key="cue.id"
-              class="timeline-clip subtitle-clip"
-              :class="{
-                selected: workspace.state.selectedSubtitleId === cue.id,
-              }"
-              :style="cueStyle(cue)"
-              :data-subtitle-id="cue.id"
-              :data-agent-change="changedSubtitles.has(cue.id) || undefined"
-              role="button"
-              tabindex="0"
-              :aria-label="`字幕：${cue.text}`"
-              :title="`${cue.text} · ${formatTimecode(cue.start)}–${formatTimecode(cue.end)}`"
-              @click.stop="selectSubtitle(cue.id)"
-              @keydown.enter="selectSubtitle(cue.id)"
-              @pointerdown="beginCueMove($event, cue)"
-            >
-              <span class="hit-area" aria-hidden="true" />
-              <div class="segment-face">
-                <span class="subtitle-text">{{ cue.text }}</span>
-              </div>
-              <span
-                v-if="!readOnly"
-                class="trim-handle left"
-                @pointerdown="beginCueTrim($event, cue, 'left')"
-              />
-              <span
-                v-if="!readOnly"
-                class="trim-handle right"
-                @pointerdown="beginCueTrim($event, cue, 'right')"
-              />
-            </div>
-            <span v-if="!layout.subtitles.length" class="lane-hint"
-              >字幕会显示在这里</span
-            >
-          </div>
         </div>
+      </div>
+      <div
+        ref="scrollElement"
+        class="timeline-scroll"
+        @scroll="syncScroll"
+        @dragover="onLaneDragOver"
+        @dragleave="leaveTimeline"
+        @drop="onLaneDrop"
+      >
         <div
-          v-if="referenceFocus?.target.kind === 'range'"
-          class="ripple-range"
-          data-reference-range
-          aria-hidden="true"
+          class="sequence-content"
+          @click.self="clickBlank"
           :style="{
-            left: `${referenceFocus.start * pixelsPerSecond}px`,
-            width: `${(referenceFocus.end - referenceFocus.start) * pixelsPerSecond}px`,
+            width: contentWidth + 'px',
+            minWidth: '100%',
+            '--tick-width': pixelsPerSecond * tickStep + 'px',
           }"
-        />
-        <div
-          v-if="rippleRange"
-          class="ripple-range"
-          aria-hidden="true"
-          :style="{
-            left: `${rippleRange.start * pixelsPerSecond}px`,
-            width: `${(rippleRange.end - rippleRange.start) * pixelsPerSecond}px`,
-          }"
-        />
-        <div
-          class="playhead"
-          aria-hidden="true"
-          :style="{ left: `${workspace.state.playhead * pixelsPerSecond}px` }"
         >
-          <span data-timeline-playhead @pointerdown="scrubRuler" />
-        </div>
-        <div
-          v-if="
-            !project.clips.length &&
-            !workspace.motionScenes.value.length &&
-            !workspace.visibleMotionWork.value
-          "
-          class="timeline-empty"
-        >
-          <Film :size="20" />
-          <span>时间线还是空的</span>
-          <Button
-            v-if="!readOnly"
-            type="button"
-            size="sm"
-            @click="emit('import')"
+          <div
+            ref="ruler"
+            class="timeline-ruler"
+            @pointerdown="scrubRuler"
+            @click="!$event.detail && seek($event)"
           >
-            <Import :size="14" />导入第一个素材
-          </Button>
+            <span
+              v-for="tick in ticks"
+              :key="tick"
+              class="ruler-tick"
+              :style="{ left: `${tick * pixelsPerSecond}px` }"
+            >
+              {{ formatTimecode(tick).slice(0, -3) }}
+            </span>
+            <span
+              data-timeline-playhead
+              class="playhead-cap"
+              :style="{
+                left: workspace.state.playhead * pixelsPerSecond + 'px',
+              }"
+            />
+          </div>
+          <div class="track-rows">
+            <MotionLane v-for="kind in effectLanes" :key="kind" :kind="kind"
+              :rail="kind==='motion'?motionRail:cameraRail" :scale="pixelsPerSecond"
+              :scroll-left="horizontalScroll" :viewport-width="viewportWidth"
+              @seek="clickBlank" @inspect-agent="emit('inspect-agent')" />
+            <div v-if="!primaryTrack" class="track-row media-row" @click.self="clickBlank" />
+            <div
+              v-for="track in shownTracks"
+              :key="track.id"
+              class="track-row media-row"
+              :data-track-kind="track.kind"
+              :data-reference-focus="
+                (referenceFocus?.target.kind === 'track' &&
+                  referenceFocus.target.id === track.id) ||
+                undefined
+              "
+              :class="{ 'drop-target': dropTrackId === track.id }"
+              :data-agent-change="changedTracks.has(track.id) || undefined"
+            >
+              <div
+                class="lane"
+                @click.self="clickBlank"
+                :data-timeline-track="track.id"
+              >
+                <div
+                  v-if="ghost && dropTrackId === track.id"
+                  class="drop-ghost"
+                  data-testid="timeline-drop-ghost"
+                  :style="{
+                    left: ghost.start * pixelsPerSecond + 'px',
+                    width: ghost.duration * pixelsPerSecond + 'px',
+                  }"
+                >
+                  {{ assetsById.get(ghost.assetId)?.displayName }} ·
+                  {{ formatTimecode(ghost.start) }}
+                </div>
+                <div
+                  v-for="clip in trackClips(track.id)"
+                  :key="clip.id"
+                  class="timeline-clip video-clip"
+                  :class="{
+                    selected: workspace.state.selectedClipId === clip.id,
+                    dragging: draggingClipId === clip.id,
+                  }"
+                  :style="clipStyle(clip.id)"
+                  :data-clip-id="clip.id"
+                  :data-offline-source="offlineSource(assetFor(clip)) || undefined"
+                  :data-agent-change="changedClips.has(clip.id) || undefined"
+                  role="button"
+                  tabindex="0"
+                  :draggable="!readOnly"
+                  :aria-label="`片段 ${clipNumber(clip.id)}：${assetFor(clip)?.displayName ?? clip.assetId}${offlineSource(assetFor(clip)) ? ' · 原片离线' : ''}`"
+                  :title="`${assetFor(clip)?.displayName ?? clip.assetId} · ${formatTimecode(clip.timelineStart)}–${formatTimecode(clip.timelineStart + clipTimelineDuration(clip))}`"
+                  @click.stop="selectClip(clip.id,$event)"
+                  @dblclick.stop="relinkClip(clip)"
+                  @keydown.enter="selectClip(clip.id)"
+                  @dragstart="startClipDrag($event, clip)"
+                  @dragend="draggingClipId = ''"
+                >
+                  <span class="hit-area" aria-hidden="true" />
+                  <div class="segment-face">
+                    <AssetThumbnail
+                      v-if="
+                        track.kind !== 'audio' &&
+                        assetFor(clip) &&
+                        !offlineSource(assetFor(clip))
+                      "
+                      class="clip-poster"
+                      :asset="assetFor(clip)!"
+                      filmstrip
+                      :poster-time="clip.sourceIn"
+                      :poster-end="clip.sourceOut"
+                      :session-id="workspace.state.sessionId"
+                    />
+                    <span class="clip-copy">
+                      <strong
+                        ><AudioLines
+                          v-if="track.kind === 'audio'"
+                          :size="12"
+                        /><Film v-else :size="12" />{{
+                          assetFor(clip)?.displayName
+                        }}</strong
+                      >
+                      <span
+                        v-if="offlineSource(assetFor(clip))"
+                        class="clip-offline-status"
+                      >
+                        <Unlink2 :size="11" aria-hidden="true" />原片离线
+                      </span>
+                      <span
+                        v-else
+                        class="clip-audio"
+                        :class="{
+                          muted: assetFor(clip)?.kind === 'image' || clip.muted,
+                        }"
+                      >
+                        <VolumeX
+                          v-if="assetFor(clip)?.kind === 'image' || clip.muted"
+                          :size="12"
+                        />
+                        <Volume2 v-else :size="12" />
+                        <span>
+                          {{
+                            assetFor(clip)?.kind === 'image'
+                              ? '无原声'
+                              : clip.muted
+                                ? '已静音'
+                                : `${Math.round(clip.volume * 100)}% ${track.kind === 'audio' ? '音量' : '原声'}`
+                          }}
+                        </span>
+                        <span
+                          v-if="clipWaveforms.get(clip.id)?.length"
+                          class="clip-wave"
+                          aria-hidden="true"
+                        >
+                          <i
+                            v-for="(peak, index) in clipWaveforms.get(clip.id)"
+                            :key="index"
+                            :style="{ height: `${Math.round(peak * 100)}%` }"
+                          />
+                        </span>
+
+                      </span>
+                    </span>
+                  </div>
+                  <span
+                    v-if="!readOnly"
+                    class="trim-handle left"
+                    @pointerdown="beginTrim($event, clip, 'left')"
+                  />
+                  <span
+                    v-if="!readOnly"
+                    class="trim-handle right"
+                    @pointerdown="beginTrim($event, clip, 'right')"
+                  />
+                </div>
+              </div>
+            </div>
+            <div
+              class="track-row subtitle-row"
+              data-track-kind="subtitle"
+              :data-reference-focus="
+                referenceFocus?.target.kind === 'subtitle-track' || undefined
+              "
+            >
+              <div class="lane" @click.self="clickBlank">
+                <div
+                  v-for="cue in layout.subtitles"
+                  :key="cue.id"
+                  class="timeline-clip subtitle-clip"
+                  :class="{
+                    selected: workspace.state.selectedSubtitleId === cue.id,
+                  }"
+                  :style="cueStyle(cue)"
+                  :data-subtitle-id="cue.id"
+                  :data-agent-change="changedSubtitles.has(cue.id) || undefined"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`字幕：${cue.text}`"
+                  :title="`${cue.text} · ${formatTimecode(cue.start)}–${formatTimecode(cue.end)}`"
+                  @click.stop="selectSubtitle(cue.id)"
+                  @keydown.enter="selectSubtitle(cue.id)"
+                  @pointerdown="beginCueMove($event, cue)"
+                >
+                  <span class="hit-area" aria-hidden="true" />
+                  <div class="segment-face">
+                    <span class="subtitle-text">{{ cue.text }}</span>
+                  </div>
+                  <span
+                    v-if="!readOnly"
+                    class="trim-handle left"
+                    @pointerdown="beginCueTrim($event, cue, 'left')"
+                  />
+                  <span
+                    v-if="!readOnly"
+                    class="trim-handle right"
+                    @pointerdown="beginCueTrim($event, cue, 'right')"
+                  />
+                </div>
+                <span v-if="!layout.subtitles.length" class="lane-hint"
+                  >字幕会显示在这里</span
+                >
+              </div>
+            </div>
+          </div>
+          <div
+            v-if="referenceFocus?.target.kind === 'range'"
+            class="ripple-range"
+            data-reference-range
+            aria-hidden="true"
+            :style="{
+              left: `${referenceFocus.start * pixelsPerSecond}px`,
+              width: `${(referenceFocus.end - referenceFocus.start) * pixelsPerSecond}px`,
+            }"
+          />
+          <div
+            v-if="rippleRange"
+            class="ripple-range"
+            aria-hidden="true"
+            :style="{
+              left: `${rippleRange.start * pixelsPerSecond}px`,
+              width: `${(rippleRange.end - rippleRange.start) * pixelsPerSecond}px`,
+            }"
+          />
+          <div
+            class="playhead"
+            aria-hidden="true"
+            :style="{ left: `${workspace.state.playhead * pixelsPerSecond}px` }"
+          />
+          <div
+            v-if="
+              !project.clips.length &&
+              !workspace.motionScenes.value.length &&
+              !workspace.visibleMotionWork.value
+            "
+            class="timeline-empty"
+          >
+            <Film :size="20" />
+            <span>时间线还是空的</span>
+            <Button
+              v-if="!readOnly"
+              type="button"
+              size="sm"
+              @click="emit('import')"
+            >
+              <Import :size="14" />导入第一个素材
+            </Button>
+          </div>
         </div>
       </div>
     </div>
+    <footer v-if="project" class="timeline-foot">
+      <span
+        ><Clock3 :size="12" />{{
+          formatTimecode(workspace.state.playhead)
+        }}</span
+      >
+      <span role="status">{{
+        readOnly ? '工程只读' : dropHint || '拖动素材到时间线'
+      }}</span>
+    </footer>
     <span
       ref="contextAnchor"
       class="timeline-context-anchor"
@@ -1055,13 +1735,39 @@ function beginCueTrim(
       <MenuItem v-if="contextRange" @select="addReference(contextRange)">
         添加选区到对话
       </MenuItem>
+      <template
+        v-if="
+          !readOnly &&
+          menuTarget &&
+          ['clip', 'subtitle'].includes(menuTarget.target.kind)
+        "
+      >
+        <MenuItem variant="separator" />
+        <MenuItem
+          :disabled="Boolean(workspace.referenceUnavailable(menuTarget))"
+          :description="
+            menuTarget.target.kind === 'clip' ? '保留其他片段的位置' : undefined
+          "
+          @select="deleteContext(false)"
+          >删除{{
+            menuTarget.target.kind === 'clip' ? '片段' : '字幕'
+          }}</MenuItem
+        >
+        <MenuItem
+          :disabled="Boolean(workspace.referenceUnavailable(menuTarget))"
+          description="删除此区间，所有轨道同步收拢"
+          @select="deleteContext(true)"
+          >波纹删除</MenuItem
+        >
+      </template>
     </Menu>
   </section>
 </template>
 
 <style scoped>
 .editor-timeline {
-  --track-label-width: 128px;
+  --track-label-width: 104px;
+  container: timeline-panel / inline-size;
   --track-tint: var(--editor-accent);
   display: flex;
   flex-direction: column;
@@ -1081,14 +1787,38 @@ function beginCueTrim(
 }
 .timeline-toolbar {
   background: rgb(var(--editor-panel-raised));
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 42px;
-  padding: 0 var(--space-3);
+  column-gap: var(--space-2);
+  min-height: var(--editor-pane-header-h);
+  padding: var(--space-1) var(--space-3);
   border-bottom: 0.5px solid rgb(var(--editor-line));
+}
+.timeline-versions {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.timeline-versions:not(:has(> *)) {
+  display: none;
+}
+.timeline-versions:has(> *) {
+  padding-top: var(--space-1);
+}
+@container timeline-panel (max-width: 800px) {
+  .timeline-title span {
+    display: none;
+  }
+}
+@container timeline-panel (max-width: 570px) {
+  .timeline-toolbar {
+    padding-inline: var(--space-2);
+  }
+  .track-area {
+    --track-label-width: 80px;
+    --motion-nav-height: 66px;
+  }
 }
 .timeline-title {
   display: flex;
@@ -1098,7 +1828,7 @@ function beginCueTrim(
 }
 .timeline-title strong {
   font-size: var(--fs-xxs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 .timeline-title span {
   color: rgb(var(--editor-muted));
@@ -1106,22 +1836,21 @@ function beginCueTrim(
 }
 .timeline-actions {
   display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin-left: auto;
+  min-width: 0;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-0-5);
 }
 .timeline-actions :deep(.ds-button) {
   flex: none;
   white-space: nowrap;
   height: 26px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1-5);
   color: rgb(var(--editor-muted));
   font-size: var(--fs-xxxs);
 }
 .timeline-actions :deep(.ds-button:hover:not(:disabled)) {
-  background: rgb(255 255 255 / 0.06);
+  background: var(--surface-hover);
   color: rgb(var(--editor-text));
 }
 .timeline-actions :deep(.ds-button:disabled) {
@@ -1133,10 +1862,10 @@ function beginCueTrim(
   padding: 0;
 }
 .toolbar-separator {
-  width: 1px;
+  width: 0.5px;
   height: 16px;
   margin: 0 var(--space-1);
-  background: rgb(var(--editor-line));
+  background: var(--hairline);
 }
 .trim-hint {
   margin-right: var(--space-2);
@@ -1144,74 +1873,167 @@ function beginCueTrim(
   font-family: var(--font-mono);
   font-size: var(--fs-xxxs);
 }
-.timeline-scroll {
-  container-type: inline-size;
+.track-area {
+  --ruler-height: 30px;
+  --media-height: 62px;
+  --subtitle-height: 35px;
+
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: var(--track-label-width) minmax(0, 1fr);
+}
+.track-rail {
+  position: relative;
+  overflow: hidden;
+  border-right: 0.5px solid rgb(var(--editor-line));
+  background: rgb(var(--editor-panel));
+}
+.rail-rows,
+.track-rows {
+  display: flex;
+  flex-direction: column;
+}
+.timeline-scroll {
+  container-type: inline-size;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
   overflow: auto;
+  isolation: isolate;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: rgb(var(--editor-muted) / 0.45) transparent;
+  background: rgb(var(--editor-panel-raised));
 }
 .sequence-content {
   position: relative;
-  height: 100%;
-  min-height: 170px;
+  min-height: 100%;
+}
+.ruler-space,
+.timeline-ruler {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  box-sizing: border-box;
+  height: var(--ruler-height);
+  border-bottom: 0.5px solid rgb(var(--editor-line));
+  background-color: rgb(var(--editor-panel-raised));
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--editor-muted));
+}
+.ruler-space {
+  display: flex;
+  align-items: center;
+  padding-left: var(--space-3);
 }
 .timeline-ruler {
   touch-action: none;
-  position: sticky;
-  top: 0;
-  z-index: var(--z-sticky);
-  height: 28px;
-  margin-left: var(--track-label-width);
-  border-bottom: 0.5px solid rgb(var(--editor-line));
-  background: rgb(var(--editor-panel));
   cursor: crosshair;
+  user-select: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgb(var(--editor-muted) / 0.4) 0 1px,
+    transparent 1px calc(var(--tick-width) / 5)
+  );
+  background-size: 100% 5px;
+  background-position: left bottom;
+  background-repeat: no-repeat;
 }
 .ruler-tick {
   position: absolute;
-  top: 0;
-  height: 100%;
-  padding: var(--space-1) 0 0 var(--space-1);
-  border: 0;
-  border-left: 0.5px solid rgb(var(--editor-line));
-  border-radius: 0;
-  background: transparent;
-  color: rgb(var(--editor-muted));
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
+  bottom: var(--space-1);
+  line-height: 1;
+  border-left: 0.5px solid rgb(var(--editor-muted) / 0.5);
+  padding: 0 0 2px var(--space-1);
   white-space: nowrap;
   pointer-events: none;
 }
-.ruler-tick:hover {
-  background: transparent;
-}
 .track-row {
   display: flex;
-  height: 64px;
+  box-sizing: border-box;
 }
-.media-row {
-  height: 68px;
+.media-row,
+.media-head {
+  height: var(--media-height);
 }
+.media-row,
+.track-label,
+.subtitle-row {
+  border-bottom: 0.5px solid rgb(var(--editor-line) / 0.75);
+}
+.media-row[data-track-kind='audio'],
+.media-head[data-head-kind='audio'] {
+  order: 0;
+}
+.subtitle-row,
+.subtitle-head {
+  order: 1;
+  height: var(--subtitle-height);
+}
+.track-label.target,
 .media-row.drop-target .lane {
-  box-shadow: inset 0 0 0 1px rgb(var(--editor-accent));
+  background: rgb(var(--editor-accent-soft));
 }
 .track-label {
-  position: sticky;
-  left: 0;
-  z-index: var(--z-sticky);
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-1-5);
   box-sizing: border-box;
-  width: var(--track-label-width);
-  padding: 0 var(--space-3);
-  border-right: 0.5px solid rgb(var(--editor-line));
+  width: 100%;
+  padding: 0 var(--space-2);
   background: rgb(var(--editor-panel));
   color: rgb(var(--editor-muted));
   font-size: var(--fs-xxxs);
 }
-[data-track-kind='audio'] {
+.timeline-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 23px;
+  border-top: 0.5px solid rgb(var(--editor-line));
+  padding: 0 var(--space-2-5);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--editor-muted));
+}
+.timeline-foot span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-mono);
+}
+.timeline-foot [role='status'] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-zoom {
+  max-width: 60px;
+}
+.timeline-actions :deep(.snap-enabled) {
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+.drop-ghost {
+  pointer-events: none;
+  position: absolute;
+  z-index: var(--z-raised);
+  top: var(--space-1);
+  bottom: var(--space-1);
+  box-sizing: border-box;
+  border: 2px dashed rgb(var(--editor-accent));
+  border-radius: var(--r-xs);
+  padding: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  background: rgb(var(--editor-accent-soft) / 0.9);
+  font-size: var(--fs-xxxs);
+}
+[data-track-kind='audio'],
+[data-head-kind='audio'] {
   --track-tint: var(--editor-audio);
 }
 [data-track-kind='subtitle'] {
@@ -1239,21 +2061,21 @@ function beginCueTrim(
   cursor: pointer;
 }
 .track-remove:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: var(--surface-hover);
   color: rgb(var(--editor-text));
 }
 .lane {
   position: relative;
   flex: 1;
   min-width: 0;
-  background: rgb(var(--editor-canvas) / 0.55);
+  background: rgb(var(--editor-panel-raised));
 }
 .lane::before {
   position: absolute;
   inset: 0;
   background-image: linear-gradient(
     90deg,
-    rgb(var(--editor-line) / 0.5) 1px,
+    rgb(var(--editor-line) / 0.44) 1px,
     transparent 1px
   );
   background-size: var(--tick-width) 100%;
@@ -1280,7 +2102,7 @@ function beginCueTrim(
   display: flex;
   align-items: center;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgb(var(--track-tint) / 0.7);
+  box-shadow: inset 0 0 0 1px rgb(var(--editor-line));
   border-radius: var(--r-xs);
   background: rgb(var(--editor-panel-raised));
   color: rgb(var(--editor-text));
@@ -1290,10 +2112,35 @@ function beginCueTrim(
 .segment-face::after {
   position: absolute;
   inset: 0;
-  border-top: 2px solid rgb(var(--track-tint));
+  border: 0.5px solid rgb(var(--track-tint) / 0.45);
   border-radius: inherit;
   pointer-events: none;
   content: '';
+}
+.timeline-clip[data-offline-source] .segment-face {
+  background: rgb(var(--error-soft));
+  color: rgb(var(--error));
+}
+.timeline-clip[data-offline-source] .segment-face::after {
+  border-color: rgb(var(--error) / 0.45);
+}
+.timeline-clip[data-offline-source] .clip-copy strong {
+  background: transparent;
+  color: rgb(var(--editor-text));
+}
+.clip-offline-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: 14px;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: var(--space-1);
+  font-size: var(--fs-xxxs);
+  white-space: nowrap;
+}
+.clip-offline-status svg {
+  flex: none;
 }
 [data-track-kind='audio'] .segment-face {
   background: color-mix(
@@ -1322,82 +2169,88 @@ function beginCueTrim(
   background: rgb(var(--editor-accent));
   content: '';
 }
-.track-row[data-reference-focus] .track-label,
-.track-row[data-agent-change] .track-label {
+.track-label[data-reference-focus],
+.track-label[data-agent-change] {
   color: rgb(var(--editor-accent));
 }
 .timeline-clip.dragging {
   opacity: 0.45;
 }
+.ds-button.media-disclosure {
+  height: auto;
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: rgb(var(--editor-muted));
+  cursor: pointer;
+  padding: var(--space-0-5);
+}
 .clip-poster {
   position: absolute;
-  inset: 0;
-  opacity: 0.82;
+  inset: 0 0 14px;
+  width: 100%;
+  height: auto;
   pointer-events: none;
-}
-.clip-poster :deep(video),
-.clip-poster :deep(img) {
-  object-fit: cover;
-}
-.clip-shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgb(0 0 0 / 0.02) 35%,
-    rgb(0 0 0 / 0.72) 100%
-  );
-  pointer-events: none;
-}
-.clip-index {
-  position: relative;
-  z-index: var(--z-base);
-  display: grid;
-  place-items: center;
-  flex: none;
-  align-self: stretch;
-  width: 20px;
-  background: rgb(0 0 0 / 0.34);
-  color: rgb(255 255 255);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
 }
 .clip-copy {
-  position: relative;
-  z-index: var(--z-base);
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: var(--space-0-5);
+  justify-content: flex-end;
   min-width: 0;
-  align-self: flex-end;
-  padding: var(--space-1) var(--space-2);
+  pointer-events: none;
 }
 .clip-copy strong {
+  margin-inline-start: var(--label-inset, 0px);
+  align-self: flex-start;
+  max-width: 100%;
   overflow: hidden;
-  color: rgb(255 255 255);
+  padding: 0 var(--space-1);
+  color: rgb(var(--media-overlay-fg));
+  background: rgb(var(--media-overlay-bg) / 0.72);
   font-size: var(--fs-xxxs);
   font-weight: var(--weight-medium);
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.clip-copy strong svg {
+  vertical-align: -1px;
+  margin-right: var(--space-0-5);
 }
 .clip-audio {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-0-5);
+  flex: none;
+  height: 14px;
   overflow: hidden;
-  color: rgb(var(--editor-audio));
+  padding-inline: var(--space-0-5);
+  background: rgb(var(--editor-panel));
+  color: rgb(var(--editor-muted));
   font-size: var(--fs-xxxs);
   white-space: nowrap;
 }
+.clip-audio > svg {
+  flex: none;
+  width: 10px;
+}
+.clip-audio > span:first-of-type {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 .clip-audio.muted {
-  color: rgb(255 255 255 / 0.62);
+  color: rgb(var(--editor-muted));
 }
 .clip-wave {
   display: flex;
+  flex: 1;
   align-items: center;
-  gap: var(--space-0-5);
-  width: 46px;
+  gap: 1px;
   height: 12px;
   overflow: hidden;
 }
@@ -1405,17 +2258,13 @@ function beginCueTrim(
   display: block;
   flex: 1;
   min-width: 1px;
-  border-radius: 0.5px;
-  background: rgb(var(--editor-audio));
-  opacity: 0.75;
+  background: currentColor;
+  opacity: 0.78;
 }
-.clip-audio-level {
-  display: block;
-  height: 2px;
-  max-width: 42px;
-  background: rgb(var(--editor-audio));
-  opacity: 0.7;
+.timeline-clip.selected .segment-face::after {
+  box-shadow: inset 0 0 0 2px rgb(var(--editor-accent));
 }
+
 .trim-handle {
   position: absolute;
   z-index: var(--z-raised);
@@ -1433,10 +2282,7 @@ function beginCueTrim(
 .trim-handle.right {
   right: 0;
 }
-.subtitle-row {
-  height: 40px;
-  border-top: 0.5px solid rgb(var(--editor-line) / 0.6);
-}
+
 .subtitle-clip {
   top: var(--space-1-5);
   bottom: var(--space-1-5);
@@ -1449,7 +2295,7 @@ function beginCueTrim(
   );
 }
 .subtitle-text {
-  margin: 0 var(--space-2);
+  margin: 0 var(--space-2) 0 calc(var(--label-inset,0px) + var(--space-2));
   overflow: hidden;
   color: rgb(var(--editor-text));
   font-size: var(--fs-xxxs);
@@ -1470,7 +2316,6 @@ function beginCueTrim(
   position: absolute;
   z-index: var(--z-raised);
   inset-block: 0;
-  margin-left: var(--track-label-width);
   box-sizing: border-box;
   border-inline: 0.5px solid rgb(var(--editor-accent) / 0.65);
   background: rgb(var(--editor-accent) / 0.15);
@@ -1478,33 +2323,39 @@ function beginCueTrim(
 }
 .playhead {
   position: absolute;
-  z-index: var(--z-overlay);
-  top: 0;
+  z-index: var(--z-raised);
+  top: var(--ruler-height);
   bottom: 0;
   width: 1px;
-  margin-left: var(--track-label-width);
   padding: 0;
   border: 0;
   border-radius: 0;
   background: rgb(var(--editor-accent));
   pointer-events: none;
 }
-.playhead span {
+.playhead-cap {
   touch-action: none;
   cursor: ew-resize;
   position: absolute;
   top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgb(var(--editor-accent));
+}
+.playhead-cap::before {
+  content: '';
+  position: absolute;
+  top: 0;
   left: calc(-1 * var(--space-1));
   width: 9px;
-  height: 9px;
-  border-radius: var(--r-xs) 2px 5px 5px;
+  height: 12px;
   background: rgb(var(--editor-accent));
-  pointer-events: auto;
+  clip-path: polygon(0 0, 100% 0, 100% 66%, 50% 100%, 0 66%);
 }
 .timeline-empty {
   position: absolute;
   top: 50%;
-  left: calc(50% + var(--track-label-width) / 2);
+  left: 50%;
   display: flex;
   align-items: center;
   gap: var(--space-2-5);

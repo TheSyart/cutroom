@@ -20,6 +20,7 @@
  * chat (插入 / 丢弃).
  */
 import { Camera } from 'lucide-vue-next'
+import type { MotionIntensity } from '@emperor/core/api'
 import {
   computed,
   nextTick,
@@ -27,6 +28,7 @@ import {
   watch,
   type ComponentPublicInstance,
 } from 'vue'
+import TimelineReferenceChip from '../editing/TimelineReferenceChip.vue'
 import AttachmentChip from '../chat/AttachmentChip.vue'
 import CapabilityPicker from '../chat/CapabilityPicker.vue'
 import {
@@ -66,6 +68,8 @@ const props = defineProps<
     hero?: boolean
     dictationChat?: string | null
     captureFrame?: () => Promise<File>
+    motionIntensity?: MotionIntensity
+    motionIntensityDisabled?: boolean
   }
 >()
 const emit = defineEmits<ComposerEmit>()
@@ -79,6 +83,8 @@ const {
   shell,
   fileInput,
   drafts,
+  timelineAttachments,
+  removeTimelineAttachment,
   uploading,
   dragActive,
   onFileInput,
@@ -276,10 +282,17 @@ function addModel(): void {
       />
 
       <div
-        v-if="drafts.length || uploading.size"
+        v-if="timelineAttachments.length || drafts.length || uploading.size"
         class="accessory composer-attachments-tray"
         aria-label="待发送附件"
       >
+        <TimelineReferenceChip
+          v-for="reference in timelineAttachments"
+          :key="reference.id"
+          :reference="reference"
+          removable
+          @remove="removeTimelineAttachment(reference.id)"
+        />
         <AttachmentChip
           v-for="(draft, index) in drafts"
           :key="draft.id"
@@ -352,7 +365,7 @@ function addModel(): void {
         ref="editor"
         class="rich-input"
         :placeholder="placeholder"
-        :disabled="unavailable || props.interactionBlocked"
+        :disabled="unavailable"
         :hero="hero"
         :catalog="catalog"
         :keydown="editorKeydown"
@@ -411,24 +424,37 @@ function addModel(): void {
         />
         <span class="spacer" />
         <ModelPicker
-          v-if="showModelSwitcher"
-          :entries="props.modelEntries"
+          v-if="showModelSwitcher || props.motionIntensity !== undefined"
+          :entries="showModelSwitcher ? props.modelEntries : []"
           :active-id="activeModelId"
           :label="currentModelLabel"
           :reasoning-label="currentReasoningLabel"
           :reasoning-value="currentReasoningValue"
           :reasoning-options="reasoningOptions"
           :provider-options="props.providerOptions"
+          :motion-intensity="props.motionIntensity"
+          :motion-intensity-disabled="
+            unavailable || props.motionIntensityDisabled
+          "
           :disabled="unavailable || props.busy"
           :title="modelTitle"
           @select-model="selectModel"
           @select-reasoning="selectReasoning"
+          @select-motion-intensity="emit('set-motion-intensity', $event)"
           @add-model="addModel"
         />
         <ContextMeter
-          v-if="props.contextMax > 0 && !unavailable"
+          v-if="
+            (props.contextMax > 0 ||
+              (props.contextBreakdown?.contextWindow ?? 0) > 0) &&
+            !unavailable
+          "
           :used="props.contextUsed"
           :max="props.contextMax"
+          :breakdown="props.contextBreakdown ?? null"
+          :compacting="props.compacting ?? false"
+          @compact="emit('compact')"
+          @hover="emit('refresh-context')"
         />
         <DictationButton
           v-if="micInSendSlot"
@@ -567,6 +593,13 @@ function addModel(): void {
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-3);
+}
+
+.composer-attachments-tray {
+  gap: var(--space-1-5);
+  margin-inline: var(--space-3);
+  padding: 0 0 var(--space-2);
+  border-bottom: 0.5px solid var(--stroke-1);
 }
 
 .dictation-kept {

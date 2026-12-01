@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { VideoProjectResult } from '@emperor/core/editing'
 import EditorTimeline from './EditorTimeline.vue'
 import { createEditingWorkspace, type EditingWorkspace } from './editingStore'
+import * as http from '../../api/http'
 
 let workspace: EditingWorkspace
 vi.mock('./editingStore', async (importOriginal) => ({
@@ -18,6 +19,7 @@ let app: App<Element> | undefined
 afterEach(() => {
   app?.unmount()
   document.body.replaceChildren()
+  vi.restoreAllMocks()
 })
 
 const source: VideoProjectResult = {
@@ -61,7 +63,7 @@ const source: VideoProjectResult = {
     ],
   },
 }
-async function mountTimeline(input = structuredClone(source)) {
+async function mountTimeline(input = structuredClone(source), loading = false) {
   const calls = vi.fn(async () => input)
   workspace = createEditingWorkspace({
     core: calls as never,
@@ -70,6 +72,7 @@ async function mountTimeline(input = structuredClone(source)) {
     selectMediaFiles: vi.fn(),
   })
   await workspace.openProject({ sessionId: 's' })
+  workspace.state.loading = loading
   const root = document.createElement('div')
   document.body.append(root)
   const reference = vi.fn()
@@ -79,32 +82,126 @@ async function mountTimeline(input = structuredClone(source)) {
   return { root, reference, calls }
 }
 
-it('opens scene objects in a motion-only timeline and sends a right-clicked marker to the Agent', async () => {
-  const { root, reference, calls } = await mountTimeline()
-  expect(root.querySelector('.timeline-title')?.textContent).toContain(
-    '1 幕动效',
+it('adds the camera lane with the first shot and collapses it after the last shot disappears', async () => {
+  const input = structuredClone(source)
+  input.project.motionScenes = []
+  const { root } = await mountTimeline(input)
+  const rails = () => root.querySelector('.rail-rows')?.textContent
+  expect(rails()).toBe('动效画面字幕')
+  expect(root.querySelectorAll('.track-rows > *')).toHaveLength(3)
+  const project = workspace.state.project!
+  const framing = { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0, rotation: 0 }
+  project.cameraClips = [{
+    id: 'pan', target: { kind: 'main' }, start: 0, end: 1, enter: 0.2, exit: 0.2,
+    from: framing, to: { ...framing, zoom: 1.4 }, easing: 'linear',
+  }]
+  await nextTick()
+  expect(rails()).toBe('动效镜头画面字幕')
+  expect(root.querySelectorAll('.track-rows > *')).toHaveLength(4)
+  project.cameraClips = []
+  await nextTick()
+  expect(rails()).toBe('动效画面字幕')
+  expect(root.querySelectorAll('.track-rows > *')).toHaveLength(3)
+})
+
+it('marks only offline linked clips and preserves their segment position after relinking', async () => {
+  const input = structuredClone(source)
+  input.project.tracks = [{ id: 'main', kind: 'video', index: 0, name: '画面' }]
+  input.project.assets = [{
+    id: 'linked', kind: 'video', displayName: '外置原片', path: 'assets/clip.mp4',
+    duration: 10, width: 1920, height: 1080,
+    linkedSource: { path: '/Volumes/Media/clip.mp4', sha256: 'a'.repeat(64) },
+  }]
+  input.project.clips = [{
+    id: 'offline-clip', assetId: 'linked', trackId: 'main',
+    timelineStart: 1, sourceIn: 2, sourceOut: 5, speed: 1, volume: 1,
+    muted: false, transform: { x: 0, y: 0, scale: 1 },
+  }]
+  input.missingAssetIds = ['linked']
+  const { root } = await mountTimeline(input)
+  const selector = '[data-clip-id="offline-clip"]'
+  const clip = root.querySelector<HTMLElement>(selector)!
+  const { left, width } = clip.style
+  expect(clip.hasAttribute('data-offline-source')).toBe(true)
+  expect(clip.textContent).toContain('原片离线')
+  const openOfflineRelink = vi.spyOn(workspace, 'openOfflineRelink')
+  clip.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  expect(openOfflineRelink).toHaveBeenCalledWith('linked')
+  workspace.state.missingAssetIds = []
+  await nextTick()
+  expect(root.querySelector(selector)).toBe(clip)
+  expect(clip.hasAttribute('data-offline-source')).toBe(false)
+  expect({ left: clip.style.left, width: clip.style.width }).toEqual({ left, width })
+})
+
+it('loads original audio into its picture segment when a cold project finishes opening', async () => {
+  const input = structuredClone(source)
+  input.project.tracks = [{ id: 'main', kind: 'video', index: 0, name: '画面' }]
+  input.project.assets = [
+    {
+      id: 'recording',
+      kind: 'video',
+      displayName: '录屏',
+      path: 'assets/screen.mp4',
+      duration: 5,
+      width: 1920,
+      height: 1080,
+    },
+  ]
+  input.project.clips = [
+    {
+      id: 'clip',
+      assetId: 'recording',
+      trackId: 'main',
+      timelineStart: 0,
+      sourceIn: 0,
+      sourceOut: 5,
+      speed: 1,
+      volume: 1,
+      muted: false,
+      transform: { x: 0, y: 0, scale: 1 },
+    },
+  ]
+  const ipc = vi.spyOn(http, 'core').mockResolvedValue([0.2, 0.9, 0.6])
+  const { root } = await mountTimeline(input, true)
+  expect(root.querySelector('.clip-wave')).toBeNull()
+  workspace.state.loading = false
+  await vi.waitFor(() =>
+    expect(root.querySelector('.timeline-clip .clip-wave i')).not.toBeNull(),
   )
-  expect(root.querySelector('.timeline-empty')).toBeNull()
-  expect(root.querySelector('[data-motion-object]')).toBeNull()
-  root.querySelector<HTMLButtonElement>('[data-motion-expand="flow"]')!.click()
-  await nextTick()
-  expect(root.querySelector('[aria-label="选择锚点片段"]')).toBeNull()
-  const marker = root.querySelector<HTMLButtonElement>(
-    '[data-motion-marker="46"]',
+  expect(ipc).toHaveBeenCalledWith('videoProject.waveform', {
+    sessionId: 's',
+    assetId: 'recording',
+  })
+  expect(root.querySelector('[data-head-kind="audio"]')).toBeNull()
+  expect(root.querySelector('[data-head-kind="video"]')?.textContent?.trim()).toBe('画面')
+})
+
+it('selects and cites a whole animated scene without creating object rows or editing controls', async () => {
+  const input = structuredClone(source)
+  const scene = input.project.motionScenes![0]!
+  scene.objects = Array.from({ length: 183 }, (_, i) => ({
+    ...scene.objects[0]!,
+    id: 'obj-' + i,
+  }))
+  const { root, reference, calls } = await mountTimeline(input)
+  const lane = root.querySelector<HTMLElement>('[data-testid="motion-lane"]')!
+  const before = lane.style.height
+  const segment = lane.querySelector<HTMLButtonElement>(
+    '[data-motion-scene="flow"]',
   )!
-  marker.click()
-  expect(workspace.state.playhead).toBe(46 / 30)
-  expect(workspace.state.selectedMotionObjectId).toBe('arrow')
+  segment.click()
+  segment.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
   await nextTick()
-  expect(marker.getAttribute('aria-pressed')).toBe('true')
-  const del = root.querySelector<HTMLButtonElement>(
-    '[data-testid=timeline-delete-selection]',
-  )!
-  expect(del.disabled).toBe(true)
-  del.click()
-  await workspace.deleteSelection()
-  expect(calls).toHaveBeenCalledTimes(1)
-  marker.dispatchEvent(
+  expect(lane.style.height).toBe(before)
+  expect(lane.querySelectorAll('button')).toHaveLength(1)
+  expect(
+    root.querySelector(
+      '[data-motion-object], [data-motion-marker], [data-motion-expand]',
+    ),
+  ).toBeNull()
+  expect(workspace.state.selectedMotionSceneId).toBe('flow')
+  segment.dispatchEvent(
     new MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,
@@ -114,120 +211,157 @@ it('opens scene objects in a motion-only timeline and sends a right-clicked mark
   )
   await nextTick()
   document
-    .querySelector<HTMLButtonElement>('[data-testid=timeline-add-reference]')!
+    .querySelector<HTMLButtonElement>('[data-testid="timeline-add-reference"]')!
     .click()
   expect(reference).toHaveBeenCalledWith(
     expect.objectContaining({
       kind: 'timeline',
-      label: expect.stringContaining('收到返回'),
       timeline: expect.objectContaining({
-        target: {
-          kind: 'motion',
-          id: 'flow',
-          objectId: 'arrow',
-          markerFrame: 46,
-        },
+        target: { kind: 'motion', id: 'flow' },
+        start: 0,
+        end: 8,
         sceneVersion: 3,
       }),
     }),
   )
+  expect(calls).toHaveBeenCalledTimes(1)
 })
 
-it('resets anchor choices on scene changes, locates before binding, and maps a sped-up occurrence at the current playhead', async () => {
+it('places box effects and legacy zooms in their respective lanes and gives the Agent a stable camera reference', async () => {
   const input = structuredClone(source)
-  const first = input.project.motionScenes![0]!
-  first.anchor = { clipId: 'a', sourceTime: 3 }
-  const lost = {
-    ...first,
-    id: 'lost',
-    name: '另一幕',
-    anchor: { clipId: 'gone', sourceTime: 11, status: 'lost' as const },
+  const box = {
+    kind: 'box' as const,
+    id: 'highlight',
+    start: 1,
+    end: 2,
+    x: 0.2,
+    y: 0.2,
+    width: 0.4,
+    height: 0.4,
+    color: '#ffaa77',
   }
-  input.project.motionScenes!.push(lost)
+  input.project.annotations = [box, { ...box, id: 'closeup', kind: 'zoom' }]
+  const { root, reference } = await mountTimeline(input)
+  expect(
+    root.querySelector(
+      '[data-testid="motion-lane"] [data-annotation-id="highlight"]',
+    ),
+  ).not.toBeNull()
+  const camera = root.querySelector<HTMLButtonElement>(
+    '[data-testid="camera-lane"] [data-camera-id="closeup"]',
+  )!
+  camera.click()
+  await nextTick()
+  expect(workspace.state.selectedEffect).toEqual({
+    kind: 'camera',
+    id: 'closeup',
+  })
+  expect(workspace.state.playhead).toBe(1)
+  expect(workspace.state.selectedMotionSceneId).toBeNull()
+  camera.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 10,
+    }),
+  )
+  await nextTick()
+  document
+    .querySelector<HTMLButtonElement>('[data-testid="timeline-add-reference"]')!
+    .click()
+  const chip = reference.mock.calls[0]![0]
+  expect(chip.timeline.target).toEqual({ kind: 'camera', id: 'closeup' })
+  expect(chip.timeline).toMatchObject({ start: 1, end: 2 })
+  workspace.selectCanvas()
+  workspace.revealTimelineReference(chip.timeline)
+  expect(workspace.state.selectedEffect?.id).toBe('closeup')
+})
+
+it('keeps track heads outside the scrolling pane and previews and submits native media drops at the same coordinate', async () => {
+  const input = structuredClone(source)
+  input.project.motionScenes = []
   input.project.tracks = [
-    { id: 'main', name: '主画面', index: 0, kind: 'video' },
+    { id: 'main', kind: 'video', index: 0, name: '主画面' },
   ]
-  const clip = {
-    id: 'a',
-    assetId: 'v',
-    trackId: 'main',
-    timelineStart: 0,
-    speed: 1,
-    sourceIn: 2,
-    sourceOut: 4,
-    volume: 1,
-    muted: false,
-    transform: { scale: 1, x: 0, y: 0 },
-  }
-  input.project.clips = [
-    clip,
+  input.project.assets = [
     {
-      ...clip,
-      id: 'b',
-      timelineStart: 4,
-      sourceIn: 10,
-      sourceOut: 14,
-      speed: 2,
+      id: 'image',
+      path: 'assets/p.png',
+      displayName: '插图',
+      kind: 'image',
+      duration: null,
+      width: 40,
+      height: 40,
+    },
+  ]
+  input.project.clips = [
+    {
+      id: 'base',
+      trackId: 'main',
+      assetId: 'image',
+      timelineStart: 0,
+      sourceIn: 0,
+      sourceOut: 5,
+      speed: 1,
+      muted: false,
+      volume: 1,
+      transform: { x: 0, y: 0, scale: 1 },
     },
   ]
   const { root, calls } = await mountTimeline(input)
-  root.querySelector<HTMLButtonElement>('[data-motion-expand="flow"]')!.click()
-  await nextTick()
-  const choose = () =>
-    root.querySelector<HTMLButtonElement>('[aria-label="选择锚点片段"]')!
-  async function selectSecondClip() {
-    choose().click()
-    await nextTick()
-    document.body
-      .querySelector<HTMLButtonElement>('[role=menuitem][data-value=b]')!
-      .click()
-    await nextTick()
-  }
-  const bind = () =>
-    root.querySelector<HTMLButtonElement>('[data-testid=motion-bind]')!
-  expect(choose().textContent).toContain('00:00.00')
-  expect(root.querySelector('.anchor-controls')!.textContent).toContain(
-    '00:03.00',
-  )
-  await selectSecondClip()
-  await nextTick()
-  expect(bind().disabled).toBe(true)
-  root.querySelector<HTMLButtonElement>('[data-motion-expand="lost"]')!.click()
-  await nextTick()
-  expect(choose().textContent).toContain('选择片段')
-  expect(root.querySelector('.anchor-controls')!.textContent).toContain(
-    '需重新绑定',
-  )
-  await selectSecondClip()
-  workspace.setPlayhead(6)
-  await nextTick()
-  expect(bind().disabled).toBe(true)
-  root
-    .querySelector<HTMLButtonElement>('[data-testid=motion-locate-clip]')!
-    .click()
-  await nextTick()
-  expect(workspace.state.playhead).toBe(4)
-  expect(calls).toHaveBeenCalledTimes(1)
-  workspace.setPlayhead(5.25)
-  await nextTick()
-  expect(bind().disabled).toBe(false)
-  expect(root.querySelector('.anchor-controls')!.textContent).toContain(
-    '00:12.50',
-  )
-  bind().click()
-  await vi.waitFor(() =>
-    expect(calls).toHaveBeenCalledWith('videoProject.mutate', {
-      sessionId: 's',
-      expectedRevision: 1,
-      command: {
-        type: 'setMotionAnchor',
-        sceneId: 'lost',
-        expectedVersion: 3,
-        anchor: { clipId: 'b', sourceTime: 12.5 },
+  const pane = root.querySelector<HTMLElement>('.timeline-scroll')!
+  expect(pane.querySelector('.track-label')).toBeNull()
+  const rail = root.querySelector('.track-rail')!
+  expect(rail.querySelector('.ruler-tick,.playhead,.lane')).toBeNull()
+  const ruler = root.querySelector<HTMLElement>('.timeline-ruler')!
+  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue({
+    left: -50,
+  } as DOMRect)
+  const lane = pane.querySelector<HTMLElement>(
+    '.lane[data-timeline-track="main"]',
+  )!
+  workspace.state.draggedAssetId = 'image'
+  function drag(type: string, target: Element) {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: 150,
+      clientY: 100,
+    })
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: ['text/x-video-asset'],
+        getData: () => (type === 'drop' ? 'image' : ''),
+        dropEffect: 'copy',
       },
-    }),
-  )
-  workspace.selectClip('a')
+    })
+    target.dispatchEvent(event)
+  }
+  drag('dragover', lane)
   await nextTick()
-  expect(root.querySelector('.anchor-controls')).toBeNull()
+  const ghost = pane.querySelector<HTMLElement>(
+    '[data-testid="timeline-drop-ghost"]',
+  )!
+  expect(ghost.style.left).toBe('200px')
+  expect(
+    ghost.closest('[data-timeline-track]')?.getAttribute('data-timeline-track'),
+  ).not.toBe('main')
+  expect(rail.textContent).toContain('新建画面轨')
+  drag('drop', ghost.parentElement!)
+  await vi.waitFor(() =>
+    expect(calls).toHaveBeenCalledWith(
+      'videoProject.mutate',
+      expect.objectContaining({
+        command: {
+          type: 'addClip',
+          placement: 'available',
+          assetId: 'image',
+          timelineStart: 2.5,
+          trackId: 'main',
+        },
+      }),
+    ),
+  )
+  expect(pane.querySelector('[data-testid="timeline-drop-ghost"]')).toBeNull()
 })

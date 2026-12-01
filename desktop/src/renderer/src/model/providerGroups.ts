@@ -5,11 +5,51 @@
  * sections for the add-model picker, and the per-provider credential summary.
  * Pure data — no DOM, no Core bridge.
  */
-import type { ModelEntry, ProviderOption, ProviderRegion } from '../types'
+import type {
+  ModelAuthMode,
+  ModelEntry,
+  ProviderOption,
+  ProviderRegion,
+} from '../types'
 
 export const PROTOCOL_SHORT_LABELS: Record<ModelEntry['protocol'], string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
+  'openai-codex': 'Codex OAuth',
+  'google-genai': 'Gemini 原生',
+  'cli-bridge': '官方 CLI 桥接',
+}
+
+export function entryAuthMode(
+  entry: Pick<ModelEntry, 'provider' | 'protocol' | 'authMode'>,
+): ModelAuthMode {
+  if (entry.authMode) return entry.authMode
+  if (entry.protocol === 'openai-codex' || entry.provider === 'openai_codex')
+    return 'oauth'
+  if (
+    entry.protocol === 'cli-bridge' ||
+    entry.provider === 'antigravity_cli' ||
+    entry.provider === 'gemini_cli'
+  )
+    return 'external_cli'
+  return 'api_key'
+}
+
+export function accessModeLabel(
+  group: Pick<ProviderGroup, 'provider' | 'entries' | 'option'>,
+): string {
+  const first = group.entries[0]
+  const mode = first ? entryAuthMode(first) : undefined
+  if (mode === 'oauth' || group.option?.isOauth || group.provider === 'openai_codex')
+    return 'GPT 订阅'
+  if (
+    mode === 'external_cli' ||
+    group.option?.isCliBridge ||
+    group.provider === 'antigravity_cli' ||
+    group.provider === 'gemini_cli'
+  )
+    return '官方 CLI 桥接'
+  return ''
 }
 
 export interface ProviderGroup {
@@ -21,7 +61,13 @@ export interface ProviderGroup {
   entries: ModelEntry[]
 }
 
-export type ProviderCredentialState = 'ok' | 'missing' | 'keyless' | 'reentry'
+export type ProviderCredentialState =
+  | 'ok'
+  | 'missing'
+  | 'keyless'
+  | 'reentry'
+  | 'oauth'
+  | 'cli_bridge'
 
 export interface ProviderSection {
   region: ProviderRegion
@@ -105,6 +151,12 @@ export function credentialSourceEntry(
 export function providerCredentialState(
   group: Pick<ProviderGroup, 'entries' | 'option'>,
 ): ProviderCredentialState {
+  if (group.entries.length > 0) {
+    if (group.entries.every((entry) => entryAuthMode(entry) === 'oauth'))
+      return 'oauth'
+    if (group.entries.every((entry) => entryAuthMode(entry) === 'external_cli'))
+      return 'cli_bridge'
+  }
   if (group.entries.some((entry) => entry.credentialState === 'needs_reentry'))
     return 'reentry'
   const withKey = group.entries.filter((entry) => Boolean(entry.apiKey)).length
@@ -125,14 +177,28 @@ function endpointHost(apiBase: string): string {
 export function providerEndpointSummary(
   group: Pick<ProviderGroup, 'entries'>,
 ): string {
-  const hosts = [
-    ...new Set(group.entries.map((entry) => endpointHost(entry.apiBase))),
-  ].filter(Boolean)
   const protocols = [
     ...new Set(
       group.entries.map((entry) => PROTOCOL_SHORT_LABELS[entry.protocol]),
     ),
   ]
+  if (
+    group.entries.length > 0 &&
+    group.entries.every((entry) => entryAuthMode(entry) === 'external_cli')
+  ) {
+    const cli = group.entries[0]?.cliBridge?.cli ?? group.entries[0]?.provider
+    return [
+      cli === 'antigravity_cli'
+        ? 'Antigravity CLI (agy)'
+        : cli === 'gemini_cli'
+          ? 'Gemini CLI (gemini)'
+          : '官方 CLI',
+      '内置 cutroom-mcp 桥接',
+    ].join(' · ')
+  }
+  const hosts = [
+    ...new Set(group.entries.map((entry) => endpointHost(entry.apiBase))),
+  ].filter(Boolean)
   return [hosts.join('、'), protocols.join(' / ')].filter(Boolean).join(' · ')
 }
 

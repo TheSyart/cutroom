@@ -1,11 +1,23 @@
 const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
   codex: new URL('../assets/provider-logos/codex.svg', import.meta.url).href,
+  openai_codex: new URL('../assets/provider-logos/codex.svg', import.meta.url)
+    .href,
+  antigravity: new URL(
+    '../assets/provider-logos/antigravity.svg',
+    import.meta.url,
+  ).href,
+  antigravity_cli: new URL(
+    '../assets/provider-logos/antigravity.svg',
+    import.meta.url,
+  ).href,
   claude_code: new URL('../assets/provider-logos/claude.svg', import.meta.url)
     .href,
   openai: new URL('../assets/provider-logos/openai.svg', import.meta.url).href,
   anthropic: new URL('../assets/provider-logos/anthropic.svg', import.meta.url)
     .href,
   gemini: new URL('../assets/provider-logos/gemini.svg', import.meta.url).href,
+  gemini_cli: new URL('../assets/provider-logos/gemini.svg', import.meta.url)
+    .href,
   xai: new URL('../assets/provider-logos/xai.svg', import.meta.url).href,
   mistral: new URL('../assets/provider-logos/mistral.svg', import.meta.url)
     .href,
@@ -74,6 +86,9 @@ const PROVIDER_ICON_GLYPHS: Readonly<Record<string, ProviderIconGlyph>> = {
 
 const MONOCHROME_PROVIDER_ICONS = new Set([
   'codex',
+  'openai_codex',
+  'antigravity',
+  'antigravity_cli',
   'claude_code',
   'anthropic',
   'groq',

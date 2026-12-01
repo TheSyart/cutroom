@@ -2,7 +2,7 @@
 // a full turn streamed to the UI sink, sandbox escalation through the
 // approval interaction, ask_user_question answered from control, plan mode
 // review, stop, and replay equal to the live projection.
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -157,7 +157,13 @@ describe('HarnessHost', () => {
     const request = adapter.requests[0]!
     expect(request.system).toContain('Cutroom')
     expect(request.tools?.map((tool) => tool.name).sort()).toEqual(
-      ['ask_user_question', 'exit_plan_mode', 'skill', 'memory_edit'].sort(),
+      [
+        'ask_user_question',
+        'exit_plan_mode',
+        'skill',
+        'memory_edit',
+        'todo_write',
+      ].sort(),
     )
     const live = events.filter((event) => Number(event.seq) > 0)
     expect(host.replay(entry.id).events).toEqual(live)
@@ -216,7 +222,7 @@ describe('HarnessHost', () => {
   )
 
   it('scopes motion tools and their packaged authoring instructions to the enabled project', async () => {
-    const { host } = await makeHost([], { templatesDir: REPO_TEMPLATES })
+    const { host, adapter, events } = await makeHost([], { templatesDir: REPO_TEMPLATES })
     const projectPath = mkdtempSync(join(tmpdir(), 'host-video-motion-'))
     try {
       const service = new VideoProjectService({
@@ -240,21 +246,291 @@ describe('HarnessHost', () => {
         host.prompt
           .assemble({ agent })
           .contexts.find((c) => c.name === 'project-motion-authoring')?.text
-      expect(host.tools.get('video_motion_begin', agent)).toBeUndefined()
-      expect(guidance()).toBe('')
-      await service.setMotionEnabled({ sessionId, enabled: true })
+      // Motion tools and director guidance are always visible to editing agents (no manual toggle required),
+      // while remaining hidden from non-editing chat sessions.
+      expect(host.tools.get('video_motion_propose', agent)).toBeDefined()
+      expect(host.tools.get('video_motion_begin', agent)).toBeDefined()
+      expect(host.tools.get('video_motion_inspect', agent)).toBeDefined()
       expect(host.tools.get('video_motion_object', agent)).toBeDefined()
       expect(host.tools.get('video_motion_object', chat)).toBeUndefined()
+      expect(guidance()).toContain('video_motion_propose')
       expect(guidance()).toContain('video_motion_object')
       expect(host.tools.get('bash', agent)).toBeUndefined()
+      await service.setMotionEnabled({ sessionId, enabled: true })
+      expect(service.hasMotionConsent(sessionId)).toBe(true)
       await service.setMotionEnabled({ sessionId, enabled: false })
-      expect(host.tools.get('video_motion_finish', agent)).toBeUndefined()
+      expect(service.hasMotionConsent(sessionId)).toBe(false)
+      host.setPermissionPreset(sessionId, 'danger-full-access')
+      adapter.push(
+        {
+          tools: [
+            {
+              id: 'propose',
+              name: 'video_motion_propose',
+              args: {
+                summary: '开场标题',
+                scenes: [
+                  {
+                    name: '开场',
+                    mode: 'overlay',
+                    startSeconds: 0,
+                    durationSeconds: 2,
+                    intent: '呈现片名',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { text: '动效已获批。' },
+      )
+      const submitted = host.submit({
+        sessionId,
+        content: '为开场添加标题动效',
+      })
+      await waitFor(() => host.pending.hasPending(sessionId))
+      const [card] = host.pending.forSession(sessionId)
+      expect(card).toMatch(/^ask_/)
+      expect(service.hasMotionConsent(sessionId)).toBe(false)
+      host.answerInteraction(card!, {
+        motion_proposal: { choice: '同意本次制作' },
+      })
+      await submitted
+      expect(service.hasMotionConsent(sessionId)).toBe(true)
+      const motion = {
+        summary: '开场标题',
+        canvasChange: { aspectRatio: '9:16' },
+        scenes: [
+          {
+            name: '开场',
+            mode: 'overlay',
+            startSeconds: 0,
+            durationSeconds: 2,
+            intent: '呈现片名',
+          },
+        ],
+      }
+      host.setPlanMode(sessionId, true)
+      adapter.push(
+        {
+          tools: [
+            {
+              id: 'plan-motion',
+              name: 'exit_plan_mode',
+              args: {
+                plan: '# 动效方案\n使用竖屏画幅。',
+                execution: { tool: 'video_motion_propose', arguments: motion },
+              },
+            },
+          ],
+        },
+        {
+          tools: [
+            {
+              id: 'execute-motion',
+              name: 'video_motion_propose',
+              args: motion,
+            },
+          ],
+        },
+        { text: '已应用画幅及分镜。' },
+      )
+      const planned = new ChatService(host).submit({
+        sessionId,
+        content: '按计划制作竖屏标题',
+      })
+      await waitFor(() =>
+        host.pending.forSession(sessionId).some((id) => id.startsWith('plan_')),
+      )
+      const review = host.pending.forSession(sessionId)[0]!
+      host.approvePlan(review)
+      await waitFor(
+        () =>
+          events.filter((e) => e.event === 'turn_end').length >= 2 ||
+          !host.agentFor(sessionId).session.hasOpenTurn(),
+      )
+      await planned
+      expect(
+        (await service.inspect(sessionId)).project.canvas.aspectRatio,
+      ).toBe('9:16')
+      expect(events.filter((e) => e.event === 'ask_request')).toHaveLength(1)
+
     } finally {
       rmSync(projectPath, { recursive: true, force: true })
     }
   })
 
-  it('hands a chat request to the same project session and uses its manual plan decision as the only treatment approval', async () => {
+  it('reads back moved originals requested in ordinary editing and before a precision run', async () => {
+    const { host, adapter } = await makeHost([], { route: { vision: true } })
+    const root = mkdtempSync(join(tmpdir(), 'host-video-link-'))
+    const stateRoot = join(root, 'private')
+    const projectPath = join(root, 'project')
+    mkdirSync(projectPath)
+    try {
+      const projects = new VideoProjectService({
+        getSession: (id) => host.kept.sessionStore.get(id),
+        createBuildSession: (project_path, title) =>
+          host.kept.sessionStore.create(title, {
+            mode: 'build',
+            project: { project_path },
+          }),
+        editRuns: async () => runs,
+      })
+      const runs: EditRunService = new EditRunService({
+        projects,
+        stateRoot,
+        recipient: (id) => host.precisionRecipient(id),
+        ready: async ({ project, missingAssetIds }) => {
+          if (
+            project.clips.some((clip) =>
+              missingAssetIds?.includes(clip.assetId),
+            )
+          )
+            throw new Error('素材离线')
+          return { ffmpegPath: '/ffmpeg' }
+        },
+        review: async () => {
+          throw new Error('not used in this test')
+        },
+        turn: async (id, prompt, signal) =>
+          (
+            await host.runBackgroundTurn(host.scopeFor(id), prompt, {
+              source: 'video-precision-edit',
+              signal,
+              uiHidden: true,
+              continueTask: true,
+              interactionPolicy: 'wait',
+            })
+          ).result,
+        emit: () => {},
+      })
+      host.installVideoProjectTools(projects)
+      host.installPrecisionTools(
+        {
+          runs,
+          analysis: new VideoAnalysisService({ stateRoot }),
+          start: (sessionId, brief, mode) =>
+            projects.startEditRun({ sessionId, brief, mode }, true),
+        },
+        createPrecisionTools,
+        'Use the editorial tools.',
+      )
+      const { sessionId } = await projects.open({
+        projectPath,
+        initialize: true,
+      })
+      host.setPermissionPreset(sessionId, 'danger-full-access')
+      const original = join(root, 'original.mp4')
+      writeFileSync(original, 'linking test original')
+      const initial = await projects.importAssets({
+        sessionId,
+        sourcePaths: [original],
+      })
+      const assetId = initial.project.assets[0]!.id
+      const metadata = await projects.updateAssetMetadata({
+        sessionId,
+        expectedRevision: initial.project.revision,
+        assetId,
+        duration: 6,
+        width: 1920,
+        height: 1080,
+      })
+      const edited = await projects.mutate({
+        sessionId,
+        expectedRevision: metadata.project.revision,
+        command: { type: 'addClip', assetId },
+      })
+      const clipId = edited.project.clips[0]!.id
+
+      const firstMove = join(root, 'moved-original.mp4')
+      renameSync(original, firstMove)
+      const agent = host.agentFor(sessionId)
+      const read = {
+        tools: [{ name: 'video_project_read', args: { clipIds: [clipId] } }],
+      }
+      const reconnect = (path: string, kind: 'file' | 'folder') => ({
+        tools: [{
+          name: 'video_reconnect_assets',
+          args: { assetIds: [assetId], selection: { kind, path } },
+        }],
+      })
+      adapter.push(read, reconnect(firstMove, 'file'), read, {
+        text: '已重新连接原片。',
+      })
+      await host.submit({
+        sessionId,
+        content: `原片搬到了 ${firstMove}，请重新连接，保留当前剪辑。`,
+      })
+      const ordinary = await projects.inspect(sessionId)
+      expect(ordinary.missingAssetIds ?? []).toHaveLength(0)
+      expect(ordinary.project.clips).toEqual(edited.project.clips)
+
+      const knownFolder = join(root, 'move-before-precision')
+      mkdirSync(knownFolder)
+      const secondMove = join(knownFolder, 'renamed.mp4')
+      renameSync(firstMove, secondMove)
+      adapter.push(
+        reconnect(knownFolder, 'folder'),
+        { tools: [{ name: 'video_start_precision_edit', args: {} }] },
+        {
+          tools: [
+            {
+              id: 'linked-precision-readback',
+              name: 'video_analyze_workspace',
+              args: {},
+            },
+          ],
+        },
+        { text: '已核对精剪的在线素材。' },
+      )
+      await host.submit({
+        sessionId,
+        content: `原片移动到了 ${knownFolder} 文件夹，请匹配其中的原片后，对现有工程做自主精剪。`,
+      })
+      const receipts = () =>
+        agent.session.events.flatMap((event) =>
+          event.type === 'tool/result'
+            ? event.data.message.content.filter(
+                (block) => block.type === 'tool-result',
+              )
+            : [],
+        )
+      const precisionReceipt = () =>
+        receipts().find(
+          (block) => block.toolCallId === 'linked-precision-readback',
+        )
+      await waitFor(() => Boolean(precisionReceipt()))
+      await waitFor(() => !runs.isRunning(sessionId))
+      const persisted = await projects.inspect(sessionId)
+      expect(persisted.project.assets).toHaveLength(1)
+      expect(persisted.project.assets[0]!.id).toBe(assetId)
+      expect(persisted.project.clips).toEqual(edited.project.clips)
+      expect(
+        receipts().filter(
+          (block) =>
+            !block.isError &&
+            JSON.stringify(block.content).includes('reconnected'),
+        ),
+      ).toHaveLength(2)
+      expect(precisionReceipt()?.isError).not.toBe(true)
+      expect(JSON.stringify(precisionReceipt()?.content)).toContain(assetId)
+      expect(JSON.stringify(precisionReceipt()?.content)).toContain('linked')
+      expect(
+        adapter.requests.some(
+          (request) =>
+            request.tools?.some(
+              (tool) => tool.name === 'video_analyze_workspace',
+            ) &&
+            !request.tools?.some((tool) => tool.name === 'video_import_assets' ||
+              tool.name === 'video_reconnect_assets'),
+        ),
+      ).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('plans first with exit_plan_mode in plan mode before starting precision edit, carrying attachments and skills', async () => {
     const { host, adapter, events } = await makeHost([], {
       route: { vision: true },
     })
@@ -316,34 +592,32 @@ describe('HarnessHost', () => {
         mime: 'text/plain',
         raw: Buffer.from('attachment-brief-evidence'),
       })
-      const request = '整片精剪，保留介绍。'
-      const treatment = {
+      const approvedTreatment = {
         summary: '保留介绍',
-        mustKeep: [],
-        pacing: '自然',
-        picture: '沿用原画面',
+        pacing: '慢一点',
+        picture: '保留原画面',
+        mustKeep: ['介绍'],
       }
+      const request = '整片精剪，保留介绍。'
       host.setPlanMode(sessionId, true)
       adapter.push(
         {
           tools: [
-            { id: 'handoff', name: 'video_start_precision_edit', args: {} },
+            {
+              id: 'early-handoff',
+              name: 'video_start_precision_edit',
+              args: {},
+            },
           ],
         },
         (req) => {
-          const history = JSON.stringify(req.messages)
-          expect(req.tools?.map((tool) => tool.name)).toContain(
-            'video_propose_treatment',
-          )
-          expect(history).toContain(request)
-          expect(history).toContain('attachment-brief-evidence')
-          expect(history).toContain('/captions')
+          expect(JSON.stringify(req.messages)).toContain('exit_plan_mode')
           return replyChunks({
             tools: [
               {
-                id: 'propose',
-                name: 'video_propose_treatment',
-                args: treatment,
+                id: 'exit-plan-1',
+                name: 'exit_plan_mode',
+                args: { plan: '# 剪辑计划\n\n保留介绍段落。' },
               },
             ],
           })
@@ -351,35 +625,49 @@ describe('HarnessHost', () => {
         {
           tools: [
             {
-              id: 'adjusted',
-              name: 'video_propose_treatment',
-              args: { ...treatment, pacing: '慢一点' },
+              id: 'exit-plan-2',
+              name: 'exit_plan_mode',
+              args: {
+                plan: '# 剪辑计划\n\n保留介绍段落，节奏慢一点。',
+                execution: {
+                  tool: 'video_propose_treatment',
+                  arguments: approvedTreatment,
+                },
+              },
             },
           ],
         },
         {
           tools: [
-            {
-              id: 'stage',
-              name: 'video_stage_edit',
-              args: {
-                phase: 'rough_cut',
-                generation: 0,
-                commands: [
-                  {
-                    type: 'addClip',
-                    assetId: project.assets[0]!.id,
-                    duration: 2,
-                  },
-                ],
-              },
-            },
+            { id: 'handoff', name: 'video_start_precision_edit', args: {} },
           ],
         },
-        { text: '已保存草稿' },
-        { text: '检查点' },
+        (req) => {
+          const history = JSON.stringify(req.messages)
+          const toolNames = req.tools?.map((tool) => tool.name) ?? []
+          expect(toolNames).toContain('video_propose_treatment')
+          expect(toolNames).toContain('ask_user_question')
+          expect(history).toContain(request)
+          expect(history).toContain('attachment-brief-evidence')
+          expect(history).toContain('/captions')
+          return replyChunks({
+            tools: [
+              {
+                id: 'signed-treatment',
+                name: 'video_propose_treatment',
+                args: approvedTreatment,
+              },
+            ],
+          })
+        },
+        (req) => {
+          expect(req.messages.map(messageText).join('\n')).toContain(
+            'exit_plan_mode',
+          )
+          return replyChunks({ text: '已接手精剪' })
+        },
       )
-      await new ChatService(host).submit({
+      const submitted = new ChatService(host).submit({
         sessionId,
         content: request,
         attachmentIds: [attachment.id],
@@ -391,21 +679,26 @@ describe('HarnessHost', () => {
           .filter((e) => e.event === 'plan_draft')
           .map((e) => e.interaction as { id: string; plan_markdown: string })
       expect(reviews()[0]?.plan_markdown).toContain('保留介绍')
-      expect(await runs.draftSnapshot(sessionId)).toMatchObject({
-        generation: 0,
-      })
+      expect(runs.isRunning(sessionId)).toBe(false)
       host.commentPlan(reviews()[0]!.id, '节奏慢一点')
       await waitFor(() => reviews().length === 2)
       expect(reviews()[1]?.plan_markdown).toContain('慢一点')
       expect(host.controlPayload(sessionId).plan).toBe(true)
+      expect(reviews()[1]?.plan_markdown).toContain('随计划签字的执行明细')
+      expect(reviews()[1]?.plan_markdown).toContain(approvedTreatment.picture)
       host.approvePlan(reviews()[1]!.id)
+      await submitted
       await waitFor(() => !runs.isRunning(sessionId))
-      expect(await runs.draftSnapshot(sessionId)).toMatchObject({
-        generation: 1,
-      })
+      expect(reviews()).toHaveLength(2)
+      expect((await runs.status(sessionId))?.editingBriefRevision).toBe(1)
+      const output = host
+        .agentFor(sessionId)
+        .session.events.filter((event) => event.type === 'tool/result')
+        .map((event) => JSON.stringify(event.data))
+        .join('\n')
+      expect(output).toContain('approvalSource')
       expect(host.controlPayload(sessionId).plan).toBe(false)
       expect(events.filter((e) => e.event === 'plan_approved')).toHaveLength(1)
-      expect(events.some((e) => e.event === 'ask_request')).toBe(false)
       expect((await projects.inspect(sessionId)).project).toEqual(project)
       expect(
         host
@@ -414,6 +707,160 @@ describe('HarnessHost', () => {
             (e) => e.type === 'host/user-meta' && !e.data.uiHidden,
           ),
       ).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each([true, false])('reviews a full-access treatment (plan=%s)', async (planMode) => {
+    const { host, adapter, events } = await makeHost([], {
+      route: { vision: true },
+    })
+    const root = mkdtempSync(join(tmpdir(), 'host-edit-in-run-plan-'))
+    const stateRoot = join(root, 'private')
+    try {
+      const projects = new VideoProjectService({
+        getSession: (id) => host.kept.sessionStore.get(id),
+        createBuildSession: (project_path, title) =>
+          host.kept.sessionStore.create(title, {
+            mode: 'build',
+            project: { project_path },
+          }),
+        editRuns: async () => runs,
+      })
+      const runs: EditRunService = new EditRunService({
+        projects,
+        stateRoot,
+        recipient: (id) => host.precisionRecipient(id),
+        ready: async () => ({ ffmpegPath: '/ffmpeg' }),
+        review: async () => {
+          throw new Error('not used in this test')
+        },
+        turn: async (id, prompt, signal) =>
+          (
+            await host.runBackgroundTurn(host.scopeFor(id), prompt, {
+              source: 'video-precision-edit',
+              signal,
+              uiHidden: true,
+              continueTask: true,
+              interactionPolicy: 'wait',
+            })
+          ).result,
+        emit: () => {},
+      })
+      host.installVideoProjectTools(projects)
+      host.installPrecisionTools(
+        {
+          runs,
+          analysis: new VideoAnalysisService({ stateRoot }),
+          start: (sessionId, brief, mode) =>
+            projects.startEditRun({ sessionId, brief, mode }, true),
+        },
+        createPrecisionTools,
+        'Use the editorial tools.',
+      )
+      const { sessionId } = await projects.open({
+        projectPath: root,
+        initialize: true,
+      })
+      expect(
+        host.setPermissionPreset(sessionId, 'danger-full-access').approval,
+      ).toBe('auto-allow')
+      const image = join(root, 'still.png')
+      writeFileSync(image, 'fixture')
+      const { project } = await projects.importAssets({
+        sessionId,
+        sourcePaths: [image],
+      })
+      const treatment = {
+        summary: '保留介绍',
+        mustKeep: [],
+        pacing: '自然',
+        picture: '沿用原画面',
+      }
+      adapter.push(
+        {
+          tools: [
+            { id: 'handoff', name: 'video_start_precision_edit', args: {} },
+          ],
+        },
+        () => {
+          // Turn on plan mode mid-turn (pending: true) right before proposing treatment.
+          if (planMode) host.setPlanMode(sessionId, true)
+          return replyChunks({
+            tools: [
+              {
+                id: 'propose',
+                name: 'video_propose_treatment',
+                args: treatment,
+              },
+            ],
+          })
+        },
+        (req) => {
+          const toolNames = req.tools?.map((tool) => tool.name) ?? []
+          expect(toolNames).toContain('ask_user_question')
+          expect(toolNames).toContain('video_propose_treatment')
+          expect(toolNames.includes('video_stage_edit')).toBe(!planMode)
+          expect(toolNames.includes('video_finish_draft')).toBe(!planMode)
+          return replyChunks({
+            tools: [
+              {
+                id: 'adjusted',
+                name: 'video_propose_treatment',
+                args: { ...treatment, pacing: '慢一点' },
+              },
+            ],
+          })
+        },
+        (req) => {
+          const toolNames = req.tools?.map((tool) => tool.name) ?? []
+          expect(toolNames).toContain('video_stage_edit')
+          return replyChunks({
+            tools: [
+              {
+                id: 'stage',
+                name: 'video_stage_edit',
+                args: {
+                  phase: 'rough_cut',
+                  generation: 0,
+                  commands: [
+                    {
+                      type: 'addClip',
+                      assetId: project.assets[0]!.id,
+                      duration: 2,
+                    },
+                  ],
+                },
+              },
+            ],
+          })
+        },
+        { text: '已保存草稿' },
+        { text: '检查点' },
+      )
+      await new ChatService(host).submit({
+        sessionId,
+        content: '整片精剪，保留介绍。',
+      })
+      await waitFor(() => events.some((e) => e.event === 'plan_draft'))
+      const reviews = () =>
+        events
+          .filter((e) => e.event === 'plan_draft')
+          .map((e) => e.interaction as { id: string; plan_markdown: string })
+      expect(reviews()[0]?.plan_markdown).toContain('保留介绍')
+      host.commentPlan(reviews()[0]!.id, '节奏慢一点')
+      await waitFor(() => reviews().length === 2)
+      expect(reviews()[1]?.plan_markdown).toContain('慢一点')
+      expect(host.controlPayload(sessionId).plan).toBe(planMode)
+      host.approvePlan(reviews()[1]!.id)
+      await waitFor(() => !runs.isRunning(sessionId))
+      expect(await runs.draftSnapshot(sessionId)).toMatchObject({
+        generation: 1,
+      })
+      expect(host.controlPayload(sessionId).plan).toBe(false)
+      expect(events.filter((e) => e.event === 'plan_approved')).toHaveLength(1)
+      expect(events.some((e) => e.event === 'ask_request')).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

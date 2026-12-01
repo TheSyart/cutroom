@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
   existsSync,
+  lstatSync,
+  readlinkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   chmodSync,
   rmSync,
@@ -14,7 +17,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { VideoProjectService, type VideoProjectSession } from './index'
+import {
+  PROJECT_COVER_FILE,
+  PROJECT_MANIFEST_FILE,
+  readProjectManifest,
+  VideoProjectService,
+  type VideoProjectSession,
+} from './index'
 
 const roots: string[] = []
 afterEach(() => {
@@ -53,6 +62,54 @@ async function initialized() {
 }
 
 describe('VideoProjectService persistence and workspace ownership', () => {
+  it('migrates an old zoom in one undoable camera edit, including after reading the persisted project', async () => {
+    const { root, service, sessionId } = await initialized()
+    await service.mutate({
+      sessionId,
+      expectedRevision: 0,
+      command: { type: 'addSubtitle', start: 0, end: 3, text: '片头标题' },
+    })
+    const annotation = {
+      kind: 'zoom' as const,
+      x: 0.1,
+      y: 0.2,
+      width: 0.25,
+      height: 0.3,
+      start: 0,
+      end: 3,
+      color: '#ff9900',
+    }
+    const original = await service.mutate({
+      sessionId,
+      expectedRevision: 1,
+      command: { type: 'addAnnotation', annotation },
+    })
+    const id = original.project.annotations![0]!.id
+    const converted = await service.mutateBatch({
+      sessionId,
+      expectedRevision: 2,
+      commands: [
+        {
+          type: 'updateCameraClip',
+          cameraId: id,
+          patch: { easing: 'ease-in' },
+        },
+      ],
+    })
+    expect(converted.selectedCameraClipId).toBe(id)
+    expect(converted.project.annotations).toEqual([])
+    expect(converted.project.cameraClips![0]!.to.zoom).toBeCloseTo(1 / 0.3)
+    expect(
+      (await service.open({ projectPath: root })).project.cameraClips,
+    ).toEqual(converted.project.cameraClips)
+    const undone = await service.undo({ sessionId, expectedRevision: 3 })
+    expect(undone.project.cameraClips).toBeUndefined()
+    expect(undone.project.annotations).toEqual(original.project.annotations)
+    const redone = await service.redo({ sessionId, expectedRevision: 4 })
+    expect(redone.project.cameraClips).toEqual(converted.project.cameraClips)
+    expect(redone.project.annotations).toEqual([])
+  })
+
   it('initializes and reopens one project with one persistent Build session', async () => {
     const { root, service, sessions, opened } = await initialized()
     expect(opened.project).toMatchObject({
@@ -74,6 +131,56 @@ describe('VideoProjectService persistence and workspace ownership', () => {
       JSON.parse(readFileSync(join(root, 'timeline.json'), 'utf8')),
     ).toEqual(opened.project)
     expect(existsSync(join(root, 'video-edit.json'))).toBe(false)
+  })
+
+  it('undoes and redoes motion and export settings in edit order without writing the timeline', async () => {
+    const { service, sessionId, opened, root } = await initialized()
+    const revision = { sessionId, expectedRevision: opened.project.revision }
+    const timeline = () => readFileSync(join(root, 'timeline.json'))
+    const original = timeline()
+    await service.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+    await service.updateProjectSettings({
+      sessionId,
+      settings: { defaultExport: { brandOutro: false, format: 'mov' } },
+    })
+    await service.updateProjectSettings({
+      sessionId,
+      settings: { defaultExport: { brandOutro: false } },
+    })
+    await service.undo(revision)
+    expect(
+      (await service.getProjectManifest(sessionId)).settings,
+    ).toMatchObject({
+      motionIntensity: 'high',
+      defaultExport: { brandOutro: true, format: 'mp4' },
+    })
+    expect((await service.undo(revision)).canUndo).toBe(false)
+    expect((await service.motionSettings({ sessionId })).motionIntensity).toBe(
+      'none',
+    )
+    await service.redo(revision)
+    await service.redo(revision)
+    expect(
+      (await service.getProjectManifest(sessionId)).settings,
+    ).toMatchObject({
+      motionIntensity: 'high',
+      defaultExport: { brandOutro: false, format: 'mov' },
+    })
+    expect(timeline()).toEqual(original)
+    const added = await service.mutate({
+      ...revision,
+      command: { type: 'addSubtitle', start: 0, end: 1, text: '原字幕' },
+    })
+    await service.setMotionIntensity({ sessionId, motionIntensity: 'low' })
+    await service.undo({ sessionId, expectedRevision: added.project.revision })
+    const removed = await service.undo({
+      sessionId,
+      expectedRevision: added.project.revision,
+    })
+    expect(removed.project.subtitles).toHaveLength(0)
+    expect((await service.motionSettings({ sessionId })).motionIntensity).toBe(
+      'high',
+    )
   })
 
   it('opens a folder containing only a timeline manifest', async () => {
@@ -404,7 +511,7 @@ describe('VideoProjectService persistence and workspace ownership', () => {
     }
   })
 
-  it('copies imports into assets with collision-safe names and preserves originals', async () => {
+  it('links videos with collision-safe names and preserves originals', async () => {
     const { root, service, opened, sessionId } = await initialized()
     const source = join(root, '..', `${Date.now()}-source.mp4`)
     writeFileSync(source, 'original-video')
@@ -425,11 +532,179 @@ describe('VideoProjectService persistence and workspace ownership', () => {
     expect(readFileSync(source, 'utf8')).toBe('original-video')
     for (const asset of second.project.assets) {
       expect(asset.path).toMatch(/^assets\/[a-f0-9-]+\.mp4$/)
+      expect(lstatSync(join(root, asset.path)).isSymbolicLink()).toBe(true)
+      expect(readlinkSync(join(root, asset.path))).toBe(realpathSync(source))
       expect(readFileSync(join(root, asset.path), 'utf8')).toBe(
         'original-video',
       )
     }
     expect(opened.project.revision).toBe(0)
+  })
+
+  it('reconnects the same video from a new location without changing the clip or asset path', async () => {
+    const { root, service, sessionId } = await initialized()
+    const source = join(root, 'original.mp4')
+    const moved = join(root, 'renamed.mp4')
+    writeFileSync(source, 'same video bytes')
+    const imported = await service.importAssets({
+      sessionId,
+      sourcePaths: [source],
+    })
+    const asset = imported.project.assets[0]!
+    const measured = await service.updateAssetMetadata({
+      sessionId,
+      expectedRevision: imported.project.revision,
+      assetId: asset.id,
+      duration: 10,
+      width: 1920,
+      height: 1080,
+    })
+    const edited = await service.mutate({
+      sessionId,
+      expectedRevision: measured.project.revision,
+      command: { type: 'addClip', assetId: asset.id },
+    })
+    renameSync(source, moved)
+    writeFileSync(source, 'other clip bytes')
+    const different = await service.importAssets({
+      sessionId,
+      sourcePaths: [source],
+    })
+    expect(different.missingAssetIds).toContain(asset.id)
+    const repaired = await service.importAssets({
+      sessionId,
+      sourcePaths: [moved],
+    })
+    expect(repaired.project.assets).toHaveLength(2)
+    expect(repaired.project.assets[0]).toMatchObject({
+      id: asset.id,
+      path: asset.path,
+    })
+    expect(repaired.project.clips).toEqual(edited.project.clips)
+    expect(repaired.missingAssetIds).toEqual([])
+    expect(readlinkSync(join(root, asset.path))).toBe(realpathSync(moved))
+    expect((await service.open({ sessionId })).missingAssetIds).toEqual([])
+  })
+
+  it('reconnects only matching linked videos from a selected folder in one revision', async () => {
+    const { root, service, sessionId } = await initialized()
+    const folder = join(root, 'recovered')
+    const nested = join(folder, 'nested')
+    const outside = join(root, 'elsewhere')
+    mkdirSync(nested, { recursive: true })
+    mkdirSync(outside)
+    const files = ['camera.mp4', 'insert.mov', 'cutaway.mp4'].map((name) =>
+      join(root, name),
+    )
+    for (let index = 0; index < files.length; index++)
+      writeFileSync(files[index]!, `video-${index}`)
+    const imported = await service.importAssets({ sessionId, sourcePaths: files })
+    const assetIds = imported.project.assets.map((asset) => asset.id)
+    const movedFirst = join(nested, 'renamed.mp4')
+    const movedSecond = join(folder, 'insert.mov')
+    const movedThird = join(outside, 'cutaway.mp4')
+    renameSync(files[0]!, movedFirst)
+    renameSync(files[1]!, movedSecond)
+    renameSync(files[2]!, movedThird)
+    const wrong = join(folder, 'camera.mp4')
+    writeFileSync(wrong, 'video-x')
+    symlinkSync(outside, join(folder, 'outside-alias'), 'dir')
+    symlinkSync(movedThird, join(folder, 'cutaway.mp4'), 'file')
+    const revision = imported.project.revision
+    const document = join(root, 'timeline.json')
+    const before = readFileSync(document)
+
+    const noMatch = await service.reconnectLinkedVideos({
+      sessionId,
+      expectedRevision: revision,
+      assetIds: [assetIds[0]!],
+      selection: { kind: 'file', path: wrong },
+    })
+    expect(noMatch.reconnectedAssetIds).toEqual([])
+    expect(noMatch.result.project.revision).toBe(revision)
+    expect(readFileSync(document)).toEqual(before)
+
+    const restored = await service.reconnectLinkedVideos({
+      sessionId,
+      expectedRevision: revision,
+      assetIds,
+      selection: { kind: 'folder', path: folder },
+    })
+    expect(restored.reconnectedAssetIds).toEqual(assetIds.slice(0, 2))
+    expect(restored.result.project.revision).toBe(revision + 1)
+    expect(restored.result.missingAssetIds).toEqual([assetIds[2]])
+    expect(restored.result.project.assets.map(({ id, path }) => ({ id, path })))
+      .toEqual(imported.project.assets.map(({ id, path }) => ({ id, path })))
+    expect(restored.result.project.assets.map((asset) => asset.linkedSource?.path))
+      .toEqual([realpathSync(movedFirst), realpathSync(movedSecond), realpathSync(root) + '/cutaway.mp4'])
+    expect(readdirSync(join(root, 'assets'))).toHaveLength(3)
+  })
+
+  it('does not roll back a different service’s committed video link on revision conflict', async () => {
+    const { root, service, sessions, sessionId } = await initialized()
+    const original = join(root, 'original.mov')
+    writeFileSync(original, 'same footage')
+    const { project } = await service.importAssets({
+      sessionId,
+      sourcePaths: [original],
+    })
+    const contenders = ['first.mov', 'second.mov'].map((name) => join(root, name))
+    for (const path of contenders) writeFileSync(path, 'same footage')
+    rmSync(original)
+    const other = new VideoProjectService({
+      getSession: (id) => sessions.get(id) ?? null,
+      createBuildSession: () => { throw new Error('already initialized') },
+    })
+    const asset = project.assets[0]!
+    let waiting = 0
+    let release!: () => void
+    const bothRead = new Promise<void>((resolve) => { release = resolve })
+    const reconnect = (writer: VideoProjectService, path: string) => {
+      let ready = false
+      return writer.reconnectLinkedVideos({
+        sessionId,
+        expectedRevision: project.revision,
+        assetIds: [asset.id],
+        selection: { kind: 'file', path },
+        allowPath: async () => {
+          if (!ready) {
+            ready = true
+            if (++waiting === 2) release()
+            await bothRead
+          }
+          return true
+        },
+      })
+    }
+    const completed = await Promise.allSettled([
+      reconnect(service, contenders[0]!),
+      reconnect(other, contenders[1]!),
+    ])
+    expect(completed.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(completed.find((result) => result.status === 'rejected'))
+      .toMatchObject({ reason: { code: 'revision_conflict' } })
+    const saved = await service.inspect(sessionId)
+    expect(saved.project.revision).toBe(project.revision + 1)
+    expect(saved.missingAssetIds).toEqual([])
+    expect(readlinkSync(join(root, asset.path))).toEqual(
+      saved.project.assets[0]!.linkedSource!.path,
+    )
+  })
+
+  it('resolves original audition media only within the owning editing session', async () => {
+    const { root, service, sessionId } = await initialized()
+    const source = join(root, 'source.mov')
+    writeFileSync(source, 'original audio and video')
+    const imported = await service.importAssets({ sessionId, sourcePaths: [source] })
+    const asset = imported.project.assets[0]!
+    expect(await service.previewMedia({ sessionId, assetId: asset.id, kind: 'source' })).toEqual({
+      path: asset.path, proxy: false,
+    })
+    const otherPath = mkdtempSync(join(tmpdir(), 'other-project-'))
+    roots.push(otherPath)
+    const other = await service.open({ projectPath: otherPath, initialize: true })
+    await expect(service.previewMedia({ sessionId: other.sessionId, assetId: asset.id, kind: 'source' }))
+      .rejects.toMatchObject({ code: 'asset_not_found' })
   })
 
   it('rejects unsupported imports without modifying the project', async () => {
@@ -824,4 +1099,464 @@ it('preserves a signed record with no matching installation key and leaves the t
   expect(readFileSync(join(folder, 'run.json'), 'utf8')).toBe(
     'unverified original',
   )
+})
+
+describe('default workspace creation, unified project.json manifest and rename', () => {
+  it('allocates collision-safe folders inside defaultProjectsRoot and initializes all base files', async () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'cutroom-default-ws-'))
+    roots.push(workspaceRoot)
+    const sessions = new Map<string, VideoProjectSession>()
+    let sequence = 0
+    let currentTime = new Date('2026-11-21T10:00:00.000Z')
+    const service = new VideoProjectService({
+      defaultProjectsRoot: () => workspaceRoot,
+      now: () => currentTime,
+      getSession: (id) => sessions.get(id) ?? null,
+      createBuildSession: (projectPath, title) => {
+        const session = {
+          id: `session-${++sequence}`,
+          mode: 'build',
+          project_path: projectPath,
+          title,
+        }
+        sessions.set(session.id, session)
+        return session
+      },
+    })
+
+    const first = await service.create()
+    expect(first.projectPath.startsWith(realpathSync(workspaceRoot))).toBe(true)
+    expect(first.project.name).toBe('未命名剪辑 11-21')
+    expect(existsSync(join(first.projectPath, 'timeline.json'))).toBe(true)
+    expect(existsSync(join(first.projectPath, 'assets'))).toBe(true)
+    expect(existsSync(join(first.projectPath, '.cutroom/workspace.json'))).toBe(
+      true,
+    )
+    expect(existsSync(join(first.projectPath, PROJECT_MANIFEST_FILE))).toBe(
+      true,
+    )
+    const manifest = await readProjectManifest(first.projectPath)
+    expect(manifest).toMatchObject({
+      schemaVersion: 1,
+      projectId: first.project.projectId,
+      name: '未命名剪辑 11-21',
+      lastOpenedAt: '2026-11-21T10:00:00.000Z',
+      settings: {
+        resolution: { preset: 'auto', width: 1920, height: 1080 },
+        fps: 30,
+        audioSampleRate: 48_000,
+        defaultExport: { codec: 'h264', quality: 'high' },
+        motionEnabled: false,
+      },
+      stats: {
+        timelineRevision: 0,
+        assetCount: 0,
+        clipCount: 0,
+        subtitleCount: 0,
+        durationSeconds: 0,
+      },
+    })
+
+    // Second creation on the same day avoids collision and numbers display name.
+    const second = await service.create()
+    expect(second.projectPath).not.toBe(first.projectPath)
+    expect(second.project.name).toBe('未命名剪辑 11-21 (2)')
+
+    // Reopening refreshes lastOpenedAt without bumping timeline.json revision.
+    currentTime = new Date('2026-11-21T11:15:00.000Z')
+    const reopened = await service.open({ projectPath: first.projectPath })
+    expect(reopened.project.revision).toBe(0)
+    const refreshedManifest = await readProjectManifest(first.projectPath)
+    expect(refreshedManifest?.lastOpenedAt).toBe('2026-11-21T11:15:00.000Z')
+    expect(refreshedManifest?.stats.timelineRevision).toBe(0)
+
+    // Discovery returns projects in default workspace and ignores non-project dirs.
+    mkdirSync(join(workspaceRoot, 'not-a-project'))
+    mkdirSync(join(workspaceRoot, '.hidden-dir'))
+    const discovered = await service.discoverDefaultWorkspaceProjects()
+    expect(discovered.sort()).toEqual(
+      [first.projectPath, second.projectPath].sort(),
+    )
+  })
+
+  it('renames projects in place without moving directories or clearing undo history', async () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'cutroom-rename-ws-'))
+    roots.push(workspaceRoot)
+    const sessions = new Map<string, VideoProjectSession & { title: string }>()
+    let sequence = 0
+    const service = new VideoProjectService({
+      defaultProjectsRoot: () => workspaceRoot,
+      getSession: (id) => sessions.get(id) ?? null,
+      createBuildSession: (projectPath, title) => {
+        const session = {
+          id: `session-${++sequence}`,
+          mode: 'build',
+          project_path: projectPath,
+          title,
+        }
+        sessions.set(session.id, session)
+        return session
+      },
+      renameSession: (id, title) => {
+        const existing = sessions.get(id)
+        if (existing) existing.title = title
+      },
+    })
+
+    const created = await service.create({ name: '初稿' })
+    const photo = join(workspaceRoot, 'sample.png')
+    writeFileSync(photo, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2]))
+    const imported = await service.importAssets({
+      sessionId: created.sessionId,
+      sourcePaths: [photo],
+    })
+    const asset = imported.project.assets[0]!
+    const clipped = await service.mutate({
+      sessionId: created.sessionId,
+      expectedRevision: imported.project.revision,
+      command: { type: 'addClip', assetId: asset.id, duration: 3 },
+    })
+    expect(clipped.canUndo).toBe(true)
+
+    const renamed = await service.rename({
+      sessionId: created.sessionId,
+      name: '云南旅行精剪',
+    })
+    expect(renamed).toMatchObject({
+      projectPath: created.projectPath,
+      sessionId: created.sessionId,
+      name: '云南旅行精剪',
+      revision: clipped.project.revision + 1,
+    })
+    expect(sessions.get(created.sessionId)?.title).toBe('云南旅行精剪')
+    expect((await readProjectManifest(created.projectPath))?.name).toBe(
+      '云南旅行精剪',
+    )
+
+    // Undo remains valid and preserves the renamed project name.
+    const undone = await service.undo({
+      sessionId: created.sessionId,
+      expectedRevision: renamed.revision,
+    })
+    expect(undone.project.name).toBe('云南旅行精剪')
+    expect(undone.project.clips).toHaveLength(0)
+    expect(
+      (await readProjectManifest(created.projectPath))?.stats.clipCount,
+    ).toBe(0)
+  })
+
+  it('persists self-contained cover.jpg, serves fast-path summaries, and falls back when assets change externally', async () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'cutroom-summary-ws-'))
+    roots.push(workspaceRoot)
+    const sessions = new Map<string, VideoProjectSession>()
+    let sequence = 0
+    const grantedFiles: string[] = []
+    const service = new VideoProjectService({
+      defaultProjectsRoot: () => workspaceRoot,
+      getSession: (id) => sessions.get(id) ?? null,
+      createBuildSession: (projectPath, title) => {
+        const session = {
+          id: `session-${++sequence}`,
+          mode: 'build',
+          project_path: projectPath,
+          title,
+        }
+        sessions.set(session.id, session)
+        return session
+      },
+      grantPreview: ({ file }) => {
+        grantedFiles.push(file)
+        return `app://workspace-media/${grantedFiles.length}`
+      },
+    })
+
+    const created = await service.create({ name: '封面自包含测试' })
+    const photo = join(workspaceRoot, 'frame.png')
+    writeFileSync(photo, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 5, 6]))
+    const imported = await service.importAssets({
+      sessionId: created.sessionId,
+      sourcePaths: [photo],
+    })
+    const asset = imported.project.assets[0]!
+    expect(existsSync(join(created.projectPath, PROJECT_COVER_FILE))).toBe(true)
+
+    const [fastSummary] = await service.listSummaries([created.projectPath])
+    expect(fastSummary).toMatchObject({
+      projectPath: created.projectPath,
+      name: '封面自包含测试',
+      assetCount: 1,
+      missing: false,
+    })
+    expect(fastSummary?.lastOpenedAt).toBeTruthy()
+    expect(fastSummary?.settings?.fps).toBe(30)
+    expect(grantedFiles.at(-1)).toContain(PROJECT_COVER_FILE)
+
+    // External deletion in assets/ invalidates assetsDirMtimeMs and triggers live fallback.
+    const beforeSize = fastSummary!.sizeBytes!
+    rmSync(join(created.projectPath, asset.path))
+    const [fallbackSummary] = await service.listSummaries([created.projectPath])
+    expect(fallbackSummary?.sizeBytes).toBeLessThan(beforeSize)
+
+    // Settings update syncs motionEnabled with workspace.json without bumping timeline revision.
+    const updatedManifest = await service.updateProjectSettings({
+      sessionId: created.sessionId,
+      settings: {
+        resolution: { preset: '9:16', width: 1080, height: 1920 },
+        fps: 60,
+        motionEnabled: true,
+      },
+    })
+    expect(updatedManifest.settings).toMatchObject({
+      resolution: { preset: '9:16', width: 1080, height: 1920 },
+      fps: 60,
+      motionEnabled: true,
+    })
+    expect(service.motionEnabled(created.sessionId)).toBe(true)
+    expect((await service.inspect(created.sessionId)).project.revision).toBe(
+      imported.project.revision,
+    )
+  })
+
+  it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+    'reports linked originals going offline outside the project and preserves their cover when opened',
+    async () => {
+      const { root, service, sessionId } = await initialized()
+      const external = mkdtempSync(join(tmpdir(), 'cutroom-cover-original-'))
+      roots.push(external)
+      const original = join(external, 'source.mp4')
+      const moved = join(external, 'moved.mp4')
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=blue:s=32x32:d=1',
+        '-y',
+        original,
+      ])
+      const imported = await service.importAssets({
+        sessionId,
+        sourcePaths: [original],
+      })
+      const savedCover = join(root, PROJECT_COVER_FILE)
+      const originalCover = readFileSync(savedCover)
+      const timelineStamp = lstatSync(join(root, 'timeline.json')).mtimeMs
+      const assetsStamp = lstatSync(join(root, 'assets')).mtimeMs
+
+      renameSync(original, moved)
+      expect(lstatSync(join(root, 'timeline.json')).mtimeMs).toBe(timelineStamp)
+      expect(lstatSync(join(root, 'assets')).mtimeMs).toBe(assetsStamp)
+      const [offline] = await service.listSummaries([root])
+      expect(offline).toMatchObject({ offlineSourceCount: 1, missing: false })
+      expect((await service.open({ sessionId })).missingAssetIds).toEqual([
+        imported.project.assets[0]!.id,
+      ])
+      expect(readFileSync(savedCover)).toEqual(originalCover)
+
+      renameSync(moved, original)
+      const [restored] = await service.listSummaries([root])
+      expect(restored).toMatchObject({ offlineSourceCount: 0, missing: false })
+    },
+  )
+
+  it('emits real import progress events and generates voiceover clips with undo support', async () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'cutroom-progress-ws-'))
+    roots.push(workspaceRoot)
+    const sessions = new Map<string, VideoProjectSession>()
+    let sequence = 0
+    const progressEvents: Array<{
+      phase: string
+      completed: number
+      total: number
+      copiedBytes: number
+      totalBytes: number
+    }> = []
+    const duringSynthesis = vi.fn<() => Promise<void>>()
+    const stubAnalysis = {
+      synthesizeSpeech: async (input: {
+        outputPath: string
+        voice?: string
+      }) => {
+        writeFileSync(input.outputPath, Buffer.from('RIFFstub-voiceover'))
+        await duringSynthesis()
+        return {
+          path: input.outputPath,
+          duration: 3.2,
+          provider: 'aliyun-qwen-tts' as const,
+          model: 'qwen3-tts-flash',
+          voice: input.voice ?? 'Cherry',
+        }
+      },
+    }
+    const service = new VideoProjectService({
+      defaultProjectsRoot: () => workspaceRoot,
+      analysis: stubAnalysis as never,
+      onImportProgress: (event) => {
+        progressEvents.push({
+          phase: event.phase,
+          completed: event.completed,
+          total: event.total,
+          copiedBytes: event.copiedBytes,
+          totalBytes: event.totalBytes,
+        })
+      },
+      getSession: (id) => sessions.get(id) ?? null,
+      createBuildSession: (projectPath, title) => {
+        const session = {
+          id: `session-${++sequence}`,
+          mode: 'build',
+          project_path: projectPath,
+          title,
+        }
+        sessions.set(session.id, session)
+        return session
+      },
+    })
+
+    const created = await service.create({ name: '导入与配音测试' })
+    const fileA = join(workspaceRoot, 'a.png')
+    const fileB = join(workspaceRoot, 'b.png')
+    writeFileSync(fileA, Buffer.alloc(128, 1))
+    writeFileSync(fileB, Buffer.alloc(256, 2))
+    await service.importAssets({
+      sessionId: created.sessionId,
+      sourcePaths: [fileA, fileB],
+    })
+    expect(progressEvents.length).toBeGreaterThanOrEqual(4)
+    expect(progressEvents[0]).toMatchObject({
+      phase: 'copying',
+      completed: 0,
+      total: 2,
+      totalBytes: 384,
+    })
+    expect(progressEvents.at(-1)).toMatchObject({
+      phase: 'finalizing',
+      completed: 2,
+      total: 2,
+      copiedBytes: 384,
+      totalBytes: 384,
+    })
+
+    const voiceover = await service.generateVoiceover({
+      sessionId: created.sessionId,
+      text: '欢迎来到今天的视频',
+      voice: 'Cherry',
+      insertAtTime: 1.5,
+      addSubtitle: true,
+    })
+    expect(voiceover.asset.kind).toBe('audio')
+    expect(voiceover.asset.duration).toBe(3.2)
+    expect(voiceover.clipId).toBeTruthy()
+    expect(voiceover.subtitleId).toBeTruthy()
+    expect(
+      voiceover.project.tracks.some((track) => track.kind === 'audio'),
+    ).toBe(true)
+    expect(voiceover.project.subtitles).toHaveLength(1)
+    expect(voiceover.canUndo).toBe(true)
+
+    // Overlapping subtitle span must never throw or unlink the synthesized WAV
+    const overlappingVoiceover = await service.generateVoiceover({
+      sessionId: created.sessionId,
+      text: '重叠时间测试',
+      voice: 'Cherry',
+      insertAtTime: 1.5,
+      addSubtitle: true,
+    })
+    expect(overlappingVoiceover.asset.kind).toBe('audio')
+    expect(overlappingVoiceover.clipId).toBeTruthy()
+    expect(overlappingVoiceover.project.clips).toHaveLength(2)
+
+    const undone = await service.undo({
+      sessionId: created.sessionId,
+      expectedRevision: overlappingVoiceover.project.revision,
+    })
+    expect(undone.project.clips).toHaveLength(1)
+    const undoneAll = await service.undo({
+      sessionId: created.sessionId,
+      expectedRevision: undone.project.revision,
+    })
+    expect(undoneAll.project.clips).toHaveLength(0)
+    expect(undoneAll.project.subtitles).toHaveLength(0)
+    const before = (await service.inspect(created.sessionId)).project
+    duringSynthesis.mockImplementationOnce(async () => {
+      await service.mutate({
+        sessionId: created.sessionId,
+        expectedRevision: before.revision,
+        command: { type: 'updateCanvas', background: '#112233' },
+      })
+    })
+    const assetDir = join(created.projectPath, 'assets')
+    const assetsBefore = readdirSync(assetDir).sort()
+    await expect(
+      service.generateVoiceover({
+        sessionId: created.sessionId,
+        expectedRevision: before.revision,
+        text: '并发语音',
+        insertAtTime: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'revision_conflict' })
+    const after = (await service.inspect(created.sessionId)).project
+    expect(after.revision).toBe(before.revision + 1)
+    expect(after.lastMutation).toMatchObject({
+      revision: after.revision,
+      source: 'user-ui',
+      summary: 'updateCanvas',
+      at: after.updatedAt,
+    })
+    expect(readdirSync(assetDir).sort()).toEqual(assetsBefore)
+  })
+})
+
+it('allows exactly one durable revision across independent store instances, then preserves it on retry', async () => {
+  const { root, service, sessions, sessionId, opened } = await initialized()
+  const other = new VideoProjectService({
+    getSession: (id) => sessions.get(id) ?? null,
+    createBuildSession: () => {
+      throw new Error('unexpected session')
+    },
+  })
+  const requests = [
+    {
+      writer: service,
+      command: { type: 'updateCanvas', background: '#112233' } as const,
+    },
+    {
+      writer: other,
+      command: { type: 'addSubtitle', start: 1, end: 2, text: '并发' } as const,
+    },
+  ]
+  const first = await Promise.allSettled(
+    requests.map(({ writer, command }) =>
+      writer.mutate({
+        sessionId,
+        expectedRevision: opened.project.revision,
+        command,
+      }),
+    ),
+  )
+  expect(first.filter((x) => x.status === 'fulfilled')).toHaveLength(1)
+  const failed = first.findIndex((x) => x.status === 'rejected')
+  expect(first[failed]).toMatchObject({
+    status: 'rejected',
+    reason: { code: 'revision_conflict' },
+  })
+  const pending = requests[failed]!
+  await pending.writer.mutate({
+    sessionId,
+    expectedRevision: opened.project.revision + 1,
+    command: pending.command,
+  })
+  const disk = JSON.parse(readFileSync(join(root, 'timeline.json'), 'utf8'))
+  expect(disk).toMatchObject({
+    revision: 2,
+    canvas: { background: '#112233' },
+    subtitles: [{ text: '并发' }],
+    lastMutation: {
+      source: 'user-ui',
+      revision: 2,
+      summary: pending.command.type,
+      at: disk.updatedAt,
+    },
+  })
 })

@@ -113,6 +113,8 @@ interface MediaStream {
   duration?: string
   width?: number
   height?: number
+  tags?: { rotate?: string }
+  side_data_list?: Array<{ rotation?: number | string }>
   disposition?: { attached_pic?: number }
 }
 
@@ -120,6 +122,16 @@ export interface MediaProbe {
   duration: number | null
   video?: MediaStream
   audio?: MediaStream
+}
+
+function streamRotation(stream: MediaStream | undefined): number {
+  if (!stream) return 0
+  const fromSideData = stream.side_data_list?.find(
+    (entry) => entry.rotation !== undefined,
+  )?.rotation
+  const raw = fromSideData ?? stream.tags?.rotate
+  const angle = Number(raw)
+  return Number.isFinite(angle) ? angle : 0
 }
 
 export async function probeMedia(
@@ -140,7 +152,7 @@ export async function probeMedia(
       '-protocol_whitelist',
       'file,pipe',
       '-show_entries',
-      'format=duration:stream=codec_type,codec_name,avg_frame_rate,duration,width,height:stream_disposition=attached_pic',
+      'format=duration:stream=codec_type,codec_name,avg_frame_rate,duration,width,height:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic',
       '-of',
       'json',
       file,
@@ -151,10 +163,18 @@ export async function probeMedia(
     format?: { duration?: string }
     streams?: MediaStream[]
   }
-  const video = parsed.streams?.find(
+  const rawVideo = parsed.streams?.find(
     (stream) =>
       stream.codec_type === 'video' && !stream.disposition?.attached_pic,
   )
+  const rotation = Math.abs(Math.round(streamRotation(rawVideo))) % 180
+  const video =
+    rawVideo &&
+    rotation === 90 &&
+    typeof rawVideo.width === 'number' &&
+    typeof rawVideo.height === 'number'
+      ? { ...rawVideo, width: rawVideo.height, height: rawVideo.width }
+      : rawVideo
   const audio = parsed.streams?.find((stream) => stream.codec_type === 'audio')
   const duration = Math.max(
     ...[parsed.format?.duration, video?.duration, audio?.duration]

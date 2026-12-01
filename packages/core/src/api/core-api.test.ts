@@ -12,7 +12,7 @@ import { replyChunks, type ScriptedReply } from '../harness/testing'
 import type { CoreApi } from './core-api'
 
 import { CoreMutationGuardError } from './mutation-guard'
-import { coreOperationKeys } from './operations'
+import { coreOperationKeys, invokeCoreOperation } from './operations'
 import {
   eventOf,
   makeApi,
@@ -452,6 +452,109 @@ describe('CoreApi control', () => {
     expect(api.control.get(id).pending).toBeNull()
   })
 
+  it('preserves ownership and options through IPC, the model result and a replay', async () => {
+    const { api, events } = await setup({
+      replies: [
+        {
+          tools: [
+            {
+              id: 'q',
+              name: 'ask_user_question',
+              args: {
+                questions: [
+                  {
+                    id: 'review',
+                    question: '勾选需要检查的素材',
+                    selection_mode: 'independent_checklist',
+                    options: [
+                      { id: 'audio', label: 'A, B', target_ids: ['clip-a'] },
+                      { id: 'scene', label: '动效', target_ids: ['scene-b'] },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        (request: GenerateOptions) => {
+          const result = request.messages.at(-1)!.content[0]!
+          expect(result.type).toBe('tool-result')
+          expect(JSON.stringify(result)).toContain('selected_option_ids')
+          expect(JSON.stringify(result)).toContain('保留原声')
+          return replyChunks({ text: '已记录' })
+        },
+      ],
+    })
+    const owner = session(api, '项目 A')
+    const other = session(api, '项目 B')
+    const turn = api.chat.submit({ content: '复核', sessionId: owner })
+    await waitFor(() => eventOf(events, 'ask_request') !== undefined)
+    const id = pendingInteractionId(events, 'ask_request')
+    const ctx = { view: { sessionId: owner } }
+    const answer = {
+      review: { selected_option_ids: ['audio', 'scene'], custom: '保留原声' },
+    }
+    await expect(
+      invokeCoreOperation(
+        api,
+        'control.answerInteraction',
+        [id, answer, { sessionId: owner }],
+        { view: { sessionId: other } },
+      ),
+    ).rejects.toMatchObject({ code: 'mutation_conflict' })
+    await expect(
+      invokeCoreOperation(
+        api,
+        'control.answerInteraction',
+        [id, answer, { sessionId: other }],
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'mutation_conflict' })
+    await expect(
+      invokeCoreOperation(api, 'control.cancelInteraction', [id], {
+        view: { sessionId: other },
+      }),
+    ).rejects.toMatchObject({ code: 'mutation_conflict' })
+    await expect(
+      invokeCoreOperation(
+        api,
+        'control.answerInteraction',
+        [id, { review: {} }],
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'validation_error' })
+    expect(api.control.get(owner).pending).toMatchObject({
+      id,
+      questions: [
+        { multi_select: true, options: [{ id: 'audio' }, { id: 'scene' }] },
+      ],
+    })
+    await invokeCoreOperation(
+      api,
+      'control.answerInteraction',
+      [id, answer, { sessionId: owner }],
+      ctx,
+    )
+    await expect(
+      invokeCoreOperation(api, 'control.answerInteraction', [id, answer], ctx),
+    ).rejects.toMatchObject({ code: 'interaction_not_pending' })
+    expect((await turn).content).toBe('已记录')
+    expect(
+      eventOf(api.runtime.replay({ sessionId: owner }).events, 'ask_answered'),
+    ).toMatchObject({
+      interaction: {
+        id,
+        answers: {
+          review: {
+            selected_option_ids: ['audio', 'scene'],
+            selected: ['A, B', '动效'],
+            freeform: '保留原声',
+          },
+        },
+      },
+    })
+  })
+
   it('approves a plan through exit_plan_mode and leaves plan mode', async () => {
     const { api, events } = await setup({
       replies: [
@@ -843,11 +946,12 @@ describe('CoreApi sessions and kept services', () => {
       validModelEntry('state-root-model') as never,
       VIEW,
     )
-    expect(existsSync(join(stateRoot, 'model_config.json'))).toBe(true)
+    expect(existsSync(join(stateRoot, 'cutroom.config.json'))).toBe(true)
+    expect(existsSync(join(root, 'cutroom.config.json'))).toBe(false)
     expect(existsSync(join(root, 'model_config.json'))).toBe(false)
     expect(
-      JSON.parse(readFileSync(join(stateRoot, 'model_config.json'), 'utf8'))
-        .models[0].displayName,
+      JSON.parse(readFileSync(join(stateRoot, 'cutroom.config.json'), 'utf8'))
+        .models.entries[0].displayName,
     ).toBe('state-root-model')
   })
 

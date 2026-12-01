@@ -176,14 +176,18 @@ describe('QuestionComposer', () => {
     ).toBe(2)
     submit.click()
 
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('ask-1', {
-      style: { choice: '完整', freeform: '' },
-      colors: {
-        choice: 'red, green',
-        freeform: '',
-        selected: ['red', 'green'],
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'ask-1',
+      {
+        style: { choice: '完整', freeform: '' },
+        colors: {
+          choice: 'red, green',
+          freeform: '',
+          selected: ['red', 'green'],
+        },
       },
-    })
+      undefined,
+    )
   })
 
   it('uses the pager and keyboard shortcuts', async () => {
@@ -212,21 +216,65 @@ describe('QuestionComposer', () => {
     expect(isTakeoverMinimized('ask-1')).toBe(true)
   })
 
-  it('accepts a free-form answer in the custom row', async () => {
+  it('accepts a free-form answer in the custom box and supports combining options with custom input', async () => {
     const single = ask({ questions: [ask().questions![0]!] })
     const { ctx, root } = await mount(QuestionComposer, {
       interaction: single,
     })
     expect(root.querySelector('.progress')).toBeNull()
     const field = root.querySelector<HTMLTextAreaElement>('.field-input')!
-    expect(field.placeholder).toBe('否，请告知 Agent 如何调整')
+    expect(field.placeholder).toContain('自定义要求')
     field.value = '自己判断'
     field.dispatchEvent(new Event('input'))
     await nextTick()
     key(field, 'Enter')
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('ask-1', {
-      style: { choice: '', freeform: '自己判断' },
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'ask-1',
+      {
+        style: { choice: '', freeform: '自己判断' },
+      },
+      undefined,
+    )
+  })
+
+  it('splits long multi-paragraph proposals into a scrollable detail box with an expand modal while keeping options visible', async () => {
+    const proposal = ask({
+      id: 'ask-motion',
+      questions: [
+        {
+          id: 'motion_proposal',
+          header: '动效方案建议',
+          question:
+            '是否同意按以下动效方案制作？（共 4 幕）\n\n动效建议：插入四处数据卡。\n1. 三档额度对比\n2. 12.5 个窗口换算',
+          options: [
+            { label: '同意本次制作', description: '按提案制作本次动效' },
+            { label: '暂不需要', description: '按普通剪辑继续' },
+          ],
+        },
+      ],
     })
+    const { root } = await mount(QuestionComposer, { interaction: proposal })
+    expect(root.querySelector('.title')?.textContent).toBe(
+      '是否同意按以下动效方案制作？（共 4 幕）',
+    )
+    expect(
+      root.querySelector('[data-testid="question-detail-box"]')?.textContent,
+    ).toContain('三档额度对比')
+    expect(root.querySelectorAll('[role="radio"]').length).toBe(2)
+
+    const expand = root.querySelector<HTMLButtonElement>(
+      '[data-action="expand-question-detail"]',
+    )!
+    expand.click()
+    await nextTick()
+    expect(
+      document.querySelector('[data-testid="question-detail-modal-body"]')
+        ?.textContent,
+    ).toContain('12.5 个窗口换算')
+
+    // Esc while detail modal is open should not fold the underlying card
+    key(root.querySelector('.card')!, 'Escape')
+    expect(isTakeoverMinimized('ask-motion')).toBe(false)
   })
 })
 
@@ -254,9 +302,17 @@ describe('ApprovalPanel', () => {
     expect(allow.dataset.variant).toBe('secondary')
     allow.click()
     await nextTick()
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('approval_1', {
-      permission: { option_id: 'allow_once', choice: '允许本次', freeform: '' },
-    })
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'approval_1',
+      {
+        permission: {
+          option_id: 'allow_once',
+          choice: '允许本次',
+          freeform: '',
+        },
+      },
+      undefined,
+    )
     // one-shot latch
     expect(allow.disabled).toBe(true)
     deny.click()
@@ -272,10 +328,14 @@ describe('ApprovalPanel', () => {
     )
     button(root, '拒绝').click()
     await nextTick()
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('approval_1', {
-      permission: { option_id: 'deny', choice: '拒绝', freeform: '' },
-    })
-    expect(button(root, '拒绝').disabled).toBe(false)
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'approval_1',
+      {
+        permission: { option_id: 'deny', choice: '拒绝', freeform: '' },
+      },
+      undefined,
+    )
+    await vi.waitFor(() => expect(button(root, '拒绝').disabled).toBe(false))
     key(root.querySelector('.card')!, 'Escape')
     expect(ctx.cancelInteraction).not.toHaveBeenCalled()
     expect(isTakeoverMinimized('approval_1')).toBe(true)
@@ -356,13 +416,17 @@ describe('ApprovalPanel', () => {
     ])
     button(root, '以后都允许').click()
     await nextTick()
-    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith('ask_consent-1', {
-      'executor-consent': {
-        option_id: 'allow_always',
-        choice: '以后都允许',
-        freeform: '',
+    expect(ctx.sendInteractionAnswer).toHaveBeenCalledWith(
+      'ask_consent-1',
+      {
+        'executor-consent': {
+          option_id: 'allow_always',
+          choice: '以后都允许',
+          freeform: '',
+        },
       },
-    })
+      undefined,
+    )
   })
 
   it('summarizes multi-operation requests', () => {
@@ -387,33 +451,57 @@ describe('ApprovalPanel', () => {
 })
 
 describe('PlanReviewPanel', () => {
-  it('renders the plan markdown and approves', async () => {
+  it('renders the plan markdown with only custom input, zoom modal, and 执行计划', async () => {
     const { ctx, root } = await mount(PlanReviewPanel, { interaction: plan() })
     expect(root.textContent).toContain('计划待确认')
+    expect(root.textContent).toContain('放大阅读')
+    expect(root.textContent).not.toContain('继续规划')
     expect(root.querySelector('.markdown-body')?.innerHTML).toContain('第一步')
-    button(root, '批准并执行').click()
-    expect(ctx.approvePlan).toHaveBeenCalledWith('plan-1')
+    button(root, '执行计划').click()
+    expect(ctx.approvePlan).toHaveBeenCalledWith('plan-1', undefined)
     expect(ctx.sendPlanComment).not.toHaveBeenCalled()
   })
 
-  it('sends a trimmed comment via 继续规划', async () => {
+  it('sends a trimmed custom adjustment comment via the inline send button or Enter', async () => {
     const { ctx, root } = await mount(PlanReviewPanel, { interaction: plan() })
-    const keep = button(root, '继续规划')
-    expect(keep.disabled).toBe(true)
+    const send = root.querySelector<HTMLButtonElement>(
+      '[data-action="comment"]',
+    )!
+    expect(send.disabled).toBe(true)
     const field = root.querySelector<HTMLTextAreaElement>('.comment')!
     field.value = '  拆小一点 '
     field.dispatchEvent(new Event('input'))
     await nextTick()
-    expect(keep.disabled).toBe(false)
-    keep.click()
+    expect(send.disabled).toBe(false)
+    send.click()
     await nextTick()
-    expect(ctx.sendPlanComment).toHaveBeenCalledWith('plan-1', '拆小一点')
-    expect(field.value).toBe('')
+    expect(ctx.sendPlanComment).toHaveBeenCalledWith(
+      'plan-1',
+      '拆小一点',
+      undefined,
+    )
+    await vi.waitFor(() => expect(field.value).toBe(''))
     key(root.querySelector('.card')!, 'Escape', { keyCode: 229 })
     expect(isTakeoverMinimized('plan-1')).toBe(false)
     key(root.querySelector('.card')!, 'Escape')
     expect(ctx.cancelInteraction).not.toHaveBeenCalled()
     expect(isTakeoverMinimized('plan-1')).toBe(true)
+  })
+
+  it('opens the 840px zoom reading modal with synced actions', async () => {
+    const { ctx, root } = await mount(PlanReviewPanel, { interaction: plan() })
+    button(root, '放大阅读').click()
+    await nextTick()
+    const modalBody = document.body.querySelector(
+      '[data-testid="plan-read-modal-body"]',
+    )
+    expect(modalBody?.textContent).toContain('第一步')
+    const modalApprove = document.body.querySelector<HTMLButtonElement>(
+      '[data-action="modal-approve"]',
+    )!
+    modalApprove.click()
+    await nextTick()
+    expect(ctx.approvePlan).toHaveBeenCalledWith('plan-1', undefined)
   })
 
   it('stays hidden for provisional or resolved plans', async () => {

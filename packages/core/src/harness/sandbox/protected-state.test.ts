@@ -67,12 +67,18 @@ async function protectedStateDirsUnder(
 }
 
 describe('protected Emperor state', () => {
-  it('is computer-use and browser under the real state root', () => {
-    expect(PROTECTED_STATE_DIRS).toEqual(['computer-use', 'browser', 'secrets'])
+  it('protects private state and project media grants under the real state root', () => {
+    expect(PROTECTED_STATE_DIRS).toEqual([
+      'computer-use',
+      'browser',
+      'secrets',
+      'project-media-grants',
+    ])
     expect(protectedStateDirs(state)).toEqual([
       join(state, 'computer-use'),
       join(state, 'browser'),
       join(state, 'secrets'),
+      join(state, 'project-media-grants'),
     ])
     // A symlinked state root resolves to where the data really is.
     symlinkSync(state, join(base, 'alias'))
@@ -80,6 +86,7 @@ describe('protected Emperor state', () => {
       join(state, 'computer-use'),
       join(state, 'browser'),
       join(state, 'secrets'),
+      join(state, 'project-media-grants'),
     ])
   })
 
@@ -92,6 +99,7 @@ describe('protected Emperor state', () => {
       join(state, 'browser'),
       join(state, 'browser', 'profiles', 'p1', 'Cookies'),
       join(state, 'secrets', 'local.key'),
+      join(state, 'project-media-grants', 'receipt'),
     ])
       expect(await isProtectedStatePath(path, state), path).toBe(true)
     for (const path of [
@@ -144,6 +152,7 @@ describe('protected Emperor state', () => {
       join(home, '.emperor', 'computer-use'),
       join(home, '.emperor', 'browser'),
       join(home, '.emperor', 'secrets'),
+      join(home, '.emperor', 'project-media-grants'),
     ])
     symlinkSync(home, join(base, 'home-link'))
     expect(
@@ -152,6 +161,7 @@ describe('protected Emperor state', () => {
       join(base, 'home-link', '.emperor', 'computer-use'),
       join(base, 'home-link', '.emperor', 'browser'),
       join(base, 'home-link', '.emperor', 'secrets'),
+      join(base, 'home-link', '.emperor', 'project-media-grants'),
     ])
     expect(
       await protectedStateDirsUnder(join(state, 'sessions'), state),

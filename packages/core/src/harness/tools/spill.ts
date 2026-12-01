@@ -299,26 +299,65 @@ export function createSpillMiddleware(
   return async (call, result) => {
     if (result.isError || exclude.has(call.name)) return undefined
     const text = flattenPlainText(result.content)
-    if (text === undefined || Buffer.byteLength(text, 'utf8') <= cap)
-      return undefined
-    let ref: SpillRef
-    try {
-      const sessionId = call.agent?.session.header.id
-      ref = await spillText(
-        options.root,
-        text,
-        `${call.name}.txt`,
-        sessionId === undefined ? {} : { sessionId },
-      )
-    } catch (error: unknown) {
-      options.onSkip?.(call.name, `save failed: ${String(error)}`)
-      return undefined
+    if (text !== undefined) {
+      if (Buffer.byteLength(text, 'utf8') <= cap) return undefined
+      let ref: SpillRef
+      try {
+        const sessionId = call.agent?.session.header.id
+        ref = await spillText(
+          options.root,
+          text,
+          `${call.name}.txt`,
+          sessionId === undefined ? {} : { sessionId },
+        )
+      } catch (error: unknown) {
+        options.onSkip?.(call.name, `save failed: ${String(error)}`)
+        return undefined
+      }
+      const replaced = spillReplacement(text, ref, cap)
+      if (replaced === undefined) {
+        options.onSkip?.(call.name, 'spill notice exceeds maxInlineBytes')
+        return undefined
+      }
+      return { kind: 'accept', content: [{ type: 'text', text: replaced }] }
     }
-    const replaced = spillReplacement(text, ref, cap)
-    if (replaced === undefined) {
-      options.onSkip?.(call.name, 'spill notice exceeds maxInlineBytes')
-      return undefined
+
+    // Mixed content (e.g. video contact sheets + large transcript/JSON text):
+    // spill oversized text blocks while keeping every image/non-text block intact.
+    let changed = false
+    const nextContent: ContentBlock[] = []
+    for (const block of result.content) {
+      if (
+        block.type !== 'text' ||
+        Buffer.byteLength(block.text, 'utf8') <= cap
+      ) {
+        nextContent.push(block)
+        continue
+      }
+      let ref: SpillRef
+      try {
+        const sessionId = call.agent?.session.header.id
+        ref = await spillText(
+          options.root,
+          block.text,
+          `${call.name}.txt`,
+          sessionId === undefined ? {} : { sessionId },
+        )
+      } catch (error: unknown) {
+        options.onSkip?.(call.name, `save failed: ${String(error)}`)
+        nextContent.push(block)
+        continue
+      }
+      const replaced = spillReplacement(block.text, ref, cap)
+      if (replaced === undefined) {
+        options.onSkip?.(call.name, 'spill notice exceeds maxInlineBytes')
+        nextContent.push(block)
+        continue
+      }
+      changed = true
+      nextContent.push({ type: 'text', text: replaced })
     }
-    return { kind: 'accept', content: [{ type: 'text', text: replaced }] }
+    if (!changed) return undefined
+    return { kind: 'accept', content: nextContent }
   }
 }

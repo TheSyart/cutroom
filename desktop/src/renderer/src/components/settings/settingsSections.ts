@@ -1,5 +1,8 @@
 export const EDITOR_SETTINGS_SECTIONS = {
-  model: '剪辑模型',
+  model: '模型',
+  plans: '套餐',
+  search: '网络搜索',
+  images: '生图',
   skills: 'Skills',
   voice: '语音输入',
   media: '媒体与转写',

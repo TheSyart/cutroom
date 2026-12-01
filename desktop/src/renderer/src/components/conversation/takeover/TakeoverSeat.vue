@@ -5,7 +5,7 @@
  * Cards talk to the app context directly; the seat emits nothing. Keyed by
  * interaction id so per-card drafts / latches never leak to the next one.
  */
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { ControlInteraction } from '../../../types'
 import AppTransition from '../../motion/AppTransition.vue'
 import ApprovalPanel from './ApprovalPanel.vue'
@@ -19,7 +19,22 @@ import {
   TAKEOVER_WAITING_LABEL,
 } from './takeoverModel'
 
-const props = defineProps<{ interaction: ControlInteraction | null }>()
+const props = defineProps<{
+  interaction: ControlInteraction | null
+  sessionId?: string
+}>()
+const emit = defineEmits<{ settled: [id: string] }>()
+const seat = ref<HTMLElement | null>(null)
+function unfold(id: string) {
+  restoreTakeover(id)
+  void nextTick(() =>
+    seat.value
+      ?.querySelector<HTMLElement>(
+        '.card [role="radio"][aria-checked="true"], .card [role="radio"], .card [role="checkbox"], .card textarea, .card',
+      )
+      ?.focus({ preventScroll: true }),
+  )
+}
 const takeover = computed(() => activeTakeover(props.interaction))
 /** Folded with Esc: one line above the composer until 展开. */
 const folded = computed(() =>
@@ -28,48 +43,62 @@ const folded = computed(() =>
 </script>
 
 <template>
-  <AppTransition preset="materialize" origin="50% 100%" appear>
-    <div
-      v-if="takeover && folded"
-      :key="`folded:${takeover.interaction.id}`"
-      class="takeover-folded"
-      role="status"
-    >
-      <span class="takeover-folded-label">{{
-        TAKEOVER_WAITING_LABEL[takeover.kind]
-      }}</span>
-      <button
-        type="button"
-        class="takeover-folded-action"
-        @click="restoreTakeover(takeover.interaction.id)"
-      >
-        展开
-      </button>
-    </div>
-    <ApprovalPanel
-      v-else-if="takeover?.kind === 'approval'"
-      :key="`approval:${takeover.interaction.id}`"
-      :interaction="takeover.interaction"
-    />
-    <GrantPanel
-      v-else-if="takeover?.kind === 'grant'"
-      :key="`grant:${takeover.interaction.id}`"
-      :interaction="takeover.interaction"
-    />
-    <QuestionComposer
-      v-else-if="takeover?.kind === 'question'"
-      :key="`question:${takeover.interaction.id}`"
-      :interaction="takeover.interaction"
-    />
-    <PlanReviewPanel
-      v-else-if="takeover?.kind === 'plan'"
-      :key="`plan:${takeover.interaction.id}`"
-      :interaction="takeover.interaction"
-    />
-  </AppTransition>
+  <div v-if="takeover" ref="seat" class="takeover-seat">
+    <AppTransition preset="materialize" origin="50% 100%" appear>
+      <KeepAlive :key="takeover.interaction.id">
+        <div
+          v-if="takeover && folded"
+          :key="`folded:${takeover.interaction.id}`"
+          class="takeover-folded"
+          role="status"
+        >
+          <span class="takeover-folded-label">{{
+            TAKEOVER_WAITING_LABEL[takeover.kind]
+          }}</span>
+          <button
+            type="button"
+            class="takeover-folded-action"
+            @click="unfold(takeover.interaction.id)"
+          >
+            展开
+          </button>
+        </div>
+        <ApprovalPanel
+          v-else-if="takeover?.kind === 'approval'"
+          :key="`approval:${takeover.interaction.id}`"
+          :interaction="takeover.interaction"
+          :session-id="sessionId"
+        />
+        <GrantPanel
+          v-else-if="takeover?.kind === 'grant'"
+          :key="`grant:${takeover.interaction.id}`"
+          :interaction="takeover.interaction"
+          :session-id="sessionId"
+        />
+        <QuestionComposer
+          v-else-if="takeover?.kind === 'question'"
+          :key="`question:${takeover.interaction.id}`"
+          @settled="emit('settled', $event)"
+          :interaction="takeover.interaction"
+          :session-id="sessionId"
+        />
+        <PlanReviewPanel
+          v-else-if="takeover?.kind === 'plan'"
+          :key="`plan:${takeover.interaction.id}`"
+          :interaction="takeover.interaction"
+          :session-id="sessionId"
+        />
+      </KeepAlive>
+    </AppTransition>
+  </div>
 </template>
 
 <style scoped>
+.takeover-seat {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .takeover-folded {
   display: flex;
   align-items: center;

@@ -51,7 +51,18 @@ import { logger } from '../../util/log'
 import type { Agent } from '../agent/agent'
 import type { AgentMiddleware } from '../agent/middleware'
 import { turnFallback } from '../agent/model-policy'
+import {
+  computeContextBreakdown,
+  type SessionContextBreakdown,
+} from './context-breakdown'
 import type { ToolResultPruner } from './pruner'
+export type {
+  ContextBreakdownCategory,
+  ContextBreakdownCategoryKey,
+  ContextCompactDisabledReason,
+  ContextLastUsageSummary,
+  SessionContextBreakdown,
+} from './context-breakdown'
 import {
   DEFAULT_IMAGE_PRICING,
   estimateHeader,
@@ -99,7 +110,9 @@ export const COMPACTION_INSTRUCTION = [
   '',
   'Rules:',
   "- Write concise engineering prose in the conversation's language. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.",
+  '- NEVER abbreviate, shorten, or truncate UUIDs or asset/clip/run IDs (e.g. never shorten a UUID to an 8-character prefix). If a project has too many assets to list every full UUID verbatim, explicitly note to re-run video_analyze_workspace({}) or video_project_read({}) to look up exact assetIds instead of guessing from prefixes.',
   '- Capture user feedback and explicit instructions faithfully, especially corrections.',
+  '- The host refreshes <cutroom-state> from its own records after each summary. Do not copy an older state header into the summary.',
   '- Do NOT mention this summarization request or that the context was compacted.',
   '- Output only the checkpoint text: do not call any tool or take any other action.',
   `- If the conversation already contains a ${SUMMARY_OPEN_TAG} block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.`,
@@ -108,12 +121,28 @@ export const COMPACTION_INSTRUCTION = [
 const CHECKPOINT_PREAMBLE =
   'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.'
 
-export function frameSummary(summary: readonly ContentBlock[]): ContentBlock[] {
+const STATE_OPEN = '<cutroom-state>\n'
+const STATE_CLOSE = '\n</cutroom-state>\n\n'
+
+export function frameSummary(
+  summary: readonly ContentBlock[], pinnedState?: string,
+): ContentBlock[] {
+  const header = pinnedState === undefined ? '' : STATE_OPEN + pinnedState + STATE_CLOSE
   return [
-    { type: 'text', text: `${CHECKPOINT_PREAMBLE}\n\n${SUMMARY_OPEN_TAG}` },
+    { type: 'text', text: `${header}${CHECKPOINT_PREAMBLE}\n\n${SUMMARY_OPEN_TAG}` },
     ...summary,
     { type: 'text', text: SUMMARY_CLOSE_TAG },
   ]
+}
+
+/** Rebuild the host state after summarization. Only strip the native checkpoint prefix. */
+function omitPriorState(message: Message): Message {
+  const first = message.content[0]
+  if (message.source.kind !== 'context' || message.source.producer !== COMPACTION_PRODUCER ||
+    first?.type !== 'text' || !first.text.startsWith(STATE_OPEN)) return message
+  const end = first.text.indexOf(STATE_CLOSE)
+  if (end < 0) return message
+  return { ...message, content: [{ type: 'text', text: first.text.slice(end + STATE_CLOSE.length) }, ...message.content.slice(1)] }
 }
 
 export class CompactionError extends HarnessError {
@@ -291,7 +320,7 @@ export type CompactionListener = (
 ) => void
 
 export class CompactionEngine {
-  readonly config: CompactionConfig
+  config: CompactionConfig
   readonly meter = new TokenMeter({
     imagePricing: (session) => this.imagePricingFor(session),
   })
@@ -307,16 +336,27 @@ export class CompactionEngine {
     private readonly llm: LlmClient,
     private readonly pruner: ToolResultPruner | undefined,
     config: Partial<CompactionConfig> = {},
+    private readonly pinnedState?: (agent: Agent) => Promise<string>,
   ) {
-    this.config = { ...DEFAULT_COMPACTION_CONFIG, ...config }
-    for (const policy of [this.config, ...this.config.modelPolicies]) {
-      const threshold = policy.thresholdRatio ?? this.config.thresholdRatio
-      const retain = policy.retainRatio ?? this.config.retainRatio
+    this.config = this.validateConfig({ ...DEFAULT_COMPACTION_CONFIG, ...config })
+  }
+
+  private validateConfig(next: CompactionConfig): CompactionConfig {
+    for (const policy of [next, ...next.modelPolicies]) {
+      const threshold = policy.thresholdRatio ?? next.thresholdRatio
+      const retain = policy.retainRatio ?? next.retainRatio
       if (retain >= Math.min(threshold, MIN_TRIGGER_RATIO))
         throw new Error(
           'compaction: retainRatio must be below thresholdRatio and 0.45',
         )
     }
+    return next
+  }
+
+  /** Hot-reload compaction policy (e.g. after saving `cutroom.config.json`). */
+  updateConfig(patch: Partial<CompactionConfig>): CompactionConfig {
+    this.config = this.validateConfig({ ...this.config, ...patch })
+    return this.config
   }
 
   onCompacted(listener: CompactionListener): () => void {
@@ -328,9 +368,8 @@ export class CompactionEngine {
 
   /** Register pressure + overflow triggers. The overflow handler must precede the retry handler. */
   install(middleware: AgentMiddleware): void {
-    if (!this.config.auto) return
     middleware.preStep.push(async ({ agent, signal, turn, step }) => {
-      if (signal.aborted) return undefined
+      if (!this.config.auto || signal.aborted) return undefined
       const backoff = this.backoff.get(agent)
       if (backoff !== undefined && backoff.skip > 0) {
         backoff.skip -= 1
@@ -356,7 +395,11 @@ export class CompactionEngine {
     })
     middleware.requestError.unshift(
       async ({ agent, failure, signal, turn, step }) => {
-        if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted)
+        if (
+          !this.config.auto ||
+          failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE ||
+          signal.aborted
+        )
           return undefined
         const retries = this.overflowRetries.get(agent) ?? 0
         if (retries >= this.config.maxOverflowRetries) return undefined
@@ -396,37 +439,79 @@ export class CompactionEngine {
     return this.meter.measure(session)
   }
 
-  contextWindowFor(session: Session): number | undefined {
+  /** Calibrated per-category context breakdown for composer tooltip & meter. */
+  breakdown(
+    session: Session | undefined,
+    opts: {
+      sessionId: string
+      routeId?: string
+      fallbackContextWindow: number
+      isBusy: boolean
+      isExternalCli: boolean
+      model?: string | null
+      provider?: string | null
+    },
+  ): SessionContextBreakdown {
+    const measurement = session ? this.meter.measure(session) : null
+    const budget = session ? this.budgetFor(session, opts.routeId) : undefined
+    const hasCompactableRange =
+      session !== undefined &&
+      measurement !== null &&
+      selectCompactableRange(session, measurement, 0) !== null
+    return computeContextBreakdown({
+      sessionId: opts.sessionId,
+      session,
+      measurement,
+      pricing: session ? this.imagePricingFor(session) : undefined,
+      budget,
+      compactionConfig: this.config,
+      fallbackContextWindow: opts.fallbackContextWindow,
+      hasCompactableRange,
+      isBusy: opts.isBusy,
+      isExternalCli: opts.isExternalCli,
+      model: opts.model,
+      provider: opts.provider,
+    })
+  }
+
+  contextWindowFor(session: Session, routeId?: string): number | undefined {
+    const candidateRouteId =
+      routeId ??
+      session.requestContext()?.provider ??
+      session.requestHeader()?.config.provider
+    if (candidateRouteId !== undefined) {
+      try {
+        const live = this.llm.route(candidateRouteId).contextWindow
+        if (live > 0) return live
+      } catch {
+        // Fall through to logged request context when the route was removed.
+      }
+    }
     const context = session.requestContext()
     if (context?.contextWindow !== undefined) return context.contextWindow
-    const provider = session.requestHeader()?.config.provider
-    if (provider === undefined) return undefined
-    try {
-      return this.llm.route(provider).contextWindow
-    } catch {
-      return undefined
-    }
+    return undefined
   }
 
   /**
-   * Budgets of the model the session's requests go to: `routeId` when
-   * given (the next request's route), else the last logged request's;
-   * undefined without a window.
+   * Budgets of the model the session's requests go to: prefers live route
+   * limits (so editing a model's context window takes effect immediately on
+   * open sessions), falling back to the last logged request's limits.
    */
   budgetFor(session: Session, routeId?: string): CompactionBudget | undefined {
     const header = session.requestHeader()
     const context = session.requestContext()
     const logged = context?.provider ?? header?.config.provider
-    if (routeId !== undefined && routeId !== logged) {
+    const targetRouteId = routeId ?? logged
+    if (targetRouteId !== undefined) {
       try {
-        const route = this.llm.route(routeId)
+        const route = this.llm.route(targetRouteId)
         return compactionBudget(this.config, {
           contextWindow: route.contextWindow,
           maxOutputTokens: route.maxTokens,
           target: { provider: route.id, model: route.modelId },
         })
       } catch {
-        // an unknown route: measure against the logged one
+        // Unknown or removed route: fall back to logged session metadata below.
       }
     }
     const contextWindow = this.contextWindowFor(session)
@@ -703,6 +788,7 @@ export class CompactionEngine {
       span
         .map((seq) => session.deriveEventMessage(session.events[seq]!))
         .filter((message): message is Message => message !== null)
+        .map(omitPriorState)
     // Room for messages in one chunk request; none left means chunks cannot help.
     const budget = plan.chunkTokens - fixedTokens
     if ((!plan.chunked && fits) || budget <= 0)
@@ -829,7 +915,7 @@ export class CompactionEngine {
         signal,
       )
       const checkpoint: UserMessage = createUserMessage({
-        content: frameSummary(summarized.summary),
+        content: frameSummary(summarized.summary, await this.pinnedState?.(agent)),
         source: {
           kind: 'context',
           producer: COMPACTION_PRODUCER,

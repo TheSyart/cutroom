@@ -53,6 +53,8 @@
   /* Column top bars: the conversation header row and the workspace header
      end on the same line. */
   --shell-bar-h: 46px;
+  --editor-topbar-h: 44px;
+  --editor-pane-header-h: 38px;
 
   /* Backdrops: the blur behind scrims, the lightbox and floating menus */
   --mask-blur: 2px;
@@ -60,9 +62,54 @@
   --backdrop-blur-strong: 24px;
 
   /* Theme-invariant fills: the white plate behind site icons and favicons,
-     and the computer-use pointer drawn over screenshots */
+     the computer-use pointer drawn over screenshots, and dark media plates */
   --site-icon-plate: 255 255 255;
   --pointer-ink: 15 17 21;
+  --media-overlay-bg: 15 15 14;
+  --media-overlay-fg: 250 250 249;
+  --media-overlay-audio: 126 231 196;
+  --monitor-accent-hover: var(--accent-hover);
+
+  /* Cinema fullscreen theater overlay (theme-invariant dark obsidian) */
+  --monitor-fs-backdrop-inner: 22 21 19;
+  --monitor-fs-backdrop-outer: 8 8 7;
+  --monitor-fs-panel: 24 24 22;
+  --monitor-fs-panel-raised: 34 34 32;
+  --monitor-fs-sunken: 17 17 16;
+  --monitor-fs-selected: 48 48 45;
+  --monitor-fs-text: 238 238 235;
+  --monitor-fs-muted: 174 172 166;
+  --monitor-fs-text-3: 142 140 134;
+  --monitor-fs-text-4: 96 94 89;
+  --monitor-fs-accent: 212 170 94;
+  --monitor-fs-accent-hover: 221 184 120;
+  --monitor-fs-accent-soft: 54 47 35;
+  --monitor-fs-on-accent: 24 18 7;
+  --monitor-fs-stroke: rgb(255 255 255 / 0.14);
+  --monitor-fs-scrubber-track: rgb(255 255 255 / 0.18);
+  --monitor-fs-scrubber-hover: rgb(212 170 94 / 0.34);
+  --monitor-fs-top-scrim: linear-gradient(
+    180deg,
+    rgb(6 6 5 / 0.82) 0%,
+    rgb(6 6 5 / 0.36) 62%,
+    rgb(6 6 5 / 0) 100%
+  );
+  --monitor-fs-canvas-edge:
+    0 0 0 0.5px rgb(255 255 255 / 0.1), 0 28px 80px -16px rgb(0 0 0 / 0.88);
+  --monitor-fs-dock-bg: rgb(22 22 20 / 0.82);
+  --monitor-fs-dock-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 20px 56px -12px rgb(0 0 0 / 0.74);
+  --monitor-fs-pill-bg: rgb(26 26 24 / 0.78);
+  --monitor-fs-pill-hover: rgb(42 40 36 / 0.92);
+  --monitor-fs-pill-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 6px 18px rgb(0 0 0 / 0.42);
+  --monitor-fs-pill-shadow-hover:
+    inset 0 0 0 0.5px rgb(212 170 94 / 0.6), 0 8px 22px rgb(0 0 0 / 0.52);
+  --monitor-fs-thumb-shadow:
+    0 0 0 2.5px rgb(24 24 22), 0 2px 6px rgb(0 0 0 / 0.5);
+  --monitor-fs-thumb-shadow-active:
+    0 0 0 2.5px rgb(24 24 22), 0 0 0 4.5px rgb(212 170 94 / 0.28),
+    0 3px 10px rgb(0 0 0 / 0.55);
 }
 
 :root,
@@ -112,6 +159,45 @@
   --shadow-color: 0 0 0;
   /* The composer's edge: the shadow carries it on dark */
   --composer-edge: var(--elev-1);
+  /* ProjectHome adaptive hero tokens (dark) */
+  --hero-bg: var(--media-overlay-bg);
+  --hero-fg: var(--media-overlay-fg);
+  --hero-muted: var(--text-2);
+  --hero-scrim-from: rgb(15 15 14 / 0.84);
+  --hero-scrim-mid: rgb(15 15 14 / 0.44);
+  --hero-scrim-to: rgb(15 15 14 / 0);
+  --hero-action-bg: rgb(28 28 26 / 0.82);
+  --hero-action-hover: rgb(46 45 42 / 0.94);
+  --hero-action-fg: var(--media-overlay-fg);
+  --hero-action-border: rgb(255 255 255 / 0.2);
+  --hero-logo-shadow: drop-shadow(0 6px 14px rgb(0 0 0 / 0.34));
+  --hero-wordmark-shadow: drop-shadow(0 2px 10px rgb(0 0 0 / 0.55));
+  /* ProjectHome card cover & badge tokens (dark) */
+  --home-card-stage: 19 18 17;
+  --home-card-stage-glow: rgb(var(--editor-accent) / 0.08);
+  --home-card-badge-bg: rgb(15 15 14 / 0.78);
+  --home-card-badge-fg: 245 243 238;
+  --home-card-badge-border: rgb(255 255 255 / 0.14);
+  --home-card-hover-border: rgb(var(--editor-accent) / 0.44);
+  /* Program monitor studio tokens (dark) */
+  --monitor-stage-inner: 23 23 21;
+  --monitor-stage-outer: 13 13 12;
+  --monitor-scrubber-track: rgb(255 255 255 / 0.14);
+  --monitor-scrubber-hover: rgb(212 170 94 / 0.26);
+  --monitor-canvas-edge:
+    0 0 0 0.5px rgb(255 255 255 / 0.1), 0 22px 52px -16px rgb(0 0 0 / 0.78),
+    0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --monitor-play-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    0 4px 16px -2px rgb(212 170 94 / 0.36), 0 2px 6px rgb(0 0 0 / 0.45);
+  --monitor-play-shadow-hover:
+    inset 0 1px 0 rgb(255 255 255 / 0.42),
+    0 6px 22px -2px rgb(221 184 120 / 0.48), 0 3px 8px rgb(0 0 0 / 0.55);
+  --monitor-thumb-shadow:
+    0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(0 0 0 / 0.44);
+  --monitor-thumb-shadow-active:
+    0 0 0 2.5px rgb(var(--editor-panel)),
+    0 0 0 4.5px rgb(var(--editor-accent) / 0.28), 0 3px 10px rgb(0 0 0 / 0.5);
 }
 
 :root[data-theme='light'] {
@@ -161,4 +247,43 @@
   /* A hairline ring as well on light */
   --composer-edge: 0 0 0 0.5px var(--hairline), var(--elev-1);
   --env-card-fill: var(--surface-base);
+  /* ProjectHome adaptive hero tokens (light: warm ivory blends into console artwork) */
+  --hero-bg: var(--surface-base);
+  --hero-fg: var(--text-1);
+  --hero-muted: var(--text-2);
+  --hero-scrim-from: rgb(247 245 240 / 0.88);
+  --hero-scrim-mid: rgb(247 245 240 / 0.48);
+  --hero-scrim-to: rgb(247 245 240 / 0);
+  --hero-action-bg: rgb(255 255 255 / 0.86);
+  --hero-action-hover: rgb(255 255 255 / 0.98);
+  --hero-action-fg: var(--text-1);
+  --hero-action-border: var(--stroke-3);
+  --hero-logo-shadow: drop-shadow(0 6px 14px rgb(0 0 0 / 0.16));
+  --hero-wordmark-shadow: drop-shadow(0 1px 0 rgb(255 255 255 / 0.65));
+  /* ProjectHome card cover & badge tokens (light) */
+  --home-card-stage: 234 231 225;
+  --home-card-stage-glow: rgb(var(--editor-accent) / 0.1);
+  --home-card-badge-bg: rgb(24 23 21 / 0.78);
+  --home-card-badge-fg: 252 250 247;
+  --home-card-badge-border: rgb(255 255 255 / 0.18);
+  --home-card-hover-border: rgb(var(--editor-accent) / 0.48);
+  /* Program monitor studio tokens (light) */
+  --monitor-stage-inner: 237 235 230;
+  --monitor-stage-outer: 225 222 216;
+  --monitor-scrubber-track: rgb(28 27 25 / 0.11);
+  --monitor-scrubber-hover: rgb(156 111 36 / 0.2);
+  --monitor-canvas-edge:
+    0 0 0 0.5px rgb(0 0 0 / 0.14), 0 18px 42px -18px rgb(28 27 25 / 0.34),
+    0 4px 12px -4px rgb(28 27 25 / 0.14);
+  --monitor-play-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 4px 12px -3px rgb(156 111 36 / 0.45), 0 1px 2px rgb(0 0 0 / 0.16);
+  --monitor-play-shadow-hover:
+    inset 0 1px 0 rgb(255 255 255 / 0.34),
+    0 6px 16px -2px rgb(156 111 36 / 0.55), 0 2px 4px rgb(0 0 0 / 0.18);
+  --monitor-thumb-shadow:
+    0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(28 27 25 / 0.28);
+  --monitor-thumb-shadow-active:
+    0 0 0 2.5px rgb(var(--editor-panel)),
+    0 0 0 4.5px rgb(var(--editor-accent) / 0.22), 0 3px 8px rgb(28 27 25 / 0.32);
 }

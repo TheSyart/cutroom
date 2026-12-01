@@ -24,8 +24,10 @@ async function api(stateRoot?: string): Promise<ApiFixture> {
   return fixture
 }
 
-function settings(stateRoot: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(join(stateRoot, 'settings.json'), 'utf8'))
+function cutroomDisk(stateRoot: string): Record<string, any> {
+  return JSON.parse(
+    readFileSync(join(stateRoot, 'cutroom.config.json'), 'utf8'),
+  )
 }
 
 describe('sessions.defaults', () => {
@@ -46,7 +48,7 @@ describe('sessions.defaults', () => {
       core.sessions.setDefaults({ permission: 'read-only' }, VIEW),
     ).resolves.toEqual({ permission: 'read-only' })
     const stateRoot = core.paths.stateRoot
-    expect(settings(stateRoot).sessions).toEqual({
+    expect(cutroomDisk(stateRoot).preferences.sessions).toEqual({
       defaultPermission: 'read-only',
     })
 
@@ -62,9 +64,12 @@ describe('sessions.defaults', () => {
   it('reads the saved default after a restart, keeping other settings', async () => {
     const first = await api()
     const stateRoot = first.api.paths.stateRoot
+    const current = cutroomDisk(stateRoot)
+    current.preferences.webFetch = false
+    current.webSearch = { ...(current.webSearch ?? {}), enabled: true }
     writeFileSync(
-      join(stateRoot, 'settings.json'),
-      JSON.stringify({ version: 1, webTools: { webFetch: false } }),
+      join(stateRoot, 'cutroom.config.json'),
+      JSON.stringify(current),
     )
     await first.api.sessions.setDefaults(
       { permission: 'danger-full-access' },
@@ -78,10 +83,9 @@ describe('sessions.defaults', () => {
       permission: 'danger-full-access',
     })
     expect(second.api.control.get(null).preset).toBe('danger-full-access')
-    expect(settings(stateRoot).webTools).toEqual({
-      webFetch: false,
-      webSearch: true,
-    })
+    const after = cutroomDisk(stateRoot)
+    expect(after.preferences.webFetch).toBe(false)
+    expect(after.webSearch.enabled).toBe(true)
   })
 
   it('refuses a preset that does not exist and changes nothing', async () => {

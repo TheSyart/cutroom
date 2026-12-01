@@ -103,7 +103,7 @@ describe('CoreCommandApplicationService', () => {
     await expect(
       service.executeBuiltin(context('/compact')),
     ).resolves.toMatchObject({ receipt: { code: 'compacted' } })
-    expect(deps.compact).toHaveBeenCalledWith('s1')
+    expect(deps.compact).toHaveBeenCalledWith('s1', 'inv-1')
 
     const idle = setup({ compact: vi.fn(async () => ({ compacted: false })) })
     await expect(

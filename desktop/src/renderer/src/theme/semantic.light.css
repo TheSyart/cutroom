@@ -49,16 +49,18 @@
   --focus-ring: var(--gold-700); /* focus ring colour (triplet) */
   --bubble-user: 247 239 224; /* user message bubble */
 
-  /* ── Editor workspace (CapCut-style light equivalent) ── */
-  --editor-canvas: 236 236 238;
-  --editor-panel: 255 255 255;
-  --editor-panel-raised: 246 246 248;
-  --editor-line: 222 222 226;
-  --editor-accent: 45 95 235;
-  --editor-accent-soft: 230 237 255;
+  /* ── Editor workspace (unified warm paper and warm film gold) ── */
+  --editor-canvas: var(--surface-canvas);
+  --editor-panel: var(--surface-base);
+  --editor-panel-raised: var(--surface-raised);
+  --editor-stage: 233 231 226;
+  --editor-line: var(--stroke-solid);
+  --editor-accent: var(--accent);
+  --editor-accent-soft: var(--accent-soft);
   --editor-audio: 22 140 132;
-  --editor-text: 28 28 30;
-  --editor-muted: 110 110 118;
+  --editor-motion: 124 88 214;
+  --editor-text: var(--text-1);
+  --editor-muted: var(--text-2);
 
   /* ── Status ── */
   --ok: 31 157 85; /* success */

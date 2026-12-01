@@ -4,7 +4,8 @@
  *
  * - `state`: `<stateRoot>/computer-use` (GUI grants, the credential vault,
  *   its local key, browser pairings) and `<stateRoot>/browser` (profiles
- *   with cookies, the download inbox, remembered tabs, site permissions).
+ *   with cookies, the download inbox, remembered tabs, site permissions),
+ *   secrets and project-media-grants (host-issued disclosure receipts).
  *   Never read, never written.
  * - `config`: files directly in Emperor Home named `model_config*`,
  *   `mcp_config*`, `settings.json*`, `hooks.json*` (the files and their
@@ -38,6 +39,7 @@ export const PROTECTED_STATE_DIRS = [
   'computer-use',
   'browser',
   'secrets',
+  'project-media-grants',
 ] as const
 
 /** File-name prefixes directly in Emperor Home that are its own configuration. */
