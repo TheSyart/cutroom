@@ -4,6 +4,9 @@ import {
   timelineLayout,
   timelineClipsAt,
   listCameraClips,
+  resolveFilmStructureTree,
+  findResolvedChapter,
+  findResolvedScene,
   type VideoProject,
   type MotionScene,
   type TimelineReferenceTarget,
@@ -99,6 +102,40 @@ export function timelineTargetDetail(
     }
     case 'subtitle-track':
       return { name: '字幕轨道', ...bounds(layout.subtitles) }
+    case 'chapter': {
+      const tree = resolveFilmStructureTree(project)
+      const ch = findResolvedChapter(tree, target.id)
+      return ch
+        ? {
+            name: `章节 ${ch.code} · ${ch.title}`,
+            start: ch.start,
+            end: ch.end,
+            ...(ch.summary ? { excerpt: ch.summary.slice(0, 240) } : {}),
+          }
+        : null
+    }
+    case 'scene': {
+      const tree = resolveFilmStructureTree(project)
+      const sc = findResolvedScene(tree, target.id)
+      return sc
+        ? {
+            name: `场景 ${sc.code} · ${sc.title}`,
+            start: sc.start,
+            end: sc.end,
+            ...(sc.thumbnailAssetId ? { assetId: sc.thumbnailAssetId } : {}),
+            ...(sc.summary ? { excerpt: sc.summary.slice(0, 240) } : {}),
+          }
+        : null
+    }
+    case 'cover': {
+      const asset = project.assets.find((a) => a.id === target.id || a.generation?.cover?.setId === target.id)
+      return {
+        name: asset?.generation?.aspectRatio ? `封面 · ${asset.generation.aspectRatio}` : '封面方案',
+        start: 0,
+        end: 0,
+        ...(asset ? { assetId: asset.id } : {}),
+      }
+    }
     case 'point':
     case 'range': {
       const start = target.kind === 'point' ? target.time : target.start

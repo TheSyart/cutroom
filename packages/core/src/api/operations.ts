@@ -1685,6 +1685,24 @@ export const CORE_OPERATION_REGISTRY = {
     z.tuple([videoProjectRevisionInputSchema]),
     (api, [input]) => api.videoProject.redo(input),
   ),
+  'videoProject.treeDiff': operation(
+    z.tuple([z.object({ sessionId: z.string().min(1) }).strict()]),
+    (api, [input]) => api.videoProject.treeDiff(input),
+  ),
+  'videoProject.sceneFilmstrip': operation(
+    z.tuple([
+      z
+        .object({
+          sessionId: z.string().min(1),
+          assetId: z.string().min(1),
+          sourceIn: z.number().finite().nonnegative().max(86_400),
+          sourceOut: z.number().finite().positive().max(86_400),
+          maxFrames: z.number().int().min(2).max(12).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.videoProject.sceneFilmstrip(input),
+  ),
   'videoProject.analysisStatus': operation(z.tuple([]), (api) =>
     api.videoProject.analysisStatus(),
   ),

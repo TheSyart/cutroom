@@ -19,6 +19,9 @@ import type { ToolExecutionResult } from '../harness/tools/definition'
 export const CUTROOM_MCP_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   // Editing & analysis (direct project tools — never EditRun draft state tools)
   'video_project_read',
+  'video_tree_read',
+  'video_structure_apply',
+  'video_import_assets',
   'video_edit_preview',
   'video_edit_apply',
   'video_edit_history',

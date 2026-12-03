@@ -16,6 +16,7 @@ import {
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import {
   Captions,
+  FolderPlus,
   MessageSquarePlus,
   Scissors,
   Sparkles,
@@ -68,7 +69,11 @@ import type {
   SessionContextBreakdown,
 } from '../../types'
 
-const emit = defineEmits<{ inspectTimeline: []; viewCover: [setId: string] }>()
+const emit = defineEmits<{
+  inspectTimeline: []
+  viewCover: [setId: string]
+  importMedia: []
+}>()
 const props = defineProps<{
   captureFrame?: () => Promise<File>
   sessionId: string
@@ -233,6 +238,9 @@ const preparationLabels: Record<string, string> = {
   video_motion_cancel: '正在撤回未完成的绘制',
   video_edit_preview: '正在预演时间线修改',
   video_edit_apply: '正在修改时间线',
+  video_tree_read: '正在读取成片结构树',
+  video_structure_apply: '正在编排成片结构树',
+  video_import_assets: '正在引入本地素材',
   video_edit_history: '正在恢复工程版本',
   video_project_focus: '正在定位播放头',
   video_analyze_workspace: '正在分析精剪工程',
@@ -1166,6 +1174,13 @@ onBeforeUnmount(() => {
         @refresh-context="refreshContextBreakdown()"
       >
         <template v-slot:add-menu-items>
+          <MenuItem
+            data-testid="import-media-from-composer"
+            @select="emit('importMedia')"
+          >
+            <template #icon><FolderPlus :size="16" /></template>
+            导入本地素材到工程
+          </MenuItem>
           <MenuItem
             v-if="selectedReferenceTarget"
             data-testid="attach-selected-timeline"

@@ -376,12 +376,14 @@ export type RuntimeEvent = RuntimeEventEnvelope &
         generation?: number
         cameraId?: string
         subtitleId?: string
+        sceneId?: string
         panel?: 'subtitles' | 'params'
         auditionEnd?: number
         session_id: string
         clipId?: string
         time?: number
       }
+    | import('../editing/agent-activity').VideoAgentActivityEvent
     | {
         event: 'video_project_import_progress'
         session_id: string

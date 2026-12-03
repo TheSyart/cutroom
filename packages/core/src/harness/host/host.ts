@@ -96,7 +96,13 @@ import {
 } from '../tools/builtin/web-search'
 import { ToolError } from '../tools/definition'
 
-import { ToolRegistry, type ToolGuard } from '../tools/registry'
+import {
+  ToolRegistry,
+  type PreExecuteMiddleware,
+  type ToolGuard,
+  type ToolResultObserver,
+} from '../tools/registry'
+import { describeVideoToolActivity } from '../../editing/agent-activity'
 import { createMotionTools } from '../../editing/motion-tools'
 import { askNarrative } from '../../editing/narrative-review'
 import { createVideoProjectTools } from '../../editing/tools'
@@ -249,7 +255,7 @@ const VIDEO_EDITING_PROMPT = [
   'When presenting an editing plan with exit_plan_mode, include execution: {tool, arguments} when the next video_propose_treatment or video_motion_propose is already decision-complete. Put the complete intended tool arguments there, including any canvas change, time ranges, constraints or project brief. The user sees and signs those exact details. After approval reuse the same arguments in the same project; a changed proposal needs another review. Omit execution while details are uncertain.',
   'For a whole-film edit requiring continuous source review, an editorial treatment, rough and fine cuts and delivery review, call video_start_precision_edit as the only tool in the response. Its worker continues in this conversation, with the files, selected skills and timeline references. For a request to adjust a pending treatment select revise_treatment. For a specific local change, including a referenced caption, clip, range, speech cleanup pass, or animation, use the direct editing tools.',
   'Use video_import_assets to register new original video files. To reconnect existing offline originals, use video_project_read to find the offline asset IDs, call video_reconnect_assets with the user-selected absolute file or folder path, then verify connected assets and clip references with video_project_read. Reconnect offline originals before starting an autonomous precision edit.',
-  'Outside a precision edit task, read the project with video_project_read before editing. Use video_edit_preview to check proposed changes. Apply user-requested edits directly with video_edit_apply and requested undo or redo with video_edit_history. Read back the resulting values with video_project_read. For a timeline drop, addClip with placement=available and a timelineStart selects a compatible free upper lane. updateClip controls scale/x/y, gain, mute, fades and speed. updateSubtitle.style patches a single cue, null restores inheritance. Read effectiveStyle on each cue. Use video_project_focus with clipId, subtitleId, panel or audition for editor navigation.',
+  'Outside a precision edit task, read the project with video_tree_read (preferred for film structure overview) or video_project_read before editing. Maintain the Film Structure Tree with video_structure_apply using source_range anchors (assetId + sourceIn/sourceOut) so timeline cuts never cause drift. Use video_edit_preview to check proposed changes. Apply user-requested edits directly with video_edit_apply and requested undo or redo with video_edit_history. Read back the resulting values with video_tree_read or video_project_read. For a timeline drop, addClip with placement=available and a timelineStart selects a compatible free upper lane. updateClip controls scale/x/y, gain, mute, fades and speed. updateSubtitle.style patches a single cue, null restores inheritance. Read effectiveStyle on each cue. Use video_project_focus with sceneId, clipId, subtitleId, panel or audition for editor navigation.',
 ].join('\n')
 
 export class HarnessHost {
@@ -1101,6 +1107,7 @@ export class HarnessHost {
     this.motionService = service
     const directChanges = new Set([
       'video_edit_apply',
+      'video_structure_apply',
       'video_edit_history',
       'video_import_assets',
       'video_reconnect_assets',
@@ -1109,6 +1116,47 @@ export class HarnessHost {
       'video_synthesize_speech',
       'exit_plan_mode',
     ])
+    const emitToolActivity = (
+      call: { callId: string; name: string; arguments: unknown; agent?: Agent },
+      phase: 'start' | 'done',
+      isError?: boolean,
+    ): void => {
+      if (!call.agent) return
+      const desc = describeVideoToolActivity(call.name, call.arguments)
+      if (!desc) return
+      const sessionId = this.rootOf(call.agent).session.id
+      this.emitHost({
+        event: 'video_agent_activity',
+        session_id: sessionId,
+        toolName: call.name,
+        agentLabel: call.callId.startsWith('mcp-')
+          ? 'MCP Agent'
+          : 'Cutroom Agent',
+        actionLabel: desc.actionLabel,
+        targetKind: desc.targetKind,
+        ...(desc.targetId ? { targetId: desc.targetId } : {}),
+        ...(desc.time !== undefined ? { time: desc.time } : {}),
+        phase,
+        ...(desc.diffKind ? { diffKind: desc.diffKind } : {}),
+        ...(isError !== undefined ? { isError } : {}),
+        timestamp: Date.now(),
+      })
+    }
+    const onPreActivity: PreExecuteMiddleware = (call) => {
+      emitToolActivity(call, 'start')
+      return undefined
+    }
+    const onPostActivity: ToolResultObserver = (call, result) => {
+      emitToolActivity(call, 'done', result.isError)
+    }
+    this.tools.preExecute.push(onPreActivity)
+    this.tools.observers.push(onPostActivity)
+    this.extensionTeardown.push(() => {
+      const preIdx = this.tools.preExecute.indexOf(onPreActivity)
+      if (preIdx >= 0) this.tools.preExecute.splice(preIdx, 1)
+      const obsIdx = this.tools.observers.indexOf(onPostActivity)
+      if (obsIdx >= 0) this.tools.observers.splice(obsIdx, 1)
+    })
     this.extensionTeardown.push(
       this.tools.addVisibilityPolicy(
         (name, agent) =>
@@ -1140,6 +1188,7 @@ export class HarnessHost {
         return '计划模式下请先使用只读工具了解素材，并通过 exit_plan_mode 提交剪辑计划；用户批准退出计划模式后，再调用 video_start_precision_edit 启动整片精剪。'
       if (
         name !== 'video_edit_apply' &&
+        name !== 'video_structure_apply' &&
         name !== 'video_edit_history' &&
         name !== 'video_import_assets' &&
         name !== 'video_reconnect_assets' &&

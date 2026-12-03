@@ -137,8 +137,10 @@ describe('video project agent tools', () => {
       'video_project_read',
       'video_reconnect_assets',
       'video_speech_audit',
+      'video_structure_apply',
       'video_synthesize_speech',
       'video_transcribe',
+      'video_tree_read',
     ])
     expect(tools.every((tool) => tool.category === 'editing')).toBe(true)
   })

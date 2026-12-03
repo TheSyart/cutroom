@@ -25,6 +25,7 @@ export type VideoProjectToolEvent =
         generation?: number
         cameraId?: string
         subtitleId?: string
+        sceneId?: string
         panel?: 'subtitles' | 'params'
         auditionEnd?: number
       session_id: string
@@ -59,6 +60,7 @@ export interface VideoProjectToolDeps {
     getProjectManifest?: VideoProjectService['getProjectManifest']
     updateProjectSettings?: VideoProjectService['updateProjectSettings']
     hasMotionConsent?: VideoProjectService['hasMotionConsent']
+    treeDiff?: VideoProjectService['treeDiff']
   }
   approval: Pick<ApprovalService, 'request'>
   attachments: AttachmentStore

@@ -10,6 +10,9 @@ const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('subtitle'), id }).strict(),
   z.object({ kind: z.literal('track'), id }).strict(),
   z.object({ kind: z.literal('subtitle-track') }).strict(),
+  z.object({ kind: z.literal('chapter'), id }).strict(),
+  z.object({ kind: z.literal('scene'), id }).strict(),
+  z.object({ kind: z.literal('cover'), id, variantId: id.optional() }).strict(),
   z.object({ kind: z.literal('point'), time }).strict(),
   z.object({ kind: z.literal('range'), start: time, end: time }).strict(),
   z

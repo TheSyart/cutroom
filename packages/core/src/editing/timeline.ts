@@ -29,6 +29,8 @@ export * from './canvas-size'
 export * from './export-presets'
 export * from './motion-pip'
 export * from './caption-layout'
+export * from './structure-tree'
+export * from './agent-activity'
 
 /** Load the command interpreter only when a UI write needs to rebase. */
 export async function canReplayTimelineCommand(

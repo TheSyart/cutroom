@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   selectEffect: vi.fn(),
   selectView: vi.fn(),
   setPlayhead: vi.fn(),
+  auditionRange: vi.fn(),
   applyPreviewQuality: vi.fn(),
   setPreviewQuality: vi.fn(async () => undefined),
   closeSubtitleModal: vi.fn(),
@@ -44,26 +45,78 @@ vi.mock('./editingStore', () => ({
     draftAvailable: computed(() => Boolean(mock.state.draft?.generation)),
   }),
 }))
+
 vi.mock('./EditorPreview.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      setup(_, { expose }) {
+      props: { compact: Boolean },
+      emits: ['open-cinema'],
+      setup(props, { expose }) {
         expose({ togglePlayback: mock.togglePlayback })
-        return () => h('div', { 'data-testid': 'preview' })
+        return () =>
+          h('div', {
+            'data-testid': 'preview',
+            'data-compact': props.compact ? 'true' : 'false',
+          })
       },
     }),
   }
 })
-vi.mock('./SubtitleDetailPanel.vue', () => ({default: {template:'<div data-testid="subtitle-details" />'}}))
-vi.mock('./EditorInspector.vue', async () => {
+
+vi.mock('./FilmStructureTree.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      setup: () => () => h('div', { 'data-testid': 'inspector' }),
+      props: {
+        activity: Object,
+        activePlayerNodeId: String,
+        coverRevision: Number,
+      },
+      emits: [
+        'play-root',
+        'play-scene',
+        'open-cinema',
+        'add-reference',
+        'import-media',
+        'slot-rect-change',
+      ],
+      setup(props, { emit, slots }) {
+        return () =>
+          h(
+            'div',
+            {
+              'data-testid': 'film-structure-tree',
+              'data-active-node': props.activePlayerNodeId ?? '',
+              'data-activity-tool': props.activity?.toolName ?? '',
+              'data-activity-phase': props.activity?.phase ?? '',
+            },
+            [
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'data-testid': 'trigger-play-scene',
+                  onClick: () => {
+                    emit('slot-rect-change', { x: 40, y: 80, w: 280, h: 158 })
+                    emit('play-scene', {
+                      id: 'sc-1',
+                      start: 5,
+                      end: 15,
+                      status: 'ready',
+                    })
+                  },
+                },
+                'play scene',
+              ),
+              slots['in-node-player']?.(),
+            ],
+          )
+      },
     }),
   }
 })
+
 vi.mock('./EditorTimeline.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -75,6 +128,7 @@ vi.mock('./EditorTimeline.vue', async () => {
     }),
   }
 })
+
 vi.mock('./EditorAgentDock.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -126,9 +180,9 @@ function element(selector: string): HTMLElement {
   return found!
 }
 
-function key(target: EventTarget, key: string, code = key): KeyboardEvent {
+function key(target: EventTarget, keyName: string, code = keyName): KeyboardEvent {
   const event = new KeyboardEvent('keydown', {
-    key,
+    key: keyName,
     code,
     bubbles: true,
     cancelable: true,
@@ -170,6 +224,7 @@ beforeEach(() => {
   root = document.createElement('div')
   document.body.append(root)
 })
+
 afterEach(() => {
   app?.unmount()
   root.remove()
@@ -188,7 +243,7 @@ async function mount() {
   await nextTick()
 }
 
-describe('editor page', () => {
+describe('editor page (AI-First 2-column Film Structure Tree)', () => {
   it('shows saved content and a recovery action when migration permits only reading', async () => {
     mock.state.readOnlySnapshot = {
       projectPath: '/readonly',
@@ -215,83 +270,18 @@ describe('editor page', () => {
     expect(root.textContent).toContain('重新打开')
     expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
   })
+
   it('shows the two initial project choices and no Agent dock without a project', async () => {
     await mount()
     expect(root.querySelector('[data-testid="new-project"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="open-folder"]')).not.toBeNull()
     expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
-    expect(root.querySelector('.sidebar-root')).toBeNull()
-    expect(root.querySelector('.editor-tool-rail')).toBeNull()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
     expect(root.textContent).toContain('剪辑工作台')
   })
 
-  it('handles project events and suppresses destructive shortcuts with a dialog open', async () => {
-    let listener!: (event: unknown) => void
-    Object.defineProperty(window, 'emperor', {
-      configurable: true,
-      value: {
-        onCoreEvent: (callback: typeof listener) => {
-          listener = callback
-          return () => {}
-        },
-      },
-    })
-    mock.state.sessionId = 'session-1'
-    mock.state.project = {
-      projectId: 'p',
-      name: 'test',
-      clips: [],
-      assets: [],
-      tracks: [],
-      subtitles: [],
-    }
-    mock.state.selectedClipId = 'clip'
-    await mount()
-    listener({ event: 'video_project_changed', session_id: 'other' })
-    expect(mock.refreshFromDisk).not.toHaveBeenCalled()
-    listener({ event: 'video_project_changed', session_id: 'session-1' })
-    expect(mock.refreshFromDisk).toHaveBeenCalledWith('session-1')
-    listener({
-      event: 'video_project_focus',
-      session_id: 'session-1',
-      clipId: 'clip',
-    })
-    expect(mock.applyAgentFocus).toHaveBeenCalledWith({ clipId: 'clip' })
-    listener({
-      event: 'video_project_focus',
-      session_id: 'session-1',
-      cameraId: 'opening-zoom',
-      time: 2,
-    })
-    await vi.waitFor(() => {
-      expect(mock.selectEffect).toHaveBeenCalledWith({ kind: 'camera', id: 'opening-zoom' })
-      expect(mock.setPlayhead).toHaveBeenCalledWith(2)
-    })
-    const modal = document.createElement('div')
-    modal.setAttribute('aria-modal', 'true')
-    root.append(modal)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
-    expect(mock.mutate).not.toHaveBeenCalled()
-    modal.remove()
-    delete (window as unknown as Record<string, unknown>).emperor
-  })
-
-  it('calls create and open separately', async () => {
-    await mount()
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="new-project"]')!
-      .click()
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="open-folder"]')!
-      .click()
-    expect(mock.createProject).toHaveBeenCalledOnce()
-    expect(mock.openFolder).toHaveBeenCalledOnce()
-  })
-
-  it('shows source coverage and loads draft changes while showing project parameters', async () => {
+  it('handles project events including video_agent_activity and focus', async () => {
     let listener!: (event: unknown) => void
     Object.defineProperty(window, 'emperor', {
       configurable: true,
@@ -303,270 +293,186 @@ describe('editor page', () => {
       },
     })
     try {
-      mock.state.sessionId = 'session-1'
-      mock.state.project = {
-        projectId: 'p',
-        name: 'test',
-        clips: [],
-        assets: [],
-        tracks: [],
-        subtitles: [],
-      }
-      mock.state.draft = {
-        runId: 'run-1',
-        generation: 0,
-        state: 'analyzing',
-        coverage: {
-          source: [
-            {
-              assetId: 'asset-1',
-              name: 'demo.mp4',
-              duration: 60,
-              readSeconds: 3,
-              unread: [{ start: 10, end: 12 }],
-            },
-          ],
-        },
-      }
+      openProject()
       await mount()
-      expect(mock.refreshDraft).toHaveBeenCalledOnce()
-      root.querySelector<HTMLButtonElement>('#editor-properties-tab')!.click()
-      await nextTick()
-      expect(
-        root.querySelector<HTMLElement>('#editor-chat-panel')?.style.display,
-      ).toBe('none')
-      await vi.waitFor(() =>
-        expect(
-          root.querySelector('#editor-chat-panel [data-testid="agent-dock"]'),
-        ).not.toBeNull(),
-      )
-      expect(
-        root.querySelector(
-          '[data-testid="editor-timeline-region"] [data-testid="editor-draft-coverage"]',
-        ),
-      ).not.toBeNull()
-      expect(root.querySelector('[data-testid="editor-draft-view"]')).toBeNull()
-      const coverage = root.querySelector(
-        '[data-testid="editor-draft-coverage"]',
-      )
-      expect(coverage?.querySelector('button')?.textContent).toContain(
-        '素材已读 60%',
-      )
-      coverage?.querySelector('button')?.click()
-      await nextTick()
-      expect(
-        document.querySelector('[aria-label="素材与草稿审阅进度"] li')
-          ?.textContent,
-      ).toContain('00:10.00–00:12.00')
+      listener({ event: 'video_project_changed', session_id: 'other' })
+      expect(mock.refreshFromDisk).not.toHaveBeenCalled()
+      listener({ event: 'video_project_changed', session_id: 'session-1' })
+      expect(mock.refreshFromDisk).toHaveBeenCalledWith('session-1')
       listener({
-        event: 'video_edit_draft_changed',
-        session_id: 'second-session',
-        run_id: 'other',
-        generation: 9,
-      })
-      expect(mock.refreshDraft).toHaveBeenCalledOnce()
-      listener({
-        event: 'video_edit_draft_changed',
+        event: 'video_project_focus',
         session_id: 'session-1',
-        run_id: 'run-1',
-        generation: 1,
+        clipId: 'clip',
       })
-      expect(mock.refreshDraft).toHaveBeenLastCalledWith('session-1', {
-        runId: 'run-1',
-        generation: 1,
+      expect(mock.applyAgentFocus).toHaveBeenCalledWith({ clipId: 'clip' })
+      listener({
+        event: 'video_project_focus',
+        session_id: 'session-1',
+        cameraId: 'opening-zoom',
+        time: 2,
       })
+      await vi.waitFor(() => {
+        expect(mock.selectEffect).toHaveBeenCalledWith({
+          kind: 'camera',
+          id: 'opening-zoom',
+        })
+        expect(mock.setPlayhead).toHaveBeenCalledWith(2)
+      })
+      listener({
+        event: 'video_agent_activity',
+        session_id: 'session-1',
+        toolName: 'video_structure_apply',
+        agentLabel: 'MCP Agent',
+        actionLabel: '更新树结构',
+        targetKind: 'scene',
+        targetId: 'sc-1',
+        phase: 'start',
+        timestamp: Date.now(),
+      })
+      await nextTick()
+      const tree = element('[data-testid="film-structure-tree"]')
+      expect(tree.dataset.activityTool).toBe('video_structure_apply')
+      expect(tree.dataset.activityPhase).toBe('start')
     } finally {
       delete (window as unknown as Record<string, unknown>).emperor
     }
   })
 
-  it('docks the Agent alongside the preview and timeline, retaining the dock when hidden', async () => {
+  it('keeps exactly one zero-remount EditorPreview instance across hidden, in-node, and cinema modes', async () => {
     openProject()
     await mount()
+    const host = element('[data-testid="single-player-host"]')
+    const previewEl = element('[data-testid="preview"]')
+    expect(root.querySelectorAll('[data-testid="preview"]')).toHaveLength(1)
+    expect(host.dataset.mode).toBe('hidden')
+
+    // Switch to in-node playback over scene card
+    element('[data-testid="trigger-play-scene"]').click()
+    await nextTick()
+    expect(host.dataset.mode).toBe('in-node')
+    expect(root.querySelectorAll('[data-testid="preview"]')).toHaveLength(1)
+    expect(element('[data-testid="preview"]')).toBe(previewEl)
+    expect(previewEl.dataset.compact).toBe('true')
+    expect(mock.auditionRange).toHaveBeenCalledWith(5, 15)
+
+    // Escalate to Cinema modal
+    element('[data-testid="editor-cinema-toggle"]').click()
+    await nextTick()
+    expect(host.dataset.mode).toBe('cinema')
+    expect(host.hasAttribute('data-theater')).toBe(false)
+    expect(element('[data-testid="cinema-modal-header"]')).not.toBeNull()
+    expect(root.querySelectorAll('[data-testid="preview"]')).toHaveLength(1)
+    expect(element('[data-testid="preview"]')).toBe(previewEl)
+    expect(previewEl.dataset.compact).toBe('false')
+
+    // P1: Toggle Fullscreen Theater Mode via 'T' key while keeping the same zero-remount preview!
+    key(window, 't')
+    await nextTick()
+    expect(host.hasAttribute('data-theater')).toBe(true)
+    expect(element('[data-testid="preview"]')).toBe(previewEl)
+
+    // Close cinema + theater with Escape
+    key(window, 'Escape')
+    await nextTick()
+    expect(host.dataset.mode).toBe('in-node')
+    expect(host.hasAttribute('data-theater')).toBe(false)
+    expect(element('[data-testid="preview"]')).toBe(previewEl)
+
+    // P1: Direct one-click Theater Mode from TopBar
+    element('[data-testid="editor-theater-toggle"]').click()
+    await nextTick()
+    expect(host.dataset.mode).toBe('cinema')
+    expect(host.hasAttribute('data-theater')).toBe(true)
+    expect(element('[data-testid="preview"]')).toBe(previewEl)
+  })
+
+  it('hides the read-only debug timeline by default and toggles it cleanly on demand', async () => {
+    openProject()
+    await mount()
+    expect(root.querySelector('[data-testid="editor-debug-timeline"]')).toBeNull()
+    expect(root.querySelector('[data-testid="timeline"]')).toBeNull()
+
+    element('[data-testid="editor-debug-timeline-toggle"]').click()
+    await nextTick()
+    const drawer = element('[data-testid="editor-debug-timeline"]')
+    expect(drawer.querySelector('[data-testid="timeline"]')).not.toBeNull()
+    expect(drawer.querySelector('.debug-drawer-body')?.hasAttribute('inert')).toBe(true)
+
+    element('[data-testid="editor-debug-timeline-toggle"]').click()
+    await nextTick()
+    expect(root.querySelector('[data-testid="editor-debug-timeline"]')).toBeNull()
+  })
+
+  it('uses a pure 2-column layout with Agent-only right dock, preserving dock scroll when toggled', async () => {
+    openProject()
+    await mount()
+    expect(root.querySelector('#editor-assets-panel')).toBeNull()
+    expect(root.querySelector('#editor-properties-tab')).toBeNull()
+    expect(root.querySelector('#editor-subtitles-tab')).toBeNull()
+    expect(root.querySelector('#editor-cover-tab')).toBeNull()
+
     const body = element('.editor-body')
     expect(body.dataset.layout).toBe('wide')
-    expect(body.style.getPropertyValue('--editor-library-width')).toBe('260px')
-    expect(body.style.getPropertyValue('--editor-side-width')).toBe('400px')
-    expect(
-      element('.editor-stage').contains(
-        element('[data-testid="editor-timeline-region"]'),
-      ),
-    ).toBe(true)
-    expect(element('#editor-side-panel').parentElement).toBe(body)
     await vi.waitFor(() =>
       expect(root.querySelector('[data-testid="agent-dock"]')).not.toBeNull(),
     )
     const dock = element('[data-testid="agent-dock"]')
     dock.scrollTop = 75
+
     const toggle = element('[data-testid="editor-agent-toggle"]')
     toggle.click()
     await nextTick()
     expect(element('#editor-side-panel').style.display).toBe('none')
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
+
     toggle.click()
     await nextTick()
-    const preview = element('[data-testid="preview"]')
-    element('#editor-properties-tab').click()
-    await nextTick()
-    key(element('#editor-properties-tab'), 'ArrowRight')
-    await nextTick()
-    expect(element('#editor-subtitles-tab').getAttribute('aria-selected')).toBe('true')
-    expect(element('#editor-subtitles-panel').querySelector('[data-testid="subtitle-details"]')).not.toBeNull()
-    key(element('#editor-subtitles-tab'), 'ArrowRight')
-    await nextTick()
-    expect(element('#editor-cover-tab').getAttribute('aria-selected')).toBe('true')
-    expect(document.activeElement).toBe(element('#editor-cover-tab'))
-    expect(element('[data-testid="preview"]')).toBe(preview)
-    key(element('#editor-cover-tab'), 'ArrowRight')
-    await nextTick()
+    expect(element('#editor-side-panel').style.display).not.toBe('none')
     expect(element('[data-testid="agent-dock"]')).toBe(dock)
     expect(dock.scrollTop).toBe(75)
   })
 
-  it('restores preferred sizes after shrinking and persists manual sizing and dock choices', async () => {
+  it('closes the narrow Agent drawer on Escape and restores focus to the Agent toggle', async () => {
+    viewport(860)
     openProject()
     await mount()
-    key(element('.left-resizer'), 'ArrowRight')
-    key(element('.right-resizer'), 'End')
-    key(element('.horizontal-resizer'), 'End')
-    await nextTick()
-    const original = [
-      '.left-resizer',
-      '.right-resizer',
-      '.horizontal-resizer',
-    ].map((selector) => element(selector).getAttribute('aria-valuenow'))
-    viewport(950, 510)
-    await nextTick()
-    expect(element('.editor-body').dataset.layout).toBe('compact')
-    expect(
-      Number(element('.right-resizer').getAttribute('aria-valuenow')),
-    ).toBeLessThan(Number(original[1]))
-    expect(
-      Number(element('.horizontal-resizer').getAttribute('aria-valuenow')),
-    ).toBeLessThan(Number(original[2]))
-    expect(element('#editor-assets-panel').style.display).toBe('none')
-    viewport(1440, 900)
-    await nextTick()
-    expect(
-      ['.left-resizer', '.right-resizer', '.horizontal-resizer'].map(
-        (selector) => element(selector).getAttribute('aria-valuenow'),
-      ),
-    ).toEqual(original)
-    element('[data-testid="editor-assets-toggle"]').click()
-    element('[data-testid="editor-agent-toggle"]').click()
-    await nextTick()
-    app!.unmount()
-    await mount()
-    expect(element('#editor-assets-panel').style.display).toBe('none')
-    expect(element('#editor-side-panel').style.display).toBe('none')
-    element('[data-testid="editor-agent-toggle"]').click()
-    element('[data-testid="editor-assets-toggle"]').click()
-    await nextTick()
-    expect(
-      ['.left-resizer', '.right-resizer', '.horizontal-resizer'].map(
-        (selector) => element(selector).getAttribute('aria-valuenow'),
-      ),
-    ).toEqual(original)
-  })
-
-  it('closes a narrow drawer with Escape from inside an input and restores the opener', async () => {
-    viewport(899)
-    openProject()
-    await mount()
-    const assets = element('[data-testid="editor-assets-toggle"]')
-    const agent = element('[data-testid="editor-agent-toggle"]')
     expect(element('.editor-body').dataset.layout).toBe('narrow')
     expect(element('#editor-side-panel').style.display).toBe('none')
+
+    const agent = element('[data-testid="editor-agent-toggle"]')
     agent.click()
     await nextTick()
     expect(element('#editor-side-panel').style.display).not.toBe('none')
-    assets.click()
+    expect(element('.tree-panel').hasAttribute('inert')).toBe(true)
+
+    const inside = element('#editor-chat-panel')
+    inside.tabIndex = 0
+    inside.focus()
+    expect(key(inside, 'Escape').defaultPrevented).toBe(true)
     await nextTick()
     expect(element('#editor-side-panel').style.display).toBe('none')
-    expect(element('.timeline-column').hasAttribute('inert')).toBe(true)
-    const input = element('#editor-assets-panel input')
-    input.focus()
-    expect(key(input, 'Escape').defaultPrevented).toBe(true)
-    await nextTick()
-    expect(element('#editor-assets-panel').style.display).toBe('none')
-    expect(document.activeElement).toBe(assets)
-    expect(element('.timeline-column').hasAttribute('inert')).toBe(false)
-    agent.click()
-    await nextTick()
-    key(element('#editor-chat-tab'), 'Escape')
-    await nextTick()
     expect(document.activeElement).toBe(agent)
-    viewport(900)
-    await nextTick()
-    expect(element('.editor-body').dataset.layout).toBe('compact')
-    expect(element('#editor-side-panel').style.display).not.toBe('none')
-    viewport(1200)
-    await nextTick()
-    expect(element('.editor-body').dataset.layout).toBe('wide')
-    expect(element('#editor-assets-panel').style.display).not.toBe('none')
+    expect(element('.tree-panel').hasAttribute('inert')).toBe(false)
   })
 
-  it('reserves Space for focused controls and plays from preview and timeline backgrounds', async () => {
+  it('plays from tree background on Space while reserving Space for buttons and Agent dock', async () => {
     openProject()
     await mount()
-    const container = element('.monitor-panel')
-    for (const markup of [
-      '<button><span>按钮</span></button>',
-      '<div role="switch"><span>开关</span></div>',
-      '<a href="#">链接</a>',
-      '<summary>选项</summary>',
-      '<input type="range">',
-      '<div contenteditable="true"><span>草稿</span></div>',
-      '<div role="menuitem">菜单项</div>',
-      '<div tabindex="0">自定义控件</div>',
-    ]) {
-      const wrapper = document.createElement('div')
-      wrapper.innerHTML = markup
-      container.append(wrapper)
-      expect(
-        key(
-          wrapper.querySelector('span') ?? wrapper.firstElementChild!,
-          ' ',
-          'Space',
-        ).defaultPrevented,
-        markup,
-      ).toBe(false)
-      wrapper.remove()
-    }
-    expect(
-      key(element('.horizontal-resizer'), ' ', 'Space').defaultPrevented,
-    ).toBe(false)
+    const tree = element('[data-testid="film-structure-tree"]')
+    const btn = element('[data-testid="trigger-play-scene"]')
+    expect(key(btn, ' ', 'Space').defaultPrevented).toBe(false)
     expect(mock.togglePlayback).not.toHaveBeenCalled()
-    expect(key(container, ' ', 'Space').defaultPrevented).toBe(true)
-    expect(
-      key(element('.timeline-column'), ' ', 'Space').defaultPrevented,
-    ).toBe(true)
-    expect(mock.togglePlayback).toHaveBeenCalledTimes(2)
+
+    expect(key(tree, ' ', 'Space').defaultPrevented).toBe(true)
+    expect(mock.togglePlayback).toHaveBeenCalledOnce()
   })
 
-  it('delegates deletion of the current selection to the workspace', async () => {
-    openProject()
-    mock.state.selectedClipId = 'clip'
+  it('calls create and open separately', async () => {
     await mount()
-    expect(key(element('.timeline-column'), 'Delete').defaultPrevented).toBe(
-      true,
-    )
-    expect(mock.deleteSelection).toHaveBeenCalledOnce()
-    element('.timeline-column').dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Delete',
-        bubbles: true,
-        cancelable: true,
-        repeat: true,
-      }),
-    )
-    expect(mock.deleteSelection).toHaveBeenCalledOnce()
-    mock.state.selectionProtected = true
-    expect(key(element('.timeline-column'), 'Backspace').defaultPrevented).toBe(
-      false,
-    )
-    expect(mock.deleteSelection).toHaveBeenCalledOnce()
-    expect(mock.mutate).not.toHaveBeenCalled()
+    element('[data-testid="new-project"]').click()
+    element('[data-testid="open-folder"]').click()
+    expect(mock.createProject).toHaveBeenCalledOnce()
+    expect(mock.openFolder).toHaveBeenCalledOnce()
   })
 
   it('lazy-loads the bound Agent dock only inside the project workspace', () => {

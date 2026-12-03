@@ -63,6 +63,13 @@ import {
   setWindowFullscreen,
 } from '../../api/backend'
 
+const props = defineProps<{
+  compact?: boolean
+}>()
+const emit = defineEmits<{
+  'open-cinema': []
+}>()
+
 const workspace = useEditingWorkspace()
 const failure = ref('')
 let motionFailed = false
@@ -1383,6 +1390,7 @@ defineExpose({
   <section
     class="program-monitor"
     aria-label="节目预览"
+    :data-compact="props.compact || undefined"
     :data-fullscreen="fullscreen || undefined"
     :data-hud-hidden="(fullscreen && hudHidden) || undefined"
     @pointermove="wakeHud"
@@ -1400,7 +1408,7 @@ defineExpose({
       @seeked="masterAudio.sync"
       @error="masterAudio.onError"
     />
-    <header class="monitor-heading">
+    <header v-if="!props.compact" class="monitor-heading">
       <div class="monitor-heading-left">
         <span
           class="tally-dot"
@@ -1704,7 +1712,45 @@ defineExpose({
     </div>
 
     <div
-      v-show="!sourceAsset"
+      v-if="props.compact && !sourceAsset"
+      class="compact-overlay-hud"
+      data-testid="preview-compact-hud"
+    >
+      <div class="compact-hud-actions">
+        <IconButton
+          size="sm"
+          :label="workspace.state.playing ? '暂停' : '播放'"
+          @click.stop="togglePlayback"
+        >
+          <Pause v-if="workspace.state.playing" :size="12" />
+          <Play v-else :size="12" />
+        </IconButton>
+        <IconButton
+          size="sm"
+          :label="monitorMuted ? '取消静音' : '静音'"
+          @click.stop="monitorMuted = !monitorMuted"
+        >
+          <VolumeX v-if="monitorMuted" :size="12" />
+          <Volume2 v-else :size="12" />
+        </IconButton>
+        <IconButton
+          size="sm"
+          label="放大到影院大屏"
+          @click.stop="emit('open-cinema')"
+        >
+          <Maximize2 :size="12" />
+        </IconButton>
+      </div>
+      <div class="compact-progress-track" aria-hidden="true">
+        <div
+          class="compact-progress-fill"
+          :style="{ width: `${progressPct.toFixed(2)}%` }"
+        />
+      </div>
+    </div>
+
+    <div
+      v-show="!sourceAsset && !props.compact"
       class="transport-deck"
       @pointerenter="onHudPointerEnter"
       @pointerleave="onHudPointerLeave"
@@ -2492,6 +2538,46 @@ defineExpose({
   background: rgb(var(--surface-selected));
   box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.55);
   color: rgb(var(--editor-text));
+}
+
+/* ─── Compact In-Node Tree Viewport Mode (Zero-Remount) ─── */
+.program-monitor[data-compact] {
+  padding: 0;
+  gap: 0;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  overflow: hidden;
+  background: rgb(var(--editor-stage));
+}
+.program-monitor[data-compact] .monitor-stage {
+  padding: 0;
+  border-radius: 0;
+}
+.compact-overlay-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2) 0;
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 0.72));
+}
+.compact-hud-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+.compact-progress-track {
+  width: 100%;
+  height: 3px;
+  background: rgb(255 255 255 / 0.2);
+}
+.compact-progress-fill {
+  height: 100%;
+  background: rgb(var(--editor-accent));
 }
 
 /* ─── Cinema Fullscreen Theater Mode (Zero-Remount Fixed Overlay) ─── */

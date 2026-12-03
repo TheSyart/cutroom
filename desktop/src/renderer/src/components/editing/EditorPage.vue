@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { TimelineChip } from '@emperor/core/editing'
+import {
+  resolveFilmStructureTree,
+  type ResolvedStructureScene,
+  type TimelineChip,
+  type TimelineReferenceTarget,
+  type VideoAgentActivityEvent,
+} from '@emperor/core/editing'
 import {
   computed,
   defineAsyncComponent,
@@ -9,10 +15,9 @@ import {
   ref,
   watch,
 } from 'vue'
-import { Captions, Sparkles, Unlink, X, SlidersHorizontal, Image as ImageIcon } from 'lucide-vue-next'
+import { AtSign, Maximize2, Minimize2, Sparkles, Unlink, X } from 'lucide-vue-next'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import Button from '../ui/Button.vue'
-import { elementOf } from '../ui/elementOf'
 import IconButton from '../ui/IconButton.vue'
 import EditorTopBar from './EditorTopBar.vue'
 import EditorDraftBar from './EditorDraftBar.vue'
@@ -20,11 +25,11 @@ import EditorOfflineRelinkDialog from './EditorOfflineRelinkDialog.vue'
 import DisclosureRow from '../ui/DisclosureRow.vue'
 import { formatTimecode } from './editingViewModel'
 import ProjectHome from './ProjectHome.vue'
-import AssetLibraryPanel from './AssetLibraryPanel.vue'
 import EditorPreview from './EditorPreview.vue'
-import SubtitleDetailPanel from './SubtitleDetailPanel.vue'
-import EditorInspector from './EditorInspector.vue'
 import EditorTimeline from './EditorTimeline.vue'
+import FilmStructureTree, {
+  type ActivePlayerSlotRect,
+} from './FilmStructureTree.vue'
 import { onCoreEvent, openPath } from '../../api/backend'
 import {
   useEditingWorkspace,
@@ -43,63 +48,78 @@ import {
 const EditorAgentDock = defineAsyncComponent(
   () => import('./EditorAgentDock.vue'),
 )
-const EditorCoverGallery = defineAsyncComponent(() => import('./EditorCoverGallery.vue'))
+
 const workspace = useEditingWorkspace()
 const preview = ref<InstanceType<typeof EditorPreview> | null>(null)
 function captureFrame() {
   if (!preview.value) throw new Error('播放器尚未就绪。')
   return preview.value.captureFrame()
 }
+
 const body = ref<HTMLElement | null>(null)
 const {
   layout,
   drawer,
-  assetsOpen,
   rightOpen,
-  assetsDocked,
   sideDocked,
-  setAssetsOpen,
   setRightOpen,
-  leftPanelWidth,
   rightPanelWidth,
   timelineHeight,
-  leftPanelResize,
   rightPanelResize,
   timelineResize,
 } = useEditorLayout(body)
-const rightTabs = ['agent', 'params', 'subtitles', 'cover'] as const
-const rightTab = ref<(typeof rightTabs)[number]>('agent')
-const subtitlesTab = ref<HTMLElement | null>(null)
-watch(() => workspace.state.subtitleRevealRequest, () => {
-  showRightTab('subtitles')
-})
-watch(() => workspace.state.sessionId, (id) => {
-  if (id) void workspace.setPreviewQuality().catch(() => undefined)
-}, { immediate: true })
-const coverTab = ref<HTMLElement | null>(null)
+
+watch(
+  () => workspace.state.sessionId,
+  (id) => {
+    if (id) void workspace.setPreviewQuality().catch(() => undefined)
+  },
+  { immediate: true },
+)
+
 const coverRevision = ref(0)
-const coverRequest = ref<{ setId: string } | null>(null)
-const coverVisited = ref(false)
-watch([() => workspace.state.sessionId, () => workspace.state.project?.projectId], () => {
-  coverRequest.value = null
-  coverVisited.value = rightTab.value === 'cover'
-})
-function viewCover(setId: string) {
-  coverRequest.value = { setId }
-  showRightTab('cover')
-  void nextTick(() => coverTab.value?.focus())
-}
-function startCoverChat() {
-  showRightTab('agent')
-  requestEditorAgentFocus('composer', workspace.state.sessionId)
-}
-const agentTab = ref<HTMLElement | null>(null)
-const paramsTab = ref<HTMLElement | null>(null)
+const cinemaOpen = ref(false)
+const theaterMode = ref(false)
+const debugTimelineOpen = ref(false)
+const activePlayerNodeId = ref<string | null>(null)
+const activeSlotRect = ref<ActivePlayerSlotRect | null>(null)
+const agentActivity = ref<VideoAgentActivityEvent | null>(null)
+let activityClearTimer: ReturnType<typeof setTimeout> | null = null
+
 const landing = ref<HTMLElement | null>(null)
 const page = ref<HTMLElement | null>(null)
-let sideOpener: 'agent' | 'inspector' = 'agent'
 
 const project = computed(() => workspace.state.project)
+
+const playerMode = computed<'hidden' | 'in-node' | 'cinema'>(() => {
+  if (cinemaOpen.value) return 'cinema'
+  if (activePlayerNodeId.value && activeSlotRect.value) return 'in-node'
+  return 'hidden'
+})
+
+const inNodePlayerStyle = computed<Record<string, string>>(() => {
+  if (playerMode.value !== 'in-node' || !activeSlotRect.value) {
+    return {} as Record<string, string>
+  }
+  const rect = activeSlotRect.value
+  return {
+    left: `${rect.x}px`,
+    top: `${rect.y}px`,
+    width: `${rect.w}px`,
+    height: `${rect.h}px`,
+  }
+})
+
+watch(
+  [() => workspace.state.sessionId, () => workspace.state.project?.projectId],
+  () => {
+    cinemaOpen.value = false
+    activePlayerNodeId.value = null
+    activeSlotRect.value = null
+    agentActivity.value = null
+  },
+)
+
 const saveLabel = computed(() => {
   const job = workspace.state.importJob
   if (job) {
@@ -123,39 +143,184 @@ const saveLabel = computed(() => {
       : ''
 })
 
+const cinemaScenes = computed<ResolvedStructureScene[]>(() => {
+  const current = workspace.displayProject.value
+  if (!current) return []
+  const resolved = resolveFilmStructureTree(current)
+  return resolved.chapters.flatMap((ch) =>
+    ch.scenes.filter((sc) => sc.status === 'active'),
+  )
+})
+
+const activeCinemaScene = computed<ResolvedStructureScene | null>(() => {
+  const t = workspace.state.playhead
+  return (
+    cinemaScenes.value.find((sc) => t >= sc.start - 0.05 && t <= sc.end + 0.05) ??
+    cinemaScenes.value[0] ??
+    null
+  )
+})
+
+function openCinema(time?: number, theater = false): void {
+  if (typeof time === 'number') workspace.setPlayhead(time)
+  cinemaOpen.value = true
+  theaterMode.value = theater
+}
+
+function closeCinema(): void {
+  cinemaOpen.value = false
+  theaterMode.value = false
+}
+
+function toggleTheaterMode(): void {
+  if (!cinemaOpen.value) {
+    openCinema(undefined, true)
+    return
+  }
+  theaterMode.value = !theaterMode.value
+}
+
+function jumpToCinemaScene(scene: ResolvedStructureScene): void {
+  workspace.auditionRange(scene.start, scene.end)
+}
+
+function referenceCurrentCinemaScene(): void {
+  const current = activeCinemaScene.value
+  closeCinema()
+  if (current) {
+    addTreeReference({ kind: 'scene', id: current.id })
+  } else {
+    addTreeReference({
+      kind: 'range',
+      start: Math.max(0, workspace.state.playhead - 2),
+      end: workspace.state.playhead + 2,
+    })
+  }
+}
+
+function refreshSceneRationale(scene: ResolvedStructureScene): void {
+  addTreeReference({ kind: 'scene', id: scene.id })
+}
+
+function playTreeRoot(seekTime?: number): void {
+  cinemaOpen.value = false
+  theaterMode.value = false
+  if (typeof seekTime === 'number') {
+    workspace.setPlayhead(seekTime)
+  }
+  if (activePlayerNodeId.value === 'root' && typeof seekTime !== 'number') {
+    void preview.value?.togglePlayback()
+    return
+  }
+  activePlayerNodeId.value = 'root'
+  void nextTick(() => {
+    if (!workspace.state.playing) void preview.value?.togglePlayback()
+  })
+}
+
+function playTreeScene(scene: ResolvedStructureScene, seekTime?: number): void {
+  if (scene.status === 'empty') return
+  cinemaOpen.value = false
+  theaterMode.value = false
+  if (activePlayerNodeId.value === scene.id && typeof seekTime !== 'number') {
+    void preview.value?.togglePlayback()
+    return
+  }
+  activePlayerNodeId.value = scene.id
+  const startAt =
+    typeof seekTime === 'number'
+      ? Math.max(scene.start, Math.min(scene.end - 0.1, seekTime))
+      : scene.start
+  workspace.auditionRange(startAt, scene.end)
+}
+
+function handleSlotRectChange(rect: ActivePlayerSlotRect | null): void {
+  activeSlotRect.value = rect
+}
+
+function startCoverChat(): void {
+  if (!rightOpen.value) setRightOpen(true)
+  requestEditorAgentFocus('composer', workspace.state.sessionId)
+}
+
+function viewCoverFromChat(setId: string): void {
+  addTreeReference({ kind: 'cover', id: setId })
+}
+
+function addTreeReference(target: TimelineReferenceTarget): void {
+  const chip = workspace.timelineReference(target)
+  if (chip) addTimelineReference(chip)
+}
+
+function addTimelineReference(reference: TimelineChip): void {
+  const sessionId = workspace.state.sessionId
+  if (!sessionId) return
+  if (!rightOpen.value) setRightOpen(true)
+  handTimelineReferenceTo(sessionId, reference)
+  requestEditorAgentFocus('composer')
+}
+
 let unsubscribe: (() => void) | undefined
 let focusRequest = 0
+
 async function focusAgentTarget(data: Record<string, unknown>): Promise<void> {
   const quality = data.previewQuality
   if (quality === 'auto' || quality === 540 || quality === 720 || quality === 1080) {
     workspace.applyPreviewQuality(quality)
-    if (data.time == null && !data.clipId && !data.subtitleId && !data.cameraId && !data.panel) return
+    if (
+      data.time == null &&
+      !data.clipId &&
+      !data.subtitleId &&
+      !data.cameraId &&
+      !data.sceneId
+    )
+      return
   }
   const request = ++focusRequest
   const sessionId = workspace.state.sessionId
-  if (typeof data.runId === 'string' && typeof data.generation === 'number' && data.generation > 0) {
-    await workspace.refreshDraft(sessionId, { runId: data.runId, generation: data.generation })
+  if (
+    typeof data.runId === 'string' &&
+    typeof data.generation === 'number' &&
+    data.generation > 0
+  ) {
+    await workspace.refreshDraft(sessionId, {
+      runId: data.runId,
+      generation: data.generation,
+    })
     const draft = workspace.state.draft
-    if (request !== focusRequest || workspace.state.sessionId !== sessionId ||
-        draft?.runId !== data.runId || draft.generation < data.generation) return
+    if (
+      request !== focusRequest ||
+      workspace.state.sessionId !== sessionId ||
+      draft?.runId !== data.runId ||
+      draft.generation < data.generation
+    )
+      return
     if (workspace.draftAvailable.value) workspace.selectView('draft')
+  }
+  if (typeof data.sceneId === 'string') {
+    activePlayerNodeId.value = data.sceneId
+    if (typeof data.auditionEnd === 'number' && typeof data.time === 'number') {
+      workspace.auditionRange(data.time, data.auditionEnd)
+    } else if (typeof data.time === 'number') {
+      workspace.setPlayhead(data.time)
+    }
+    return
   }
   if (typeof data.cameraId === 'string') {
     if (!data.runId) {
       await workspace.refreshFromDisk(sessionId)
-      if (request !== focusRequest || workspace.state.sessionId !== sessionId) return
+      if (request !== focusRequest || workspace.state.sessionId !== sessionId)
+        return
       workspace.selectView('live')
     }
     workspace.selectEffect({ kind: 'camera', id: data.cameraId })
     if (typeof data.time === 'number') workspace.setPlayhead(data.time)
-    showRightTab('agent')
     return
   }
-  if (data.panel === 'subtitles' || data.panel === 'params') showRightTab(data.panel)
   if (typeof data.subtitleId === 'string') {
     workspace.selectSubtitle(data.subtitleId, true)
-    if (data.panel !== 'params') workspace.openSubtitleModal()
-    if (typeof data.auditionEnd === 'number' && typeof data.time === 'number') workspace.auditionRange(data.time, data.auditionEnd)
+    if (typeof data.auditionEnd === 'number' && typeof data.time === 'number')
+      workspace.auditionRange(data.time, data.auditionEnd)
   } else if (typeof data.runId === 'string') {
     if (typeof data.clipId === 'string') workspace.selectClip(data.clipId, true)
     if (typeof data.time === 'number') workspace.setPlayhead(data.time)
@@ -166,6 +331,7 @@ async function focusAgentTarget(data: Record<string, unknown>): Promise<void> {
     })
   }
 }
+
 function handleCoreEvent(event: unknown): void {
   if (!event || typeof event !== 'object') return
   const data = event as Record<string, unknown>
@@ -174,6 +340,19 @@ function handleCoreEvent(event: unknown): void {
     data.session_id !== workspace.state.sessionId
   )
     return
+  if (data.event === 'video_agent_activity') {
+    const act = data as unknown as VideoAgentActivityEvent
+    agentActivity.value = act
+    if (activityClearTimer) clearTimeout(activityClearTimer)
+    if (act.phase === 'done') {
+      activityClearTimer = setTimeout(() => {
+        if (agentActivity.value?.timestamp === act.timestamp) {
+          agentActivity.value = null
+        }
+      }, 1800)
+    }
+    return
+  }
   if (
     data.event === 'video_edit_draft_changed' &&
     typeof data.run_id === 'string' &&
@@ -191,7 +370,10 @@ function handleCoreEvent(event: unknown): void {
     typeof data.work === 'object'
   ) {
     workspace.applyMotionWork(data.work as MotionWork)
-  } else if (data.event === 'video_cover_changed' && data.project_id === project.value?.projectId) {
+  } else if (
+    data.event === 'video_cover_changed' &&
+    data.project_id === project.value?.projectId
+  ) {
     coverRevision.value++
   } else if (data.event === 'video_project_changed') {
     void workspace
@@ -229,35 +411,38 @@ function handleCoreEvent(event: unknown): void {
     })
   }
 }
-function openAssetLibrary() { setAssetsOpen(true) }
+
 function refreshLinkedMediaOnFocus(): void {
-  if (workspace.state.loading || workspace.state.saving || workspace.state.offlineRelink) return
-  const project = workspace.state.project
-  if (!project) {
+  if (
+    workspace.state.loading ||
+    workspace.state.saving ||
+    workspace.state.offlineRelink
+  )
+    return
+  const current = workspace.state.project
+  if (!current) {
     void workspace.refreshRecentProjects().catch(() => undefined)
-  } else if (project.assets.some((asset) => asset.linkedSource)) {
-    void workspace.refreshFromDisk(workspace.state.sessionId).catch(() => undefined)
+  } else if (current.assets.some((asset) => asset.linkedSource)) {
+    void workspace
+      .refreshFromDisk(workspace.state.sessionId)
+      .catch(() => undefined)
   }
 }
+
 onMounted(() => {
-  window.addEventListener('cutroom:open-asset-library', openAssetLibrary)
   window.addEventListener('focus', refreshLinkedMediaOnFocus)
   unsubscribe = onCoreEvent(handleCoreEvent)
   void workspace.refreshRecentProjects()
   window.addEventListener('keydown', onKeydown)
 })
-watch(
-  () => workspace.state.importJob?.phase,
-  (phase) => {
-    if (phase === 'copying' && !assetsOpen.value) setAssetsOpen(true)
-  },
-)
+
 watch(
   () => workspace.state.project,
   (next, previous) => {
     if (!next && previous) void workspace.refreshRecentProjects()
   },
 )
+
 const readonlyAssetsOpen = ref(true)
 const inspectedProject = computed(
   () => workspace.state.readOnlySnapshot?.project,
@@ -277,6 +462,7 @@ const readOnlyTrackNames = computed(
       inspectedProject.value?.tracks.map((track) => [track.id, track.name]),
     ),
 )
+
 function revealRecentProject(entry: RecentVideoProject): void {
   if (!entry.sessionId) return
   void openPath({
@@ -285,10 +471,11 @@ function revealRecentProject(entry: RecentVideoProject): void {
     sessionId: entry.sessionId,
   }).catch(() => undefined)
 }
+
 onBeforeUnmount(() => {
   unsubscribe?.()
+  if (activityClearTimer) clearTimeout(activityClearTimer)
   window.removeEventListener('keydown', onKeydown)
-  window.removeEventListener('cutroom:open-asset-library', openAssetLibrary)
   window.removeEventListener('focus', refreshLinkedMediaOnFocus)
 })
 
@@ -312,16 +499,16 @@ watch(
     () => workspace.state.loading,
   ],
   () => {
-    const project = workspace.state.project
-    if (!project || workspace.state.loading) return
+    const current = workspace.state.project
+    if (!current || workspace.state.loading) return
     void workspace.refreshDraft().catch(() => undefined)
     void workspace.refreshMotion().catch((cause) => {
-      if (workspace.state.project?.projectId === project.projectId)
+      if (workspace.state.project?.projectId === current.projectId)
         workspace.state.error =
           cause instanceof Error ? cause.message : String(cause)
     })
     const missing = new Set(workspace.state.missingAssetIds)
-    const unfinished = project.assets.filter(
+    const unfinished = current.assets.filter(
       (asset) =>
         !missing.has(asset.id) &&
         (!asset.width ||
@@ -333,93 +520,41 @@ watch(
   },
   { immediate: true },
 )
-function addTimelineReference(reference: TimelineChip): void {
-  const sessionId = workspace.state.sessionId
-  if (!sessionId) return
-  showRightTab('agent')
-  handTimelineReferenceTo(sessionId, reference)
+
+function toggleAgentDock(): void {
+  if (rightOpen.value) {
+    setRightOpen(false)
+    void nextTick(() =>
+      page.value
+        ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
+        ?.focus(),
+    )
+    return
+  }
+  setRightOpen(true)
   requestEditorAgentFocus('composer')
 }
 
-function showRightTab(tab: typeof rightTab.value): void {
-  if (tab === 'cover') coverVisited.value = true
-  if (tab !== 'subtitles' && (rightTab.value === 'subtitles' || workspace.state.subtitleModalOpen)) workspace.closeSubtitleModal()
-  rightTab.value = tab
-  if (!rightOpen.value || drawer.value === 'assets') setRightOpen(true)
-}
-
-function focusToggle(name: 'assets' | 'agent' | 'inspector'): void {
-  void nextTick(() =>
-    page.value
-      ?.querySelector<HTMLButtonElement>(
-        `[data-testid="editor-${name}-toggle"]`,
-      )
-      ?.focus(),
-  )
-}
-
 function closeSide(): void {
-  if (rightTab.value === 'subtitles' || workspace.state.subtitleModalOpen) workspace.closeSubtitleModal()
+  const hadFocus = Boolean(document.activeElement?.closest('#editor-side-panel'))
   setRightOpen(false)
-  focusToggle(sideOpener)
-}
-
-function closeAssets(): void {
-  setAssetsOpen(false)
-  focusToggle('assets')
-}
-
-function toggleSideTab(tab: typeof rightTab.value): void {
-  sideOpener = tab === 'agent' ? 'agent' : 'inspector'
-  if (rightOpen.value && rightTab.value === tab && drawer.value !== 'assets') {
-    closeSide()
-    return
-  }
-  showRightTab(tab)
-  if (tab === 'agent') requestEditorAgentFocus('composer')
-  else void nextTick(() => paramsTab.value?.focus())
-}
-
-function toggleAssets(): void {
-  if (assetsOpen.value) {
-    closeAssets()
-    return
-  }
-  setAssetsOpen(true)
-  if (drawer.value === 'assets')
-    void nextTick(() =>
+  if (hadFocus) {
+    void nextTick(() => {
       page.value
-        ?.querySelector<HTMLInputElement>('#editor-assets-panel input')
-        ?.focus(),
-    )
+        ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
+        ?.focus()
+    })
+  }
 }
 
-function closeDrawer(): void {
-  if (drawer.value === 'assets') closeAssets()
-  else if (drawer.value === 'side') closeSide()
-}
-
-// When shrinking turns a focused dock into a closed drawer, keep focus in the workbench.
 watch(layout, () => {
   const focused = document.activeElement
-  if (!assetsOpen.value && focused?.closest('#editor-assets-panel'))
-    focusToggle('assets')
-  if (!rightOpen.value && focused?.closest('#editor-side-panel'))
-    focusToggle(sideOpener)
+  if (!rightOpen.value && focused?.closest('#editor-side-panel')) {
+    page.value
+      ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
+      ?.focus()
+  }
 })
-
-function onTabKeydown(event: KeyboardEvent): void {
-  const { key } = event
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
-  event.preventDefault()
-  const last = rightTabs.length - 1
-  const index = rightTabs.indexOf(rightTab.value)
-  const step = key === 'ArrowLeft' ? -1 : 1
-  const next = key === 'Home' ? 0 : key === 'End' ? last : (index + step + rightTabs.length) % rightTabs.length
-  const tab = rightTabs[next]!
-  showRightTab(tab)
-  void nextTick(() => ({ agent: agentTab, params: paramsTab, subtitles: subtitlesTab, cover: coverTab })[tab].value?.focus())
-}
 
 async function reloadProject(): Promise<void> {
   if (!workspace.state.sessionId) return
@@ -430,66 +565,12 @@ async function reloadProject(): Promise<void> {
   }
 }
 
-const spaceControls = [
-  'button',
-  'input',
-  'textarea',
-  'select',
-  'a[href]',
-  'summary',
-  'audio[controls]',
-  'video[controls]',
-  '[contenteditable]:not([contenteditable="false"])',
-  '[tabindex]:not([tabindex="-1"])',
-  '#editor-side-panel',
-  '#editor-assets-panel',
-  ...[
-    'button',
-    'switch',
-    'menu',
-    'menubar',
-    'menuitem',
-    'menuitemcheckbox',
-    'menuitemradio',
-    'checkbox',
-    'combobox',
-    'link',
-    'listbox',
-    'option',
-    'radio',
-    'separator',
-    'slider',
-    'spinbutton',
-    'tab',
-    'textbox',
-    'treeitem',
-  ].map((role) => `[role="${role}"]`),
-].join(',')
-
-function focusTimelineSurface(event: PointerEvent): void {
-  const panel = event.currentTarget
-  if (
-    panel instanceof HTMLElement &&
-    event.target instanceof Element &&
-    !event.target.closest(
-      'button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[contenteditable]',
-    )
-  )
-    panel.focus({ preventScroll: true })
-}
-
 function onKeydown(event: KeyboardEvent): void {
-  if (
-    event.defaultPrevented ||
-    event.isComposing ||
-    !project.value ||
-    document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]')
-  )
-    return
+  if (event.defaultPrevented || event.isComposing || !project.value) return
   if (event.key === 'Escape') {
-    if (workspace.state.previewSourceAssetId) {
+    if (cinemaOpen.value) {
       event.preventDefault()
-      workspace.closeSourcePreview()
+      closeCinema()
       return
     }
     if (preview.value?.isFullscreen?.()) {
@@ -497,12 +578,15 @@ function onKeydown(event: KeyboardEvent): void {
       preview.value.exitFullscreen()
       return
     }
-    if (drawer.value) {
+    if (drawer.value === 'side') {
       event.preventDefault()
-      closeDrawer()
+      closeSide()
       return
     }
   }
+  if (document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]'))
+    return
+
   const target =
     event.target instanceof Element ? event.target : document.activeElement
   if (
@@ -510,18 +594,29 @@ function onKeydown(event: KeyboardEvent): void {
     target?.closest('[contenteditable]:not([contenteditable="false"])')
   )
     return
-  if (
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    !event.shiftKey &&
-    event.key.toLowerCase() === 'f'
-  ) {
-    if (target?.closest('#editor-side-panel, #editor-assets-panel')) return
+
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault()
-    if (!event.repeat) preview.value?.toggleFullscreen?.()
+    if (!workspace.readOnly.value) {
+      void (event.shiftKey ? workspace.redo() : workspace.undo()).catch(
+        () => undefined,
+      )
+    }
     return
   }
+
+  if (
+    cinemaOpen.value &&
+    event.key.toLowerCase() === 't' &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey
+  ) {
+    event.preventDefault()
+    toggleTheaterMode()
+    return
+  }
+
   if (
     event.code === 'Space' &&
     !event.metaKey &&
@@ -529,62 +624,15 @@ function onKeydown(event: KeyboardEvent): void {
     !event.altKey &&
     !event.shiftKey
   ) {
-    if (target?.closest(spaceControls) || drawer.value) return
-    event.preventDefault()
-    if (!event.repeat) void preview.value?.togglePlayback()
-    return
-  }
-  if (
-    preview.value?.isFullscreen?.() &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey
-  ) {
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      preview.value.stepFrame(-1)
+    if (target?.closest('button, input, textarea, select, #editor-side-panel'))
       return
-    }
-    if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      preview.value.stepFrame(1)
-      return
-    }
-    if (event.key === 'Home') {
-      event.preventDefault()
-      workspace.setPlayhead(0)
-      return
-    }
-    if (event.key === 'End') {
-      event.preventDefault()
-      preview.value.jumpToEnd()
-      return
-    }
-  }
-  if (
-    workspace.readOnly.value ||
-    !target?.closest('#editor-timeline-panel') ||
-    target.closest('[role="slider"], [role="combobox"], [data-keyboard-owner]')
-  )
-    return
-  if (
-    (event.key === 'Delete' || event.key === 'Backspace') &&
-    workspace.canDelete.value && !workspace.state.selectedMotionSceneId
-  ) {
     event.preventDefault()
-    if (!event.repeat) void workspace.deleteSelection().catch(() => undefined)
-    return
-  }
-  if (event.key.toLowerCase() === 's' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-    event.preventDefault()
-    if (!event.repeat) void workspace.splitAtPlayhead().catch(() => undefined)
-    return
-  }
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
-    event.preventDefault()
-    void (event.shiftKey ? workspace.redo() : workspace.undo()).catch(
-      () => undefined,
-    )
+    if (!event.repeat) {
+      if (!activePlayerNodeId.value && !cinemaOpen.value) {
+        activePlayerNodeId.value = 'root'
+      }
+      void preview.value?.togglePlayback()
+    }
   }
 }
 
@@ -611,16 +659,17 @@ watch(
       :save-label="saveLabel"
       :can-undo="workspace.state.canUndo"
       :can-redo="workspace.state.canRedo"
-      :inspector-open="rightOpen && rightTab === 'params'"
-      :agent-open="rightOpen && rightTab === 'agent'"
-      assets-toggle-visible
-      :assets-open="assetsOpen"
+      :agent-open="rightOpen"
+      :cinema-open="cinemaOpen"
+      :theater-open="cinemaOpen && theaterMode"
+      :debug-timeline-open="debugTimelineOpen"
       @undo="workspace.undo"
       @redo="workspace.redo"
-      @toggle-inspector="toggleSideTab('params')"
-      @toggle-agent="toggleSideTab('agent')"
+      @toggle-agent="toggleAgentDock"
+      @open-cinema="openCinema(undefined, false)"
+      @open-theater="openCinema(undefined, true)"
+      @toggle-debug-timeline="debugTimelineOpen = !debugTimelineOpen"
       @cover-chat="startCoverChat"
-      @toggle-assets="toggleAssets"
       @home="workspace.closeProject"
       @import="importMedia"
       @rename="(name) => void workspace.renameProject({ name })"
@@ -677,8 +726,9 @@ watch(
             })
             .catch(() => {})
         "
-        >重新打开</Button
       >
+        重新打开
+      </Button>
       <Button @click="workspace.closeProject">返回首页</Button>
       <p v-if="workspace.state.error" role="alert">
         {{ workspace.state.error }}
@@ -714,9 +764,13 @@ watch(
     >
       <div v-if="workspace.state.error" class="editor-error" role="alert">
         <span>{{ workspace.state.error }}</span>
-        <Button type="button" @click="reloadProject">重新加载</Button>
+        <Button type="button" size="sm" variant="ghost" @click="reloadProject">
+          重新加载
+        </Button>
         <Button
           type="button"
+          size="sm"
+          variant="ghost"
           aria-label="关闭错误"
           @click="workspace.state.error = ''"
         >
@@ -729,7 +783,7 @@ watch(
         class="editor-offline-bar"
       >
         <div class="editor-offline-message" role="status">
-          <Unlink :size="15" aria-hidden="true" />
+          <Unlink :size="14" aria-hidden="true" />
           还有 {{ workspace.offlineLinkedAssets.value.length }} 个原片离线
         </div>
         <Button size="sm" @click="workspace.openOfflineRelink()">重新链接</Button>
@@ -740,177 +794,201 @@ watch(
         ref="body"
         class="editor-body"
         :data-layout="layout"
-        :data-assets-docked="assetsDocked || undefined"
         :data-side-docked="sideDocked || undefined"
         :style="{
-          '--editor-library-width': `${leftPanelWidth}px`,
           '--editor-side-width': `${rightPanelWidth}px`,
           '--editor-timeline-height': `${timelineHeight}px`,
         }"
       >
-        <div class="editor-stage" data-testid="editor-stage">
-          <div class="editor-upper" data-testid="editor-upper">
-            <div
-              v-show="assetsOpen"
-              id="editor-assets-panel"
-              class="workbench-panel left-panel"
-              :class="{ drawer: drawer === 'assets' }"
+        <!-- Left/Main Full-Canvas Film Structure Tree + Optional Read-Only Debug Timeline Drawer -->
+        <div
+          class="editor-stage"
+          :data-debug-open="debugTimelineOpen || undefined"
+          data-testid="editor-stage"
+        >
+          <div
+            v-if="workspace.state.draft"
+            class="draft-banner"
+            data-testid="editor-draft-banner"
+          >
+            <EditorDraftBar />
+          </div>
+
+          <div
+            class="workbench-panel tree-panel"
+            :inert="drawer === 'side' ? true : undefined"
+          >
+            <FilmStructureTree
+              :activity="agentActivity"
+              :active-player-node-id="cinemaOpen ? null : activePlayerNodeId"
+              :cover-revision="coverRevision"
+              @play-root="playTreeRoot"
+              @play-scene="playTreeScene"
+              @open-cinema="(t) => openCinema(t, false)"
+              @add-reference="addTreeReference"
+              @refresh-rationale="refreshSceneRationale"
+              @undo-diff="() => void workspace.undo().catch(() => undefined)"
+              @import-media="importMedia"
+              @slot-rect-change="handleSlotRectChange"
             >
-              <IconButton
-                v-if="drawer === 'assets'"
-                class="drawer-close"
-                label="关闭素材库"
-                @click="closeAssets"
-                ><X :size="16"
-              /></IconButton>
-              <AssetLibraryPanel @inspect-clip="showRightTab('params')" @import="importMedia" />
-            </div>
+              <template #in-node-player>
+                <!-- Single Zero-Remount EditorPreview across hidden / in-node / cinema (+ theater mode) -->
+                <div
+                  class="single-player-host"
+                  :data-mode="playerMode"
+                  :data-theater="(playerMode === 'cinema' && theaterMode) || undefined"
+                  :style="inNodePlayerStyle"
+                  data-testid="single-player-host"
+                  @click.self="playerMode === 'cinema' && closeCinema()"
+                >
+                  <div class="single-player-frame">
+                    <header
+                      v-if="playerMode === 'cinema'"
+                      class="cinema-header"
+                      data-testid="cinema-modal-header"
+                    >
+                      <div class="cinema-header-left">
+                        <strong>{{
+                          theaterMode
+                            ? `演播模式 · ${activeCinemaScene ? `${activeCinemaScene.code} ${activeCinemaScene.title}` : project.name}`
+                            : `影院大屏放映 · ${project.name}`
+                        }}</strong>
+                        <EditorDraftBar v-if="workspace.state.draft" />
+                      </div>
+                      <div class="cinema-header-actions">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid="cinema-ref-scene"
+                          @click="referenceCurrentCinemaScene"
+                        >
+                          <AtSign :size="12" aria-hidden="true" />
+                          引用当前场景
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          data-testid="cinema-theater-toggle"
+                          @click="toggleTheaterMode"
+                        >
+                          <Minimize2 v-if="theaterMode" :size="12" aria-hidden="true" />
+                          <Maximize2 v-else :size="12" aria-hidden="true" />
+                          {{ theaterMode ? '退出全屏演播' : '全屏演播 (T)' }}
+                        </Button>
+                        <IconButton label="关闭影院大屏" @click="closeCinema">
+                          <X :size="16" />
+                        </IconButton>
+                      </div>
+                    </header>
+                    <div class="single-player-body">
+                      <EditorPreview
+                        ref="preview"
+                        :compact="playerMode === 'in-node'"
+                        @open-cinema="openCinema(undefined, false)"
+                      />
+                    </div>
+                    <footer
+                      v-if="playerMode === 'cinema' && cinemaScenes.length > 0"
+                      class="theater-scene-rail"
+                      data-testid="theater-scene-rail"
+                    >
+                      <div class="theater-jump-pills" role="group" aria-label="场景快速跳转">
+                        <Button
+                          v-for="sc in cinemaScenes"
+                          :key="sc.id"
+                          size="sm"
+                          :variant="activeCinemaScene?.id === sc.id ? 'primary' : 'ghost'"
+                          :data-testid="`theater-jump-${sc.id}`"
+                          @click="jumpToCinemaScene(sc)"
+                        >
+                          {{ sc.code }} · {{ sc.title }}
+                        </Button>
+                      </div>
+                    </footer>
+                  </div>
+                </div>
+              </template>
+            </FilmStructureTree>
+          </div>
+
+          <template v-if="debugTimelineOpen">
             <div
-              v-if="assetsDocked"
-              class="vertical-resizer left-resizer"
-              aria-label="调整素材库宽度"
-              aria-controls="editor-assets-panel"
-              v-bind="leftPanelResize.separatorProps"
+              class="horizontal-resizer"
+              aria-label="调整调试时间线高度"
+              aria-controls="editor-timeline-panel"
+              v-bind="timelineResize.separatorProps"
             />
             <div
-              class="workbench-panel monitor-panel"
-              :inert="drawer ? true : undefined"
+              id="editor-timeline-panel"
+              class="workbench-panel debug-timeline-drawer"
+              data-testid="editor-debug-timeline"
             >
-              <EditorPreview ref="preview" />
+              <div class="debug-drawer-head">
+                <span>只读时间线调试视图（仅排查 AI 真实轨道状态）</span>
+                <IconButton
+                  size="sm"
+                  label="收起只读时间线"
+                  @click="debugTimelineOpen = false"
+                >
+                  <X :size="14" />
+                </IconButton>
+              </div>
+              <div class="debug-drawer-body" inert>
+                <EditorTimeline
+                  @import="importMedia"
+                  @add-reference="addTimelineReference"
+                />
+              </div>
             </div>
-          </div>
-          <div
-            class="horizontal-resizer"
-            :inert="drawer ? true : undefined"
-            aria-label="调整时间线高度"
-            aria-controls="editor-timeline-panel"
-            v-bind="timelineResize.separatorProps"
-          />
-          <div
-            id="editor-timeline-panel"
-            class="workbench-panel timeline-column"
-            :inert="drawer ? true : undefined"
-            tabindex="-1"
-            data-testid="editor-timeline-region"
-            @pointerdown="focusTimelineSurface"
-          >
-            <EditorTimeline
-              @inspect-clip="showRightTab('params')"
-              @inspect-agent="showRightTab('agent')"
-              @inspect-canvas="showRightTab('params')"
-              @import="importMedia"
-              @add-reference="addTimelineReference"
-            >
-              <template #versions
-                ><EditorDraftBar v-if="workspace.state.draft"
-              /></template>
-            </EditorTimeline>
-          </div>
+          </template>
         </div>
+
         <div
           v-if="sideDocked"
           class="vertical-resizer right-resizer"
-          :inert="drawer ? true : undefined"
           aria-label="调整右侧面板宽度"
           aria-controls="editor-side-panel"
           v-bind="rightPanelResize.separatorProps"
         />
+
+        <!-- Right Dock: Cutroom Agent ONLY (Zero Manual Inspector/Subtitle/Cover Tabs) -->
         <section
           v-show="rightOpen"
           id="editor-side-panel"
           class="workbench-panel editor-side"
-          :inert="drawer === 'assets' || undefined"
           :class="{ drawer: drawer === 'side' }"
-          aria-label="剪辑侧栏"
+          aria-label="剪辑对话"
+          data-testid="editor-agent-only-dock"
         >
           <div class="side-heading">
-            <div
-              class="editor-tabs"
-              role="tablist"
-              aria-label="右侧面板"
-              @keydown="onTabKeydown"
-            >
-              <Button
-                id="editor-chat-tab"
-                :ref="(node) => (agentTab = elementOf(node))"
-                size="sm"
-                type="button"
-                role="tab"
-                aria-controls="editor-chat-panel"
-                :aria-selected="rightTab === 'agent'"
-                :tabindex="rightTab === 'agent' ? 0 : -1"
-                @click="showRightTab('agent')"
-              >
-                <Sparkles :size="14" class="agent-tab-icon" />{{
-                  EDITING_AGENT_NAME
-                }}
-              </Button>
-              <Button
-                id="editor-properties-tab"
-                :ref="(node) => (paramsTab = elementOf(node))"
-                size="sm"
-                type="button"
-                role="tab"
-                aria-controls="editor-properties-panel"
-                :aria-selected="rightTab === 'params'"
-                :tabindex="rightTab === 'params' ? 0 : -1"
-                @click="showRightTab('params')"
-              >
-                <SlidersHorizontal :size="14" />参数
-              </Button>
-              <Button id="editor-subtitles-tab" :ref="(node) => (subtitlesTab = elementOf(node))"
-                size="sm" type="button" role="tab" aria-controls="editor-subtitles-panel"
-                :aria-selected="rightTab === 'subtitles'" :tabindex="rightTab === 'subtitles' ? 0 : -1"
-                @click="showRightTab('subtitles')"><Captions :size="14" />字幕详情</Button>
-              <Button id="editor-cover-tab" :ref="(node) => (coverTab = elementOf(node))"
-                size="sm" type="button" role="tab" aria-controls="editor-cover-panel"
-                :aria-selected="rightTab === 'cover'" :tabindex="rightTab === 'cover' ? 0 : -1"
-                @click="showRightTab('cover')"><ImageIcon :size="14" />封面</Button>
+            <div class="agent-dock-title">
+              <Sparkles :size="14" class="agent-tab-icon" aria-hidden="true" />
+              <strong>{{ EDITING_AGENT_NAME }}</strong>
             </div>
             <IconButton
               class="side-close"
-              label="关闭剪辑侧栏"
+              label="关闭对话栏"
               @click="closeSide"
             >
               <X :size="16" />
             </IconButton>
           </div>
-          <div
-            v-show="rightTab === 'agent'"
-            id="editor-chat-panel"
-            class="side-panel"
-            role="tabpanel"
-            aria-labelledby="editor-chat-tab"
-          >
+          <div id="editor-chat-panel" class="side-panel">
             <EditorAgentDock
-              @view-cover="viewCover"
-              @inspect-timeline="drawer === 'side' && closeSide()"
               :capture-frame="captureFrame"
               :session-id="workspace.state.sessionId"
+              @view-cover="viewCoverFromChat"
+              @inspect-timeline="debugTimelineOpen = true"
+              @import-media="importMedia"
             />
           </div>
-          <div
-            v-show="rightTab === 'params'"
-            id="editor-properties-panel"
-            class="side-panel"
-            role="tabpanel"
-            aria-labelledby="editor-properties-tab"
-          >
-            <EditorInspector :visible="rightOpen && rightTab === 'params'" />
-          </div>
-          <div v-if="rightTab === 'subtitles'" id="editor-subtitles-panel" class="side-panel" role="tabpanel" aria-labelledby="editor-subtitles-tab"><SubtitleDetailPanel /></div>
-          <div v-show="rightTab === 'cover'" id="editor-cover-panel" class="side-panel"
-            role="tabpanel" aria-labelledby="editor-cover-tab">
-            <EditorCoverGallery v-if="coverVisited" :session-id="workspace.state.sessionId"
-              :project-id="project.projectId" :visible="rightOpen && rightTab === 'cover'"
-              :revision="coverRevision" :request="coverRequest" />
-          </div>
         </section>
+
         <div
-          v-if="drawer"
+          v-if="drawer === 'side'"
           class="drawer-scrim"
           aria-hidden="true"
-          @click="closeDrawer"
+          @click="closeSide"
         />
       </div>
     </div>
@@ -954,7 +1032,7 @@ watch(
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3-5);
   margin: 0 var(--space-1-5) var(--space-1-5);
-  border: 1px solid rgb(var(--editor-accent) / 0.2);
+  box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.25);
   border-radius: var(--r-sm);
   background: rgb(var(--editor-accent-soft));
   font: var(--font-xs);
@@ -985,7 +1063,7 @@ watch(
   gap: var(--space-2-5);
   min-height: 34px;
   padding: var(--space-1) var(--space-3-5);
-  border-bottom: 0.5px solid rgb(var(--error) / 0.25);
+  box-shadow: inset 0 -0.5px 0 rgb(var(--error) / 0.25);
   background: rgb(var(--error-soft));
   color: rgb(var(--error));
   font-size: var(--fs-xxxs);
@@ -993,54 +1071,154 @@ watch(
 .editor-error span {
   flex: 1;
 }
-.editor-error button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: var(--fs-xxxs);
-  cursor: pointer;
-}
 .editor-body[data-side-docked] {
   grid-template-columns: minmax(0, 1fr) 6px var(--editor-side-width);
 }
 .editor-stage {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) 6px var(--editor-timeline-height);
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.editor-upper {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-}
-.editor-body[data-assets-docked] .editor-upper {
-  grid-template-columns: var(--editor-library-width) 6px minmax(0, 1fr);
+.draft-banner {
+  flex: none;
+  margin-bottom: var(--space-1-5);
 }
 .workbench-panel {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 0.5px solid rgb(var(--editor-line));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
   border-radius: var(--r-sm);
   background: rgb(var(--editor-panel));
 }
-.timeline-column {
-  position: relative;
+.tree-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
-.left-panel {
-  position: relative;
+
+/* ── Single Zero-Remount Player Host across hidden / in-node / cinema ── */
+.single-player-host {
+  position: absolute;
+  z-index: var(--z-sticky);
+  pointer-events: auto;
 }
-.left-panel > :deep(.asset-library) {
+.single-player-host[data-mode='hidden'] {
+  position: fixed;
+  left: 0;
+  top: 0;
+  transform: translate3d(-100vw, 0, 0);
+  width: 320px;
+  height: 180px;
+  opacity: 0;
+  pointer-events: none;
+}
+.single-player-host[data-mode='in-node'] {
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  overflow: hidden;
+}
+.single-player-host[data-mode='cinema'] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+.single-player-host[data-mode='cinema'][data-theater] {
+  padding: 0;
+  background: rgb(var(--editor-stage));
+}
+.single-player-frame {
+  width: 100%;
   height: 100%;
+  display: flex;
+  flex-direction: column;
 }
-.monitor-panel {
+.single-player-host[data-mode='cinema'] .single-player-frame {
+  width: min(960px, 100%);
+  height: min(680px, 88vh);
+  border-radius: var(--r-lg);
+  background: rgb(var(--surface-base));
+  box-shadow: var(--elev-3);
+  overflow: hidden;
+}
+.single-player-host[data-mode='cinema'][data-theater] .single-player-frame {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  background: rgb(var(--editor-stage));
+  box-shadow: none;
+}
+.cinema-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-4);
+  box-shadow: inset 0 -0.5px 0 var(--stroke-2);
+  flex: none;
+}
+.cinema-header-left,
+.cinema-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.cinema-header-left strong {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+}
+.theater-scene-rail {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  box-shadow: inset 0 0.5px 0 var(--stroke-1);
+  background: rgb(var(--surface-base));
+  overflow-x: auto;
+}
+.theater-jump-pills {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.single-player-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
 }
-.monitor-panel :deep(.program-monitor) {
+.single-player-body :deep(.program-monitor) {
   flex: 1;
 }
+
+/* ── Read-Only Debug Timeline Drawer (Hidden by Default) ── */
+.debug-timeline-drawer {
+  height: var(--editor-timeline-height);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.debug-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 var(--space-3);
+  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
+  background: rgb(var(--editor-panel-raised));
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+  flex: none;
+}
+.debug-drawer-body {
+  flex: 1;
+  min-height: 0;
+  opacity: 0.92;
+}
+
 .editor-side {
   display: flex;
   flex-direction: column;
@@ -1051,48 +1229,19 @@ watch(
   justify-content: space-between;
   align-items: center;
   height: var(--editor-pane-header-h);
-  padding-inline: var(--space-2);
-  border-bottom: 0.5px solid rgb(var(--editor-line));
+  padding-inline: var(--space-3);
+  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
   background: rgb(var(--editor-panel-raised));
 }
-.editor-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 0.5px solid rgb(var(--editor-line));
-  border-radius: var(--r-sm);
-  background: rgb(var(--editor-canvas));
-}
-.editor-tabs .ds-button {
+.agent-dock-title {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  height: 24px;
-  padding-inline: var(--space-2);
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: rgb(var(--editor-muted));
-  font-size: var(--fs-xxxs);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.editor-tabs .ds-button:hover {
-  color: rgb(var(--editor-text));
-}
-.editor-tabs .ds-button[aria-selected='true'] {
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-accent));
-  font-weight: var(--weight-semibold);
-  box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.35);
-}
-.editor-tabs .ds-button:focus-visible {
-  outline: 2px solid rgb(var(--editor-accent));
-  outline-offset: 1px;
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-1));
 }
 .agent-tab-icon {
+  color: rgb(var(--editor-accent));
   flex: none;
 }
 .side-panel {
@@ -1110,6 +1259,7 @@ watch(
   cursor: col-resize;
 }
 .horizontal-resizer {
+  height: 6px;
   cursor: row-resize;
 }
 .vertical-resizer:hover,
@@ -1130,21 +1280,8 @@ watch(
   inset-block: 0;
   box-shadow: var(--elev-2);
 }
-.left-panel.drawer {
-  left: 0;
-  width: min(320px, 92%);
-}
 .editor-side.drawer {
   right: 0;
   width: min(400px, 92%);
-}
-.drawer-close {
-  position: absolute;
-  z-index: var(--z-raised);
-  right: var(--space-2);
-  top: var(--space-2);
-}
-.left-panel.drawer :deep(.library-header) {
-  padding-right: var(--space-8);
 }
 </style>

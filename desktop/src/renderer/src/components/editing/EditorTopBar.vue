@@ -5,13 +5,14 @@ import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import {
   ChevronLeft,
   Download,
-  Folders,
+  Film,
   Import,
+  Layers,
   Loader2,
   MessageSquareText,
   Moon,
-  PanelRight,
   Pencil,
+  Play,
   Redo2,
   Settings,
   Sun,
@@ -36,17 +37,23 @@ const props = defineProps<{
   saveLabel: string
   canUndo: boolean
   canRedo: boolean
-  inspectorOpen: boolean
+  inspectorOpen?: boolean
   /** The Agent dock is visible; the top-bar button toggles it. */
   agentOpen?: boolean
   assetsToggleVisible?: boolean
   assetsOpen?: boolean
+  cinemaOpen?: boolean
+  theaterOpen?: boolean
+  debugTimelineOpen?: boolean
 }>()
 const emit = defineEmits<{
   undo: []
   redo: []
   'toggle-inspector': []
   'toggle-agent': []
+  'open-cinema': []
+  'open-theater': []
+  'toggle-debug-timeline': []
   'cover-chat': []
   'toggle-assets': []
   home: []
@@ -259,26 +266,36 @@ async function cancelExport(): Promise<void> {
           <Redo2 :size="16" />
         </IconButton>
         <span class="separator" />
-        <IconButton
-          v-if="assetsToggleVisible"
-          label="素材库"
-          aria-controls="editor-assets-panel"
-          :active="assetsOpen"
-          :aria-expanded="assetsOpen"
-          data-testid="editor-assets-toggle"
-          @click="emit('toggle-assets')"
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          :class="{ 'is-active': cinemaOpen && !theaterOpen }"
+          data-testid="editor-cinema-toggle"
+          @click="emit('open-cinema')"
         >
-          <Folders :size="16" />
-        </IconButton>
-        <IconButton
-          label="参数"
-          aria-controls="editor-side-panel"
-          :active="inspectorOpen"
-          :aria-pressed="inspectorOpen"
-          data-testid="editor-inspector-toggle"
-          @click="emit('toggle-inspector')"
+          <Film :size="14" aria-hidden="true" />
+          <span>影院大屏</span>
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          :class="{ 'is-active': theaterOpen }"
+          data-testid="editor-theater-toggle"
+          @click="emit('open-theater')"
         >
-          <PanelRight :size="16" />
+          <Play :size="12" aria-hidden="true" />
+          <span>演播模式</span>
+        </Button>
+        <IconButton
+          label="只读时间线调试"
+          :active="debugTimelineOpen"
+          :aria-pressed="debugTimelineOpen"
+          data-testid="editor-debug-timeline-toggle"
+          @click="emit('toggle-debug-timeline')"
+        >
+          <Layers :size="16" />
         </IconButton>
         <IconButton
           :label="agentLabel"

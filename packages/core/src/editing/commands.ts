@@ -1,5 +1,6 @@
 import { retimeCameraClips, retainedSceneSpan, trimMainCamerasToProgram, type CameraSceneLineage } from './camera-retime'
 import { assertCameraTrack, editCamera } from './camera-commands'
+import { applyStructureOps } from './structure-tree'
 import { EmperorError } from '../errors'
 import {
   MOTION_FPS,
@@ -709,6 +710,9 @@ function applyCommand(
   lineage: MotionLineage,
 ): VideoProjectCommandResult {
   const project = structuredClone(current)
+  if (command.type === 'applyStructure') {
+    return { project: applyStructureOps(project, command.ops) }
+  }
   if (command.type === 'addCameraClip' || command.type === 'updateCameraClip' ||
       command.type === 'deleteCameraClip' || command.type === 'convertLegacyZoom')
     return editCamera(project, command, createId)

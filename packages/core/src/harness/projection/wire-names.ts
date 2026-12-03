@@ -80,6 +80,7 @@ export const RUNTIME_EVENT_NAMES = [
   'subagent_tool_result',
   'update_available',
   'update_status',
+  'video_agent_activity',
   'video_cover_changed',
   'video_edit_draft_changed',
   'video_project_analysis',

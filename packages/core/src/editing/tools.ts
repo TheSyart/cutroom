@@ -6,6 +6,8 @@ import { z } from 'zod'
 import { createGenerateImageTool } from './image-generation-tool'
 import { createVideoImportTool } from './agent-import-tool'
 import { createVideoReconnectTool } from './agent-reconnect-tool'
+import { createStructureTools } from './structure-tools'
+import { findResolvedScene, resolveFilmStructureTree } from './structure-tree'
 import type { Agent } from '../harness/agent/agent'
 import {
   ToolError,
@@ -155,6 +157,7 @@ const focusInput = z
   .object({
     previewQuality: z.union([previewQualitySchema, z.literal('read')]).optional(),
     subtitleId: id.optional(),
+    sceneId: id.optional(),
     panel: z.enum(['params', 'subtitles']).optional(),
     audition: z.literal(true).optional(),
     cameraId: id.optional(),
@@ -162,8 +165,8 @@ const focusInput = z
     time: finite.nonnegative().max(86_400).optional(),
   })
   .strict()
-  .refine(value => Boolean(value.clipId || value.cameraId || value.subtitleId || value.panel || value.time !== undefined || value.previewQuality !== undefined), 'a navigation target is required')
-  .refine(value => [value.clipId, value.cameraId, value.subtitleId].filter(Boolean).length <= 1 && (!value.audition || !!value.subtitleId), 'audition requires a subtitle and a single target')
+  .refine(value => Boolean(value.clipId || value.cameraId || value.subtitleId || value.sceneId || value.panel || value.time !== undefined || value.previewQuality !== undefined), 'a navigation target is required')
+  .refine(value => [value.clipId, value.cameraId, value.subtitleId, value.sceneId].filter(Boolean).length <= 1 && (!value.audition || Boolean(value.subtitleId || value.sceneId)), 'audition requires a subtitle or scene and a single target')
 
 const synthesizeSpeechInput = z
   .object({
@@ -303,6 +306,8 @@ function commandSummary(
 ): string {
   const next = result.project
   switch (command.type) {
+    case 'applyStructure':
+      return `更新成片结构树（${command.ops.length} 项变更）`
     case 'addCameraClip': return '添加镜头 · '+timeText(command.clip.start)+'–'+timeText(command.clip.end)
     case 'updateCameraClip': return '修改镜头 '+command.cameraId
     case 'deleteCameraClip': return '删除镜头 '+command.cameraId
@@ -1202,16 +1207,23 @@ export function createVideoProjectTools(
       let time = args.time
       const cue = args.subtitleId ? current.project.subtitles.find(c => c.id === args.subtitleId) : undefined
       const camera = args.cameraId ? listCameraClips(current.project).find(c => c.id === args.cameraId) : undefined
+      const structureScene = args.sceneId
+        ? findResolvedScene(resolveFilmStructureTree(current.project), args.sceneId)
+        : undefined
       if (args.cameraId && !camera) throw new ToolError('找不到这个镜头。', 'invalid_edit')
       if (args.subtitleId && !cue) throw new ToolError('找不到这条字幕。', 'invalid_edit')
+      if (args.sceneId && !structureScene) throw new ToolError('找不到这个结构树场景。', 'invalid_edit')
       const navigation = {
         ...(draft ? { runId: draft.runId, generation:draft.generation } : {}),
         ...(cue ? { subtitleId: cue.id } : {}),
         ...(camera ? { cameraId: camera.id } : {}),
-        ...(!camera && (args.panel || cue) ? { panel: args.panel ?? 'subtitles' as const } : {}),
+        ...(structureScene ? { sceneId: structureScene.id } : {}),
+        ...(!camera && !structureScene && (args.panel || cue) ? { panel: args.panel ?? 'subtitles' as const } : {}),
         ...(args.audition && cue ? { auditionEnd: cue.end } : {}),
+        ...(args.audition && structureScene ? { auditionEnd: structureScene.end } : {}),
       }
       if (cue) time = args.audition ? cue.start : time ?? cue.start
+      else if (structureScene) time = args.audition ? structureScene.start : time ?? structureScene.start
       else if (camera) time ??= camera.start
       else if (clipId !== undefined) {
         clipOf(current.project, clipId)
@@ -1389,6 +1401,7 @@ export function createVideoProjectTools(
 
   return [
     read,
+    ...createStructureTools(deps),
     ...(deps.service.importAssets
       ? [createVideoImportTool(deps, deps.service.importAssets.bind(deps.service))]
       : []),

@@ -96,7 +96,8 @@ async function mount(props: Record<string, unknown> = {}) {
   const emitted = {
     undo: vi.fn(),
     redo: vi.fn(),
-    inspector: vi.fn(),
+    openCinema: vi.fn(),
+    toggleDebugTimeline: vi.fn(),
     toggleAgent: vi.fn(),
     home: vi.fn(),
     import: vi.fn(),
@@ -108,11 +109,13 @@ async function mount(props: Record<string, unknown> = {}) {
     saveLabel: '已保存 · r3',
     canUndo: true,
     canRedo: false,
-    inspectorOpen: true,
+    cinemaOpen: false,
+    debugTimelineOpen: false,
     ...props,
     onUndo: emitted.undo,
     onRedo: emitted.redo,
-    onToggleInspector: emitted.inspector,
+    onOpenCinema: emitted.openCinema,
+    onToggleDebugTimeline: emitted.toggleDebugTimeline,
     onToggleAgent: emitted.toggleAgent,
     onHome: emitted.home,
     onImport: emitted.import,
@@ -136,10 +139,11 @@ describe('editor top bar', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('keeps back-home, static project title, undo/redo, inspector, Agent, import, theme, settings and notifications', async () => {
+  it('keeps back-home, static project title, undo/redo, cinema, debug timeline, Agent, import, theme, settings and notifications', async () => {
     const emitted = await mount()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-inspector-toggle"]')).toBeNull()
     expect(
       root.querySelector('[data-testid="editor-back-home"]'),
     ).not.toBeNull()
@@ -154,7 +158,10 @@ describe('editor top bar', () => {
       root.querySelector('[data-testid="editor-agent-toggle"]'),
     ).not.toBeNull()
     expect(
-      root.querySelector('[data-testid="editor-inspector-toggle"]'),
+      root.querySelector('[data-testid="editor-cinema-toggle"]'),
+    ).not.toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-debug-timeline-toggle"]'),
     ).not.toBeNull()
     expect(root.querySelector('[data-testid="bell"]')).not.toBeNull()
     root
@@ -164,14 +171,18 @@ describe('editor top bar', () => {
       .querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')!
       .click()
     root
+      .querySelector<HTMLButtonElement>('[data-testid="editor-cinema-toggle"]')!
+      .click()
+    root
       .querySelector<HTMLButtonElement>(
-        '[data-testid="editor-inspector-toggle"]',
+        '[data-testid="editor-debug-timeline-toggle"]',
       )!
       .click()
     await nextTick()
     expect(emitted.home).toHaveBeenCalledOnce()
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
-    expect(emitted.inspector).toHaveBeenCalledOnce()
+    expect(emitted.openCinema).toHaveBeenCalledOnce()
+    expect(emitted.toggleDebugTimeline).toHaveBeenCalledOnce()
   })
 
   it('keeps the export, progress and cancellation attached to the originating project and run', async () => {

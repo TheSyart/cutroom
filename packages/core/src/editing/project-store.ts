@@ -3150,6 +3150,109 @@ export class VideoProjectService {
     return { asset, frames }
   }
 
+  /** Compare the most recent undo snapshot against the current live Film Structure Tree. */
+  async treeDiff(input: { sessionId: string }) {
+    const root = await this.rootForSession(input.sessionId)
+    const current = await this.readBoundProject(root, input.sessionId)
+    const history = this.history(root, current)
+    let previous: VideoProject | null = null
+    for (let i = history.undo.length - 1; i >= 0; i--) {
+      const entry = history.undo[i]
+      if (entry && !('settings' in entry)) {
+        previous = entry
+        break
+      }
+    }
+    if (!previous) return null
+    const { diffFilmStructureTrees, resolveFilmStructureTree } = await import(
+      './structure-tree'
+    )
+    return diffFilmStructureTrees(
+      resolveFilmStructureTree(previous),
+      resolveFilmStructureTree(current),
+    )
+  }
+
+  /** Generate or fetch a cached 1fps contact-sheet JPEG strip for hover-to-scrub on a scene card. */
+  async sceneFilmstrip(input: {
+    sessionId: string
+    assetId: string
+    sourceIn: number
+    sourceOut: number
+    maxFrames?: number
+    signal?: AbortSignal
+  }): Promise<{
+    url: string | null
+    frameCount: number
+    frameWidth: number
+    frameHeight: number
+    sourceIn: number
+    sourceOut: number
+  }> {
+    const snapshot = await this.inspect(input.sessionId)
+    const asset = snapshot.project.assets.find((a) => a.id === input.assetId)
+    if (!asset || asset.kind !== 'video') {
+      return {
+        url: null,
+        frameCount: 0,
+        frameWidth: 240,
+        frameHeight: 135,
+        sourceIn: input.sourceIn,
+        sourceOut: input.sourceOut,
+      }
+    }
+    const ffmpeg = await this.resolveFfmpegPath()
+    if (!ffmpeg || !this.options.grantPreview) {
+      return {
+        url: null,
+        frameCount: 0,
+        frameWidth: 240,
+        frameHeight: 135,
+        sourceIn: input.sourceIn,
+        sourceOut: input.sourceOut,
+      }
+    }
+    const sourceFile = await this.resolveAssetFile(snapshot.projectPath, asset)
+    if (!sourceFile) {
+      return {
+        url: null,
+        frameCount: 0,
+        frameWidth: 240,
+        frameHeight: 135,
+        sourceIn: input.sourceIn,
+        sourceOut: input.sourceOut,
+      }
+    }
+    const cacheDir = await this.mediaCache.directory(
+      snapshot.projectPath,
+      'thumbnails',
+    )
+    const { prepareSceneFilmstrip } = await import('./filmstrip')
+    const strip = await prepareSceneFilmstrip({
+      sourceFile,
+      cacheDir,
+      ffmpegPath: ffmpeg,
+      sourceIn: input.sourceIn,
+      sourceOut: input.sourceOut,
+      maxFrames: input.maxFrames,
+      beginWrite: (file) => this.mediaCache.begin(file),
+      signal: input.signal,
+    })
+    const url = this.options.grantPreview({
+      sessionId: input.sessionId,
+      file: strip.file,
+      source: sourceFile,
+    })
+    return {
+      url,
+      frameCount: strip.frameCount,
+      frameWidth: strip.frameWidth,
+      frameHeight: strip.frameHeight,
+      sourceIn: strip.sourceIn,
+      sourceOut: strip.sourceOut,
+    }
+  }
+
   private async restoreHistory(
     input: VideoProjectRevisionInput & {
       signal?: AbortSignal
@@ -3191,6 +3294,7 @@ export class VideoProjectService {
         annotations: target.annotations,
         cameraClips: target.cameraClips,
         motionScenes: target.motionScenes,
+        structure: target.structure,
         canvas: target.canvas,
       }
       const saved = await this.saveNext(

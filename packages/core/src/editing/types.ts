@@ -238,6 +238,106 @@ export const masterLoudnessSchema = z.object({
 }).strict()
 export { DEFAULT_MASTER_LOUDNESS } from './loudness-reference'
 
+export const projectSceneAnchorSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('source_range'),
+      assetId: id,
+      sourceIn: finite.nonnegative().max(86_400),
+      sourceOut: finite.positive().max(86_400),
+    })
+    .strict()
+    .refine((value) => value.sourceOut > value.sourceIn, {
+      message: 'source_range anchor requires sourceOut > sourceIn',
+    }),
+  z
+    .object({
+      kind: z.literal('clips'),
+      clipIds: z.array(id).min(1).max(64),
+    })
+    .strict(),
+])
+
+export const projectStructureSceneSchema = z
+  .object({
+    id,
+    code: z.string().trim().min(1).max(16),
+    title: z.string().trim().min(1).max(120),
+    anchor: projectSceneAnchorSchema,
+    summary: z.string().trim().max(300).optional(),
+    rationale: z.string().trim().max(300).optional(),
+    rationaleRevision: revision.optional(),
+    thumbnailTime: finite.nonnegative().max(86_400).optional(),
+  })
+  .strict()
+
+export const projectStructureChapterSchema = z
+  .object({
+    id,
+    code: z.string().trim().min(1).max(16),
+    title: z.string().trim().min(1).max(120),
+    summary: z.string().trim().max(300).optional(),
+    scenes: z.array(projectStructureSceneSchema).max(64),
+  })
+  .strict()
+
+export const projectStructureSchema = z
+  .object({
+    thesis: z.string().trim().max(500).optional(),
+    chapters: z.array(projectStructureChapterSchema).max(32),
+  })
+  .strict()
+
+export const projectStructureOpSchema = z.discriminatedUnion('op', [
+  z
+    .object({
+      op: z.literal('set_thesis'),
+      thesis: z.string().trim().max(500).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('set_structure'),
+      structure: projectStructureSchema.nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('upsert_chapter'),
+      chapter: z
+        .object({
+          id,
+          code: z.string().trim().min(1).max(16),
+          title: z.string().trim().min(1).max(120),
+          summary: z.string().trim().max(300).optional(),
+          scenes: z.array(projectStructureSceneSchema).max(64).optional(),
+        })
+        .strict(),
+      index: z.number().int().min(0).max(32).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('remove_chapter'),
+      chapterId: id,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('upsert_scene'),
+      chapterId: id,
+      scene: projectStructureSceneSchema,
+      index: z.number().int().min(0).max(64).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('remove_scene'),
+      sceneId: id,
+    })
+    .strict(),
+])
+
 export const videoProjectSchema = z
   .object({
     schemaVersion: z.literal(2),
@@ -265,6 +365,7 @@ export const videoProjectSchema = z
     captionStyle: captionStyleSchema.optional(),
     annotations: z.array(annotation.extend({ id })).max(5000).optional(),
     subtitles: z.array(subtitleCueSchema).max(5000),
+    structure: projectStructureSchema.optional(),
     canvas: canvasSchema,
   })
   .strict()
@@ -302,6 +403,11 @@ export type VideoTrack = z.infer<typeof videoTrackSchema>
 export type VideoClip = z.infer<typeof videoClipSchema>
 export type SubtitleCue = z.infer<typeof subtitleCueSchema>
 export type CaptionStyle = z.infer<typeof captionStyleSchema>
+export type ProjectSceneAnchor = z.infer<typeof projectSceneAnchorSchema>
+export type ProjectStructureScene = z.infer<typeof projectStructureSceneSchema>
+export type ProjectStructureChapter = z.infer<typeof projectStructureChapterSchema>
+export type ProjectStructure = z.infer<typeof projectStructureSchema>
+export type ProjectStructureOp = z.infer<typeof projectStructureOpSchema>
 export type VideoProject = z.infer<typeof videoProjectSchema>
 export interface VideoProjectCommitDraftInput {
   sessionId: string
@@ -392,6 +498,12 @@ const updateSubtitleSchema = z
 
 export const videoProjectCommandSchema = z.discriminatedUnion('type', [
   ...cameraCommandSchemas,
+  z
+    .object({
+      type: z.literal('applyStructure'),
+      ops: z.array(projectStructureOpSchema).min(1).max(128),
+    })
+    .strict(),
   z.object({ type: z.literal('setMasterLoudness'), settings: masterLoudnessSchema.nullable() }).strict(),
   z
     .object({ type: z.literal('upsertMotionScene'), scene: motionSceneSchema })
