@@ -7,6 +7,7 @@ import FilmStructureTree from './FilmStructureTree.vue'
 const mock = vi.hoisted(() => ({
   state: null as any,
   core: vi.fn(),
+  desktopMotionFrame: vi.fn(),
 }))
 
 vi.mock('./editingStore', () => ({
@@ -20,10 +21,14 @@ vi.mock('../../api/http', () => ({
   core: (...args: unknown[]) => mock.core(...args),
 }))
 
+vi.mock('../../api/backend', () => ({
+  desktopMotionFrame: (...args: unknown[]) => mock.desktopMotionFrame(...args),
+}))
+
 function createSampleProject(): VideoProject {
   return {
     schemaVersion: 2,
-    projectId: 'proj-tree-1',
+    projectId: 'proj-tree-v4',
     name: 'AI 剪辑演示',
     revision: 4,
     createdAt: '2026-12-01T00:00:00.000Z',
@@ -98,20 +103,40 @@ function createSampleProject(): VideoProject {
         text: '先看最终成片效果',
       },
     ],
+    motionScenes: [
+      {
+        id: 'mot-1',
+        name: '开场大字主标题',
+        startFrame: 30,
+        durationFrames: 90,
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        code: 'export default function() {}',
+        objects: [],
+      } as any,
+    ],
     structure: {
-      version: 1,
       thesis: '先抛结论，再用实操拆解剪辑结构',
+      outline: {
+        contentSummary: '口播主讲 AI 结构树剪辑优势',
+        direction: '方向 A：强结论快节奏发布片',
+        status: 'confirmed',
+        notes: ['第一幕立痛点', '第二幕演实操'],
+      },
       chapters: [
         {
           id: 'ch-1',
-          code: '01',
+          code: '第一幕',
           title: '开场钩子',
-          summary: '用 10 秒建立核心冲突',
+          plan: '用 10 秒建立核心冲突并叠加透明大字主标题',
           scenes: [
             {
               id: 'sc-1',
               code: 'S1',
               title: '主讲人定场',
+              plan: '先裁掉前 2 秒气口再出主标题动效',
+              planStatus: 'executed',
               rationale: '保留最有情绪张力的 10 秒并裁去前 2 秒气口',
               rationaleRevision: 2,
               anchor: {
@@ -119,6 +144,27 @@ function createSampleProject(): VideoProject {
                 assetId: 'asset-a',
                 sourceIn: 0,
                 sourceOut: 12,
+              },
+            },
+          ],
+        },
+        {
+          id: 'ch-2',
+          code: '第二幕',
+          title: '实操收尾',
+          plan: '慢节奏演示操作并留出阅读停留',
+          scenes: [
+            {
+              id: 'sc-2',
+              code: 'S2',
+              title: '实操演示',
+              plan: '完整保留关键操作步骤',
+              planStatus: 'planned',
+              anchor: {
+                kind: 'source_range',
+                assetId: 'asset-a',
+                sourceIn: 18,
+                sourceOut: 32,
               },
             },
           ],
@@ -138,6 +184,7 @@ beforeEach(() => {
     playhead: 0,
     playing: false,
   })
+  mock.desktopMotionFrame.mockResolvedValue('data:image/png;base64,iVBORw0KGgo=')
   mock.core.mockImplementation(async (method: string) => {
     if (method === 'videoCover.get') {
       return {
@@ -220,14 +267,18 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function mountTree(props: {
-  activity?: VideoAgentActivityEvent | null
-  activePlayerNodeId?: string | null
-} = {}) {
+async function mountTree(
+  props: {
+    activity?: VideoAgentActivityEvent | null
+    activePlayerNodeId?: string | null
+  } = {},
+) {
   const emitted = {
     playRoot: vi.fn(),
+    playChapter: vi.fn(),
     playScene: vi.fn(),
-    openCinema: vi.fn(),
+    playMotion: vi.fn(),
+    openPip: vi.fn(),
     addReference: vi.fn(),
     refreshRationale: vi.fn(),
     undoDiff: vi.fn(),
@@ -238,8 +289,10 @@ async function mountTree(props: {
     activePlayerNodeId: props.activePlayerNodeId ?? null,
     coverRevision: 0,
     onPlayRoot: emitted.playRoot,
+    onPlayChapter: emitted.playChapter,
     onPlayScene: emitted.playScene,
-    onOpenCinema: emitted.openCinema,
+    onPlayMotion: emitted.playMotion,
+    onOpenPip: emitted.openPip,
     onAddReference: emitted.addReference,
     onRefreshRationale: emitted.refreshRationale,
     onUndoDiff: emitted.undoDiff,
@@ -252,12 +305,13 @@ async function mountTree(props: {
   return emitted
 }
 
-describe('FilmStructureTree', () => {
+describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan/Zoom)', () => {
   it('shows empty onboarding state and triggers media import when project has no clips or structure', async () => {
     mock.state.project = {
       ...createSampleProject(),
       assets: [],
       clips: [],
+      motionScenes: [],
       structure: undefined,
     }
     const emitted = await mountTree()
@@ -270,73 +324,55 @@ describe('FilmStructureTree', () => {
     expect(emitted.importMedia).toHaveBeenCalledOnce()
   })
 
-  it('renders 4-column structure tree with root, chapter, scene, detail branches, and cover branch', async () => {
+  it('renders bidirectional 5-column layout, visual motion card, PiP buttons, scrub, rhythm, stale rationale, diff, and Ctrl+wheel zoom', async () => {
     const emitted = await mountTree()
-    expect(root.querySelector('[data-testid="film-structure-tree"]')).not.toBeNull()
-    expect(
-      root.querySelector('[data-testid="tree-node-root"]')?.textContent,
-    ).toContain('AI 剪辑演示')
-    expect(
-      root.querySelector('[data-testid="tree-node-root"]')?.textContent,
-    ).toContain('先抛结论，再用实操拆解剪辑结构')
-    expect(
-      root.querySelector('[data-testid="tree-chapter-ch-1"]')?.textContent,
-    ).toContain('开场钩子')
-    const sceneEl = root.querySelector('[data-testid="tree-scene-sc-1"]')
-    expect(sceneEl?.textContent).toContain('主讲人定场')
-    expect(sceneEl?.textContent).toContain('已精剪 -2.0s')
-    expect(
-      root.querySelector('[data-testid="tree-node-cover-branch"]'),
-    ).not.toBeNull()
 
-    // Clicking scene viewport emits play-scene with resolved anchor timing [0, 10]
-    sceneEl!.querySelector<HTMLElement>('.node-viewport')!.click()
-    await nextTick()
-    expect(emitted.playScene).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'sc-1',
-        start: 0,
-        end: 10,
-      }),
-      undefined,
+    // Col 0 Left Inputs: Sources + Global Outline
+    expect(root.querySelector('[data-testid="tree-node-sources"]')?.textContent).toContain(
+      '主口播.mp4',
+    )
+    expect(root.querySelector('[data-testid="tree-node-outline"]')?.textContent).toContain(
+      '强结论快节奏发布片',
     )
 
-    // P1: Real computed rhythm bars rendered on root and scene
+    // Col 1 Center Hub: clean overview without raw filenames, with top-right PiP button
+    const rootCard = root.querySelector('[data-testid="tree-node-root"]')!
+    expect(rootCard.textContent).toContain('AI 剪辑演示')
+    expect(rootCard.textContent).not.toContain('主口播.mp4')
+    root.querySelector<HTMLButtonElement>('[data-testid="pip-trigger-root"]')!.click()
+    expect(emitted.openPip).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'root' }),
+    )
+
+    // Col 2 Acts: Act 1 expanded with plan satellite, Act 2 collapsed by default
+    expect(root.querySelector('[data-testid="tree-chapter-ch-1"]')).not.toBeNull()
     expect(
-      root.querySelectorAll('[data-testid="tree-root-rhythm"] .rhythm-bar'),
-    ).toHaveLength(10)
+      root.querySelector('[data-testid="tree-chapter-plan-ch-1"]')?.textContent,
+    ).toContain('透明大字主标题')
+    expect(root.querySelector('[data-testid="tree-scene-sc-2"]')).toBeNull()
+
+    // Col 3 Scenes: Pre-cut thinking satellite + scene card + rhythm + stale rationale + scrub
+    expect(
+      root.querySelector('[data-testid="tree-scene-plan-sc-1"]')?.textContent,
+    ).toContain('先裁掉前 2 秒气口')
+    const sceneEl = root.querySelector('[data-testid="tree-scene-sc-1"]')!
+    expect(sceneEl.textContent).toContain('已精剪 -2.0s')
     expect(
       root.querySelectorAll('[data-testid="scene-rhythm-sc-1"] .rhythm-bar'),
     ).toHaveLength(10)
-
-    // P1: Stale rationale badge + refresh action
     expect(root.querySelector('[data-testid="scene-stale-sc-1"]')).not.toBeNull()
     root
-      .querySelector<HTMLButtonElement>(
-        '[data-testid="scene-refresh-rationale-sc-1"]',
-      )!
+      .querySelector<HTMLButtonElement>('[data-testid="scene-refresh-rationale-sc-1"]')!
       .click()
     expect(emitted.refreshRationale).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'sc-1' }),
     )
 
-    // P1: Hover-to-scrub requests filmstrip and displays time pill
-    const vp = sceneEl!.querySelector<HTMLElement>('.node-viewport')!
+    // Hover-to-scrub triggers filmstrip RPC and time pill
+    const vp = sceneEl.querySelector<HTMLElement>('.node-viewport')!
     vp.getBoundingClientRect = () =>
-      ({
-        left: 0,
-        top: 0,
-        width: 240,
-        height: 135,
-        right: 240,
-        bottom: 135,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect
+      ({ left: 0, top: 0, width: 240, height: 135, right: 240, bottom: 135, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
     vp.dispatchEvent(new MouseEvent('pointermove', { clientX: 120, bubbles: true }))
-    await nextTick()
-    await Promise.resolve()
     await nextTick()
     expect(root.querySelector('[data-testid="scene-scrub-pill-sc-1"]')).not.toBeNull()
     expect(mock.core).toHaveBeenCalledWith(
@@ -344,43 +380,45 @@ describe('FilmStructureTree', () => {
       expect.objectContaining({ assetId: 'asset-a' }),
     )
 
-    // P1: Toggle before/after Diff mode shows diff chips, removed scene tray, and undo action
+    // Col 4 Individual Visual Motion Card rendered via desktopMotionFrame
+    const motionCard = root.querySelector<HTMLElement>('[data-testid="tree-motion-mot-1"]')!
+    expect(motionCard).not.toBeNull()
+    expect(motionCard.textContent).toContain('开场大字主标题')
+    expect(mock.desktopMotionFrame).toHaveBeenCalled()
+    motionCard.click()
+    expect(emitted.playMotion).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'mot-1' }),
+    )
+
+    // Diff toggle & removed scene tray
     root.querySelector<HTMLButtonElement>('[data-testid="tree-diff-toggle"]')!.click()
     await nextTick()
-    expect(root.querySelector('[data-testid="tree-diff-summary"]')?.textContent).toContain(
-      '对比 r3 → r4',
+    expect(root.querySelector('[data-testid="tree-removed-diff-tray"]')?.textContent).toContain(
+      '废话开场',
     )
-    expect(root.querySelector('[data-testid="scene-diff-sc-1"]')?.textContent).toContain(
-      '精剪 -2.0s',
-    )
-    expect(
-      root.querySelector('[data-testid="tree-removed-diff-tray"]')?.textContent,
-    ).toContain('废话开场')
     root.querySelector<HTMLButtonElement>('[data-testid="tree-undo-diff"]')!.click()
     expect(emitted.undoDiff).toHaveBeenCalledOnce()
 
-    // Clicking "@ 发给 Agent" on scene node emits scene reference
-    const sceneRefBtn = Array.from(
-      sceneEl!.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => b.textContent?.includes('发给 Agent'))
-    expect(sceneRefBtn).toBeDefined()
-    sceneRefBtn!.click()
-    expect(emitted.addReference).toHaveBeenCalledWith({
-      kind: 'scene',
-      id: 'sc-1',
-    })
+    // Mind-Map Ctrl + Wheel Zoom
+    const canvasVp = root.querySelector<HTMLElement>('[data-testid="tree-canvas-viewport"]')!
+    const beforePct = root.querySelector('[data-testid="tree-zoom-pct"]')?.textContent
+    canvasVp.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: -180, ctrlKey: true, bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    const afterPct = root.querySelector('[data-testid="tree-zoom-pct"]')?.textContent
+    expect(afterPct).not.toBe(beforePct)
   })
 
-  it('renders AgentCursorLayer with live tool label when video_agent_activity is active', async () => {
+  it('renders AgentCursorLayer targeting outline or scene when video_agent_activity is active', async () => {
     await mountTree({
       activity: {
         event: 'video_agent_activity',
         session_id: 'session-1',
         toolName: 'video_structure_apply',
         agentLabel: 'MCP Agent',
-        actionLabel: '更新树结构',
-        targetKind: 'scene',
-        targetId: 'sc-1',
+        actionLabel: '更新全局大纲与思路',
+        targetKind: 'outline',
         phase: 'start',
         timestamp: Date.now(),
       },
@@ -388,10 +426,10 @@ describe('FilmStructureTree', () => {
     const cursor = root.querySelector('[data-testid="agent-live-cursor"]')
     expect(cursor).not.toBeNull()
     expect(cursor?.textContent).toContain('MCP Agent')
-    expect(cursor?.textContent).toContain('更新树结构')
+    expect(cursor?.textContent).toContain('更新全局大纲与思路')
     expect(
       root
-        .querySelector('[data-testid="tree-scene-sc-1"]')
+        .querySelector('[data-testid="tree-node-outline"]')
         ?.hasAttribute('data-agent-target'),
     ).toBe(true)
   })

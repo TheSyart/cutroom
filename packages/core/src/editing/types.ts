@@ -258,6 +258,15 @@ export const projectSceneAnchorSchema = z.discriminatedUnion('kind', [
     .strict(),
 ])
 
+export const projectStructureOutlineSchema = z
+  .object({
+    contentSummary: z.string().trim().max(600).optional(),
+    direction: z.string().trim().max(400).optional(),
+    status: z.enum(['draft', 'confirmed']).optional(),
+    notes: z.array(z.string().trim().min(1).max(200)).max(16).optional(),
+  })
+  .strict()
+
 export const projectStructureSceneSchema = z
   .object({
     id,
@@ -265,6 +274,8 @@ export const projectStructureSceneSchema = z
     title: z.string().trim().min(1).max(120),
     anchor: projectSceneAnchorSchema,
     summary: z.string().trim().max(300).optional(),
+    plan: z.string().trim().max(400).optional(),
+    planStatus: z.enum(['thinking', 'planned', 'executed']).optional(),
     rationale: z.string().trim().max(300).optional(),
     rationaleRevision: revision.optional(),
     thumbnailTime: finite.nonnegative().max(86_400).optional(),
@@ -277,6 +288,7 @@ export const projectStructureChapterSchema = z
     code: z.string().trim().min(1).max(16),
     title: z.string().trim().min(1).max(120),
     summary: z.string().trim().max(300).optional(),
+    plan: z.string().trim().max(600).optional(),
     scenes: z.array(projectStructureSceneSchema).max(64),
   })
   .strict()
@@ -284,6 +296,7 @@ export const projectStructureChapterSchema = z
 export const projectStructureSchema = z
   .object({
     thesis: z.string().trim().max(500).optional(),
+    outline: projectStructureOutlineSchema.optional(),
     chapters: z.array(projectStructureChapterSchema).max(32),
   })
   .strict()
@@ -293,6 +306,12 @@ export const projectStructureOpSchema = z.discriminatedUnion('op', [
     .object({
       op: z.literal('set_thesis'),
       thesis: z.string().trim().max(500).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('set_outline'),
+      outline: projectStructureOutlineSchema.nullable(),
     })
     .strict(),
   z
@@ -310,6 +329,7 @@ export const projectStructureOpSchema = z.discriminatedUnion('op', [
           code: z.string().trim().min(1).max(16),
           title: z.string().trim().min(1).max(120),
           summary: z.string().trim().max(300).optional(),
+          plan: z.string().trim().max(600).optional(),
           scenes: z.array(projectStructureSceneSchema).max(64).optional(),
         })
         .strict(),
@@ -404,6 +424,9 @@ export type VideoClip = z.infer<typeof videoClipSchema>
 export type SubtitleCue = z.infer<typeof subtitleCueSchema>
 export type CaptionStyle = z.infer<typeof captionStyleSchema>
 export type ProjectSceneAnchor = z.infer<typeof projectSceneAnchorSchema>
+export type ProjectStructureOutline = z.infer<
+  typeof projectStructureOutlineSchema
+>
 export type ProjectStructureScene = z.infer<typeof projectStructureSceneSchema>
 export type ProjectStructureChapter = z.infer<typeof projectStructureChapterSchema>
 export type ProjectStructure = z.infer<typeof projectStructureSchema>

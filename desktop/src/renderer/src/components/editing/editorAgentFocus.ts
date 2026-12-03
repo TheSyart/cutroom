@@ -7,6 +7,9 @@ export interface EditorAgentFocusRequest {
   id: number
   target: EditorAgentFocusTarget
   coverSessionId?: string
+  sessionId?: string
+  prompt?: string
+  autoSend?: boolean
 }
 
 const request = ref<EditorAgentFocusRequest | null>(null)
@@ -17,9 +20,17 @@ export const editorAgentFocus = readonly(request)
 export function requestEditorAgentFocus(
   target: EditorAgentFocusTarget,
   coverSessionId?: string,
+  extra?: { sessionId?: string; prompt?: string; autoSend?: boolean },
 ): number {
   nextId += 1
-  request.value = { id: nextId, target, ...(coverSessionId ? { coverSessionId } : {}) }
+  request.value = {
+    id: nextId,
+    target,
+    ...(coverSessionId ? { coverSessionId } : {}),
+    ...(extra?.sessionId ? { sessionId: extra.sessionId } : {}),
+    ...(extra?.prompt ? { prompt: extra.prompt } : {}),
+    ...(extra?.autoSend ? { autoSend: extra.autoSend } : {}),
+  }
   return nextId
 }
 

@@ -1,4 +1,6 @@
 export type VideoAgentActivityTargetKind =
+  | 'sources'
+  | 'outline'
   | 'root'
   | 'cover'
   | 'chapter'
@@ -62,7 +64,7 @@ export function describeVideoToolActivity(
       return { actionLabel: '检查工程状态', targetKind: 'root' }
     case 'video_import_assets':
     case 'video_reconnect_assets':
-      return { actionLabel: '引入本地素材', targetKind: 'root', diffKind: 'updated' }
+      return { actionLabel: '引入本地素材', targetKind: 'sources', diffKind: 'updated' }
     case 'video_transcribe':
       return { actionLabel: '转写原片口播', targetKind: 'root' }
     case 'video_speech_audit':
@@ -94,6 +96,13 @@ export function describeVideoToolActivity(
       const ops = Array.isArray(args?.ops) ? args.ops : []
       const lastOp = asRecord(ops[ops.length - 1])
       const opType = str(lastOp?.op)
+      if (opType === 'set_outline' || opType === 'set_thesis') {
+        return {
+          actionLabel: '更新全局大纲与思路',
+          targetKind: 'outline',
+          diffKind: 'updated',
+        }
+      }
       if (opType === 'upsert_scene') {
         const scene = asRecord(lastOp?.scene)
         return {

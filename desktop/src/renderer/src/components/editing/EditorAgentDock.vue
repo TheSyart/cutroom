@@ -918,10 +918,25 @@ function focusComposer(): void {
   void nextTick(() => {
     if (
       !composer.value ||
-      (request.coverSessionId && request.coverSessionId !== props.sessionId)
+      (request.coverSessionId && request.coverSessionId !== props.sessionId) ||
+      (request.sessionId && request.sessionId !== props.sessionId)
     )
       return
-    if (request.coverSessionId && isEmptyDraft(composer.value.takeSnapshot())) {
+    if (request.prompt) {
+      if (
+        request.autoSend &&
+        modelUsable.value &&
+        !running.value &&
+        !sending.value
+      ) {
+        clearEditorAgentFocus(request.id)
+        void send({ content: request.prompt })
+        return
+      }
+      if (isEmptyDraft(composer.value.takeSnapshot())) {
+        composer.value.setDraft(request.prompt)
+      }
+    } else if (request.coverSessionId && isEmptyDraft(composer.value.takeSnapshot())) {
       composer.value.setDraft('为当前视频生成封面')
     }
     composer.value.focusInput()

@@ -8,6 +8,7 @@ import type {
   ProjectStructure,
   ProjectStructureChapter,
   ProjectStructureOp,
+  ProjectStructureOutline,
   ProjectStructureScene,
   SubtitleCue,
   VideoAsset,
@@ -86,6 +87,16 @@ export interface ResolvedStructureBranch {
   items: ResolvedStructureBranchItem[]
 }
 
+export interface ResolvedStructureMotionNode {
+  id: string
+  name: string
+  start: number
+  end: number
+  startFrame: number
+  durationFrames: number
+  scene: MotionScene
+}
+
 export interface ResolvedStructureScene {
   id: string
   chapterId: string
@@ -93,6 +104,8 @@ export interface ResolvedStructureScene {
   title: string
   anchor: ProjectSceneAnchor
   summary?: string
+  plan?: string
+  planStatus: 'thinking' | 'planned' | 'executed'
   rationale?: string
   rationaleRevision?: number
   rationaleStale: boolean
@@ -105,6 +118,7 @@ export interface ResolvedStructureScene {
   status: 'active' | 'empty'
   clipIds: string[]
   rhythm: FilmStructureRhythm
+  motionNodes: ResolvedStructureMotionNode[]
   branches: ResolvedStructureBranch[]
 }
 
@@ -113,9 +127,12 @@ export interface ResolvedStructureChapter {
   code: string
   title: string
   summary?: string
+  plan?: string
   start: number
   end: number
   duration: number
+  thumbnailAssetId: string | null
+  sourceRange: { assetId: string; sourceIn: number; sourceOut: number } | null
   rhythm: FilmStructureRhythm
   scenes: ResolvedStructureScene[]
 }
@@ -126,6 +143,7 @@ export interface ResolvedFilmStructureTree {
   revision: number
   inferred: boolean
   thesis: string
+  outline?: ProjectStructureOutline
   totalDuration: number
   rhythm: FilmStructureRhythm
   sources: Array<{
@@ -239,6 +257,12 @@ export function applyStructureOps(
         else delete s.thesis
         break
       }
+      case 'set_outline': {
+        const s = ensureStructure()
+        if (op.outline) s.outline = structuredClone(op.outline)
+        else delete s.outline
+        break
+      }
       case 'set_structure': {
         if (!op.structure) {
           structure = undefined
@@ -249,6 +273,9 @@ export function applyStructureOps(
           }
           structure = {
             ...(op.structure.thesis ? { thesis: op.structure.thesis } : {}),
+            ...(op.structure.outline
+              ? { outline: structuredClone(op.structure.outline) }
+              : {}),
             chapters: op.structure.chapters.map((ch) => ({
               ...ch,
               scenes: ch.scenes.map((sc) =>
@@ -276,6 +303,11 @@ export function applyStructureOps(
             ? { summary: op.chapter.summary }
             : existing?.summary !== undefined
               ? { summary: existing.summary }
+              : {}),
+          ...(op.chapter.plan !== undefined
+            ? { plan: op.chapter.plan }
+            : existing?.plan !== undefined
+              ? { plan: existing.plan }
               : {}),
           scenes: op.chapter.scenes
             ? op.chapter.scenes.map((sc) =>
@@ -838,6 +870,26 @@ export function resolveFilmStructureTree(
         project,
         timing.trimmedSeconds,
       )
+      const motionNodes: ResolvedStructureMotionNode[] = (
+        project.motionScenes ?? []
+      )
+        .filter((ms) => {
+          const mStart = ms.startFrame / MOTION_FPS
+          const mEnd = mStart + ms.durationFrames / MOTION_FPS
+          return mEnd > timing.start + EPSILON && mStart < timing.end - EPSILON
+        })
+        .sort((a, b) => a.startFrame - b.startFrame)
+        .map((ms) => ({
+          id: ms.id,
+          name: ms.name || '动效画面',
+          start: round3(ms.startFrame / MOTION_FPS),
+          end: round3((ms.startFrame + ms.durationFrames) / MOTION_FPS),
+          startFrame: ms.startFrame,
+          durationFrames: ms.durationFrames,
+          scene: ms,
+        }))
+      const planStatus: 'thinking' | 'planned' | 'executed' =
+        scene.planStatus ?? (timing.status === 'active' ? 'executed' : 'planned')
       return {
         id: scene.id,
         chapterId: chapter.id,
@@ -845,6 +897,8 @@ export function resolveFilmStructureTree(
         title: scene.title,
         anchor: scene.anchor,
         ...(scene.summary ? { summary: scene.summary } : {}),
+        ...(scene.plan ? { plan: scene.plan } : {}),
+        planStatus,
         ...(scene.rationale ? { rationale: scene.rationale } : {}),
         ...(scene.rationaleRevision !== undefined
           ? { rationaleRevision: scene.rationaleRevision }
@@ -859,6 +913,7 @@ export function resolveFilmStructureTree(
         status: timing.status,
         clipIds: timing.clipIds,
         rhythm,
+        motionNodes,
         branches,
       }
     })
@@ -869,15 +924,54 @@ export function resolveFilmStructureTree(
     const chEnd =
       activeScenes.length > 0 ? Math.max(...activeScenes.map((s) => s.end)) : 0
     const chTrimmed = scenes.reduce((acc, sc) => acc + sc.trimmedSeconds, 0)
+    const firstSceneWithAnchor = activeScenes[0] ?? scenes[0]
+    const chThumbnailAssetId = firstSceneWithAnchor?.thumbnailAssetId ?? null
+    let chSourceRange: { assetId: string; sourceIn: number; sourceOut: number } | null =
+      null
+    const firstAnchor = firstSceneWithAnchor?.anchor
+    if (firstAnchor?.kind === 'source_range') {
+      const sameAssetScenes = activeScenes.filter(
+        (s) =>
+          s.anchor.kind === 'source_range' &&
+          s.anchor.assetId === firstAnchor.assetId,
+      )
+      const sourceIns = sameAssetScenes
+        .filter((s) => s.anchor.kind === 'source_range')
+        .map((s) => (s.anchor as { sourceIn: number }).sourceIn)
+      const sourceOuts = sameAssetScenes
+        .filter((s) => s.anchor.kind === 'source_range')
+        .map((s) => (s.anchor as { sourceOut: number }).sourceOut)
+      if (sourceIns.length > 0 && sourceOuts.length > 0) {
+        chSourceRange = {
+          assetId: firstAnchor.assetId,
+          sourceIn: Math.min(...sourceIns),
+          sourceOut: Math.max(...sourceOuts),
+        }
+      }
+    } else if (firstSceneWithAnchor?.clipIds.length) {
+      const clip = project.clips.find((c) =>
+        firstSceneWithAnchor.clipIds.includes(c.id),
+      )
+      if (clip) {
+        chSourceRange = {
+          assetId: clip.assetId,
+          sourceIn: clip.sourceIn,
+          sourceOut: clip.sourceOut,
+        }
+      }
+    }
 
     return {
       id: chapter.id,
       code: chapter.code,
       title: chapter.title,
       ...(chapter.summary ? { summary: chapter.summary } : {}),
+      ...(chapter.plan ? { plan: chapter.plan } : {}),
       start: round3(chStart),
       end: round3(chEnd),
       duration: round3(Math.max(0, chEnd - chStart)),
+      thumbnailAssetId: chThumbnailAssetId,
+      sourceRange: chSourceRange,
       rhythm: computeRangeRhythm(chStart, chEnd, project, chTrimmed),
       scenes,
     }
@@ -913,6 +1007,7 @@ export function resolveFilmStructureTree(
       (project.clips.length > 0
         ? '已按时间线自动生成初始结构树，可随时让 Cutroom Agent 整理章节与精剪。'
         : '通过右侧对话框附带本地素材或路径，让 Cutroom Agent 从零构建成片结构树。'),
+    ...(rawStructure.outline ? { outline: rawStructure.outline } : {}),
     totalDuration: round3(layout.totalDuration),
     rhythm: computeRangeRhythm(0, layout.totalDuration, project, totalTrimmed),
     sources: project.assets

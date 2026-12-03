@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import {
-  resolveFilmStructureTree,
-  type ResolvedStructureScene,
-  type TimelineChip,
-  type TimelineReferenceTarget,
-  type VideoAgentActivityEvent,
+import type {
+  ResolvedStructureChapter,
+  ResolvedStructureMotionNode,
+  ResolvedStructureScene,
+  TimelineChip,
+  TimelineReferenceTarget,
+  VideoAgentActivityEvent,
 } from '@emperor/core/editing'
 import {
   computed,
@@ -15,7 +16,7 @@ import {
   ref,
   watch,
 } from 'vue'
-import { AtSign, Maximize2, Minimize2, Sparkles, Unlink, X } from 'lucide-vue-next'
+import { Sparkles, Unlink, X } from 'lucide-vue-next'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
@@ -27,8 +28,10 @@ import { formatTimecode } from './editingViewModel'
 import ProjectHome from './ProjectHome.vue'
 import EditorPreview from './EditorPreview.vue'
 import EditorTimeline from './EditorTimeline.vue'
+import PipPlayerWindow from './PipPlayerWindow.vue'
 import FilmStructureTree, {
   type ActivePlayerSlotRect,
+  type PipTargetPayload,
 } from './FilmStructureTree.vue'
 import { onCoreEvent, openPath } from '../../api/backend'
 import {
@@ -78,8 +81,8 @@ watch(
 )
 
 const coverRevision = ref(0)
-const cinemaOpen = ref(false)
-const theaterMode = ref(false)
+const pipOpen = ref(false)
+const pipTarget = ref<PipTargetPayload | null>(null)
 const debugTimelineOpen = ref(false)
 const activePlayerNodeId = ref<string | null>(null)
 const activeSlotRect = ref<ActivePlayerSlotRect | null>(null)
@@ -91,29 +94,22 @@ const page = ref<HTMLElement | null>(null)
 
 const project = computed(() => workspace.state.project)
 
-const playerMode = computed<'hidden' | 'in-node' | 'cinema'>(() => {
-  if (cinemaOpen.value) return 'cinema'
+const playerMode = computed<'hidden' | 'in-node' | 'pip'>(() => {
+  if (pipOpen.value) return 'pip'
   if (activePlayerNodeId.value && activeSlotRect.value) return 'in-node'
   return 'hidden'
 })
 
-const inNodePlayerStyle = computed<Record<string, string>>(() => {
-  if (playerMode.value !== 'in-node' || !activeSlotRect.value) {
-    return {} as Record<string, string>
-  }
-  const rect = activeSlotRect.value
-  return {
-    left: `${rect.x}px`,
-    top: `${rect.y}px`,
-    width: `${rect.w}px`,
-    height: `${rect.h}px`,
-  }
+const pipTitle = computed(() => {
+  if (pipTarget.value?.title) return `画中画 · ${pipTarget.value.title}`
+  return `画中画 · ${project.value?.name ?? '成片总览'}`
 })
 
 watch(
   [() => workspace.state.sessionId, () => workspace.state.project?.projectId],
   () => {
-    cinemaOpen.value = false
+    pipOpen.value = false
+    pipTarget.value = null
     activePlayerNodeId.value = null
     activeSlotRect.value = null
     agentActivity.value = null
@@ -143,59 +139,45 @@ const saveLabel = computed(() => {
       : ''
 })
 
-const cinemaScenes = computed<ResolvedStructureScene[]>(() => {
-  const current = workspace.displayProject.value
-  if (!current) return []
-  const resolved = resolveFilmStructureTree(current)
-  return resolved.chapters.flatMap((ch) =>
-    ch.scenes.filter((sc) => sc.status === 'active'),
-  )
-})
-
-const activeCinemaScene = computed<ResolvedStructureScene | null>(() => {
-  const t = workspace.state.playhead
-  return (
-    cinemaScenes.value.find((sc) => t >= sc.start - 0.05 && t <= sc.end + 0.05) ??
-    cinemaScenes.value[0] ??
-    null
-  )
-})
-
-function openCinema(time?: number, theater = false): void {
-  if (typeof time === 'number') workspace.setPlayhead(time)
-  cinemaOpen.value = true
-  theaterMode.value = theater
-}
-
-function closeCinema(): void {
-  cinemaOpen.value = false
-  theaterMode.value = false
-}
-
-function toggleTheaterMode(): void {
-  if (!cinemaOpen.value) {
-    openCinema(undefined, true)
-    return
-  }
-  theaterMode.value = !theaterMode.value
-}
-
-function jumpToCinemaScene(scene: ResolvedStructureScene): void {
-  workspace.auditionRange(scene.start, scene.end)
-}
-
-function referenceCurrentCinemaScene(): void {
-  const current = activeCinemaScene.value
-  closeCinema()
-  if (current) {
-    addTreeReference({ kind: 'scene', id: current.id })
+function openPip(target: PipTargetPayload): void {
+  pipTarget.value = target
+  pipOpen.value = true
+  activePlayerNodeId.value = null
+  if (typeof target.end === 'number' && target.end > target.start) {
+    workspace.auditionRange(target.start, target.end)
   } else {
-    addTreeReference({
-      kind: 'range',
-      start: Math.max(0, workspace.state.playhead - 2),
-      end: workspace.state.playhead + 2,
+    workspace.setPlayhead(target.start)
+    void nextTick(() => {
+      if (!workspace.state.playing) void preview.value?.togglePlayback()
     })
   }
+}
+
+function openPipFromCurrentNode(): void {
+  openPip({
+    id: activePlayerNodeId.value ?? 'root',
+    title: project.value?.name ?? '成片总览',
+    start: workspace.state.playhead,
+  })
+}
+
+function closePip(): void {
+  pipOpen.value = false
+}
+
+function referenceCurrentPipTarget(): void {
+  const cur = pipTarget.value
+  if (cur?.id && cur.id !== 'root') {
+    if (cur.end !== undefined && cur.end > cur.start) {
+      addTreeReference({ kind: 'range', start: cur.start, end: cur.end })
+      return
+    }
+  }
+  addTreeReference({
+    kind: 'range',
+    start: Math.max(0, workspace.state.playhead - 2),
+    end: workspace.state.playhead + 2,
+  })
 }
 
 function refreshSceneRationale(scene: ResolvedStructureScene): void {
@@ -203,8 +185,14 @@ function refreshSceneRationale(scene: ResolvedStructureScene): void {
 }
 
 function playTreeRoot(seekTime?: number): void {
-  cinemaOpen.value = false
-  theaterMode.value = false
+  if (pipOpen.value) {
+    openPip({
+      id: 'root',
+      title: `成片总览 · ${project.value?.name ?? ''}`.trim(),
+      start: typeof seekTime === 'number' ? seekTime : 0,
+    })
+    return
+  }
   if (typeof seekTime === 'number') {
     workspace.setPlayhead(seekTime)
   }
@@ -218,20 +206,58 @@ function playTreeRoot(seekTime?: number): void {
   })
 }
 
+function playTreeChapter(chapter: ResolvedStructureChapter, seekTime?: number): void {
+  const startAt =
+    typeof seekTime === 'number'
+      ? Math.max(chapter.start, Math.min(chapter.end - 0.1, seekTime))
+      : chapter.start
+  if (pipOpen.value) {
+    openPip({
+      id: chapter.id,
+      title: `${chapter.code} · ${chapter.title}`,
+      start: startAt,
+      end: chapter.end,
+    })
+    return
+  }
+  if (activePlayerNodeId.value === chapter.id && typeof seekTime !== 'number') {
+    void preview.value?.togglePlayback()
+    return
+  }
+  activePlayerNodeId.value = chapter.id
+  workspace.auditionRange(startAt, chapter.end)
+}
+
 function playTreeScene(scene: ResolvedStructureScene, seekTime?: number): void {
   if (scene.status === 'empty') return
-  cinemaOpen.value = false
-  theaterMode.value = false
+  const startAt =
+    typeof seekTime === 'number'
+      ? Math.max(scene.start, Math.min(scene.end - 0.1, seekTime))
+      : scene.start
+  if (pipOpen.value) {
+    openPip({
+      id: scene.id,
+      title: `${scene.code} · ${scene.title}`,
+      start: startAt,
+      end: scene.end,
+    })
+    return
+  }
   if (activePlayerNodeId.value === scene.id && typeof seekTime !== 'number') {
     void preview.value?.togglePlayback()
     return
   }
   activePlayerNodeId.value = scene.id
-  const startAt =
-    typeof seekTime === 'number'
-      ? Math.max(scene.start, Math.min(scene.end - 0.1, seekTime))
-      : scene.start
   workspace.auditionRange(startAt, scene.end)
+}
+
+function playTreeMotion(motion: ResolvedStructureMotionNode): void {
+  openPip({
+    id: `motion-${motion.id}`,
+    title: `动效 · ${motion.name}`,
+    start: motion.start,
+    end: motion.end,
+  })
 }
 
 function handleSlotRectChange(rect: ActivePlayerSlotRect | null): void {
@@ -482,11 +508,27 @@ onBeforeUnmount(() => {
 async function importMedia(): Promise<void> {
   if (workspace.readOnly.value) return
   if (!workspace.state.project && !(await workspace.pickWorkspace())) return
+  const hadStructure = Boolean(workspace.state.project?.structure)
   const origin = workspace.captureProject()
   try {
     const assets = await workspace.importAssets()
-    if (workspace.isCurrent(origin))
+    if (workspace.isCurrent(origin)) {
       await workspace.probeAssets(assets, origin, true)
+      if (!hadStructure && assets.length > 0 && workspace.state.sessionId) {
+        if (!rightOpen.value) setRightOpen(true)
+        const names = assets
+          .slice(0, 4)
+          .map((a) => a.displayName)
+          .join('、')
+        const extraCount =
+          assets.length > 4 ? `等共 ${assets.length} 个素材` : ''
+        requestEditorAgentFocus('composer', undefined, {
+          sessionId: workspace.state.sessionId,
+          prompt: `我刚导入了素材（${names}${extraCount}）。请先阅读素材内容，向我总结视频要点并给出 2~3 个剪辑方向选项让我确认，确认后再落盘全局大纲与思路并按幕推进。`,
+          autoSend: true,
+        })
+      }
+    }
   } catch {
     /* workspace reports the error */
   }
@@ -568,9 +610,9 @@ async function reloadProject(): Promise<void> {
 function onKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || !project.value) return
   if (event.key === 'Escape') {
-    if (cinemaOpen.value) {
+    if (pipOpen.value) {
       event.preventDefault()
-      closeCinema()
+      closePip()
       return
     }
     if (preview.value?.isFullscreen?.()) {
@@ -606,18 +648,6 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   if (
-    cinemaOpen.value &&
-    event.key.toLowerCase() === 't' &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey
-  ) {
-    event.preventDefault()
-    toggleTheaterMode()
-    return
-  }
-
-  if (
     event.code === 'Space' &&
     !event.metaKey &&
     !event.ctrlKey &&
@@ -628,7 +658,7 @@ function onKeydown(event: KeyboardEvent): void {
       return
     event.preventDefault()
     if (!event.repeat) {
-      if (!activePlayerNodeId.value && !cinemaOpen.value) {
+      if (!activePlayerNodeId.value && !pipOpen.value) {
         activePlayerNodeId.value = 'root'
       }
       void preview.value?.togglePlayback()
@@ -660,14 +690,10 @@ watch(
       :can-undo="workspace.state.canUndo"
       :can-redo="workspace.state.canRedo"
       :agent-open="rightOpen"
-      :cinema-open="cinemaOpen"
-      :theater-open="cinemaOpen && theaterMode"
       :debug-timeline-open="debugTimelineOpen"
       @undo="workspace.undo"
       @redo="workspace.redo"
       @toggle-agent="toggleAgentDock"
-      @open-cinema="openCinema(undefined, false)"
-      @open-theater="openCinema(undefined, true)"
       @toggle-debug-timeline="debugTimelineOpen = !debugTimelineOpen"
       @cover-chat="startCoverChat"
       @home="workspace.closeProject"
@@ -820,11 +846,14 @@ watch(
           >
             <FilmStructureTree
               :activity="agentActivity"
-              :active-player-node-id="cinemaOpen ? null : activePlayerNodeId"
+              :active-player-node-id="pipOpen ? null : activePlayerNodeId"
+              :pip-active-node-id="pipOpen ? (pipTarget?.id ?? 'root') : null"
               :cover-revision="coverRevision"
               @play-root="playTreeRoot"
+              @play-chapter="playTreeChapter"
               @play-scene="playTreeScene"
-              @open-cinema="(t) => openCinema(t, false)"
+              @play-motion="playTreeMotion"
+              @open-pip="openPip"
               @add-reference="addTreeReference"
               @refresh-rationale="refreshSceneRationale"
               @undo-diff="() => void workspace.undo().catch(() => undefined)"
@@ -832,81 +861,23 @@ watch(
               @slot-rect-change="handleSlotRectChange"
             >
               <template #in-node-player>
-                <!-- Single Zero-Remount EditorPreview across hidden / in-node / cinema (+ theater mode) -->
-                <div
-                  class="single-player-host"
-                  :data-mode="playerMode"
-                  :data-theater="(playerMode === 'cinema' && theaterMode) || undefined"
-                  :style="inNodePlayerStyle"
-                  data-testid="single-player-host"
-                  @click.self="playerMode === 'cinema' && closeCinema()"
+                <!-- Single Zero-Remount EditorPreview across hidden / in-node / draggable+resizable PiP -->
+                <PipPlayerWindow
+                  :mode="playerMode"
+                  :slot-rect="activeSlotRect"
+                  :title="pipTitle"
+                  @close="closePip"
+                  @reference="referenceCurrentPipTarget"
                 >
-                  <div class="single-player-frame">
-                    <header
-                      v-if="playerMode === 'cinema'"
-                      class="cinema-header"
-                      data-testid="cinema-modal-header"
-                    >
-                      <div class="cinema-header-left">
-                        <strong>{{
-                          theaterMode
-                            ? `演播模式 · ${activeCinemaScene ? `${activeCinemaScene.code} ${activeCinemaScene.title}` : project.name}`
-                            : `影院大屏放映 · ${project.name}`
-                        }}</strong>
-                        <EditorDraftBar v-if="workspace.state.draft" />
-                      </div>
-                      <div class="cinema-header-actions">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          data-testid="cinema-ref-scene"
-                          @click="referenceCurrentCinemaScene"
-                        >
-                          <AtSign :size="12" aria-hidden="true" />
-                          引用当前场景
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          data-testid="cinema-theater-toggle"
-                          @click="toggleTheaterMode"
-                        >
-                          <Minimize2 v-if="theaterMode" :size="12" aria-hidden="true" />
-                          <Maximize2 v-else :size="12" aria-hidden="true" />
-                          {{ theaterMode ? '退出全屏演播' : '全屏演播 (T)' }}
-                        </Button>
-                        <IconButton label="关闭影院大屏" @click="closeCinema">
-                          <X :size="16" />
-                        </IconButton>
-                      </div>
-                    </header>
-                    <div class="single-player-body">
-                      <EditorPreview
-                        ref="preview"
-                        :compact="playerMode === 'in-node'"
-                        @open-cinema="openCinema(undefined, false)"
-                      />
-                    </div>
-                    <footer
-                      v-if="playerMode === 'cinema' && cinemaScenes.length > 0"
-                      class="theater-scene-rail"
-                      data-testid="theater-scene-rail"
-                    >
-                      <div class="theater-jump-pills" role="group" aria-label="场景快速跳转">
-                        <Button
-                          v-for="sc in cinemaScenes"
-                          :key="sc.id"
-                          size="sm"
-                          :variant="activeCinemaScene?.id === sc.id ? 'primary' : 'ghost'"
-                          :data-testid="`theater-jump-${sc.id}`"
-                          @click="jumpToCinemaScene(sc)"
-                        >
-                          {{ sc.code }} · {{ sc.title }}
-                        </Button>
-                      </div>
-                    </footer>
-                  </div>
-                </div>
+                  <template #pip-extra>
+                    <EditorDraftBar v-if="workspace.state.draft" />
+                  </template>
+                  <EditorPreview
+                    ref="preview"
+                    :compact="playerMode === 'in-node'"
+                    @open-cinema="openPipFromCurrentNode"
+                  />
+                </PipPlayerWindow>
               </template>
             </FilmStructureTree>
           </div>
@@ -1096,102 +1067,6 @@ watch(
   flex: 1;
   display: flex;
   flex-direction: column;
-}
-
-/* ── Single Zero-Remount Player Host across hidden / in-node / cinema ── */
-.single-player-host {
-  position: absolute;
-  z-index: var(--z-sticky);
-  pointer-events: auto;
-}
-.single-player-host[data-mode='hidden'] {
-  position: fixed;
-  left: 0;
-  top: 0;
-  transform: translate3d(-100vw, 0, 0);
-  width: 320px;
-  height: 180px;
-  opacity: 0;
-  pointer-events: none;
-}
-.single-player-host[data-mode='in-node'] {
-  border-radius: var(--r-md) var(--r-md) 0 0;
-  overflow: hidden;
-}
-.single-player-host[data-mode='cinema'] {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  background: var(--scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-}
-.single-player-host[data-mode='cinema'][data-theater] {
-  padding: 0;
-  background: rgb(var(--editor-stage));
-}
-.single-player-frame {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-.single-player-host[data-mode='cinema'] .single-player-frame {
-  width: min(960px, 100%);
-  height: min(680px, 88vh);
-  border-radius: var(--r-lg);
-  background: rgb(var(--surface-base));
-  box-shadow: var(--elev-3);
-  overflow: hidden;
-}
-.single-player-host[data-mode='cinema'][data-theater] .single-player-frame {
-  width: 100vw;
-  height: 100vh;
-  border-radius: 0;
-  background: rgb(var(--editor-stage));
-  box-shadow: none;
-}
-.cinema-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2-5) var(--space-4);
-  box-shadow: inset 0 -0.5px 0 var(--stroke-2);
-  flex: none;
-}
-.cinema-header-left,
-.cinema-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.cinema-header-left strong {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-}
-.theater-scene-rail {
-  flex: none;
-  padding: var(--space-2) var(--space-4);
-  box-shadow: inset 0 0.5px 0 var(--stroke-1);
-  background: rgb(var(--surface-base));
-  overflow-x: auto;
-}
-.theater-jump-pills {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-}
-.single-player-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.single-player-body :deep(.program-monitor) {
-  flex: 1;
 }
 
 /* ── Read-Only Debug Timeline Drawer (Hidden by Default) ── */

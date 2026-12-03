@@ -71,13 +71,18 @@ vi.mock('./FilmStructureTree.vue', async () => {
       props: {
         activity: Object,
         activePlayerNodeId: String,
+        pipActiveNodeId: String,
         coverRevision: Number,
       },
       emits: [
         'play-root',
+        'play-chapter',
         'play-scene',
-        'open-cinema',
+        'play-motion',
+        'open-pip',
         'add-reference',
+        'refresh-rationale',
+        'undo-diff',
         'import-media',
         'slot-rect-change',
       ],
@@ -88,6 +93,7 @@ vi.mock('./FilmStructureTree.vue', async () => {
             {
               'data-testid': 'film-structure-tree',
               'data-active-node': props.activePlayerNodeId ?? '',
+              'data-pip-node': props.pipActiveNodeId ?? '',
               'data-activity-tool': props.activity?.toolName ?? '',
               'data-activity-phase': props.activity?.phase ?? '',
             },
@@ -101,13 +107,47 @@ vi.mock('./FilmStructureTree.vue', async () => {
                     emit('slot-rect-change', { x: 40, y: 80, w: 280, h: 158 })
                     emit('play-scene', {
                       id: 'sc-1',
+                      code: 'S1',
+                      title: '开场结论',
                       start: 5,
                       end: 15,
-                      status: 'ready',
+                      status: 'active',
                     })
                   },
                 },
                 'play scene',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'data-testid': 'trigger-open-pip',
+                  onClick: () => {
+                    emit('open-pip', {
+                      id: 'root',
+                      title: '成片总览',
+                      start: 0,
+                      end: 20,
+                    })
+                  },
+                },
+                'open pip',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'data-testid': 'trigger-play-motion',
+                  onClick: () => {
+                    emit('play-motion', {
+                      id: 'mot-1',
+                      name: '主标题动效',
+                      start: 2,
+                      end: 6,
+                    })
+                  },
+                },
+                'play motion',
               ),
               slots['in-node-player']?.(),
             ],
@@ -338,7 +378,7 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     }
   })
 
-  it('keeps exactly one zero-remount EditorPreview instance across hidden, in-node, and cinema modes', async () => {
+  it('keeps exactly one zero-remount EditorPreview instance across hidden, in-node, and draggable/resizable PiP modes', async () => {
     openProject()
     await mount()
     const host = element('[data-testid="single-player-host"]')
@@ -355,34 +395,32 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     expect(previewEl.dataset.compact).toBe('true')
     expect(mock.auditionRange).toHaveBeenCalledWith(5, 15)
 
-    // Escalate to Cinema modal
-    element('[data-testid="editor-cinema-toggle"]').click()
+    // Pop out draggable/resizable PiP floating player
+    element('[data-testid="trigger-open-pip"]').click()
     await nextTick()
-    expect(host.dataset.mode).toBe('cinema')
-    expect(host.hasAttribute('data-theater')).toBe(false)
-    expect(element('[data-testid="cinema-modal-header"]')).not.toBeNull()
+    expect(host.dataset.mode).toBe('pip')
+    expect(element('[data-testid="pip-window-header"]').textContent).toContain(
+      '成片总览',
+    )
+    expect(element('[data-testid="pip-resize-handle"]')).not.toBeNull()
     expect(root.querySelectorAll('[data-testid="preview"]')).toHaveLength(1)
     expect(element('[data-testid="preview"]')).toBe(previewEl)
     expect(previewEl.dataset.compact).toBe('false')
 
-    // P1: Toggle Fullscreen Theater Mode via 'T' key while keeping the same zero-remount preview!
-    key(window, 't')
+    // Clicking a scene or motion node while PiP is open syncs playback in PiP without unmounting
+    element('[data-testid="trigger-play-motion"]').click()
     await nextTick()
-    expect(host.hasAttribute('data-theater')).toBe(true)
+    expect(host.dataset.mode).toBe('pip')
+    expect(element('[data-testid="pip-window-header"]').textContent).toContain(
+      '主标题动效',
+    )
+    expect(mock.auditionRange).toHaveBeenLastCalledWith(2, 6)
     expect(element('[data-testid="preview"]')).toBe(previewEl)
 
-    // Close cinema + theater with Escape
+    // Close PiP with Escape
     key(window, 'Escape')
     await nextTick()
-    expect(host.dataset.mode).toBe('in-node')
-    expect(host.hasAttribute('data-theater')).toBe(false)
-    expect(element('[data-testid="preview"]')).toBe(previewEl)
-
-    // P1: Direct one-click Theater Mode from TopBar
-    element('[data-testid="editor-theater-toggle"]').click()
-    await nextTick()
-    expect(host.dataset.mode).toBe('cinema')
-    expect(host.hasAttribute('data-theater')).toBe(true)
+    expect(host.dataset.mode).toBe('hidden')
     expect(element('[data-testid="preview"]')).toBe(previewEl)
   })
 

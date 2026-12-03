@@ -5,14 +5,12 @@ import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import {
   ChevronLeft,
   Download,
-  Film,
   Import,
   Layers,
   Loader2,
   MessageSquareText,
   Moon,
   Pencil,
-  Play,
   Redo2,
   Settings,
   Sun,
@@ -42,8 +40,6 @@ const props = defineProps<{
   agentOpen?: boolean
   assetsToggleVisible?: boolean
   assetsOpen?: boolean
-  cinemaOpen?: boolean
-  theaterOpen?: boolean
   debugTimelineOpen?: boolean
 }>()
 const emit = defineEmits<{
@@ -51,8 +47,6 @@ const emit = defineEmits<{
   redo: []
   'toggle-inspector': []
   'toggle-agent': []
-  'open-cinema': []
-  'open-theater': []
   'toggle-debug-timeline': []
   'cover-chat': []
   'toggle-assets': []
@@ -266,28 +260,6 @@ async function cancelExport(): Promise<void> {
           <Redo2 :size="16" />
         </IconButton>
         <span class="separator" />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          :class="{ 'is-active': cinemaOpen && !theaterOpen }"
-          data-testid="editor-cinema-toggle"
-          @click="emit('open-cinema')"
-        >
-          <Film :size="14" aria-hidden="true" />
-          <span>影院大屏</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          :class="{ 'is-active': theaterOpen }"
-          data-testid="editor-theater-toggle"
-          @click="emit('open-theater')"
-        >
-          <Play :size="12" aria-hidden="true" />
-          <span>演播模式</span>
-        </Button>
         <IconButton
           label="只读时间线调试"
           :active="debugTimelineOpen"

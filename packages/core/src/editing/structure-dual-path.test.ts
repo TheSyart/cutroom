@@ -130,16 +130,28 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
           ops: [
             { op: 'set_thesis', thesis: '30 秒产品演示结构树' },
             {
+              op: 'set_outline',
+              outline: {
+                contentSummary: '主讲人 30 秒口播演示 AI 成片结构树',
+                direction: '强结论快节奏发布片',
+                status: 'confirmed',
+                notes: ['第一幕立痛点', '第二幕演实操'],
+              },
+            },
+            {
               op: 'upsert_chapter',
               chapter: {
                 id: 'ch-1',
                 code: '01',
                 title: '开场与痛点',
+                plan: '先抛 3.4x 效率结论并去气口，紧接演示锚点重算',
                 scenes: [
                   {
                     id: 'sc-1',
                     code: 'S1',
                     title: '开场结论',
+                    plan: '剪掉前 4 秒冗余停顿，突出核心卖点',
+                    planStatus: 'executed',
                     rationale: '先讲结果留住观众',
                     anchor: {
                       kind: 'source_range',
@@ -152,6 +164,8 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
                     id: 'sc-2',
                     code: 'S2',
                     title: '核心演示',
+                    plan: '展示双向画布与可视化动效节点',
+                    planStatus: 'planned',
                     rationale: '展示 AI 操作结构树',
                     anchor: {
                       kind: 'source_range',
@@ -241,6 +255,11 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
       expect(mcpRead1.result.isError).toBe(false)
       const tree1 = JSON.parse(mcpRead1.result.content[0].text)
       expect(tree1.thesis).toBe('30 秒产品演示结构树')
+      expect(tree1.outline?.status).toBe('confirmed')
+      expect(tree1.outline?.direction).toBe('强结论快节奏发布片')
+      expect(tree1.chapters[0].plan).toContain('3.4x')
+      expect(tree1.chapters[0].scenes[0].plan).toContain('冗余停顿')
+      expect(tree1.chapters[0].scenes[1].planStatus).toBe('planned')
       expect(tree1.rhythm.buckets).toHaveLength(10)
       expect(tree1.rhythm.density).toBeGreaterThan(0)
       expect(tree1.diff).toBeTruthy()

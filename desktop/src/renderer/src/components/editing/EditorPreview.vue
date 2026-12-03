@@ -1735,7 +1735,7 @@ defineExpose({
         </IconButton>
         <IconButton
           size="sm"
-          label="放大到影院大屏"
+          label="弹出画中画"
           @click.stop="emit('open-cinema')"
         >
           <Maximize2 :size="12" />

@@ -76,7 +76,16 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
           ? await deps.service.treeDiff({ sessionId })
           : undefined
       if (args.includeBranchItems) {
-        return JSON.stringify(diff !== undefined ? { ...tree, diff } : tree)
+        return JSON.stringify({
+          ...(diff !== undefined ? { ...tree, diff } : tree),
+          chapters: tree.chapters.map((ch) => ({
+            ...ch,
+            scenes: ch.scenes.map((sc) => ({
+              ...sc,
+              motionNodes: sc.motionNodes.map(({ scene: _raw, ...rest }) => rest),
+            })),
+          })),
+        })
       }
       return JSON.stringify({
         ...tree,
@@ -85,6 +94,7 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
           ...ch,
           scenes: ch.scenes.map((sc) => ({
             ...sc,
+            motionNodes: sc.motionNodes.map(({ scene: _raw, ...rest }) => rest),
             branches: sc.branches.map((br) => ({
               id: br.id,
               kind: br.kind,

@@ -17,8 +17,10 @@ import {
   Film,
   GitCompare,
   Image as ImageIcon,
-  Maximize2,
+  Minus,
+  PictureInPicture2,
   Play,
+  Plus,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -31,6 +33,7 @@ import {
   type FilmStructureSceneDiff,
   type FilmStructureTreeDiff,
   type ResolvedStructureChapter,
+  type ResolvedStructureMotionNode,
   type ResolvedStructureScene,
   type TimelineReferenceTarget,
   type VideoAgentActivityEvent,
@@ -39,6 +42,7 @@ import Button from '../ui/Button.vue'
 import { formatTimecode } from './editingViewModel'
 import { useEditingWorkspace } from './editingStore'
 import AgentCursorLayer from './AgentCursorLayer.vue'
+import MotionNodeCard from './MotionNodeCard.vue'
 import { core } from '../../api/http'
 
 export interface ActivePlayerSlotRect {
@@ -49,16 +53,26 @@ export interface ActivePlayerSlotRect {
   h: number
 }
 
+export interface PipTargetPayload {
+  id: string
+  title: string
+  start: number
+  end?: number
+}
+
 const props = defineProps<{
   activity: VideoAgentActivityEvent | null
   activePlayerNodeId: string | null
+  pipActiveNodeId?: string | null
   coverRevision: number
 }>()
 
 const emit = defineEmits<{
   'play-root': [seekTime?: number]
+  'play-chapter': [chapter: ResolvedStructureChapter, seekTime?: number]
   'play-scene': [scene: ResolvedStructureScene, seekTime?: number]
-  'open-cinema': [time?: number]
+  'play-motion': [motion: ResolvedStructureMotionNode]
+  'open-pip': [target: PipTargetPayload]
   'add-reference': [target: TimelineReferenceTarget]
   'refresh-rationale': [scene: ResolvedStructureScene]
   'undo-diff': []
@@ -69,11 +83,19 @@ const emit = defineEmits<{
 const workspace = useEditingWorkspace()
 const project = workspace.displayProject
 
-const scrollRef = ref<HTMLElement | null>(null)
-const graphRef = ref<HTMLElement | null>(null)
-const containerWidth = ref(1020)
+const paneRef = ref<HTMLElement | null>(null)
+const viewportRef = ref<HTMLElement | null>(null)
+const stageRef = ref<HTMLElement | null>(null)
 
-const zoomMode = ref<'0.82' | '1' | 'fit'>('1')
+/* ── Mind-Map Infinite Pan & Ctrl/Meta + Wheel Cursor-Centered Zoom ── */
+const MIN_ZOOM = 0.45
+const MAX_ZOOM = 1.85
+const panX = ref(16)
+const panY = ref(12)
+const zoom = ref(1)
+const panning = ref(false)
+let cleanupPan: (() => void) | null = null
+
 const followAgent = ref(true)
 const followPausedByUser = ref(false)
 const coverExpanded = ref(false)
@@ -86,13 +108,12 @@ const lightboxCover = ref<{
 } | null>(null)
 
 const openChapters = reactive(new Set<string>())
-const openScenes = reactive(new Set<string>())
 const openBranches = reactive(new Set<string>())
 const coverSummaries = ref<FilmStructureCoverSummary[]>([])
 const coverUrls = reactive(new Map<string, string>())
 const assetThumbUrls = reactive(new Map<string, string>())
 
-/* P1: Real Undo-Backed Before/After Diff */
+/* Real Undo-Backed Before/After Diff */
 const treeDiff = ref<FilmStructureTreeDiff | null>(null)
 const diffMode = ref(false)
 
@@ -131,7 +152,102 @@ function sceneDiffFor(sceneId: string): FilmStructureSceneDiff | null {
   return activeDiff.value?.scenes[sceneId] ?? null
 }
 
-/* P1: 1fps FFmpeg Contact-Sheet Hover-to-Scrub (Zero Live Decoders) */
+/* Load real cover sets + media URLs from Core */
+async function loadCovers(): Promise<void> {
+  const sessionId = workspace.state.sessionId
+  const projectId = project.value?.projectId
+  if (!sessionId || !projectId) {
+    coverSummaries.value = []
+    return
+  }
+  try {
+    const res = await core('videoCover.get', { sessionId, projectId })
+    const items: FilmStructureCoverSummary[] = []
+    for (const set of res.sets ?? []) {
+      for (const variant of set.variants ?? []) {
+        if (!variant.assetId) continue
+        items.push({
+          setId: set.id,
+          variantId: variant.id,
+          aspectRatio: variant.ratio,
+          assetId: variant.assetId,
+          title: set.brief?.title || variant.ratio,
+          primary: items.length === 0,
+        })
+        if (variant.path && !coverUrls.has(variant.assetId)) {
+          void core('files.mediaUrl', {
+            source: 'project',
+            sessionId,
+            path: variant.path,
+          })
+            .then((media) => {
+              if (media?.url) coverUrls.set(variant.assetId!, media.url)
+            })
+            .catch(() => undefined)
+        }
+      }
+    }
+    coverSummaries.value = items
+  } catch {
+    coverSummaries.value = []
+  }
+}
+
+watch(
+  [() => workspace.state.sessionId, () => project.value?.projectId, () => props.coverRevision],
+  () => {
+    void loadCovers()
+  },
+  { immediate: true },
+)
+
+const tree = computed(() => {
+  const current = project.value
+  if (!current) return null
+  return resolveFilmStructureTree(current, coverSummaries.value)
+})
+
+/* Load image asset preview URLs when assets change */
+watch(
+  () => project.value?.assets,
+  (assets) => {
+    const sessionId = workspace.state.sessionId
+    if (!assets || !sessionId) return
+    for (const asset of assets) {
+      if (asset.kind !== 'image' || !asset.path || assetThumbUrls.has(asset.id))
+        continue
+      void core('files.mediaUrl', {
+        source: 'project',
+        sessionId,
+        path: asset.path,
+      })
+        .then((media) => {
+          if (media?.url) assetThumbUrls.set(asset.id, media.url)
+        })
+        .catch(() => undefined)
+    }
+  },
+  { immediate: true },
+)
+
+/* Default: expand ONLY the first Act so the bidirectional graph stays focused & crisp */
+watch(
+  () => tree.value?.chapters.map((c) => c.id).join(','),
+  () => {
+    const chapters = tree.value?.chapters ?? []
+    if (chapters.length > 0 && openChapters.size === 0) {
+      openChapters.add(chapters[0]!.id)
+    }
+  },
+  { immediate: true },
+)
+
+const primaryCoverUrl = computed(() => {
+  const first = tree.value?.covers[0]
+  return first ? (coverUrls.get(first.assetId) ?? null) : null
+})
+
+/* ── 1fps FFmpeg Contact-Sheet Hover-to-Scrub (Zero Live Decoders) ── */
 interface FilmstripEntry {
   url: string
   frameCount: number
@@ -244,7 +360,7 @@ function onViewportPointerMove(
     ratio,
     frameIdx,
     time: start + ratio * span,
-    linePx: Math.round(ratio * rect.width),
+    linePx: Math.round((ratio * rect.width) / Math.max(0.2, zoom.value)),
   })
 }
 
@@ -266,114 +382,14 @@ function filmstripStyle(nodeKey: string): Record<string, string> {
   }
 }
 
-function handleRootViewportClick(): void {
-  const state = scrubStates.get('root')
-  emit('play-root', state?.active ? state.time : undefined)
-}
-
-function handleSceneViewportClick(sc: ResolvedStructureScene): void {
-  const state = scrubStates.get(sc.id)
-  emit('play-scene', sc, state?.active ? state.time : undefined)
-}
-
-/* Load real cover sets + media URLs from Core */
-async function loadCovers(): Promise<void> {
-  const sessionId = workspace.state.sessionId
-  const projectId = project.value?.projectId
-  if (!sessionId || !projectId) {
-    coverSummaries.value = []
-    return
-  }
-  try {
-    const res = await core('videoCover.get', { sessionId, projectId })
-    const items: FilmStructureCoverSummary[] = []
-    for (const set of res.sets ?? []) {
-      for (const variant of set.variants ?? []) {
-        if (!variant.assetId) continue
-        items.push({
-          setId: set.id,
-          variantId: variant.id,
-          aspectRatio: variant.ratio,
-          assetId: variant.assetId,
-          title: set.brief?.title || variant.ratio,
-          primary: items.length === 0,
-        })
-        if (variant.path && !coverUrls.has(variant.assetId)) {
-          void core('files.mediaUrl', {
-            source: 'project',
-            sessionId,
-            path: variant.path,
-          })
-            .then((media) => {
-              if (media?.url) coverUrls.set(variant.assetId!, media.url)
-            })
-            .catch(() => undefined)
-        }
-      }
-    }
-    coverSummaries.value = items
-  } catch {
-    coverSummaries.value = []
-  }
-}
-
-watch(
-  [() => workspace.state.sessionId, () => project.value?.projectId, () => props.coverRevision],
-  () => {
-    void loadCovers()
-  },
-  { immediate: true },
-)
-
-const tree = computed(() => {
-  const current = project.value
-  if (!current) return null
-  return resolveFilmStructureTree(current, coverSummaries.value)
-})
-
-/* Load image asset preview URLs when assets change */
-watch(
-  () => project.value?.assets,
-  (assets) => {
-    const sessionId = workspace.state.sessionId
-    if (!assets || !sessionId) return
-    for (const asset of assets) {
-      if (asset.kind !== 'image' || !asset.path || assetThumbUrls.has(asset.id)) continue
-      void core('files.mediaUrl', {
-        source: 'project',
-        sessionId,
-        path: asset.path,
-      })
-        .then((media) => {
-          if (media?.url) assetThumbUrls.set(asset.id, media.url)
-        })
-        .catch(() => undefined)
-    }
-  },
-  { immediate: true },
-)
-
-/* Auto-open first chapter & scene once tree populates */
-watch(
-  () => tree.value?.chapters.map((c) => c.id).join(','),
-  () => {
-    const chapters = tree.value?.chapters ?? []
-    if (chapters.length > 0 && openChapters.size === 0) {
-      const firstCh = chapters[0]!
-      openChapters.add(firstCh.id)
-      const firstSc = firstCh.scenes[0]
-      if (firstSc) openScenes.add(firstSc.id)
-    }
-  },
-  { immediate: true },
-)
-
-/* Active playhead context for live path illumination */
+/* ── Active Playing & Agent Activity Resolution ── */
 const playingContext = computed(() => {
-  const currentTree = tree.value
-  if (!currentTree) return { chapterId: null as string | null, sceneId: null as string | null }
+  const current = tree.value
+  if (!current || !workspace.state.playing) {
+    return { chapterId: null as string | null, sceneId: null as string | null }
+  }
   const t = workspace.state.playhead
-  for (const ch of currentTree.chapters) {
+  for (const ch of current.chapters) {
     for (const sc of ch.scenes) {
       if (sc.status === 'active' && t >= sc.start - 0.05 && t <= sc.end + 0.05) {
         return { chapterId: ch.id, sceneId: sc.id }
@@ -383,88 +399,85 @@ const playingContext = computed(() => {
   return { chapterId: null, sceneId: null }
 })
 
-/* Resolve activity event -> target DOM nodeId */
 const activeTargetNodeId = computed<string | null>(() => {
   const act = props.activity
-  const currentTree = tree.value
-  if (!act || !currentTree) return null
-  if (act.targetKind === 'root') return 'root'
-  if (act.targetKind === 'cover') return currentTree.covers.length > 0 ? 'cover-branch' : 'root'
+  const current = tree.value
+  if (!act || !current) return null
+  if (act.targetKind === 'sources') return 'sources'
+  if (act.targetKind === 'outline') return 'outline'
+  if (act.targetKind === 'cover') return current.covers.length > 0 ? 'cover-branch' : 'root'
   if (act.targetKind === 'chapter' && act.targetId) {
-    if (currentTree.chapters.some((c) => c.id === act.targetId)) return act.targetId
+    if (current.chapters.some((c) => c.id === act.targetId)) return act.targetId
   }
   if (act.targetKind === 'scene' && act.targetId) {
-    for (const ch of currentTree.chapters) {
+    for (const ch of current.chapters) {
       if (ch.scenes.some((s) => s.id === act.targetId)) return act.targetId
     }
   }
-  if (act.time !== undefined) {
-    for (const ch of currentTree.chapters) {
+  if (act.targetKind === 'motion' && act.targetId) {
+    for (const ch of current.chapters) {
       for (const sc of ch.scenes) {
-        if (sc.status === 'active' && act.time >= sc.start && act.time <= sc.end) {
-          if (act.targetKind === 'motion') return `${sc.id}:motion`
-          if (act.targetKind === 'subtitle') return `${sc.id}:captions`
-          if (act.targetKind === 'camera') return `${sc.id}:camera`
-          if (act.targetKind === 'clip') return `${sc.id}:edit`
-          return sc.id
+        if (sc.motionNodes.some((m) => m.id === act.targetId)) {
+          return `motion-${act.targetId}`
         }
       }
     }
   }
-  return currentTree.chapters[0]?.scenes[0]?.id ?? currentTree.chapters[0]?.id ?? 'root'
-})
-
-/* Expand target path when Agent targets a collapsed chapter/scene */
-watch(activeTargetNodeId, (nodeId) => {
-  if (!nodeId || !tree.value || !props.activity || props.activity.phase !== 'start') return
-  if (nodeId === 'cover-branch') {
-    coverExpanded.value = true
-    return
-  }
-  for (const ch of tree.value.chapters) {
-    if (ch.id === nodeId) {
-      openChapters.add(ch.id)
-      return
-    }
-    for (const sc of ch.scenes) {
-      if (sc.id === nodeId || nodeId.startsWith(`${sc.id}:`)) {
-        openChapters.add(ch.id)
-        openScenes.add(sc.id)
-        return
+  if (typeof act.time === 'number') {
+    for (const ch of current.chapters) {
+      for (const sc of ch.scenes) {
+        if (act.time >= sc.start - 0.1 && act.time <= sc.end + 0.1) return sc.id
       }
     }
   }
+  return 'root'
 })
 
-/* ── 4-Column Spatial Layout Calculation ── */
-const colMetrics = computed(() => {
-  const avail = Math.max(760, containerWidth.value - 44)
-  const gap = Math.max(22, Math.min(40, Math.round(avail * 0.03)))
-  const usable = avail - gap * 3
-  const widths = [
-    Math.round(usable * 0.24),
-    Math.round(usable * 0.19),
-    Math.round(usable * 0.26),
-    Math.round(usable * 0.31),
-  ] as const
-  const x = [
-    0,
-    widths[0] + gap,
-    widths[0] + widths[1] + gap * 2,
-    widths[0] + widths[1] + widths[2] + gap * 3,
-  ] as const
-  return {
-    widths,
-    x,
-    sheetWidth: x[3] + widths[3] + 44,
-  }
+/* Expand the Act owning an active Agent target so the cursor always lands on a visible node */
+watch(
+  () => props.activity,
+  (act) => {
+    if (!act || act.phase !== 'start' || !tree.value) return
+    const targetId = activeTargetNodeId.value
+    if (!targetId) return
+    for (const ch of tree.value.chapters) {
+      if (
+        ch.id === targetId ||
+        ch.scenes.some(
+          (sc) =>
+            sc.id === targetId ||
+            sc.motionNodes.some((m) => `motion-${m.id}` === targetId),
+        )
+      ) {
+        openChapters.add(ch.id)
+      }
+    }
+  },
+)
+
+/* ── Expanded Scenes & Motion Lists for Columns 3 & 4 ── */
+const visibleScenes = computed<ResolvedStructureScene[]>(() => {
+  const current = tree.value
+  if (!current) return []
+  return current.chapters
+    .filter((ch) => openChapters.has(ch.id))
+    .flatMap((ch) => ch.scenes)
 })
 
+function nonMotionBranches(sc: ResolvedStructureScene) {
+  return sc.branches.filter((br) => br.kind !== 'motion')
+}
+
+/* ── DOM Node Registry & Zoom-Invariant SVG Bézier Wire Engine ── */
 const nodeEls = new Map<string, HTMLElement>()
 const viewportEls = new Map<string, HTMLElement>()
 
 function bindNodeRef(id: string, el: unknown): void {
-  if (el instanceof HTMLElement) nodeEls.set(id, el)
+  const dom =
+    el && typeof el === 'object' && '$el' in el
+      ? ((el as { $el?: unknown }).$el as HTMLElement | null)
+      : (el as HTMLElement | null)
+  if (dom instanceof HTMLElement) nodeEls.set(id, dom)
   else nodeEls.delete(id)
 }
 
@@ -473,223 +486,316 @@ function bindViewportRef(id: string, el: unknown): void {
   else viewportEls.delete(id)
 }
 
-interface Box {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-const nodeBoxes = ref<Record<string, Box>>({})
-const graphHeight = ref(520)
-
-interface EdgeSpec {
-  key: string
+interface WireEdge {
+  id: string
   d: string
-  x1: number
-  y1: number
   x2: number
   y2: number
+  kind: 'main' | 'satellite' | 'motion'
   active: boolean
   playing: boolean
-  flowing: boolean
 }
 
-const edges = ref<EdgeSpec[]>([])
+const wires = ref<WireEdge[]>([])
+const nodeBoxes = ref<Record<string, { x: number; y: number; w: number; h: number }>>({})
+const stageWidth = ref(1120)
 
 let layoutRaf = 0
 function scheduleLayout(): void {
   if (layoutRaf) cancelAnimationFrame(layoutRaf)
   layoutRaf = requestAnimationFrame(() => {
     layoutRaf = 0
-    computeLayout()
+    computeWiresAndSlots()
   })
 }
 
-function computeLayout(): void {
-  const currentTree = tree.value
-  if (!currentTree) return
-  const { x: colX, widths: colW } = colMetrics.value
-  const boxes: Record<string, Box> = {}
-  const nextEdges: Array<{ key: string; from: string; to: string; active: boolean; playing: boolean }> = []
+function computeWiresAndSlots(): void {
+  const current = tree.value
+  const stage = stageRef.value
+  if (!current || !stage) {
+    wires.value = []
+    emit('slot-rect-change', null)
+    return
+  }
 
-  const measureH = (id: string, fallback: number): number =>
-    nodeEls.get(id)?.offsetHeight || fallback
+  const sr = stage.getBoundingClientRect()
+  const s = zoom.value || 1
+  stageWidth.value = stage.offsetWidth || 1120
+  const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {}
 
-  const V_GAP_BRANCH = 10
-  const V_GAP_SCENE = 16
-  const V_GAP_CHAPTER = 14
-  let cursorY = 12
-
-  for (const ch of currentTree.chapters) {
-    const chH = measureH(ch.id, 52)
-    const chOpen = openChapters.has(ch.id)
-    const chStartY = cursorY
-
-    if (!chOpen || ch.scenes.length === 0) {
-      boxes[ch.id] = { x: colX[1], y: chStartY, w: colW[1], h: chH }
-      cursorY += chH + V_GAP_CHAPTER
-    } else {
-      let scY = chStartY
-      const scCenters: number[] = []
-      for (const sc of ch.scenes) {
-        const scH = measureH(sc.id, 180)
-        const scOpen = openScenes.has(sc.id)
-        const sTop = scY
-        if (!scOpen || sc.branches.length === 0) {
-          boxes[sc.id] = { x: colX[2], y: sTop, w: colW[2], h: scH }
-          scCenters.push(sTop + scH / 2)
-          scY += scH + V_GAP_SCENE
-        } else {
-          let bY = sTop
-          for (const br of sc.branches) {
-            const brH = measureH(br.id, 66)
-            boxes[br.id] = { x: colX[3], y: bY, w: colW[3], h: brH }
-            nextEdges.push({
-              key: `${sc.id}->${br.id}`,
-              from: sc.id,
-              to: br.id,
-              active: openBranches.has(br.id),
-              playing: playingContext.value.sceneId === sc.id,
-            })
-            bY += brH + V_GAP_BRANCH
-          }
-          const brSpan = bY - V_GAP_BRANCH - sTop
-          const placedScY = sTop + Math.max(0, (brSpan - scH) * 0.18)
-          boxes[sc.id] = { x: colX[2], y: placedScY, w: colW[2], h: scH }
-          scCenters.push(placedScY + scH / 2)
-          scY = Math.max(sTop + scH, bY - V_GAP_BRANCH) + V_GAP_SCENE
-        }
-        nextEdges.push({
-          key: `${ch.id}->${sc.id}`,
-          from: ch.id,
-          to: sc.id,
-          active: scOpen,
-          playing: playingContext.value.sceneId === sc.id,
-        })
-      }
-      const chSpan = scY - V_GAP_SCENE - chStartY
-      const firstCenter = scCenters[0] ?? chStartY + chH / 2
-      const placedChY =
-        chStartY + Math.max(0, (firstCenter - chStartY - chH / 2) * 0.45)
-      boxes[ch.id] = {
-        x: colX[1],
-        y: Math.min(placedChY, chStartY + Math.max(0, chSpan - chH)),
-        w: colW[1],
-        h: chH,
-      }
-      cursorY = Math.max(chStartY + chH, scY - V_GAP_SCENE) + V_GAP_CHAPTER
+  for (const [id, el] of nodeEls) {
+    const r = el.getBoundingClientRect()
+    boxes[id] = {
+      x: (r.left - sr.left) / s,
+      y: (r.top - sr.top) / s,
+      w: r.width / s,
+      h: r.height / s,
     }
-
-    nextEdges.push({
-      key: `root->${ch.id}`,
-      from: 'root',
-      to: ch.id,
-      active: chOpen,
-      playing: playingContext.value.chapterId === ch.id,
-    })
   }
-
-  const rootH = measureH('root', 280)
-  boxes.root = { x: colX[0], y: 12, w: colW[0], h: rootH }
-
-  let coverH = 0
-  if (currentTree.covers.length > 0) {
-    coverH = measureH('cover-branch', 56)
-    boxes['cover-branch'] = { x: colX[0], y: 12 + rootH + 18, w: colW[0], h: coverH }
-  }
-
-  graphHeight.value = Math.max(
-    cursorY + 36,
-    12 + rootH + (coverH ? 18 + coverH : 0) + 36,
-    460,
-  )
   nodeBoxes.value = boxes
 
-  /* Compute SVG Bezier curves */
-  const builtEdges: EdgeSpec[] = []
-  const targetId = props.activity?.phase === 'start' ? activeTargetNodeId.value : null
-
-  if (boxes.root && boxes['cover-branch']) {
-    const rx = boxes.root.x + 26
-    const y1 = boxes.root.y + boxes.root.h
-    const y2 = boxes['cover-branch'].y
-    builtEdges.push({
-      key: 'root->cover-branch',
-      d: `M ${rx} ${y1} L ${rx} ${y2}`,
-      x1: rx,
-      y1,
-      x2: rx,
-      y2,
-      active: coverExpanded.value,
-      playing: false,
-      flowing: targetId === 'cover-branch',
-    })
+  const built: WireEdge[] = []
+  const addWire = (
+    fromId: string,
+    toId: string,
+    kind: 'main' | 'satellite' | 'motion',
+    vertical = false,
+  ) => {
+    const a = boxes[fromId]
+    const b = boxes[toId]
+    if (!a || !b) return
+    const active =
+      props.activity?.phase === 'start' &&
+      (activeTargetNodeId.value === toId || activeTargetNodeId.value === fromId)
+    const playing =
+      playingContext.value.sceneId === toId ||
+      playingContext.value.chapterId === toId ||
+      props.activePlayerNodeId === toId ||
+      props.pipActiveNodeId === toId
+    if (vertical) {
+      const x1 = a.x + a.w / 2
+      const y1 = a.y + a.h
+      const x2 = b.x + b.w / 2
+      const y2 = b.y
+      built.push({
+        id: `${fromId}->${toId}`,
+        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        x2,
+        y2,
+        kind,
+        active,
+        playing,
+      })
+    } else {
+      const x1 = a.x + a.w
+      const y1 = a.y + Math.min(a.h / 2, 54)
+      const x2 = b.x
+      const y2 = b.y + Math.min(b.h / 2, 54)
+      const mx = (x1 + x2) / 2
+      built.push({
+        id: `${fromId}->${toId}`,
+        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${mx.toFixed(1)} ${y1.toFixed(1)}, ${mx.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        x2,
+        y2,
+        kind,
+        active,
+        playing,
+      })
+    }
   }
 
-  for (const edge of nextEdges) {
-    const a = boxes[edge.from]
-    const b = boxes[edge.to]
-    if (!a || !b) continue
-    const x1 = a.x + a.w
-    const y1 =
-      edge.from === 'root' ? a.y + Math.min(a.h * 0.42, 140) : a.y + a.h / 2
-    const x2 = b.x
-    const y2 = b.y + Math.min(b.h / 2, 34)
-    const dx = Math.max(22, (x2 - x1) * 0.52)
-    const flowing =
-      Boolean(targetId) &&
-      (edge.to === targetId ||
-        (targetId!.startsWith(`${edge.to}:`) && edge.from !== 'root'))
-    builtEdges.push({
-      key: edge.key,
-      d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
-      x1,
-      y1,
-      x2,
-      y2,
-      active: edge.active,
-      playing: edge.playing,
-      flowing,
-    })
+  // Left Inputs -> Center Hub
+  addWire('sources', 'root', 'main')
+  addWire('outline', 'root', 'main')
+
+  // Center Hub -> Cover Branch (vertical)
+  if (current.covers.length > 0) {
+    addWire('root', 'cover-branch', 'satellite', true)
   }
 
-  edges.value = builtEdges
+  // Center Hub -> Acts -> Act Plan Satellites -> Scenes -> Pre-Cut Plans -> Visual Motion & Branches
+  for (const ch of current.chapters) {
+    addWire('root', ch.id, 'main')
+    if (openChapters.has(ch.id)) {
+      if (ch.plan || ch.summary) {
+        addWire(ch.id, `chapter-plan-${ch.id}`, 'satellite', true)
+      }
+      for (const sc of ch.scenes) {
+        addWire(ch.id, sc.id, 'main')
+        if (sc.plan) {
+          addWire(`scene-plan-${sc.id}`, sc.id, 'satellite', true)
+        }
+        for (const m of sc.motionNodes) {
+          addWire(sc.id, `motion-${m.id}`, 'motion')
+        }
+        for (const br of nonMotionBranches(sc)) {
+          addWire(sc.id, br.id, 'main')
+        }
+      }
+    }
+  }
+
+  wires.value = built
   emitActiveSlotRect()
 }
 
 function emitActiveSlotRect(): void {
   const activeId = props.activePlayerNodeId
-  const graph = graphRef.value
-  if (!activeId || !graph) {
+  const pane = paneRef.value
+  if (!activeId || !pane) {
     emit('slot-rect-change', null)
     return
   }
-  const box = nodeBoxes.value[activeId]
   const vp = viewportEls.get(activeId)
-  if (!box || !vp) {
+  if (!vp) {
+    emit('slot-rect-change', null)
+    return
+  }
+  const pr = pane.getBoundingClientRect()
+  const vr = vp.getBoundingClientRect()
+  if (vr.width <= 0 || vr.height <= 0) {
     emit('slot-rect-change', null)
     return
   }
   emit('slot-rect-change', {
     nodeId: activeId,
-    x: box.x,
-    y: box.y,
-    w: box.w,
-    h: vp.offsetHeight || Math.round((box.w * 9) / 16),
+    x: Math.round(vr.left - pr.left),
+    y: Math.round(vr.top - pr.top),
+    w: Math.round(vr.width),
+    h: Math.round(vr.height),
   })
 }
+
+const activeCursorRect = computed(() => {
+  const id = activeTargetNodeId.value
+  return id ? (nodeBoxes.value[id] ?? null) : null
+})
+
+/* ── Mind-Map Pan & Zoom Handlers ── */
+function zoomAroundPoint(nextZoom: number, clientX: number, clientY: number): void {
+  const vp = viewportRef.value
+  if (!vp) return
+  const rect = vp.getBoundingClientRect()
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom))
+  if (Math.abs(clamped - zoom.value) < 0.0005) return
+  const px = clientX - rect.left
+  const py = clientY - rect.top
+  const worldX = (px - panX.value) / zoom.value
+  const worldY = (py - panY.value) / zoom.value
+  zoom.value = clamped
+  panX.value = Math.round(px - worldX * clamped)
+  panY.value = Math.round(py - worldY * clamped)
+  scheduleLayout()
+}
+
+function fitCanvasView(): void {
+  const vp = viewportRef.value
+  const stage = stageRef.value
+  if (!vp || !stage) return
+  const rect = vp.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const contentW = stage.offsetWidth || 1120
+  const fit = Math.min(1, Math.max(0.58, (rect.width - 20) / contentW))
+  zoom.value = Math.round(fit * 100) / 100
+  panX.value = Math.max(10, Math.round((rect.width - contentW * zoom.value) / 2))
+  panY.value = 10
+  scheduleLayout()
+}
+
+function zoomStep(delta: number): void {
+  const vp = viewportRef.value
+  if (!vp) return
+  const r = vp.getBoundingClientRect()
+  zoomAroundPoint(zoom.value + delta, r.left + r.width / 2, r.top + r.height / 2)
+}
+
+function onCanvasPointerDown(event: PointerEvent): void {
+  if (event.button !== 0 && event.button !== 1) return
+  const target = event.target as HTMLElement | null
+  if (
+    event.button === 0 &&
+    target?.closest(
+      'button, input, textarea, [data-interactive-card], .node-viewport, .canvas-zoom-hud',
+    )
+  ) {
+    return
+  }
+  pauseFollowOnUserAction()
+  event.preventDefault()
+  const startX = event.clientX
+  const startY = event.clientY
+  const originX = panX.value
+  const originY = panY.value
+  panning.value = true
+
+  const onMove = (ev: PointerEvent) => {
+    panX.value = Math.round(originX + (ev.clientX - startX))
+    panY.value = Math.round(originY + (ev.clientY - startY))
+    emitActiveSlotRect()
+  }
+  const onUp = () => {
+    panning.value = false
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    cleanupPan = null
+    scheduleLayout()
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  cleanupPan = onUp
+}
+
+function onCanvasWheel(event: WheelEvent): void {
+  pauseFollowOnUserAction()
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    const factor = Math.exp(-event.deltaY * 0.0022)
+    zoomAroundPoint(zoom.value * factor, event.clientX, event.clientY)
+    return
+  }
+  event.preventDefault()
+  panX.value = Math.round(panX.value - event.deltaX)
+  panY.value = Math.round(panY.value - event.deltaY)
+  emitActiveSlotRect()
+}
+
+/* Debounced Off-Screen Agent Follow */
+let followTimer: ReturnType<typeof setTimeout> | null = null
+watch(activeTargetNodeId, (nodeId) => {
+  if (!nodeId || !followAgent.value || followPausedByUser.value) return
+  if (props.activity?.phase !== 'start') return
+  if (followTimer) clearTimeout(followTimer)
+  followTimer = setTimeout(() => {
+    followTimer = null
+    const vp = viewportRef.value
+    const box = nodeBoxes.value[nodeId]
+    if (!vp || !box) return
+    const rect = vp.getBoundingClientRect()
+    const screenX = box.x * zoom.value + panX.value
+    const screenY = box.y * zoom.value + panY.value
+    const offscreen =
+      screenX < 20 ||
+      screenX + box.w * zoom.value > rect.width - 20 ||
+      screenY < 20 ||
+      screenY + box.h * zoom.value > rect.height - 20
+    if (offscreen) {
+      panX.value = Math.round(rect.width * 0.45 - (box.x + box.w / 2) * zoom.value)
+      panY.value = Math.round(rect.height * 0.38 - (box.y + box.h / 2) * zoom.value)
+      scheduleLayout()
+    }
+  }, 300)
+})
+
+let resizeObserver: ResizeObserver | null = null
+onMounted(() => {
+  if (viewportRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      scheduleLayout()
+    })
+    resizeObserver.observe(viewportRef.value)
+  }
+  void nextTick(() => {
+    fitCanvasView()
+    scheduleLayout()
+  })
+})
+
+onBeforeUnmount(() => {
+  if (layoutRaf) cancelAnimationFrame(layoutRaf)
+  if (followTimer) clearTimeout(followTimer)
+  cleanupPan?.()
+  resizeObserver?.disconnect()
+})
 
 watch(
   [
     tree,
     () => props.activePlayerNodeId,
+    () => props.pipActiveNodeId,
     () => props.activity,
     coverExpanded,
     () => openChapters.size,
-    () => openScenes.size,
     () => openBranches.size,
-    containerWidth,
     playingContext,
     activeDiff,
   ],
@@ -699,116 +805,28 @@ watch(
   { deep: false },
 )
 
-/* Debounced Off-Screen Only Scroll Follow */
-let followTimer: ReturnType<typeof setTimeout> | null = null
-watch(activeTargetNodeId, (nodeId) => {
-  if (!nodeId || !followAgent.value || followPausedByUser.value) return
-  if (props.activity?.phase !== 'start') return
-  if (followTimer) clearTimeout(followTimer)
-  followTimer = setTimeout(() => {
-    followTimer = null
-    const scroller = scrollRef.value
-    const box = nodeBoxes.value[nodeId]
-    if (!scroller || !box) return
-    const viewTop = scroller.scrollTop
-    const viewBottom = viewTop + scroller.clientHeight
-    const isOutside = box.y + box.h < viewTop + 20 || box.y > viewBottom - 20
-    if (isOutside) {
-      scroller.scrollTo({
-        top: Math.max(0, box.y - scroller.clientHeight * 0.35),
-        behavior: 'smooth',
-      })
-    }
-  }, 300)
-})
-
-let resizeObserver: ResizeObserver | null = null
-onMounted(() => {
-  if (scrollRef.value) {
-    containerWidth.value = scrollRef.value.clientWidth || 1020
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver((entries) => {
-        const width = entries[0]?.contentRect.width
-        if (width && Math.abs(width - containerWidth.value) > 2) {
-          containerWidth.value = width
-        }
-      })
-      resizeObserver.observe(scrollRef.value)
-    }
-  }
-  void nextTick(() => computeLayout())
-})
-
-onBeforeUnmount(() => {
-  if (layoutRaf) cancelAnimationFrame(layoutRaf)
-  if (followTimer) clearTimeout(followTimer)
-  resizeObserver?.disconnect()
-})
-
-const zoomScale = computed(() => {
-  if (zoomMode.value === 'fit') {
-    const scale = (containerWidth.value - 20) / Math.max(1, colMetrics.value.sheetWidth)
-    return Math.min(1, Math.max(0.68, scale))
-  }
-  return Number(zoomMode.value)
-})
-
+/* ── Interactions ── */
 function pauseFollowOnUserAction(): void {
-  if (props.activity?.phase === 'start' && followAgent.value && !followPausedByUser.value) {
-    followPausedByUser.value = true
-  }
+  if (followAgent.value) followPausedByUser.value = true
 }
 
 function toggleFollow(): void {
   if (followPausedByUser.value) {
     followPausedByUser.value = false
     followAgent.value = true
-  } else {
-    followAgent.value = !followAgent.value
+    return
   }
+  followAgent.value = !followAgent.value
 }
 
-const allExpanded = ref(false)
-function toggleExpandAll(): void {
-  const currentTree = tree.value
-  if (!currentTree) return
-  allExpanded.value = !allExpanded.value
-  if (allExpanded.value) {
-    coverExpanded.value = true
-    for (const ch of currentTree.chapters) {
-      openChapters.add(ch.id)
-      for (const sc of ch.scenes) {
-        openScenes.add(sc.id)
-        for (const br of sc.branches) openBranches.add(br.id)
-      }
-    }
-  } else {
-    coverExpanded.value = false
-    openChapters.clear()
-    openScenes.clear()
-    openBranches.clear()
-    const firstCh = currentTree.chapters[0]
-    if (firstCh) {
-      openChapters.add(firstCh.id)
-      if (firstCh.scenes[0]) openScenes.add(firstCh.scenes[0].id)
-    }
-  }
-}
-
-function toggleChapter(ch: ResolvedStructureChapter): void {
+function selectAct(ch: ResolvedStructureChapter): void {
   pauseFollowOnUserAction()
-  if (openChapters.has(ch.id)) {
+  if (openChapters.has(ch.id) && openChapters.size > 1) {
     openChapters.delete(ch.id)
-  } else {
-    openChapters.add(ch.id)
-    if (ch.scenes[0]) openScenes.add(ch.scenes[0].id)
+    return
   }
-}
-
-function toggleScene(sc: ResolvedStructureScene): void {
-  pauseFollowOnUserAction()
-  if (openScenes.has(sc.id)) openScenes.delete(sc.id)
-  else openScenes.add(sc.id)
+  openChapters.clear()
+  openChapters.add(ch.id)
 }
 
 function toggleBranch(branchId: string): void {
@@ -817,64 +835,89 @@ function toggleBranch(branchId: string): void {
   else openBranches.add(branchId)
 }
 
+const allExpanded = computed(() => {
+  const current = tree.value
+  if (!current || current.chapters.length === 0) return false
+  return current.chapters.every((ch) => openChapters.has(ch.id))
+})
+
+function toggleExpandAll(): void {
+  const current = tree.value
+  if (!current) return
+  if (allExpanded.value) {
+    openChapters.clear()
+    openBranches.clear()
+    if (current.chapters[0]) openChapters.add(current.chapters[0].id)
+  } else {
+    for (const ch of current.chapters) openChapters.add(ch.id)
+  }
+}
+
+function handleRootViewportClick(): void {
+  const state = scrubStates.get('root')
+  emit('play-root', state?.active ? state.time : undefined)
+}
+
+function handleChapterViewportClick(ch: ResolvedStructureChapter): void {
+  const state = scrubStates.get(ch.id)
+  emit('play-chapter', ch, state?.active ? state.time : undefined)
+}
+
+function handleSceneViewportClick(sc: ResolvedStructureScene): void {
+  const state = scrubStates.get(sc.id)
+  emit('play-scene', sc, state?.active ? state.time : undefined)
+}
+
 function openCoverLightbox(cov: FilmStructureCoverSummary): void {
   const url = coverUrls.get(cov.assetId) ?? ''
   lightboxCover.value = {
     setId: cov.setId,
     variantId: cov.variantId,
     aspectRatio: cov.aspectRatio,
-    title: cov.title ?? cov.aspectRatio,
+    title: cov.title || cov.aspectRatio,
     url,
   }
 }
 
-function nodeStyle(id: string): Record<string, string> {
-  const box = nodeBoxes.value[id]
-  if (!box) return { opacity: '0' }
-  return {
-    left: `${box.x}px`,
-    top: `${box.y}px`,
-    width: `${box.w}px`,
-  }
+function planStatusLabel(status: 'thinking' | 'planned' | 'executed'): string {
+  if (status === 'thinking') return '思考中'
+  if (status === 'planned') return '待执行'
+  return '已执行'
 }
 
 const totalScenes = computed(
-  () => tree.value?.chapters.reduce((n, c) => n + c.scenes.length, 0) ?? 0,
-)
-
-const primaryCover = computed(
-  () => tree.value?.covers.find((c) => c.primary) ?? tree.value?.covers[0] ?? null,
-)
-
-const primaryCoverUrl = computed(() =>
-  primaryCover.value ? (coverUrls.get(primaryCover.value.assetId) ?? '') : '',
-)
-
-const activeCursorRect = computed(() =>
-  activeTargetNodeId.value ? (nodeBoxes.value[activeTargetNodeId.value] ?? null) : null,
+  () => tree.value?.chapters.reduce((n, ch) => n + ch.scenes.length, 0) ?? 0,
 )
 
 const statusSummary = computed(() => {
   if (props.activity?.phase === 'start') {
-    return `${props.activity.agentLabel}：${props.activity.actionLabel}…`
+    return `${props.activity.agentLabel} · ${props.activity.actionLabel}`
   }
-  if (workspace.state.playing && playingContext.value.sceneId && tree.value) {
-    for (const ch of tree.value.chapters) {
-      const sc = ch.scenes.find((s) => s.id === playingContext.value.sceneId)
-      if (sc) return `正在播放：${ch.code} ${ch.title} · ${sc.code} ${sc.title}`
-    }
-  }
-  if (!tree.value || tree.value.chapters.length === 0) {
-    return '通过右侧对话附带本地素材或路径，让 Agent 从零构建成片结构树'
+  if (!tree.value) return '等待打开工程'
+  if (tree.value.chapters.length === 0 && tree.value.sources.length === 0) {
+    return '空白工程 · 导入素材后由 Agent 自动读片定方向'
   }
   return tree.value.inferred
-    ? '已自动识别时间线段落，点击任意节点画框就地播放，或悬停 @ 发给 Agent'
-    : `成片结构树 · ${tree.value.chapters.length} 章节 / ${totalScenes.value} 场景`
+    ? `双向工作流图 · ${tree.value.sources.length} 素材 / ${totalScenes.value} 场景`
+    : `双向工作流图 · ${tree.value.chapters.length} 幕 / ${totalScenes.value} 场景`
 })
+
+const stageTransformStyle = computed(() => ({
+  transform: `translate3d(${panX.value}px, ${panY.value}px, 0) scale(${zoom.value.toFixed(4)})`,
+}))
+
+const canvasBgStyle = computed(() => ({
+  backgroundPosition: `${panX.value}px ${panY.value}px`,
+}))
 </script>
 
 <template>
-  <section class="structure-tree-pane" aria-label="成片结构树" data-testid="film-structure-tree">
+  <section
+    ref="paneRef"
+    class="structure-tree-pane"
+    aria-label="成片结构树"
+    data-testid="film-structure-tree"
+  >
     <div class="tree-toolbar">
       <div class="tree-status">
         <span
@@ -918,7 +961,7 @@ const statusSummary = computed(() => {
               ? '已暂停跟随'
               : followAgent
                 ? '跟随视角'
-                : '自由浏览'
+                : '自由漫游'
           }}</span>
         </Button>
 
@@ -928,42 +971,19 @@ const statusSummary = computed(() => {
           data-testid="tree-expand-all"
           @click="toggleExpandAll"
         >
-          {{ allExpanded ? '收起全部' : '展开全部' }}
+          {{ allExpanded ? '聚焦单幕' : '展开全部幕' }}
         </Button>
-
-        <div class="zoom-group" role="group" aria-label="结构树缩放">
-          <Button
-            size="sm"
-            variant="ghost"
-            :class="{ 'zoom-on': zoomMode === '0.82' }"
-            @click="zoomMode = '0.82'"
-          >
-            80%
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            :class="{ 'zoom-on': zoomMode === '1' }"
-            @click="zoomMode = '1'"
-          >
-            100%
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            :class="{ 'zoom-on': zoomMode === 'fit' }"
-            @click="zoomMode = 'fit'"
-          >
-            适配
-          </Button>
-        </div>
       </div>
     </div>
 
     <div
-      ref="scrollRef"
-      class="tree-scroll"
-      @wheel.passive="pauseFollowOnUserAction"
+      ref="viewportRef"
+      class="canvas-viewport"
+      :data-panning="panning || undefined"
+      :style="canvasBgStyle"
+      data-testid="tree-canvas-viewport"
+      @pointerdown="onCanvasPointerDown"
+      @wheel="onCanvasWheel"
     >
       <!-- Empty Project Onboarding -->
       <div
@@ -975,10 +995,9 @@ const statusSummary = computed(() => {
           <div class="empty-mark" aria-hidden="true">
             <Sparkles :size="20" />
           </div>
-          <h2>把素材路径或文件交给 Cutroom Agent</h2>
+          <h2>导入素材，让 Cutroom Agent 先读片定方向</h2>
           <p>
-            无需手动拖放轨道。在右侧对话框直接导入素材或输入本地路径与剪辑目标，AI
-            将自动在此生成可就地预览的成片结构树。
+            素材将挂在起点左侧，AI 会先阅读视频内容并与你确认剪辑方向、生成全局大纲与思路，再按幕逐个思考并绘制可视化动效。
           </p>
           <div class="empty-actions">
             <Button variant="primary" size="sm" @click="emit('import-media')">
@@ -989,372 +1008,519 @@ const statusSummary = computed(() => {
         </div>
       </div>
 
-      <!-- 4-Column Flowing Film Structure Tree -->
+      <!-- Bidirectional 5-Column Mind-Map Graph Stage -->
       <div
         v-else
-        class="tree-sheet"
-        :style="{
-          width: `${colMetrics.sheetWidth}px`,
-          transform: `scale(${zoomScale})`,
-        }"
+        ref="stageRef"
+        class="graph-stage"
+        :style="stageTransformStyle"
+        data-testid="tree-graph-stage"
       >
-        <div class="colheads" aria-hidden="true">
-          <span :style="{ left: `${colMetrics.x[0]}px` }">成片总览</span>
-          <span :style="{ left: `${colMetrics.x[1]}px` }">
-            章节 <small>{{ String(tree.chapters.length).padStart(2, '0') }}</small>
-          </span>
-          <span :style="{ left: `${colMetrics.x[2]}px` }">
-            场景 <small>{{ String(totalScenes).padStart(2, '0') }}</small>
-          </span>
-          <span :style="{ left: `${colMetrics.x[3]}px` }">场景内容</span>
-        </div>
+        <svg class="tree-lines" aria-hidden="true">
+          <g v-for="edge in wires" :key="edge.id">
+            <path
+              class="wire"
+              :data-kind="edge.kind"
+              :data-active="edge.active || undefined"
+              :data-playing="edge.playing || undefined"
+              :d="edge.d"
+            />
+            <path
+              v-if="edge.active"
+              class="wire-flow"
+              :d="edge.d"
+            />
+            <circle
+              class="port"
+              :data-kind="edge.kind"
+              :data-active="(edge.active || edge.playing) || undefined"
+              :cx="edge.x2"
+              :cy="edge.y2"
+              r="2.6"
+            />
+          </g>
+        </svg>
 
-        <div
-          ref="graphRef"
-          class="tree-graph"
-          :style="{ height: `${graphHeight}px` }"
-        >
-          <!-- Bezier Wires -->
-          <svg class="tree-lines" aria-hidden="true">
-            <g v-for="edge in edges" :key="edge.key">
-              <path
-                class="wire"
-                :data-active="edge.active || undefined"
-                :data-playing="edge.playing || undefined"
-                :d="edge.d"
-              />
-              <path v-if="edge.flowing" class="wire-flow" :d="edge.d" />
-              <circle
-                class="port"
-                :data-active="(edge.active || edge.playing) || undefined"
-                :cx="edge.x1"
-                :cy="edge.y1"
-                r="2.4"
-              />
-              <circle
-                class="port"
-                :data-active="(edge.active || edge.playing) || undefined"
-                :cx="edge.x2"
-                :cy="edge.y2"
-                r="2.4"
-              />
-            </g>
-          </svg>
-
-          <!-- Slot for the ONE zero-remount EditorPreview when playing in-node -->
-          <slot name="in-node-player" />
-
-          <!-- Col 1: Root Film Overview Card -->
-          <article
-            :ref="(el) => bindNodeRef('root', el)"
-            class="tree-node root-card"
-            :data-playing="(activePlayerNodeId === 'root' && workspace.state.playing) || undefined"
-            :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'root') || undefined"
-            :style="nodeStyle('root')"
-            data-testid="tree-node-root"
-          >
-            <div class="node-hover-bar">
-              <Button size="sm" variant="secondary" @click="emit('open-cinema')">
-                <Maximize2 :size="12" aria-hidden="true" />
-                影院大屏
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                @click="
-                  emit('add-reference', {
-                    kind: 'range',
-                    start: 0,
-                    end: tree.totalDuration,
-                  })
-                "
-              >
-                <AtSign :size="12" aria-hidden="true" />
-                发给 Agent
-              </Button>
+        <div class="columns-grid">
+          <!-- Col 0: Left Inputs (Top: Source Media Hub, Bottom: Global Outline & Strategy) -->
+          <div class="col-lane">
+            <div class="col-head">
+              <span class="col-label">输入与全局思路</span>
+              <small>INPUTS</small>
             </div>
-
-            <div
-              :ref="(el) => bindViewportRef('root', el)"
-              class="node-viewport"
-              :data-occupied="activePlayerNodeId === 'root' || undefined"
-              :data-scrubbing="scrubStates.get('root')?.active || undefined"
-              role="button"
-              tabindex="0"
-              aria-label="在成片总览节点就地播放全片"
-              @pointermove="
-                onViewportPointerMove(
-                  $event,
-                  'root',
-                  0,
-                  tree.totalDuration,
-                  rootFilmstripRange(),
-                )
-              "
-              @pointerleave="onViewportPointerLeave('root')"
-              @click="handleRootViewportClick"
-              @keydown.enter.prevent="emit('play-root')"
-              @keydown.space.prevent="emit('play-root')"
-            >
-              <div
-                v-if="filmstrips.has('root')"
-                class="filmstrip-layer"
-                :style="filmstripStyle('root')"
-              />
-              <img
-                v-else-if="primaryCoverUrl"
-                class="viewport-still"
-                :src="primaryCoverUrl"
-                alt="成片主封面"
-              />
-              <div v-else class="viewport-placeholder">
-                <Film :size="20" aria-hidden="true" />
-                <span>{{ tree.name }}</span>
-              </div>
-              <div
-                v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
-                class="scrub-line"
-                :style="{ transform: `translate3d(${scrubStates.get('root')!.linePx}px, 0, 0)` }"
-                aria-hidden="true"
-              />
-              <div
-                v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
-                class="scrub-time-pill"
+            <div class="col-stack">
+              <article
+                :ref="(el) => bindNodeRef('sources', el)"
+                class="tree-node sources-node"
+                :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'sources') || undefined"
+                data-testid="tree-node-sources"
               >
-                {{ formatTimecode(scrubStates.get('root')!.time) }}
-              </div>
-              <div v-if="activePlayerNodeId !== 'root'" class="viewport-idle-overlay">
-                <span class="play-badge" aria-hidden="true">
-                  <Play :size="14" />
-                </span>
-              </div>
-              <div v-if="activePlayerNodeId !== 'root'" class="viewport-badges">
-                <span class="still-tag">{{
-                  filmstrips.has('root') ? '总览 · 划帧' : '成片总览'
-                }}</span>
-                <span class="still-dur">{{ formatTimecode(tree.totalDuration) }}</span>
-              </div>
-              <div
-                v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
-                class="scrub-progress"
-                aria-hidden="true"
-              >
-                <div
-                  class="scrub-progress-fill"
-                  :style="{ width: `${(scrubStates.get('root')!.ratio * 100).toFixed(1)}%` }"
-                />
-              </div>
-            </div>
-
-            <div class="root-body">
-              <div class="root-title-row">
-                <h2 class="root-title">{{ tree.name }}</h2>
-                <span class="mono-meta">{{ formatTimecode(tree.totalDuration) }}</span>
-              </div>
-              <div
-                v-if="activeDiff && Math.abs(activeDiff.totalDurationDelta) > 0.05"
-                class="diff-strip"
-              >
-                <span class="diff-chip" data-kind="updated">
-                  总时长 {{ activeDiff.totalDurationDelta > 0 ? '+' : '' }}{{ activeDiff.totalDurationDelta.toFixed(1) }}s
-                </span>
-              </div>
-              <div class="root-rule" aria-hidden="true" />
-              <div class="root-kicker">核心思路</div>
-              <p class="root-thesis">{{ tree.thesis }}</p>
-              <div
-                v-if="tree.totalDuration > 0"
-                class="rhythm-box"
-                :title="`真实剪辑节奏：每 10 秒 ${tree.rhythm.cutsPerTenSeconds.toFixed(1)} 切点 · 字幕覆盖 ${Math.round(tree.rhythm.subtitleCoverage * 100)}%`"
-                data-testid="tree-root-rhythm"
-              >
-                <div class="rhythm-head">
-                  <span class="rhythm-label">全片节奏</span>
-                  <span class="mono-meta">{{ tree.rhythm.label }}</span>
+                <div class="sources-head">
+                  <strong>素材聚合</strong>
+                  <span class="mono-meta">{{ tree.sources.length }} 项</span>
+                  <Button size="sm" variant="ghost" @click="emit('import-media')">
+                    <Plus :size="12" aria-hidden="true" />
+                    导入
+                  </Button>
                 </div>
-                <div class="rhythm-bars" aria-hidden="true">
-                  <span
-                    v-for="(val, idx) in tree.rhythm.buckets"
-                    :key="idx"
-                    class="rhythm-bar"
-                    :data-peak="val >= 0.8 || undefined"
-                    :style="{ height: `${Math.max(18, Math.round(val * 100))}%` }"
-                  />
-                </div>
-              </div>
-              <div v-if="tree.sources.length" class="root-sources">
-                <div class="root-kicker">关联素材（{{ tree.sources.length }}）</div>
-                <div class="source-list">
-                  <span
-                    v-for="src in tree.sources.slice(0, 4)"
+                <div v-if="tree.sources.length" class="sources-list">
+                  <div
+                    v-for="src in tree.sources"
                     :key="src.id"
-                    class="source-pill"
+                    class="source-row"
                     :title="src.displayName"
                   >
-                    {{ src.displayName }}
+                    <span class="source-name">{{ src.displayName }}</span>
+                    <span class="mono-meta">{{
+                      src.duration ? formatTimecode(src.duration) : src.kind
+                    }}</span>
+                  </div>
+                </div>
+                <p v-else class="node-hint">尚未导入素材</p>
+              </article>
+
+              <article
+                :ref="(el) => bindNodeRef('outline', el)"
+                class="satellite-card"
+                :data-status="tree.outline?.status ?? 'draft'"
+                :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'outline') || undefined"
+                data-testid="tree-node-outline"
+              >
+                <div class="sat-head">
+                  <span class="sat-title">✦ 全局大纲与剪辑思路</span>
+                  <span
+                    class="sat-pill"
+                    :data-status="tree.outline?.status ?? 'draft'"
+                  >
+                    {{ tree.outline?.status === 'confirmed' ? '已确认' : '待确认' }}
                   </span>
                 </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- Col 1: Integrated Cover Branch -->
-          <article
-            v-if="tree.covers.length > 0"
-            :ref="(el) => bindNodeRef('cover-branch', el)"
-            class="tree-node cover-card"
-            :data-open="coverExpanded || undefined"
-            :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'cover-branch') || undefined"
-            :style="nodeStyle('cover-branch')"
-            data-testid="tree-node-cover-branch"
-          >
-            <div class="node-hover-bar">
-              <Button
-                size="sm"
-                variant="secondary"
-                @click="
-                  emit('add-reference', {
-                    kind: 'cover',
-                    id: tree.covers[0]!.assetId,
-                    variantId: tree.covers[0]!.variantId,
-                  })
-                "
-              >
-                <AtSign :size="12" aria-hidden="true" />
-                让 Agent 重画
-              </Button>
-            </div>
-            <div
-              class="cover-head"
-              role="button"
-              tabindex="0"
-              :aria-expanded="coverExpanded"
-              @click="coverExpanded = !coverExpanded"
-              @keydown.enter.prevent="coverExpanded = !coverExpanded"
-            >
-              <span class="branch-mark" aria-hidden="true">
-                <ImageIcon :size="14" />
-              </span>
-              <div class="branch-txt">
-                <strong>封面方案</strong>
-                <span class="branch-meta">{{ tree.covers.length }} 张封面</span>
-              </div>
-              <ChevronRight :size="14" class="chev" aria-hidden="true" />
-            </div>
-            <div v-if="coverExpanded" class="cover-grid">
-              <div
-                v-for="cov in tree.covers"
-                :key="cov.variantId"
-                class="cover-tile"
-                :data-primary="cov.primary || undefined"
-                role="button"
-                tabindex="0"
-                @click="openCoverLightbox(cov)"
-                @keydown.enter.prevent="openCoverLightbox(cov)"
-              >
-                <img
-                  v-if="coverUrls.get(cov.assetId)"
-                  class="cover-img"
-                  :src="coverUrls.get(cov.assetId)"
-                  :alt="cov.title || cov.aspectRatio"
-                />
-                <div v-else class="cover-fallback">{{ cov.aspectRatio }}</div>
-                <div class="cover-tile-foot">
-                  <span>{{ cov.aspectRatio }}</span>
-                  <span v-if="cov.primary" class="cover-primary-flag">主</span>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- Col 2: Chapters -->
-          <template v-for="ch in tree.chapters" :key="ch.id">
-            <article
-              :ref="(el) => bindNodeRef(ch.id, el)"
-              class="tree-node chapter-node"
-              :data-open="openChapters.has(ch.id) || undefined"
-              :data-playing="playingContext.chapterId === ch.id || undefined"
-              :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === ch.id) || undefined"
-              :style="nodeStyle(ch.id)"
-              :data-testid="`tree-chapter-${ch.id}`"
-              role="button"
-              tabindex="0"
-              :aria-expanded="openChapters.has(ch.id)"
-              @click="toggleChapter(ch)"
-              @keydown.enter.prevent="toggleChapter(ch)"
-            >
-              <div class="node-hover-bar">
+                <p v-if="tree.outline?.direction" class="sat-direction">
+                  {{ tree.outline.direction }}
+                </p>
+                <p class="sat-text">
+                  {{ tree.outline?.contentSummary || tree.thesis }}
+                </p>
+                <ul v-if="tree.outline?.notes?.length" class="sat-notes">
+                  <li v-for="(note, idx) in tree.outline.notes" :key="idx">
+                    {{ note }}
+                  </li>
+                </ul>
                 <Button
                   size="sm"
-                  variant="secondary"
-                  @click.stop="
-                    emit('add-reference', { kind: 'chapter', id: ch.id })
+                  variant="ghost"
+                  class="sat-action"
+                  @click="
+                    emit('add-reference', {
+                      kind: 'range',
+                      start: 0,
+                      end: tree.totalDuration,
+                    })
                   "
                 >
                   <AtSign :size="12" aria-hidden="true" />
-                  Agent
+                  与 Agent 调整方向
                 </Button>
-              </div>
-              <span class="chapter-code">{{ ch.code }}</span>
-              <div class="chapter-main">
-                <div class="chapter-title">{{ ch.title }}</div>
-                <div class="chapter-meta">
-                  {{ ch.scenes.length }} 幕 · {{ formatTimecode(ch.start) }}–{{
-                    formatTimecode(ch.end)
-                  }}
-                </div>
-                <div
-                  v-if="ch.duration > 0"
-                  class="rhythm-bars compact"
-                  :title="`章节节奏：${ch.rhythm.label}（密度 ${ch.rhythm.density}%）`"
-                  aria-hidden="true"
-                >
-                  <span
-                    v-for="(val, idx) in ch.rhythm.buckets"
-                    :key="idx"
-                    class="rhythm-bar"
-                    :data-peak="val >= 0.8 || undefined"
-                    :style="{ height: `${Math.max(18, Math.round(val * 100))}%` }"
-                  />
-                </div>
-              </div>
-              <ChevronRight :size="14" class="chev" aria-hidden="true" />
-            </article>
+              </article>
+            </div>
+          </div>
 
-            <!-- Col 3: Scenes -->
-            <template v-if="openChapters.has(ch.id)">
-              <template v-for="sc in ch.scenes" :key="sc.id">
+          <!-- Col 1: Center Hub (Clean Film Overview ONLY + Optional Cover Branch) -->
+          <div class="col-lane">
+            <div class="col-head">
+              <span class="col-label">成片总览（起点）</span>
+              <small>HUB</small>
+            </div>
+            <div class="col-stack">
+              <article
+                :ref="(el) => bindNodeRef('root', el)"
+                class="tree-node root-card"
+                :data-playing="(activePlayerNodeId === 'root' || pipActiveNodeId === 'root') || undefined"
+                :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'root') || undefined"
+                data-testid="tree-node-root"
+              >
+                <div
+                  :ref="(el) => bindViewportRef('root', el)"
+                  class="node-viewport"
+                  :data-occupied="activePlayerNodeId === 'root' || undefined"
+                  :data-scrubbing="scrubStates.get('root')?.active || undefined"
+                  role="button"
+                  tabindex="0"
+                  aria-label="在成片总览节点就地播放全片"
+                  @pointermove="
+                    onViewportPointerMove(
+                      $event,
+                      'root',
+                      0,
+                      tree.totalDuration,
+                      rootFilmstripRange(),
+                    )
+                  "
+                  @pointerleave="onViewportPointerLeave('root')"
+                  @click="handleRootViewportClick"
+                  @keydown.enter.prevent="emit('play-root')"
+                  @keydown.space.prevent="emit('play-root')"
+                >
+                  <div
+                    v-if="filmstrips.has('root')"
+                    class="filmstrip-layer"
+                    :style="filmstripStyle('root')"
+                  />
+                  <img
+                    v-else-if="primaryCoverUrl"
+                    class="viewport-still"
+                    :src="primaryCoverUrl"
+                    alt="成片主封面"
+                  />
+                  <div v-else class="viewport-placeholder">
+                    <Film :size="20" aria-hidden="true" />
+                    <span>{{ tree.name }}</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    class="pip-corner-btn"
+                    :class="{ 'is-active': pipActiveNodeId === 'root' }"
+                    data-testid="pip-trigger-root"
+                    @click.stop="
+                      emit('open-pip', {
+                        id: 'root',
+                        title: `成片总览 · ${tree.name}`,
+                        start: 0,
+                        end: tree.totalDuration,
+                      })
+                    "
+                  >
+                    <PictureInPicture2 :size="12" aria-hidden="true" />
+                    画中画
+                  </Button>
+                  <div
+                    v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
+                    class="scrub-line"
+                    :style="{ transform: `translate3d(${scrubStates.get('root')!.linePx}px, 0, 0)` }"
+                    aria-hidden="true"
+                  />
+                  <div
+                    v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
+                    class="scrub-time-pill"
+                  >
+                    {{ formatTimecode(scrubStates.get('root')!.time) }}
+                  </div>
+                  <div v-if="activePlayerNodeId !== 'root'" class="viewport-idle-overlay">
+                    <span class="play-badge" aria-hidden="true">
+                      <Play :size="14" />
+                    </span>
+                  </div>
+                  <div v-if="activePlayerNodeId !== 'root'" class="viewport-badges">
+                    <span class="still-tag">{{
+                      filmstrips.has('root') ? '总览 · 划帧' : '成片总览'
+                    }}</span>
+                    <span class="still-dur">{{ formatTimecode(tree.totalDuration) }}</span>
+                  </div>
+                  <div
+                    v-if="scrubStates.get('root')?.active && activePlayerNodeId !== 'root'"
+                    class="scrub-progress"
+                    aria-hidden="true"
+                  >
+                    <div
+                      class="scrub-progress-fill"
+                      :style="{ width: `${(scrubStates.get('root')!.ratio * 100).toFixed(1)}%` }"
+                    />
+                  </div>
+                </div>
+
+                <div class="root-body">
+                  <div class="root-title-row">
+                    <h2 class="root-title">{{ tree.name }}</h2>
+                    <span class="mono-meta">{{ formatTimecode(tree.totalDuration) }}</span>
+                  </div>
+                  <div
+                    v-if="activeDiff && Math.abs(activeDiff.totalDurationDelta) > 0.05"
+                    class="diff-strip"
+                  >
+                    <span class="diff-chip" data-kind="updated">
+                      总时长 {{ activeDiff.totalDurationDelta > 0 ? '+' : '' }}{{ activeDiff.totalDurationDelta.toFixed(1) }}s
+                    </span>
+                  </div>
+                  <div
+                    v-if="tree.totalDuration > 0"
+                    class="rhythm-box"
+                    :title="`真实剪辑节奏：每 10 秒 ${tree.rhythm.cutsPerTenSeconds.toFixed(1)} 切点 · 字幕覆盖 ${Math.round(tree.rhythm.subtitleCoverage * 100)}%`"
+                    data-testid="tree-root-rhythm"
+                  >
+                    <div class="rhythm-head">
+                      <span class="rhythm-label">全片节奏</span>
+                      <span class="mono-meta">{{ tree.rhythm.label }}</span>
+                    </div>
+                    <div class="rhythm-bars" aria-hidden="true">
+                      <span
+                        v-for="(val, idx) in tree.rhythm.buckets"
+                        :key="idx"
+                        class="rhythm-bar"
+                        :data-peak="val >= 0.8 || undefined"
+                        :style="{ height: `${Math.max(18, Math.round(val * 100))}%` }"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Optional Integrated Cover Branch under Hub -->
+              <article
+                v-if="tree.covers.length > 0"
+                :ref="(el) => bindNodeRef('cover-branch', el)"
+                class="tree-node cover-card"
+                :data-open="coverExpanded || undefined"
+                :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === 'cover-branch') || undefined"
+                data-testid="tree-node-cover-branch"
+                data-interactive-card
+              >
+                <div
+                  class="cover-head"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="coverExpanded"
+                  @click="coverExpanded = !coverExpanded"
+                  @keydown.enter.prevent="coverExpanded = !coverExpanded"
+                >
+                  <span class="branch-mark" aria-hidden="true">
+                    <ImageIcon :size="14" />
+                  </span>
+                  <div class="branch-txt">
+                    <strong>封面方案</strong>
+                    <span class="branch-meta">{{ tree.covers.length }} 张封面</span>
+                  </div>
+                  <ChevronRight :size="14" class="chev" aria-hidden="true" />
+                </div>
+                <div v-if="coverExpanded" class="cover-grid">
+                  <div
+                    v-for="cov in tree.covers"
+                    :key="cov.variantId"
+                    class="cover-tile"
+                    :data-primary="cov.primary || undefined"
+                    role="button"
+                    tabindex="0"
+                    @click="openCoverLightbox(cov)"
+                    @keydown.enter.prevent="openCoverLightbox(cov)"
+                  >
+                    <img
+                      v-if="coverUrls.get(cov.assetId)"
+                      class="cover-img"
+                      :src="coverUrls.get(cov.assetId)"
+                      :alt="cov.title || cov.aspectRatio"
+                    />
+                    <div v-else class="cover-fallback">{{ cov.aspectRatio }}</div>
+                    <div class="cover-tile-foot">
+                      <span>{{ cov.aspectRatio }}</span>
+                      <span v-if="cov.primary" class="cover-primary-flag">主</span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- Col 2: Acts (Expanded Act = 16:9 Preview Card + Act Plan Satellite; Collapsed = Compact) -->
+          <div class="col-lane">
+            <div class="col-head">
+              <span class="col-label">按幕推进</span>
+              <small>{{ String(tree.chapters.length).padStart(2, '0') }}</small>
+            </div>
+            <div class="col-stack">
+              <template v-for="ch in tree.chapters" :key="ch.id">
+                <template v-if="openChapters.has(ch.id)">
+                  <article
+                    :ref="(el) => bindNodeRef(ch.id, el)"
+                    class="tree-node act-card"
+                    data-open
+                    :data-playing="(activePlayerNodeId === ch.id || pipActiveNodeId === ch.id || playingContext.chapterId === ch.id) || undefined"
+                    :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === ch.id) || undefined"
+                    :data-testid="`tree-chapter-${ch.id}`"
+                  >
+                    <div
+                      :ref="(el) => bindViewportRef(ch.id, el)"
+                      class="node-viewport"
+                      :data-occupied="activePlayerNodeId === ch.id || undefined"
+                      :data-scrubbing="scrubStates.get(ch.id)?.active || undefined"
+                      role="button"
+                      tabindex="0"
+                      :aria-label="`播放 ${ch.code} ${ch.title}`"
+                      @pointermove="
+                        onViewportPointerMove(
+                          $event,
+                          ch.id,
+                          ch.start,
+                          ch.end,
+                          ch.sourceRange,
+                        )
+                      "
+                      @pointerleave="onViewportPointerLeave(ch.id)"
+                      @click.stop="handleChapterViewportClick(ch)"
+                      @keydown.enter.prevent="emit('play-chapter', ch)"
+                    >
+                      <div
+                        v-if="filmstrips.has(ch.id)"
+                        class="filmstrip-layer"
+                        :style="filmstripStyle(ch.id)"
+                      />
+                      <img
+                        v-else-if="ch.thumbnailAssetId && assetThumbUrls.get(ch.thumbnailAssetId)"
+                        class="viewport-still"
+                        :src="assetThumbUrls.get(ch.thumbnailAssetId)"
+                        :alt="ch.title"
+                      />
+                      <div v-else class="viewport-placeholder">
+                        <Film :size="16" aria-hidden="true" />
+                        <span>{{ ch.code }} · {{ ch.title }}</span>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        class="pip-corner-btn"
+                        :class="{ 'is-active': pipActiveNodeId === ch.id }"
+                        :data-testid="`pip-trigger-chapter-${ch.id}`"
+                        @click.stop="
+                          emit('open-pip', {
+                            id: ch.id,
+                            title: `${ch.code} · ${ch.title}`,
+                            start: ch.start,
+                            end: ch.end,
+                          })
+                        "
+                      >
+                        <PictureInPicture2 :size="12" aria-hidden="true" />
+                        画中画
+                      </Button>
+                      <div
+                        v-if="scrubStates.get(ch.id)?.active && activePlayerNodeId !== ch.id"
+                        class="scrub-line"
+                        :style="{ transform: `translate3d(${scrubStates.get(ch.id)!.linePx}px, 0, 0)` }"
+                        aria-hidden="true"
+                      />
+                      <div
+                        v-if="scrubStates.get(ch.id)?.active && activePlayerNodeId !== ch.id"
+                        class="scrub-time-pill"
+                      >
+                        {{ formatTimecode(scrubStates.get(ch.id)!.time) }}
+                      </div>
+                      <div v-if="activePlayerNodeId !== ch.id" class="viewport-idle-overlay">
+                        <span class="play-badge" aria-hidden="true">
+                          <Play :size="14" />
+                        </span>
+                      </div>
+                      <div v-if="activePlayerNodeId !== ch.id" class="viewport-badges">
+                        <span class="still-tag">{{ ch.code }}</span>
+                        <span class="still-dur">{{ formatTimecode(ch.duration) }}</span>
+                      </div>
+                    </div>
+
+                    <div class="act-body">
+                      <div class="scene-row">
+                        <span class="scene-code">{{ ch.code }}</span>
+                        <span class="scene-name">{{ ch.title }}</span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          @click.stop="emit('add-reference', { kind: 'chapter', id: ch.id })"
+                        >
+                          <AtSign :size="12" aria-hidden="true" />
+                        </Button>
+                      </div>
+                      <div class="scene-meta">
+                        <span>{{ ch.scenes.length }} 场景 · {{ formatTimecode(ch.start) }}–{{ formatTimecode(ch.end) }}</span>
+                      </div>
+                      <div
+                        v-if="ch.duration > 0"
+                        class="rhythm-bars compact"
+                        :title="`幕节奏：${ch.rhythm.label}（密度 ${ch.rhythm.density}%）`"
+                        aria-hidden="true"
+                      >
+                        <span
+                          v-for="(val, idx) in ch.rhythm.buckets"
+                          :key="idx"
+                          class="rhythm-bar"
+                          :data-peak="val >= 0.8 || undefined"
+                          :style="{ height: `${Math.max(18, Math.round(val * 100))}%` }"
+                        />
+                      </div>
+                    </div>
+                  </article>
+
+                  <article
+                    v-if="ch.plan || ch.summary"
+                    :ref="(el) => bindNodeRef(`chapter-plan-${ch.id}`, el)"
+                    class="satellite-card"
+                    :data-testid="`tree-chapter-plan-${ch.id}`"
+                  >
+                    <div class="sat-head">
+                      <span class="sat-title">✦ {{ ch.code }} 大纲与剪辑思路</span>
+                    </div>
+                    <p class="sat-text">{{ ch.plan || ch.summary }}</p>
+                  </article>
+                </template>
+
+                <!-- Collapsed Compact Act Card -->
+                <article
+                  v-else
+                  :ref="(el) => bindNodeRef(ch.id, el)"
+                  class="tree-node chapter-compact"
+                  :data-playing="playingContext.chapterId === ch.id || undefined"
+                  :data-testid="`tree-chapter-${ch.id}`"
+                  data-interactive-card
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="false"
+                  @click="selectAct(ch)"
+                  @keydown.enter.prevent="selectAct(ch)"
+                >
+                  <span class="scene-code">{{ ch.code }}</span>
+                  <div class="chapter-main">
+                    <div class="chapter-title">{{ ch.title }}</div>
+                    <div class="chapter-meta">
+                      {{ ch.scenes.length }} 场景 · {{ formatTimecode(ch.duration) }}
+                    </div>
+                  </div>
+                  <ChevronRight :size="14" class="chev" aria-hidden="true" />
+                </article>
+              </template>
+              <div v-if="tree.chapters.length === 0" class="empty-col-hint">
+                与 Agent 确认方向后，此处将按幕生成 16:9 预览卡与剪辑思路。
+              </div>
+            </div>
+          </div>
+
+          <!-- Col 3: Scenes (Pre-Cut Thinking Satellite + 16:9 Scene Preview Card) -->
+          <div class="col-lane">
+            <div class="col-head">
+              <span class="col-label">场景思考与剪辑</span>
+              <small>{{ String(visibleScenes.length).padStart(2, '0') }}</small>
+            </div>
+            <div class="col-stack">
+              <template v-for="sc in visibleScenes" :key="sc.id">
+                <article
+                  v-if="sc.plan"
+                  :ref="(el) => bindNodeRef(`scene-plan-${sc.id}`, el)"
+                  class="satellite-card"
+                  :data-status="sc.planStatus"
+                  :data-testid="`tree-scene-plan-${sc.id}`"
+                >
+                  <div class="sat-head">
+                    <span class="sat-title">✦ {{ sc.code }} 执行前思路</span>
+                    <span class="sat-pill" :data-status="sc.planStatus">
+                      {{ planStatusLabel(sc.planStatus) }}
+                    </span>
+                  </div>
+                  <p class="sat-text">{{ sc.plan }}</p>
+                </article>
+
                 <article
                   :ref="(el) => bindNodeRef(sc.id, el)"
                   class="tree-node scene-node"
-                  :data-open="openScenes.has(sc.id) || undefined"
-                  :data-playing="(activePlayerNodeId === sc.id || playingContext.sceneId === sc.id) || undefined"
+                  :data-playing="(activePlayerNodeId === sc.id || pipActiveNodeId === sc.id || playingContext.sceneId === sc.id) || undefined"
                   :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === sc.id) || undefined"
                   :data-diff="sceneDiffFor(sc.id)?.kind || undefined"
-                  :style="nodeStyle(sc.id)"
                   :data-testid="`tree-scene-${sc.id}`"
                 >
-                  <div class="node-hover-bar">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      @click.stop="emit('play-scene', sc)"
-                    >
-                      <Play :size="12" aria-hidden="true" />
-                      播放
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      @click.stop="
-                        emit('add-reference', { kind: 'scene', id: sc.id })
-                      "
-                    >
-                      <AtSign :size="12" aria-hidden="true" />
-                      发给 Agent
-                    </Button>
-                  </div>
-
                   <div
                     :ref="(el) => bindViewportRef(sc.id, el)"
                     class="node-viewport"
@@ -1391,6 +1557,24 @@ const statusSummary = computed(() => {
                       <Film :size="16" aria-hidden="true" />
                       <span>{{ sc.code }} · {{ sc.title }}</span>
                     </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      class="pip-corner-btn"
+                      :class="{ 'is-active': pipActiveNodeId === sc.id }"
+                      :data-testid="`pip-trigger-scene-${sc.id}`"
+                      @click.stop="
+                        emit('open-pip', {
+                          id: sc.id,
+                          title: `${sc.code} · ${sc.title}`,
+                          start: sc.start,
+                          end: sc.end,
+                        })
+                      "
+                    >
+                      <PictureInPicture2 :size="12" aria-hidden="true" />
+                      画中画
+                    </Button>
                     <div
                       v-if="scrubStates.get(sc.id)?.active && activePlayerNodeId !== sc.id"
                       class="scrub-line"
@@ -1442,41 +1626,37 @@ const statusSummary = computed(() => {
                     </div>
                   </div>
 
-                  <div
-                    class="scene-info"
-                    role="button"
-                    tabindex="0"
-                    :aria-expanded="openScenes.has(sc.id)"
-                    @click="toggleScene(sc)"
-                    @keydown.enter.prevent="toggleScene(sc)"
-                  >
+                  <div class="scene-info">
                     <div class="scene-row">
                       <span class="scene-code">{{ sc.code }}</span>
                       <span class="scene-name">{{ sc.title }}</span>
-                      <ChevronRight :size="14" class="chev" aria-hidden="true" />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        @click.stop="emit('add-reference', { kind: 'scene', id: sc.id })"
+                      >
+                        <AtSign :size="12" aria-hidden="true" />
+                        发给 Agent
+                      </Button>
                     </div>
                     <div class="scene-meta">
                       <span>{{ formatTimecode(sc.start) }} – {{ formatTimecode(sc.end) }}</span>
                       <span v-if="sc.trimmedSeconds > 0.05" class="trim-pill">
                         已精剪 -{{ sc.trimmedSeconds.toFixed(1) }}s
                       </span>
-                      <span v-else>{{ sc.branches.length }} 项内容</span>
                     </div>
                     <div
                       v-if="sceneDiffFor(sc.id)"
                       class="diff-strip"
                       :data-testid="`scene-diff-${sc.id}`"
                     >
-                      <span
-                        class="diff-chip"
-                        :data-kind="sceneDiffFor(sc.id)!.kind"
-                      >
+                      <span class="diff-chip" :data-kind="sceneDiffFor(sc.id)!.kind">
                         {{ sceneDiffFor(sc.id)!.summary }}
                       </span>
                     </div>
                     <div
                       v-if="sc.status === 'active' && sc.duration > 0"
-                      class="rhythm-box scene-rhythm"
+                      class="rhythm-box"
                       :title="`真实节奏：${sc.rhythm.label} · 密度 ${sc.rhythm.density}%`"
                       :data-testid="`scene-rhythm-${sc.id}`"
                     >
@@ -1499,7 +1679,6 @@ const statusSummary = computed(() => {
                       class="rationale-box"
                       :data-stale="sc.rationaleStale || undefined"
                       :data-testid="`scene-rationale-${sc.id}`"
-                      @click.stop
                     >
                       <div class="rationale-top">
                         <span class="rationale-kicker">✦ 为什么这么剪</span>
@@ -1527,81 +1706,139 @@ const statusSummary = computed(() => {
                     </div>
                   </div>
                 </article>
-
-                <!-- Col 4: Scene Content Branches -->
-                <template v-if="openScenes.has(sc.id)">
-                  <article
-                    v-for="br in sc.branches"
-                    :key="br.id"
-                    :ref="(el) => bindNodeRef(br.id, el)"
-                    class="tree-node branch-node"
-                    :data-open="openBranches.has(br.id) || undefined"
-                    :data-agent-target="(activity?.phase === 'start' && activeTargetNodeId === br.id) || undefined"
-                    :style="nodeStyle(br.id)"
-                    :data-testid="`tree-branch-${br.id}`"
-                  >
-                    <div
-                      class="branch-head"
-                      role="button"
-                      tabindex="0"
-                      :aria-expanded="openBranches.has(br.id)"
-                      @click="toggleBranch(br.id)"
-                      @keydown.enter.prevent="toggleBranch(br.id)"
-                    >
-                      <span class="branch-mark" :data-kind="br.kind" aria-hidden="true">
-                        <Sparkles v-if="br.kind === 'motion'" :size="14" />
-                        <Captions v-else-if="br.kind === 'captions'" :size="14" />
-                        <Camera v-else-if="br.kind === 'camera'" :size="14" />
-                        <Scissors v-else :size="14" />
-                      </span>
-                      <div class="branch-txt">
-                        <div class="branch-title-row">
-                          <strong>{{ br.label }}</strong>
-                          <span class="branch-meta">{{ br.count }} 项</span>
-                        </div>
-                        <div class="branch-summary">{{ br.summary }}</div>
-                      </div>
-                      <ChevronRight :size="14" class="chev" aria-hidden="true" />
-                    </div>
-                    <div v-if="openBranches.has(br.id)" class="branch-body">
-                      <ul class="branch-items">
-                        <li
-                          v-for="item in br.items"
-                          :key="item.id"
-                          class="branch-item"
-                          role="button"
-                          tabindex="0"
-                          @click="
-                            workspace.setPlayhead(item.time);
-                            emit('play-scene', sc)
-                          "
-                          @keydown.enter.prevent="
-                            workspace.setPlayhead(item.time);
-                            emit('play-scene', sc)
-                          "
-                        >
-                          <span class="item-time">{{ formatTimecode(item.time) }}</span>
-                          <span class="item-title">{{ item.title }}</span>
-                          <span v-if="item.detail" class="item-detail">{{ item.detail }}</span>
-                        </li>
-                      </ul>
-                    </div>
-                  </article>
-                </template>
               </template>
-            </template>
-          </template>
+            </div>
+          </div>
 
-          <!-- Editroom-Style Single GPU AI Cursor -->
-          <AgentCursorLayer
-            :activity="activity"
-            :target-rect="activeCursorRect"
-            :canvas-width="colMetrics.sheetWidth"
-          />
+          <!-- Col 4: Individual Visual Motion Nodes + Non-Motion Content Branches -->
+          <div class="col-lane">
+            <div class="col-head" data-kind="motion">
+              <span class="col-label">可视化动效与内容</span>
+              <small>MOTION</small>
+            </div>
+            <div class="col-stack">
+              <template v-for="sc in visibleScenes" :key="`col4-${sc.id}`">
+                <!-- Individual Visual Motion Artwork Nodes -->
+                <MotionNodeCard
+                  v-for="mot in sc.motionNodes"
+                  :key="mot.id"
+                  :ref="(el) => bindNodeRef(`motion-${mot.id}`, el)"
+                  :motion="mot"
+                  :session-id="workspace.state.sessionId"
+                  :agent-target="activity?.phase === 'start' && activeTargetNodeId === `motion-${mot.id}`"
+                  data-interactive-card
+                  @play="(m) => emit('play-motion', m)"
+                  @reference="
+                    (m) =>
+                      emit('add-reference', {
+                        kind: 'range',
+                        start: m.start,
+                        end: m.end,
+                      })
+                  "
+                />
+
+                <!-- Non-Motion Content Branches (Captions / Camera / Edit) -->
+                <article
+                  v-for="br in nonMotionBranches(sc)"
+                  :key="br.id"
+                  :ref="(el) => bindNodeRef(br.id, el)"
+                  class="tree-node branch-node"
+                  :data-open="openBranches.has(br.id) || undefined"
+                  :data-testid="`tree-branch-${br.id}`"
+                  data-interactive-card
+                >
+                  <div
+                    class="branch-head"
+                    role="button"
+                    tabindex="0"
+                    :aria-expanded="openBranches.has(br.id)"
+                    @click="toggleBranch(br.id)"
+                    @keydown.enter.prevent="toggleBranch(br.id)"
+                  >
+                    <span class="branch-mark" :data-kind="br.kind" aria-hidden="true">
+                      <Captions v-if="br.kind === 'captions'" :size="14" />
+                      <Camera v-else-if="br.kind === 'camera'" :size="14" />
+                      <Scissors v-else :size="14" />
+                    </span>
+                    <div class="branch-txt">
+                      <div class="branch-title-row">
+                        <strong>{{ br.label }}</strong>
+                        <span class="branch-meta">{{ br.count }} 项</span>
+                      </div>
+                      <div class="branch-summary">{{ br.summary }}</div>
+                    </div>
+                    <ChevronRight :size="14" class="chev" aria-hidden="true" />
+                  </div>
+                  <div v-if="openBranches.has(br.id)" class="branch-body">
+                    <ul class="branch-items">
+                      <li
+                        v-for="item in br.items"
+                        :key="item.id"
+                        class="branch-item"
+                        role="button"
+                        tabindex="0"
+                        @click="emit('play-scene', sc, item.time)"
+                        @keydown.enter.prevent="emit('play-scene', sc, item.time)"
+                      >
+                        <span class="item-time">{{ formatTimecode(item.time) }}</span>
+                        <span class="item-title">{{ item.title }}</span>
+                        <span v-if="item.detail" class="item-detail">{{ item.detail }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </article>
+              </template>
+            </div>
+          </div>
         </div>
+
+        <!-- Single GPU AI Cursor inside Graph Coordinate Space -->
+        <AgentCursorLayer
+          :activity="activity"
+          :target-rect="activeCursorRect"
+          :canvas-width="stageWidth"
+        />
       </div>
 
-      <!-- P1 Removed Scenes Diff Tray -->
+      <!-- Mind-Map Floating Zoom HUD -->
+      <div
+        v-if="tree && (tree.chapters.length > 0 || tree.sources.length > 0)"
+        class="canvas-zoom-hud"
+        role="group"
+        aria-label="画布缩放控制"
+        data-testid="tree-zoom-hud"
+      >
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="缩小画布"
+          data-testid="tree-zoom-out"
+          @click="zoomStep(-0.15)"
+        >
+          <Minus :size="12" aria-hidden="true" />
+        </Button>
+        <span class="zoom-pct" data-testid="tree-zoom-pct">{{ Math.round(zoom * 100) }}%</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="放大画布"
+          data-testid="tree-zoom-in"
+          @click="zoomStep(0.15)"
+        >
+          <Plus :size="12" aria-hidden="true" />
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid="tree-zoom-fit"
+          @click="fitCanvasView"
+        >
+          适配居中
+        </Button>
+      </div>
+
+      <!-- Removed Scenes Diff Tray -->
       <div
         v-if="activeDiff && activeDiff.removedScenes.length > 0"
         class="removed-diff-tray"
@@ -1628,6 +1865,9 @@ const statusSummary = computed(() => {
         </Button>
       </div>
     </div>
+
+    <!-- Zero-Remount Single Player Host Slot (outside transformed graphStage so fixed PiP is untrapped!) -->
+    <slot name="in-node-player" />
 
     <!-- Cover Lightbox Modal -->
     <div
@@ -1701,26 +1941,27 @@ const statusSummary = computed(() => {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-}
-
-.status-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .status-dot {
   width: 7px;
   height: 7px;
   border-radius: var(--r-full);
-  background: rgb(var(--editor-accent));
+  background: rgb(var(--text-3));
   flex: none;
 }
 
 .status-dot[data-live] {
-  box-shadow: 0 0 0 4px rgb(var(--editor-accent) / 0.22);
+  background: rgb(var(--editor-accent));
+  box-shadow: 0 0 0 3px rgb(var(--editor-accent) / 0.22);
+}
+
+.status-text {
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-2));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .toolbar-actions {
@@ -1731,125 +1972,35 @@ const statusSummary = computed(() => {
 }
 
 .toolbar-actions :deep(.is-active) {
-  color: rgb(var(--text-link));
+  color: rgb(var(--editor-accent));
   background: rgb(var(--editor-accent-soft));
 }
 
-.zoom-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0-5);
-  padding: var(--space-0-5);
-  border-radius: var(--r-sm);
-  background: rgb(var(--surface-sunken));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-}
-
-.zoom-group :deep(.zoom-on) {
-  background: rgb(var(--surface-base));
-  color: rgb(var(--text-1));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-}
-
-.tree-scroll {
+/* ── Infinite Mind-Map Canvas Viewport ── */
+.canvas-viewport {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   position: relative;
-  background:
-    radial-gradient(ellipse at 26% 32%, rgb(var(--editor-accent) / 0.035), transparent 62%),
-    radial-gradient(circle, var(--stroke-2) 0.7px, transparent 1px);
-  background-size: auto, 20px 20px;
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(rgb(var(--text-3) / 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
-.empty-onboarding {
-  max-width: 640px;
-  margin: var(--space-8) auto;
-  padding: 0 var(--space-5);
+.canvas-viewport[data-panning] {
+  cursor: grabbing;
 }
 
-.empty-card {
-  border-radius: var(--r-lg);
-  background: rgb(var(--surface-base));
-  box-shadow: var(--elev-1);
-  padding: var(--space-7);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: var(--space-3);
-}
-
-.empty-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--r-md);
-  display: grid;
-  place-items: center;
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-accent));
-  box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.4);
-}
-
-.empty-card h2 {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-}
-
-.empty-card p {
-  margin: 0;
-  max-width: 440px;
-  font-size: var(--fs-xs);
-  color: rgb(var(--text-2));
-  line-height: var(--leading-body);
-}
-
-.empty-actions {
-  margin-top: var(--space-1);
-}
-
-.tree-sheet {
-  position: relative;
-  padding: var(--space-3-5) var(--space-5) var(--space-8);
-  transform-origin: 0 0;
-  transition: transform var(--motion-base) var(--ease-out);
-}
-
-.colheads {
-  position: relative;
-  height: 34px;
-  margin-bottom: var(--space-1-5);
-}
-
-.colheads span {
+.graph-stage {
   position: absolute;
-  top: var(--space-1-5);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  font-size: var(--fs-xxs);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-2));
-}
-
-.colheads span::before {
-  content: '';
-  width: 14px;
-  height: 1px;
-  background: rgb(var(--editor-accent) / 0.8);
-}
-
-.colheads small {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-}
-
-.tree-graph {
-  position: relative;
-  isolation: isolate;
+  left: 0;
+  top: 0;
+  width: 1140px;
+  min-height: 620px;
+  padding: var(--space-4) var(--space-4) var(--space-8);
+  transform-origin: 0 0;
+  will-change: transform;
 }
 
 .tree-lines {
@@ -1865,17 +2016,23 @@ const statusSummary = computed(() => {
 .wire {
   fill: none;
   stroke: rgb(var(--text-3) / 0.36);
-  stroke-width: 1.15;
+  stroke-width: 1.3;
 }
 
-.wire[data-active] {
-  stroke: rgb(var(--editor-accent) / 0.72);
-  stroke-width: 1.4;
+.wire[data-kind='satellite'] {
+  stroke: rgb(var(--editor-accent) / 0.55);
+  stroke-dasharray: 4 3;
 }
 
+.wire[data-kind='motion'] {
+  stroke: rgb(var(--editor-motion) / 0.55);
+  stroke-width: 1.45;
+}
+
+.wire[data-active],
 .wire[data-playing] {
   stroke: rgb(var(--editor-accent));
-  stroke-width: 1.75;
+  stroke-width: 1.9;
 }
 
 .wire-flow {
@@ -1900,74 +2057,297 @@ const statusSummary = computed(() => {
   fill: rgb(var(--text-3) / 0.55);
 }
 
+.port[data-kind='motion'] {
+  fill: rgb(var(--editor-motion));
+}
+
 .port[data-active] {
   fill: rgb(var(--editor-accent));
 }
 
-/* ── Tree Nodes ── */
-.tree-node {
-  position: absolute;
+.columns-grid {
+  position: relative;
   z-index: var(--z-raised);
+  display: grid;
+  grid-template-columns: 196px 212px 212px 218px 206px;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2-5);
+}
+
+.col-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-2));
+}
+
+.col-label::before {
+  content: '';
+  width: 10px;
+  height: 1.5px;
+  background: rgb(var(--editor-accent));
+}
+
+.col-head[data-kind='motion'] .col-label::before {
+  background: rgb(var(--editor-motion));
+}
+
+.col-head small {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* ── Empty Onboarding ── */
+.empty-onboarding {
+  max-width: 600px;
+  margin: var(--space-8) auto;
+  padding: 0 var(--space-5);
+}
+
+.empty-card {
+  border-radius: var(--r-lg);
+  background: rgb(var(--surface-base));
+  box-shadow: var(--elev-1);
+  padding: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+}
+
+.empty-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+
+.empty-card h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.empty-card p {
+  margin: 0;
+  max-width: 440px;
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-2));
+  line-height: var(--leading-body);
+}
+
+/* ── Tree Nodes & Satellite Thinking Cards ── */
+.tree-node {
+  position: relative;
   border-radius: var(--r-md);
   background: rgb(var(--surface-base));
   box-shadow: var(--elev-1);
-  overflow: visible;
+  overflow: hidden;
   transition: box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .tree-node:hover {
   box-shadow:
-    inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.55),
+    inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.6),
     var(--elev-1);
 }
 
 .tree-node[data-playing] {
   box-shadow:
-    0 0 0 1px rgb(var(--editor-accent) / 0.92),
-    0 0 22px -6px rgb(var(--editor-accent) / 0.4);
+    0 0 0 1.25px rgb(var(--editor-accent)),
+    var(--elev-1);
 }
 
 .tree-node[data-agent-target] {
   box-shadow:
-    0 0 0 1.25px rgb(var(--editor-accent)),
-    0 0 26px -4px rgb(var(--editor-accent) / 0.5);
+    0 0 0 1.5px rgb(var(--editor-accent)),
+    var(--elev-2);
 }
 
-.node-hover-bar {
-  position: absolute;
-  top: calc(var(--space-7) * -1);
-  right: var(--space-1);
-  padding-bottom: var(--space-1-5);
+.tree-node[data-diff='added'] {
+  box-shadow:
+    0 0 0 1px rgb(var(--status-ok) / 0.85),
+    var(--elev-1);
+}
+
+.tree-node[data-diff='updated'] {
+  box-shadow:
+    0 0 0 1px rgb(var(--editor-accent) / 0.85),
+    var(--elev-1);
+}
+
+/* Col 0: Sources Hub */
+.sources-head {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-2-5);
+  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
+  font-size: var(--fs-xs);
+}
+
+.sources-list {
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
   gap: var(--space-1);
-  opacity: 0;
-  transform: translateY(3px);
-  pointer-events: none;
-  z-index: var(--z-sticky);
-  transition:
-    opacity var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
 }
 
-.tree-node:hover > .node-hover-bar,
-.tree-node:focus-within > .node-hover-bar {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
+.source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1-5);
+  border-radius: var(--r-xs);
+  background: rgb(var(--surface-raised));
 }
 
+.source-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-hint,
+.empty-col-hint {
+  margin: 0;
+  padding: var(--space-2-5);
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-base));
+  box-shadow: var(--elev-1);
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-3));
+  line-height: var(--leading-body);
+}
+
+/* Satellite Thinking / Plan Cards */
+.satellite-card {
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-raised));
+  box-shadow: inset 0 0 0 0.75px rgb(var(--editor-accent) / 0.5);
+  padding: var(--space-2) var(--space-2-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.satellite-card[data-status='thinking'] {
+  background: rgb(var(--status-warn) / 0.12);
+  box-shadow: inset 0 0 0 0.75px rgb(var(--status-warn) / 0.5);
+}
+
+.sat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+}
+
+.sat-title {
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--editor-accent));
+}
+
+.sat-pill {
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--r-full);
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-semibold);
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+
+.sat-pill[data-status='confirmed'],
+.sat-pill[data-status='executed'] {
+  background: rgb(var(--status-ok) / 0.14);
+  color: rgb(var(--status-ok));
+}
+
+.sat-pill[data-status='draft'],
+.sat-pill[data-status='thinking'] {
+  background: rgb(var(--status-warn) / 0.18);
+  color: rgb(var(--status-warn));
+}
+
+.sat-direction {
+  margin: 0;
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.sat-text {
+  margin: 0;
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-2));
+  line-height: var(--leading-body);
+}
+
+.sat-notes {
+  margin: 0;
+  padding-left: var(--space-3-5);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+  line-height: var(--leading-body);
+}
+
+.sat-action {
+  align-self: flex-start;
+}
+
+/* ── 16:9 Viewports + Top-Right PiP Button ── */
 .node-viewport {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: var(--r-md) var(--r-md) 0 0;
-  overflow: hidden;
   background: rgb(var(--editor-stage));
+  overflow: hidden;
   cursor: pointer;
 }
 
 .node-viewport[data-occupied] {
   background: transparent;
+}
+
+.node-viewport[data-scrubbing] {
+  cursor: ew-resize;
+}
+
+.node-viewport[data-scrubbing] .play-badge {
+  opacity: 0;
+}
+
+.filmstrip-layer {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
 }
 
 .viewport-still {
@@ -1984,11 +2364,25 @@ const statusSummary = computed(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1-5);
-  padding: var(--space-3);
+  gap: var(--space-1);
+  padding: var(--space-2);
   color: rgb(var(--text-3));
   font-size: var(--fs-xxs);
   text-align: center;
+}
+
+.pip-corner-btn {
+  position: absolute;
+  top: var(--space-1-5);
+  right: var(--space-1-5);
+  z-index: var(--z-sticky);
+  background: rgb(var(--surface-overlay) / 0.84);
+  color: rgb(var(--text-1));
+}
+
+.pip-corner-btn.is-active {
+  background: rgb(var(--editor-accent));
+  color: rgb(var(--text-on-accent));
 }
 
 .viewport-idle-overlay {
@@ -1997,29 +2391,23 @@ const statusSummary = computed(() => {
   display: grid;
   place-items: center;
   background: rgb(0 0 0 / 0.14);
-  transition: background-color var(--motion-fast) var(--ease-standard);
-}
-
-.node-viewport:hover .viewport-idle-overlay {
-  background: rgb(0 0 0 / 0.28);
 }
 
 .play-badge {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--r-full);
   display: grid;
   place-items: center;
   background: rgb(var(--surface-overlay) / 0.85);
   color: rgb(var(--editor-accent));
-  box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.6);
 }
 
 .viewport-badges {
   position: absolute;
-  left: var(--space-2);
-  right: var(--space-2);
-  bottom: var(--space-2);
+  left: var(--space-1-5);
+  right: var(--space-1-5);
+  bottom: var(--space-1-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2041,399 +2429,6 @@ const statusSummary = computed(() => {
 
 .still-dur {
   color: rgb(var(--text-1));
-}
-
-.root-body {
-  padding: var(--space-3) var(--space-3-5);
-}
-
-.root-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.root-title {
-  margin: 0;
-  font-size: var(--fs-base);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-  overflow-wrap: anywhere;
-}
-
-.mono-meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  font-variant-numeric: tabular-nums;
-}
-
-.root-rule {
-  width: 24px;
-  height: 2px;
-  background: rgb(var(--editor-accent));
-  margin: var(--space-2-5) 0 var(--space-2);
-}
-
-.root-kicker {
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  margin-bottom: var(--space-1);
-}
-
-.root-thesis {
-  margin: 0;
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-  line-height: var(--leading-body);
-}
-
-.root-sources {
-  margin-top: var(--space-2-5);
-  padding-top: var(--space-2-5);
-  box-shadow: inset 0 0.5px 0 var(--stroke-1);
-}
-
-.source-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.source-pill {
-  padding: var(--space-0-5) var(--space-1-5);
-  border-radius: var(--r-xs);
-  background: rgb(var(--surface-raised));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-2));
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cover-head,
-.branch-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  padding: var(--space-2-5) var(--space-3);
-  cursor: pointer;
-}
-
-.cover-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2-5) var(--space-2-5);
-}
-
-.cover-tile {
-  border-radius: var(--r-sm);
-  background: rgb(var(--surface-raised));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.cover-tile[data-primary] {
-  box-shadow: inset 0 0 0 1px rgb(var(--editor-accent) / 0.8);
-}
-
-.cover-img,
-.cover-fallback {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-}
-
-.cover-tile-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-2));
-}
-
-.cover-primary-flag {
-  color: rgb(var(--editor-accent));
-  font-weight: var(--weight-semibold);
-}
-
-.chapter-node {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  padding: var(--space-2-5) var(--space-3);
-  cursor: pointer;
-}
-
-.chapter-node[data-open] {
-  background:
-    linear-gradient(110deg, rgb(var(--editor-accent) / 0.09), transparent 72%),
-    rgb(var(--surface-base));
-  box-shadow:
-    inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.6),
-    var(--elev-1);
-}
-
-.chapter-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-3));
-  flex: none;
-}
-
-.chapter-node[data-open] .chapter-code {
-  color: rgb(var(--editor-accent));
-}
-
-.chapter-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.chapter-title {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chapter-meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  font-variant-numeric: tabular-nums;
-}
-
-.chev {
-  color: rgb(var(--text-3));
-  flex: none;
-  transition: transform var(--motion-fast) var(--ease-out);
-}
-
-[aria-expanded='true'] > .chev,
-.scene-info[aria-expanded='true'] .chev {
-  transform: rotate(90deg);
-  color: rgb(var(--editor-accent));
-}
-
-.scene-info {
-  padding: var(--space-2-5) var(--space-3);
-  cursor: pointer;
-}
-
-.scene-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-}
-
-.scene-code {
-  padding: var(--space-0-5) var(--space-1-5);
-  border-radius: var(--r-xs);
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--text-link));
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  flex: none;
-}
-
-.scene-name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.scene-meta {
-  margin-top: var(--space-1-5);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  font-variant-numeric: tabular-nums;
-}
-
-.trim-pill {
-  color: rgb(var(--editor-audio));
-}
-
-.branch-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-sm);
-  display: grid;
-  place-items: center;
-  flex: none;
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-accent));
-}
-
-.branch-mark[data-kind='motion'] {
-  background: rgb(var(--editor-motion) / 0.14);
-  color: rgb(var(--editor-motion));
-}
-
-.branch-mark[data-kind='edit'] {
-  background: rgb(var(--editor-audio) / 0.14);
-  color: rgb(var(--editor-audio));
-}
-
-.branch-txt {
-  flex: 1;
-  min-width: 0;
-}
-
-.branch-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.branch-txt strong {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-}
-
-.branch-meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-}
-
-.branch-summary {
-  margin-top: var(--space-0-5);
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.branch-body {
-  padding: var(--space-2-5) var(--space-3) var(--space-3) var(--space-4);
-  box-shadow: inset 0 0.5px 0 var(--stroke-1);
-}
-
-.branch-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.branch-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-  padding: var(--space-1) var(--space-1-5);
-  border-radius: var(--r-xs);
-  cursor: pointer;
-}
-
-.branch-item:hover {
-  background: var(--surface-hover);
-}
-
-.item-time {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-}
-
-.item-title {
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-1));
-}
-
-.item-detail {
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-}
-
-/* Cover Lightbox */
-.cover-lightbox-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-lightbox);
-  background: var(--scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-}
-
-.cover-lightbox-card {
-  width: min(520px, 100%);
-  border-radius: var(--r-lg);
-  background: rgb(var(--surface-base));
-  box-shadow: var(--elev-3);
-  overflow: hidden;
-}
-
-.cover-lightbox-head,
-.cover-lightbox-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-}
-
-.cover-lightbox-head {
-  box-shadow: inset 0 -0.5px 0 var(--stroke-2);
-}
-
-.cover-lightbox-foot {
-  justify-content: flex-end;
-  box-shadow: inset 0 0.5px 0 var(--stroke-1);
-}
-
-.cover-lightbox-body {
-  padding: var(--space-4);
-}
-
-.cover-lightbox-img {
-  width: 100%;
-  border-radius: var(--r-sm);
-  display: block;
-}
-
-/* ── P1: 1fps Hover-to-Scrub Contact Sheet ── */
-.filmstrip-layer {
-  position: absolute;
-  inset: 0;
-  background-repeat: no-repeat;
-}
-
-.node-viewport[data-scrubbing] {
-  cursor: ew-resize;
-}
-
-.node-viewport[data-scrubbing] .play-badge {
-  opacity: 0;
 }
 
 .scrub-line {
@@ -2478,13 +2473,109 @@ const statusSummary = computed(() => {
   background: rgb(var(--editor-accent));
 }
 
-/* ── P1: Real Computed Rhythm Bars ── */
+/* ── Card Bodies ── */
+.root-body,
+.act-body,
+.scene-info {
+  padding: var(--space-2) var(--space-2-5);
+}
+
+.root-title-row,
+.scene-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+}
+
+.root-title {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mono-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.chapter-compact {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  cursor: pointer;
+}
+
+.chapter-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.chapter-title {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chapter-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.scene-code {
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--r-xs);
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--text-link));
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  white-space: nowrap;
+  flex: none;
+}
+
+.scene-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-meta {
+  margin-top: var(--space-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.trim-pill {
+  color: rgb(var(--editor-audio));
+}
+
+/* ── Rhythm Bars ── */
 .rhythm-box {
-  margin-top: var(--space-2);
-  padding: var(--space-1-5) var(--space-2);
+  margin-top: var(--space-1-5);
+  padding: var(--space-1) var(--space-1-5);
   border-radius: var(--r-sm);
   background: rgb(var(--surface-raised));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2494,17 +2585,15 @@ const statusSummary = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .rhythm-label {
   font-size: var(--fs-xxxs);
-  font-weight: var(--weight-medium);
   color: rgb(var(--text-2));
 }
 
 .rhythm-bars {
-  height: 16px;
+  height: 14px;
   display: grid;
   grid-template-columns: repeat(10, 1fr);
   align-items: end;
@@ -2526,13 +2615,12 @@ const statusSummary = computed(() => {
   background: rgb(var(--editor-accent));
 }
 
-/* ── P1: Stale-Aware Rationale Box ── */
+/* ── Stale-Aware Rationale ── */
 .rationale-box {
-  margin-top: var(--space-2);
-  padding: var(--space-2);
+  margin-top: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
   border-radius: var(--r-sm);
   background: rgb(var(--surface-raised));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2547,7 +2635,7 @@ const statusSummary = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-1-5);
+  gap: var(--space-1);
 }
 
 .rationale-kicker {
@@ -2580,7 +2668,171 @@ const statusSummary = computed(() => {
   color: rgb(var(--status-warn));
 }
 
-/* ── P1: Before/After Undo Diff ── */
+/* ── Cover & Non-Motion Branches ── */
+.cover-head,
+.branch-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  cursor: pointer;
+}
+
+.cover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1-5);
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.cover-tile {
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface-raised));
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.cover-img,
+.cover-fallback {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.cover-tile-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+}
+
+.cover-primary-flag {
+  color: rgb(var(--editor-accent));
+  font-weight: var(--weight-semibold);
+}
+
+.branch-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgb(var(--editor-accent-soft));
+  color: rgb(var(--editor-accent));
+}
+
+.branch-mark[data-kind='edit'] {
+  background: rgb(var(--editor-audio) / 0.14);
+  color: rgb(var(--editor-audio));
+}
+
+.branch-txt {
+  flex: 1;
+  min-width: 0;
+}
+
+.branch-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+}
+
+.branch-txt strong {
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+}
+
+.branch-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.branch-summary {
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.branch-body {
+  padding: var(--space-1-5) var(--space-2-5) var(--space-2);
+  box-shadow: inset 0 0.5px 0 var(--stroke-1);
+}
+
+.branch-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.branch-item {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.branch-item:hover {
+  background: var(--surface-hover);
+}
+
+.item-time {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.item-title {
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-1));
+}
+
+.item-detail {
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.chev {
+  color: rgb(var(--text-3));
+  flex: none;
+}
+
+/* ── Floating Mind-Map Zoom HUD & Diff Controls ── */
+.canvas-zoom-hud {
+  position: absolute;
+  left: var(--space-3-5);
+  bottom: var(--space-3-5);
+  z-index: var(--z-sticky);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-base));
+  box-shadow: var(--elev-2);
+}
+
+.zoom-pct {
+  min-width: 42px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+}
+
 .diff-summary-pill {
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--r-full);
@@ -2592,20 +2844,8 @@ const statusSummary = computed(() => {
   white-space: nowrap;
 }
 
-.tree-node[data-diff='added'] {
-  box-shadow:
-    0 0 0 1px rgb(var(--status-ok) / 0.85),
-    var(--elev-1);
-}
-
-.tree-node[data-diff='updated'] {
-  box-shadow:
-    0 0 0 1px rgb(var(--editor-accent) / 0.85),
-    var(--elev-1);
-}
-
 .diff-strip {
-  margin-top: var(--space-1-5);
+  margin-top: var(--space-1);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
@@ -2635,28 +2875,71 @@ const statusSummary = computed(() => {
 }
 
 .removed-diff-tray {
-  margin: var(--space-3) var(--space-5) var(--space-5);
-  padding: var(--space-2-5) var(--space-3-5);
+  position: absolute;
+  right: var(--space-3-5);
+  bottom: var(--space-3-5);
+  z-index: var(--z-sticky);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--r-md);
-  background: rgb(var(--status-error) / 0.1);
-  box-shadow: inset 0 0 0 0.5px rgb(var(--status-error) / 0.35);
+  background: rgb(var(--surface-base));
+  box-shadow:
+    inset 0 0 0 0.75px rgb(var(--status-error) / 0.45),
+    var(--elev-2);
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
 }
 
 .removed-diff-list {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-2);
-  font-size: var(--fs-xs);
-  color: rgb(var(--text-1));
 }
 
 .removed-diff-item {
   font-size: var(--fs-xxs);
   color: rgb(var(--text-2));
+}
+
+/* ── Cover Lightbox ── */
+.cover-lightbox-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-lightbox);
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.cover-lightbox-card {
+  width: min(520px, 100%);
+  border-radius: var(--r-lg);
+  background: rgb(var(--surface-base));
+  box-shadow: var(--elev-3);
+  overflow: hidden;
+}
+
+.cover-lightbox-head,
+.cover-lightbox-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.cover-lightbox-foot {
+  justify-content: flex-end;
+}
+
+.cover-lightbox-body {
+  padding: var(--space-4);
+}
+
+.cover-lightbox-img {
+  width: 100%;
+  border-radius: var(--r-sm);
+  display: block;
 }
 </style>
