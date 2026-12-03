@@ -33,7 +33,6 @@ import {
   type ModelProtocol,
 } from '../../config/model-config'
 import {
-  readCutroomModelDefaults,
   DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
   LOCAL_MODEL_PROVIDERS,
 } from '../../config/cutroom-config'
@@ -348,6 +347,20 @@ export class CoreModelService {
     const models = config.raw.models.map((item) =>
       modelEntryPayload(item, reentry.has(item.entryId), tests[item.entryId]),
     )
+    const cliBridges = this.deps.cliBridge
+      ? await this.deps.cliBridge
+          .detectAllStatuses({ forceRefresh: false, mode: 'fast' })
+          .catch(() => [])
+      : []
+    const cliBridgeReady = Object.fromEntries(
+      cliBridges.map((bridge) => [
+        bridge.id,
+        {
+          installed: bridge.installed,
+          signedIn: bridge.accountState === 'signed_in',
+        },
+      ]),
+    )
     return {
       schemaVersion: 2,
       activeModelId: config.activeModelId,
@@ -356,9 +369,7 @@ export class CoreModelService {
       current: entry ? currentModelPayload(entry) : null,
       availability: modelAvailability(
         config,
-        this.deps.codexAuth
-          ? { codexSignedIn: this.deps.codexAuth.isSignedIn() }
-          : undefined,
+        Object.keys(cliBridgeReady).length > 0 ? { cliBridgeReady } : undefined,
       ),
       providerOptions: providerOptions(),
       rejectedEntries: config.rejectedEntries.map((item) => ({
@@ -373,23 +384,33 @@ export class CoreModelService {
     }
   }
 
-  // ── Tri-mode access: GPT Codex subscription & Official CLI bridge ────
+  // ── Unified Official CLI Access (Claude Code / Antigravity / Codex) ────
+
+  private codexStatusFromBridge(
+    bridge?: CliBridgeStatus,
+  ): CodexSubscriptionStatus {
+    return {
+      provider: 'openai_codex',
+      state:
+        bridge?.installed && bridge.accountState === 'signed_in'
+          ? 'signed_in'
+          : 'signed_out',
+      source:
+        bridge?.installed && bridge.accountState === 'signed_in'
+          ? 'codex_cli'
+          : null,
+      accountLabel: bridge?.accountLabel ?? null,
+      accountId: null,
+      expiresAt: null,
+      localCodexAvailable: Boolean(bridge?.installed),
+      authUrl: null,
+      deviceCode: null,
+      error: bridge?.error ?? null,
+    }
+  }
 
   getCodexStatus(): CodexSubscriptionStatus {
-    return this.deps.codexAuth
-      ? this.deps.codexAuth.getStatus()
-      : {
-          provider: 'openai_codex',
-          state: 'signed_out',
-          source: null,
-          accountLabel: null,
-          accountId: null,
-          expiresAt: null,
-          localCodexAvailable: false,
-          authUrl: null,
-          deviceCode: null,
-          error: null,
-        }
+    return this.codexStatusFromBridge()
   }
 
   async getAccessOverview(
@@ -397,22 +418,27 @@ export class CoreModelService {
   ): Promise<ModelAccessOverviewPayload> {
     const forceRefresh = Boolean(opts.forceRefresh)
     const mode = opts.mode ?? 'full'
-    const codexStatus = this.getCodexStatus()
-    const [codexCatalog, cliBridges] = await Promise.all([
-      this.deps.codexAuth
-        ? this.deps.codexAuth.listModels({
-            forceRefresh,
-            skipRemote: mode === 'fast',
-          })
-        : Promise.resolve({ source: 'bundled' as const, models: [] }),
-      this.deps.cliBridge
-        ? this.deps.cliBridge.detectAllStatuses({ forceRefresh, mode })
-        : Promise.resolve([]),
-    ])
+    const cliBridges = this.deps.cliBridge
+      ? await this.deps.cliBridge.detectAllStatuses({ forceRefresh, mode })
+      : []
+    const codexBridge = cliBridges.find((b) => b.id === 'codex_cli')
+    const codexModels: CodexCatalogModel[] = (codexBridge?.models ?? [])
+      .filter((m) => Boolean(m.slug))
+      .map((m) => ({
+        id: m.slug,
+        name: m.name,
+        description: m.description,
+        contextWindow: 1_000_000,
+        maxTokens: 65_536,
+        vision: true,
+        reasoning: m.efforts.length > 0,
+        efforts: m.efforts,
+        defaultEffort: m.defaultEffort,
+      }))
     return {
-      codex: codexStatus,
-      codexModels: codexCatalog.models,
-      codexModelsSource: codexCatalog.source,
+      codex: this.codexStatusFromBridge(codexBridge),
+      codexModels,
+      codexModelsSource: 'codex_cli',
       cliBridges,
       checkedAt: new Date().toISOString(),
       probingCatalog: mode === 'fast',
@@ -420,134 +446,60 @@ export class CoreModelService {
   }
 
   async startCodexLogin(
-    method: CodexLoginMethod = 'browser',
+    _method: CodexLoginMethod = 'browser',
   ): Promise<CodexSubscriptionStatus> {
-    if (!this.deps.codexAuth)
-      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
-    return this.deps.codexAuth.startLogin(method)
+    if (!this.deps.cliBridge)
+      throw new Error('官方 CLI 桥接服务未在当前运行环境中启用')
+    const res = await this.deps.cliBridge.startCliSignIn('codex_cli')
+    return this.codexStatusFromBridge(res.status)
   }
 
   cancelCodexLogin(): CodexSubscriptionStatus {
-    if (!this.deps.codexAuth)
-      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
-    return this.deps.codexAuth.cancelLogin()
+    return this.codexStatusFromBridge()
   }
 
   async useLocalCodex(): Promise<{
     status: CodexSubscriptionStatus
     config: ModelConfigPayload
   }> {
-    if (!this.deps.codexAuth)
-      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
-    const status = this.deps.codexAuth.useLocalCodex()
+    if (!this.deps.cliBridge)
+      throw new Error('官方 CLI 桥接服务未在当前运行环境中启用')
+    const bridge = await this.deps.cliBridge.detectStatus('codex_cli', {
+      mode: 'full',
+    })
     const config = await this.afterModelMutation()
-    return { status, config }
+    return { status: this.codexStatusFromBridge(bridge), config }
   }
 
   async disconnectCodex(): Promise<{
     status: CodexSubscriptionStatus
     config: ModelConfigPayload
   }> {
-    if (!this.deps.codexAuth)
-      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
-    const status = this.deps.codexAuth.disconnect()
     const config = await this.afterModelMutation()
-    return { status, config }
+    return { status: this.codexStatusFromBridge(), config }
   }
 
   async syncCodexModels(input: {
     modelIds?: string[]
     activateModelId?: string | null
   }): Promise<ModelConfigSavePayload & { savedEntryIds: string[] }> {
-    if (!this.deps.codexAuth)
-      throw new Error('GPT 订阅 OAuth 服务未在当前运行环境中启用')
-    const { models: catalog } = await this.deps.codexAuth.listModels()
-    const byId = new Map(catalog.map((m) => [m.id, m]))
-    const requested =
-      input.modelIds && input.modelIds.length > 0
-        ? input.modelIds
-        : catalog.slice(0, 2).map((m) => m.id)
-    const current = await loadModelConfig(this.root, this.store)
-    const existingByModel = new Map(
-      current.raw.models
-        .filter((e) => e.provider === 'openai_codex')
-        .map((e) => [e.modelId, e]),
-    )
-    const modelDefaults = await readCutroomModelDefaults(this.root)
-    const entries: ModelEntryDraft[] = requested.map((id) => {
-      const info = byId.get(id)
-      const existing = existingByModel.get(id)
-      const locked = new Set(existing?.metadata?.userLocked ?? [])
-      const defaultCtx = Math.max(
-        info?.contextWindow ?? 0,
-        modelDefaults.contextWindowTokens,
-      )
-      const defaultOut = Math.min(
-        info?.maxTokens ?? modelDefaults.maxTokens,
-        65_536,
-      )
-      return {
-        ...(existing ? { entryId: existing.entryId } : {}),
-        modelId: id,
-        displayName: existing?.displayName ?? info?.name ?? id,
-        authMode: 'oauth',
-        oauthProvider: 'openai_codex',
-        contextWindowTokens: locked.has('contextWindowTokens')
-          ? existing!.contextWindowTokens
-          : existing && existing.contextWindowTokens >= defaultCtx
-            ? existing.contextWindowTokens
-            : defaultCtx,
-        maxTokens: locked.has('maxTokens')
-          ? existing!.maxTokens
-          : (existing?.maxTokens ?? defaultOut),
-        reasoningEffort: existing?.reasoningEffort ?? info?.defaultEffort ?? 'high',
-        detected: {
-          toolCall: true,
-          vision: info?.vision ?? true,
-          reasoning: info?.reasoning ?? true,
-          reasoningEfforts: info?.efforts ?? ['low', 'medium', 'high', 'xhigh'],
-          defaultReasoningEffort: info?.defaultEffort ?? 'high',
-          reasoningControl: 'effort',
-        },
-        metadata: {
-          source: 'vendor_api',
-          name: info?.name ?? id,
-          checkedAt: new Date().toISOString(),
-          ...(existing?.metadata?.userLocked?.length
-            ? { userLocked: [...existing.metadata.userLocked] }
-            : {}),
-        },
-      }
+    const models = (input.modelIds ?? []).map((id) => ({
+      slug: id,
+      name: id,
+    }))
+    return this.saveCliModels({
+      cli: 'codex_cli',
+      models,
+      activateSlug: input.activateModelId ?? null,
     })
-    let activateEntryId: string | null = null
-    if (input.activateModelId) {
-      const idx = requested.indexOf(input.activateModelId)
-      if (idx >= 0) {
-        const draftId = entries[idx]!.entryId ?? newEntryId()
-        entries[idx]!.entryId = draftId
-        activateEntryId = draftId
-      }
-    }
-    const { savedEntryIds } = await saveModelEntries(
-      this.root,
-      {
-        connection: {
-          provider: 'openai_codex',
-          protocol: 'openai-codex',
-          apiBase: 'https://chatgpt.com/backend-api',
-          apiKey: null,
-        },
-        entries,
-        ...(activateEntryId ? { activateEntryId } : {}),
-      },
-      this.store,
-    )
-    return { ...(await this.afterModelMutation()), savedEntryIds }
   }
 
   async refreshCliBridges(): Promise<CliBridgeStatus[]> {
     if (!this.deps.cliBridge) return []
-    return this.deps.cliBridge.detectAllStatuses({ forceRefresh: true, mode: 'full' })
+    return this.deps.cliBridge.detectAllStatuses({
+      forceRefresh: true,
+      mode: 'full',
+    })
   }
 
   async startCliSignIn(id: CliBridgeProviderId): Promise<{
@@ -575,14 +527,47 @@ export class CoreModelService {
       slug: string
       name?: string
       reasoningEffort?: string | null
+      reasoningEfforts?: string[]
     }>
     activateSlug?: string | null
   }): Promise<ModelConfigSavePayload & { savedEntryIds: string[] }> {
     const cli = input.cli
+    const defaultLabel =
+      cli === 'claude_code'
+        ? 'Claude Code 默认'
+        : cli === 'codex_cli'
+          ? 'Codex CLI 默认'
+          : cli === 'grok_cli'
+            ? 'Grok Build 默认'
+            : 'Antigravity CLI 默认'
+    const apiBase =
+      cli === 'claude_code'
+        ? 'cli://claude-code'
+        : cli === 'codex_cli'
+          ? 'cli://codex'
+          : cli === 'grok_cli'
+            ? 'cli://grok'
+            : 'cli://antigravity'
+    const defaultEfforts =
+      cli === 'claude_code'
+        ? ['low', 'medium', 'high', 'xhigh', 'max']
+        : cli === 'codex_cli'
+          ? ['low', 'medium', 'high', 'xhigh', 'max']
+          : cli === 'grok_cli'
+            ? ['low', 'medium', 'high', 'xhigh']
+            : ['low', 'medium', 'high']
+    const detectedBridge = this.deps.cliBridge
+      ? await this.deps.cliBridge
+          .detectStatus(cli, { mode: 'fast' })
+          .catch(() => null)
+      : null
+    const detectedBySlug = new Map(
+      (detectedBridge?.models ?? []).map((m) => [m.slug, m]),
+    )
     const list =
       input.models.length > 0
         ? input.models
-        : [{ slug: '', name: cli === 'antigravity_cli' ? 'Antigravity CLI 默认' : 'Gemini CLI 默认' }]
+        : [{ slug: '', name: defaultLabel }]
     const current = await loadModelConfig(this.root, this.store)
     const existingByModel = new Map(
       current.raw.models
@@ -593,31 +578,50 @@ export class CoreModelService {
       const slug = item.slug.trim()
       const modelId = slug || 'default'
       const existing = existingByModel.get(modelId)
+      const discovered = detectedBySlug.get(slug)
+      const locked = existing?.metadata?.userLocked
+      const contextWindowTokens = locked?.includes('contextWindowTokens')
+        ? existing!.contextWindowTokens
+        : 1_000_000
+      const maxTokens = locked?.includes('maxTokens')
+        ? existing!.maxTokens
+        : 65_536
       const displayName =
         item.name?.trim() ||
+        discovered?.name?.trim() ||
         existing?.displayName ||
-        (slug || (cli === 'antigravity_cli' ? 'Antigravity CLI 默认' : 'Gemini CLI 默认'))
+        slug ||
+        defaultLabel
+      const resolvedEfforts =
+        item.reasoningEfforts !== undefined
+          ? item.reasoningEfforts
+          : discovered?.efforts !== undefined
+            ? discovered.efforts
+            : defaultEfforts
       return {
         ...(existing ? { entryId: existing.entryId } : {}),
         modelId,
         displayName,
         authMode: 'external_cli',
         cliBridge: { cli, slug },
-        contextWindowTokens: 1_000_000,
-        maxTokens: 65_536,
-        reasoningEffort: item.reasoningEffort ?? existing?.reasoningEffort ?? null,
+        contextWindowTokens,
+        maxTokens,
+        reasoningEffort:
+          item.reasoningEffort ??
+          discovered?.defaultEffort ??
+          existing?.reasoningEffort ??
+          null,
         detected: {
           toolCall: true,
           vision: true,
-          reasoning: true,
-          ...(cli === 'antigravity_cli'
-            ? { reasoningEfforts: ['low', 'medium', 'high'] }
-            : {}),
+          reasoning: resolvedEfforts.length > 0,
+          reasoningEfforts: resolvedEfforts,
         },
         metadata: {
           source: 'vendor_api',
           name: displayName,
           checkedAt: new Date().toISOString(),
+          ...(locked && locked.length > 0 ? { userLocked: locked } : {}),
         },
       }
     })
@@ -637,7 +641,7 @@ export class CoreModelService {
         connection: {
           provider: cli,
           protocol: 'cli-bridge',
-          apiBase: cli === 'antigravity_cli' ? 'cli://antigravity' : 'cli://gemini',
+          apiBase,
           apiKey: null,
         },
         entries,
@@ -1066,7 +1070,13 @@ export class CoreModelService {
       const started = Date.now()
       const cliId: CliBridgeProviderId =
         entry.cliBridge?.cli ??
-        (entry.provider === 'gemini_cli' ? 'gemini_cli' : 'antigravity_cli')
+        (entry.provider === 'claude_code'
+          ? 'claude_code'
+          : entry.provider === 'codex_cli'
+            ? 'codex_cli'
+            : entry.provider === 'grok_cli'
+              ? 'grok_cli'
+              : 'antigravity_cli')
       if (!this.deps.cliBridge) {
         return {
           ok: false,
@@ -1126,18 +1136,11 @@ export class CoreModelService {
     let provider: string
     try {
       const route = routeFromEntry(probeEntry)
-      const resolveOAuthToken = this.deps.codexAuth
-        ? async (
-            _oauthProvider: 'openai_codex',
-            opts?: { forceRefresh?: boolean },
-          ) => this.deps.codexAuth!.getAccessToken(opts)
-        : undefined
       llm = (
         this.deps.createLlm ??
         ((images) =>
           createLlmClient({
             images,
-            ...(resolveOAuthToken ? { resolveOAuthToken } : {}),
           }))
       )(async () => ({
         data: Buffer.from(VISION_PROBE_PNG_BASE64, 'base64'),
@@ -1472,7 +1475,10 @@ function metadataPlan(entry: ModelEntryV2): {
     facts.contextWindowTokens !== undefined
       ? LOCAL_MODEL_PROVIDERS.has(entry.provider)
         ? facts.contextWindowTokens
-        : Math.max(facts.contextWindowTokens, DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS)
+        : Math.max(
+            facts.contextWindowTokens,
+            DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
+          )
       : undefined
   change(
     'contextWindowTokens',

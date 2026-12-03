@@ -3,14 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  decodeAntigravityEvent,
+  decodeAcpSessionUpdate,
   parseAntigravityModelsOutput,
 } from './antigravity-adapter'
-import { decodeGeminiCliEvent } from './gemini-cli-adapter'
-import {
-  CUTROOM_MCP_ALLOWED_TOOLS,
-  CutroomMcpHost,
-} from './cutroom-mcp-host'
+import { CUTROOM_MCP_ALLOWED_TOOLS, CutroomMcpHost } from './cutroom-mcp-host'
 import {
   inspectExternalCliMcp,
   setExternalCliMcpRegistration,
@@ -27,11 +23,12 @@ function makeTempDir(): string {
 }
 
 afterEach(() => {
-  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  while (tempDirs.length)
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
 })
 
 describe('Official CLI bridge adapters & MCP host', () => {
-  it('parses Antigravity `agy models` output and NDJSON stream events', () => {
+  it('parses Antigravity `agy models` output and ACP session/update notifications', () => {
     const models = parseAntigravityModelsOutput(
       'gemini-3.1-pro    Gemini 3.1 Pro\ngemini-3.5-flash\tGemini 3.5 Flash\n',
     )
@@ -41,56 +38,87 @@ describe('Official CLI bridge adapters & MCP host', () => {
     ])
 
     expect(
-      decodeAntigravityEvent({
-        event: 'step_update',
-        conversation_id: 'conv-1',
-        step_update: {
-          step_type: 'agent_response',
-          text_delta: '已清理口误',
+      decodeAcpSessionUpdate({
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: '已清理口误' },
         },
       }),
-    ).toMatchObject({
-      conversationId: 'conv-1',
-      textDelta: '已清理口误',
-    })
+    ).toEqual([{ type: 'text_delta', text: '已清理口误' }])
 
     expect(
-      decodeAntigravityEvent({
-        event: 'step_update',
-        step_update: {
-          step_type: 'tool',
-          tool_name: 'mcp__cutroom__video_speech_audit',
-          state: 'RUNNING',
+      decodeAcpSessionUpdate({
+        update: {
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: '先检查停顿位置' },
         },
       }),
-    ).toMatchObject({
-      toolName: 'mcp__cutroom__video_speech_audit',
-    })
-  })
+    ).toEqual([{ type: 'thinking_delta', text: '先检查停顿位置' }])
 
-  it('decodes Gemini CLI NDJSON events cleanly', () => {
     expect(
-      decodeGeminiCliEvent({
-        type: 'message',
-        role: 'assistant',
-        content: '正在查看时间线',
-        session_id: 'gem-s1',
+      decodeAcpSessionUpdate({
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-1',
+          title: 'mcp__cutroom__video_speech_audit',
+          rawInput: { clipId: 'c1' },
+        },
       }),
-    ).toMatchObject({
-      sessionId: 'gem-s1',
-      textDelta: '正在查看时间线',
-    })
+    ).toMatchObject([
+      {
+        type: 'tool_start',
+        callId: 'tc-1',
+        name: 'mcp__cutroom__video_speech_audit',
+      },
+    ])
+
     expect(
-      decodeGeminiCliEvent({ type: 'result', status: 'success' }),
-    ).toMatchObject({ done: true })
+      decodeAcpSessionUpdate({
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tc-1',
+          title: 'mcp__cutroom__video_speech_audit',
+          status: 'completed',
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'tool_end',
+        callId: 'tc-1',
+        name: 'mcp__cutroom__video_speech_audit',
+        isError: false,
+      },
+    ])
   })
 
-  it('enforces Bearer token auth and safe tool allowlist in CutroomMcpHost (blocks EditRun tools)', async () => {
+  it('enforces Bearer token auth, safe tool allowlist, and inline MCP image blocks in CutroomMcpHost', async () => {
     const dir = makeTempDir()
-    const executeTool = vi.fn(async () => ({
-      content: [{ type: 'text' as const, text: '{"revision":5}' }],
-      isError: false,
-    }))
+    const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const executeTool = vi.fn(async (_sid: string, name: string) => {
+      if (name === 'video_inspect_frames') {
+        return {
+          isError: false,
+          content: [
+            { type: 'text' as const, text: '抽帧完成' },
+            {
+              type: 'image' as const,
+              recipientScope: 'external_cli:antigravity_cli',
+              attachment: {
+                attachmentId: 'frame-1',
+                mediaType: 'image/png' as const,
+                bytes: pngBytes.length,
+                width: 1280,
+                height: 720,
+              },
+            },
+          ],
+        }
+      }
+      return {
+        content: [{ type: 'text' as const, text: '{"revision":5}' }],
+        isError: false,
+      }
+    })
     const host = new CutroomMcpHost(dir, {
       resolveSessionId: () => 'sess-1',
       listToolSchemas: (_sid, allow) =>
@@ -100,6 +128,10 @@ describe('Official CLI bridge adapters & MCP host', () => {
           parameters: { type: 'object', properties: {} },
         })),
       executeTool,
+      readImageAttachment: (attachmentId) =>
+        attachmentId === 'frame-1'
+          ? { bytes: pngBytes, mime: 'image/png' }
+          : null,
     })
 
     const { url, token } = await host.ensureStarted()
@@ -112,8 +144,16 @@ describe('Official CLI bridge adapters & MCP host', () => {
       })
       expect(unauth.status).toBe(401)
 
-      // EditRun state-machine tools are strictly blocked from CLI MCP.
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_start_precision_edit')).toBe(false)
+      // Allowlist opens media tools while blocking EditRun draft tools.
+      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_generate_image')).toBe(true)
+      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_cover')).toBe(true)
+      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_motion_set_intensity')).toBe(
+        true,
+      )
+      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_start_precision_edit')).toBe(
+        false,
+      )
+      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_inspect_draft')).toBe(false)
       expect(CUTROOM_MCP_ALLOWED_TOOLS.has('ask_user_question')).toBe(true)
       expect(CUTROOM_MCP_ALLOWED_TOOLS.has('todo_write')).toBe(true)
 
@@ -134,7 +174,7 @@ describe('Official CLI bridge adapters & MCP host', () => {
       expect(blockedJson.result.isError).toBe(true)
       expect(executeTool).not.toHaveBeenCalled()
 
-      // Allowlisted tool forwards directly to Cutroom ToolRegistry.
+      // Allowlisted project read tool forwards directly.
       const okRes = await fetch(`${url}/mcp`, {
         method: 'POST',
         headers: {
@@ -151,45 +191,134 @@ describe('Official CLI bridge adapters & MCP host', () => {
       }
       expect(okJson.result.isError).toBe(false)
       expect(okJson.result.content[0]?.text).toContain('"revision":5')
-      expect(executeTool).toHaveBeenCalledTimes(1)
+
+      // Image tool results return base64 MCP image blocks for external CLI vision.
+      const frameRes = await fetch(`${url}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          method: 'tools/call',
+          params: { name: 'video_inspect_frames', arguments: {} },
+        }),
+      })
+      const frameJson = (await frameRes.json()) as {
+        result: {
+          isError: boolean
+          content: Array<{ type: string; data?: string; mimeType?: string }>
+        }
+      }
+      expect(frameJson.result.isError).toBe(false)
+      expect(frameJson.result.content[1]).toEqual({
+        type: 'image',
+        data: pngBytes.toString('base64'),
+        mimeType: 'image/png',
+      })
     } finally {
       await host.close()
     }
   })
 
-  it('registers and unregisters external CLI MCP without touching other user MCP servers', () => {
+  it('registers and unregisters external CLI MCP cleanly across antigravity_cli, claude_code, and codex_cli TOML', () => {
     const home = makeTempDir()
-    const cfgPath = join(home, '.gemini', 'config', 'mcp_config.json')
-    setExternalCliMcpRegistration('antigravity_cli', true, '/bin/cutroom-mcp', home)
-    // Inject another user server and verify uninstall preserves it.
-    const parsed = JSON.parse(readFileSync(cfgPath, 'utf8'))
-    parsed.mcpServers.otherTool = { command: '/usr/local/bin/other' }
-    writeFileSync(cfgPath, JSON.stringify(parsed, null, 2))
 
+    // 1. Antigravity JSON config preserves other MCP servers.
+    const agyCfgPath = join(home, '.gemini', 'config', 'mcp_config.json')
+    setExternalCliMcpRegistration(
+      'antigravity_cli',
+      true,
+      '/bin/cutroom-mcp',
+      home,
+    )
+    const agyParsed = JSON.parse(readFileSync(agyCfgPath, 'utf8'))
+    agyParsed.mcpServers.otherTool = { command: '/usr/local/bin/other' }
+    writeFileSync(agyCfgPath, JSON.stringify(agyParsed, null, 2))
     expect(
       inspectExternalCliMcp('antigravity_cli', '/bin/cutroom-mcp', home),
-    ).toMatchObject({ connected: true, outdated: false })
+    ).toMatchObject({
+      connected: true,
+      outdated: false,
+    })
+    expect(
+      setExternalCliMcpRegistration(
+        'antigravity_cli',
+        false,
+        '/bin/cutroom-mcp',
+        home,
+      ).connected,
+    ).toBe(false)
+    expect(
+      JSON.parse(readFileSync(agyCfgPath, 'utf8')).mcpServers.otherTool,
+    ).toEqual({
+      command: '/usr/local/bin/other',
+    })
 
-    const afterRemove = setExternalCliMcpRegistration(
-      'antigravity_cli',
+    // 2. Claude Code ~/.claude.json preserves user keys and other servers.
+    const claudeCfgPath = join(home, '.claude.json')
+    writeFileSync(
+      claudeCfgPath,
+      JSON.stringify({
+        numStartups: 3,
+        mcpServers: { github: { command: 'gh' } },
+      }),
+      'utf8',
+    )
+    setExternalCliMcpRegistration('claude_code', true, '/bin/cutroom-mcp', home)
+    expect(
+      inspectExternalCliMcp('claude_code', '/bin/cutroom-mcp', home),
+    ).toMatchObject({
+      connected: true,
+      outdated: false,
+    })
+    setExternalCliMcpRegistration(
+      'claude_code',
       false,
       '/bin/cutroom-mcp',
       home,
     )
-    expect(afterRemove.connected).toBe(false)
-    const remaining = JSON.parse(readFileSync(cfgPath, 'utf8'))
-    expect(remaining.mcpServers.otherTool).toEqual({
-      command: '/usr/local/bin/other',
+    const claudeAfter = JSON.parse(readFileSync(claudeCfgPath, 'utf8'))
+    expect(claudeAfter.numStartups).toBe(3)
+    expect(claudeAfter.mcpServers.github).toEqual({ command: 'gh' })
+    expect(claudeAfter.mcpServers.cutroom).toBeUndefined()
+
+    // 3. Codex ~/.codex/config.toml preserves unrelated TOML sections.
+    const codexDir = join(home, '.codex')
+    setExternalCliMcpRegistration('codex_cli', true, '/bin/cutroom-mcp', home)
+    const codexCfgPath = join(codexDir, 'config.toml')
+    const currentToml = readFileSync(codexCfgPath, 'utf8')
+    writeFileSync(
+      codexCfgPath,
+      `model = "gpt-5.4"\n\n[mcp_servers.other]\ncommand = "other-bin"\n\n${currentToml}`,
+      'utf8',
+    )
+    expect(
+      inspectExternalCliMcp('codex_cli', '/bin/cutroom-mcp', home),
+    ).toMatchObject({
+      connected: true,
+      outdated: false,
     })
-    expect(remaining.mcpServers.cutroom).toBeUndefined()
+    expect(
+      inspectExternalCliMcp('codex_cli', '/bin/new-cutroom-mcp', home),
+    ).toMatchObject({
+      connected: true,
+      outdated: true,
+    })
+    setExternalCliMcpRegistration('codex_cli', false, '/bin/cutroom-mcp', home)
+    const remainingToml = readFileSync(codexCfgPath, 'utf8')
+    expect(remainingToml).toContain('model = "gpt-5.4"')
+    expect(remainingToml).toContain('[mcp_servers.other]')
+    expect(remainingToml).not.toContain('[mcp_servers.cutroom]')
   })
 
   it('blocks CLI bridge turn when an EditRun precision task is active in the same session', async () => {
     const dir = makeTempDir()
     const fakeAdapter: CliBridgeAdapter = {
       id: 'antigravity_cli',
-      title: 'Antigravity CLI (agy)',
+      title: 'Antigravity (agy)',
       executable: 'agy',
+      protocol: 'acp',
       detectStatus: vi.fn(),
       runTurn: vi.fn(),
       disposeSession: vi.fn(),

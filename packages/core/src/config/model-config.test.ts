@@ -107,7 +107,6 @@ describe('model_config v2 schema', () => {
     [{ ...entry(), contextWindowTokens: '128000junk' }, /contextWindowTokens/i],
     [{ ...entry(), provider: 'bedrock' }, /provider/i],
     [{ ...entry(), provider: 'Azure-OpenAI' }, /provider/i],
-    [{ ...entry(), provider: 'OPENAI-CODEX' }, /provider/i],
   ])('rejects invalid v2 entries %#', (invalid, message) => {
     expect(() =>
       parseModelConfig({
@@ -212,6 +211,61 @@ describe('model_config v2 schema', () => {
       ).toThrow(/apiBase/i)
     },
   )
+  it('losslessly auto-migrates legacy openai_codex and gemini_cli entries to official CLI bridges', () => {
+    const config = parseModelConfig({
+      schemaVersion: 2,
+      activeModelId: 'legacy-codex',
+      models: [
+        {
+          entryId: 'legacy-codex',
+          provider: 'openai_codex',
+          protocol: 'openai-codex',
+          authMode: 'oauth',
+          oauthProvider: 'openai_codex',
+          modelId: 'gpt-5.4',
+          apiBase: 'https://chatgpt.com/backend-api',
+          apiKey: null,
+          contextWindowTokens: 272_000,
+          maxTokens: 65_536,
+          reasoningEffort: 'high',
+        },
+        {
+          entryId: 'legacy-gemini',
+          provider: 'gemini_cli',
+          protocol: 'cli-bridge',
+          authMode: 'external_cli',
+          cliBridge: { cli: 'gemini_cli', slug: 'gemini-3.1-pro' },
+          modelId: 'gemini-3.1-pro',
+          apiBase: 'cli://gemini',
+          apiKey: null,
+          contextWindowTokens: 1_000_000,
+          maxTokens: 65_536,
+          reasoningEffort: 'medium',
+        },
+      ],
+    })
+
+    expect(config.models[0]).toMatchObject({
+      entryId: 'legacy-codex',
+      provider: 'codex_cli',
+      protocol: 'cli-bridge',
+      authMode: 'external_cli',
+      cliBridge: { cli: 'codex_cli', slug: 'gpt-5.4' },
+      apiBase: 'cli://codex',
+      apiKey: null,
+    })
+    expect(config.models[0]).not.toHaveProperty('oauthProvider')
+
+    expect(config.models[1]).toMatchObject({
+      entryId: 'legacy-gemini',
+      provider: 'antigravity_cli',
+      protocol: 'cli-bridge',
+      authMode: 'external_cli',
+      cliBridge: { cli: 'antigravity_cli', slug: 'gemini-3.1-pro' },
+      apiBase: 'cli://antigravity',
+      apiKey: null,
+    })
+  })
 })
 
 describe('typed entry mutation', () => {

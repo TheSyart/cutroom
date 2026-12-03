@@ -7,16 +7,21 @@ import { settingsQuery } from './useSettingsRoute'
 describe('editing settings', () => {
   it('contains the editing sections and normalizes old selections', () => {
     expect(Object.keys(EDITOR_SETTINGS_SECTIONS)).toEqual([
-      'model',
-      'plans',
+      'acp',
+      'api_key',
+      'tokens',
       'search',
       'images',
+      'video',
+      'audio',
       'skills',
-      'voice',
       'media',
-      'tokens',
+      'voice',
     ])
-    expect(editorSettingsSection('mcp')).toBe('model')
+    expect(editorSettingsSection('mcp')).toBe('acp')
+    expect(editorSettingsSection('plans')).toBe('acp')
+    expect(editorSettingsSection('model')).toBe('acp')
+    expect(editorSettingsSection('coding_plan')).toBe('api_key')
     expect(editorSettingsSection(['tokens'])).toBe('tokens')
   })
   it('preserves the underlying session when leaving settings', () => {

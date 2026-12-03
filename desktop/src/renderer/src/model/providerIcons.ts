@@ -1,5 +1,7 @@
 const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
   codex: new URL('../assets/provider-logos/codex.svg', import.meta.url).href,
+  codex_cli: new URL('../assets/provider-logos/codex.svg', import.meta.url)
+    .href,
   openai_codex: new URL('../assets/provider-logos/codex.svg', import.meta.url)
     .href,
   antigravity: new URL(
@@ -10,6 +12,7 @@ const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
     '../assets/provider-logos/antigravity.svg',
     import.meta.url,
   ).href,
+  claude: new URL('../assets/provider-logos/claude.svg', import.meta.url).href,
   claude_code: new URL('../assets/provider-logos/claude.svg', import.meta.url)
     .href,
   openai: new URL('../assets/provider-logos/openai.svg', import.meta.url).href,
@@ -19,6 +22,7 @@ const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
   gemini_cli: new URL('../assets/provider-logos/gemini.svg', import.meta.url)
     .href,
   xai: new URL('../assets/provider-logos/xai.svg', import.meta.url).href,
+  grok_cli: new URL('../assets/provider-logos/xai.svg', import.meta.url).href,
   mistral: new URL('../assets/provider-logos/mistral.svg', import.meta.url)
     .href,
   openrouter: new URL(
@@ -41,7 +45,15 @@ const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
     .href,
   dashscope: new URL('../assets/provider-logos/qwen.svg', import.meta.url).href,
   moonshot: new URL('../assets/provider-logos/kimi.svg', import.meta.url).href,
+  kimi_coding_plan: new URL(
+    '../assets/provider-logos/kimi.svg',
+    import.meta.url,
+  ).href,
   zhipu: new URL('../assets/provider-logos/zhipu.svg', import.meta.url).href,
+  zhipu_coding_plan: new URL(
+    '../assets/provider-logos/zhipu.svg',
+    import.meta.url,
+  ).href,
   volcengine: new URL(
     '../assets/provider-logos/volcengine-color.svg',
     import.meta.url,
@@ -54,9 +66,17 @@ const PROVIDER_ICON_ASSETS: Readonly<Record<string, string>> = {
     .href,
   minimax: new URL('../assets/provider-logos/minimax.svg', import.meta.url)
     .href,
+  minimax_coding_plan: new URL(
+    '../assets/provider-logos/minimax.svg',
+    import.meta.url,
+  ).href,
   stepfun: new URL('../assets/provider-logos/stepfun.svg', import.meta.url)
     .href,
   xiaomi_mimo: new URL(
+    '../assets/provider-logos/xiaomimimo.svg',
+    import.meta.url,
+  ).href,
+  xiaomi_mimo_token_plan: new URL(
     '../assets/provider-logos/xiaomimimo.svg',
     import.meta.url,
   ).href,
@@ -86,20 +106,25 @@ const PROVIDER_ICON_GLYPHS: Readonly<Record<string, ProviderIconGlyph>> = {
 
 const MONOCHROME_PROVIDER_ICONS = new Set([
   'codex',
+  'codex_cli',
   'openai_codex',
   'antigravity',
   'antigravity_cli',
+  'claude',
   'claude_code',
   'anthropic',
   'groq',
   'lm_studio',
   'longcat',
   'moonshot',
+  'kimi_coding_plan',
   'ollama',
   'openai',
   'openrouter',
   'xai',
+  'grok_cli',
   'xiaomi_mimo',
+  'xiaomi_mimo_token_plan',
 ])
 
 function normalizeProviderIconId(iconId: string | null | undefined): string {
@@ -134,4 +159,12 @@ export function providerIconMaskCssUrl(asset: string): string {
 
 export function providerIconFallback(displayName: string): string {
   return Array.from(displayName.trim())[0]?.toUpperCase() ?? '?'
+}
+
+export function isBuiltInKnownVendor(
+  provider: string | null | undefined,
+): boolean {
+  const normalized = normalizeProviderIconId(provider)
+  if (!normalized || normalized === 'custom') return false
+  return Boolean(PROVIDER_ICON_ASSETS[normalized])
 }

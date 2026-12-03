@@ -1,190 +1,210 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { CodexSubscriptionStatus } from '../../auth/codex-subscription-auth'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GptSubscriptionImageBackend } from './gpt-subscription-backend'
 import type { ImageBackendRequest } from './types'
 
-const png =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlGX8MAAAAASUVORK5CYII='
-const request: ImageBackendRequest = {
-  prompt: 'original brief',
-  size: '1024x1024',
-  quality: 'high',
-  transparentBackground: true,
-  referenceImages: [
-    { bytes: Buffer.from(png, 'base64'), mediaType: 'image/png' },
-  ],
-  stagingDir: '/unused',
-}
-function setup() {
-  const getStatus = vi.fn(
-    () =>
-      ({
-        state: 'signed_in',
-        source: 'cutroom_oauth',
-        accountId: 'account',
-      }) as CodexSubscriptionStatus,
-  )
-  const getAccessToken = vi.fn(async ({ forceRefresh = false } = {}) =>
-    forceRefresh ? 'fresh' : 'old',
-  )
-  const fetcher = vi.fn<typeof fetch>()
-  return {
-    backend: new GptSubscriptionImageBackend(
-      { getStatus, getAccessToken },
-      fetcher,
-    ),
-    getStatus,
-    getAccessToken,
-    fetcher,
-  }
-}
-function sse(...events: unknown[]) {
-  return new Response(
-    events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''),
-  )
-}
-const item = {
-  type: 'image_generation_call',
-  result: png,
-  revised_prompt: 'revised brief',
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlGX8MAAAAASUVORK5CYII=',
+  'base64',
+)
+
+const tempDirs: string[] = []
+async function makeStage(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'cutroom-codex-img-test-'))
+  tempDirs.push(dir)
+  return dir
 }
 
-describe('GPT subscription images', () => {
-  it('uses only local account metadata when checking readiness', async () => {
-    const { backend, getStatus, getAccessToken, fetcher } = setup()
-    expect(await backend.getStatus()).toMatchObject({
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((d) => rm(d, { recursive: true, force: true })),
+  )
+})
+
+function setup(
+  overrides: {
+    installed?: boolean
+    signedIn?: boolean
+    runImpl?: () => Promise<{
+      savedPath: string | null
+      revisedPrompt?: string
+      failureType?: string
+      error?: string
+    }>
+  } = {},
+) {
+  const detectStatus = vi.fn(async () => ({
+    id: 'codex_cli' as const,
+    title: 'Codex (codex)',
+    executable: 'codex',
+    executablePath:
+      overrides.installed === false ? null : '/usr/local/bin/codex',
+    protocol: 'app-server' as const,
+    version: '0.163.0',
+    installed: overrides.installed ?? true,
+    accountState:
+      overrides.signedIn === false
+        ? ('signed_out' as const)
+        : ('signed_in' as const),
+    accountLabel: overrides.signedIn === false ? null : 'ChatGPT 订阅账号',
+    supportsNativeImageGen: true,
+    models: [],
+    error: null,
+  }))
+  const runImageGenerationTurn = vi.fn(
+    overrides.runImpl ??
+      (async () => ({
+        savedPath: null,
+      })),
+  )
+  const backend = new GptSubscriptionImageBackend(
+    { runImageGenerationTurn },
+    { detectStatus },
+  )
+  return { backend, detectStatus, runImageGenerationTurn }
+}
+
+describe('Codex CLI (codex app-server) compliant image backend', () => {
+  it('never references private ChatGPT OAuth endpoints or spoofed originator headers in source', () => {
+    const source = readFileSync(
+      new URL('./gpt-subscription-backend.ts', import.meta.url),
+      'utf8',
+    )
+    // Verify compliance: no code calls private endpoints or spoofs headers.
+    const codeLines = source
+      .split('\n')
+      .filter((line) => !/^\s*(?:\/\/|\*|\/\*)/.test(line))
+      .join('\n')
+    expect(codeLines).not.toContain('chatgpt.com/backend-api')
+    expect(codeLines).not.toContain('codex_cli_rs')
+    expect(codeLines).not.toContain('resolveOAuthToken')
+  })
+
+  it('reports readiness via CodexCliAdapter status without reading ~/.codex/auth.json', async () => {
+    const ready = setup()
+    expect(await ready.backend.getStatus()).toMatchObject({
       ready: true,
-      source: 'cutroom_oauth',
+      source: 'codex_cli',
     })
-    getStatus.mockReturnValue({
-      state: 'signed_out',
-      source: null,
-    } as CodexSubscriptionStatus)
-    expect(await backend.getStatus()).toMatchObject({
+
+    const signedOut = setup({ signedIn: false })
+    expect(await signedOut.backend.getStatus()).toMatchObject({
       ready: false,
       source: 'none',
     })
-    expect(fetcher).not.toHaveBeenCalled()
-    expect(getAccessToken).not.toHaveBeenCalled()
   })
 
-  it('forces one OAuth refresh and builds a single-turn image-only request with references', async () => {
-    const { backend, fetcher, getAccessToken } = setup()
-    fetcher
-      .mockResolvedValueOnce(new Response('', { status: 401 }))
-      .mockResolvedValueOnce(
-        sse(
-          { type: 'response.output_item.done', item },
-          { type: 'response.completed', response: { output: [] } },
-        ),
-      )
-    const output = await backend.generate(request)
-    expect(output).toEqual({
-      bytes: Buffer.from(png, 'base64'),
-      source: 'cutroom_oauth',
-      revisedPrompt: 'revised brief',
-    })
-    expect(getAccessToken.mock.calls).toEqual([
-      [{ forceRefresh: false }],
-      [{ forceRefresh: true }],
-    ])
-    const [url, options] = fetcher.mock.calls[1]!
-    expect(url).toBe('https://chatgpt.com/backend-api/codex/responses')
-    expect(options).toMatchObject({
-      redirect: 'error',
-      headers: {
-        Authorization: 'Bearer fresh',
-        'ChatGPT-Account-Id': 'account',
-      },
-    })
-    expect(JSON.parse(String(options!.body))).toMatchObject({
-      store: false,
-      stream: true,
-      tools: [
-        {
-          type: 'image_generation',
-          size: '1024x1024',
-          quality: 'high',
-          background: 'transparent',
-          output_format: 'png',
-        },
-      ],
-      tool_choice: { type: 'image_generation' },
-      input: [
-        {
-          role: 'user',
-          content: [
-            { type: 'input_text', text: 'original brief' },
-            { type: 'input_image', image_url: 'data:image/png;base64,' + png },
-          ],
-        },
-      ],
-    })
-  })
+  it('delivers verified generated image from ImageGenerationThreadItem.savedPath and cleans staging dir', async () => {
+    const stageRoot = await makeStage()
+    const outDir = await makeStage()
+    const outFile = join(outDir, 'generated.png')
+    await writeFile(outFile, png)
 
-  it('decodes final-only and handles malformed or incomplete responses', async () => {
-    const { backend, fetcher } = setup()
-    fetcher.mockResolvedValueOnce(
-      sse({ type: 'response.completed', response: { output: [item] } }),
-    )
-    expect((await backend.generate(request)).bytes.length).toBeGreaterThan(24)
-    for (const response of [
-      sse({ type: 'response.output_item.done', item }),
-      sse({
-        type: 'response.completed',
-        response: { output: [{ ...item, result: 'YWFh' }] },
+    const { backend, runImageGenerationTurn } = setup({
+      runImpl: async () => ({
+        savedPath: outFile,
+        revisedPrompt: 'refined prompt',
       }),
-      new Response('data: {\n\n'),
-    ]) {
-      fetcher.mockResolvedValueOnce(response)
-      await expect(backend.generate(request)).rejects.toMatchObject({
-        code: 'invalid_generated_image',
-      })
-    }
-  })
+    })
 
-  it('classifies plan/limit failures without publishing provider payloads or retrying quota', async () => {
-    const { backend, fetcher } = setup()
-    for (const status of [403, 429]) {
-      fetcher.mockResolvedValueOnce(
-        new Response('sensitive provider response', { status }),
-      )
-      await expect(backend.generate(request)).rejects.toMatchObject({
-        code: 'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT',
-      })
+    const req: ImageBackendRequest = {
+      prompt: 'movie poster background',
+      size: '1024x1024',
+      quality: 'high',
+      transparentBackground: true,
+      referenceImages: [{ bytes: png, mediaType: 'image/png' }],
+      stagingDir: stageRoot,
     }
-    fetcher.mockResolvedValueOnce(
-      sse({
-        type: 'response.failed',
-        response: { error: { code: 'rate_limit_exceeded' } },
+    const result = await backend.generate(req)
+    expect(result).toEqual({
+      bytes: png,
+      source: 'codex_cli',
+      revisedPrompt: 'refined prompt',
+    })
+    expect(runImageGenerationTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: 'movie poster background',
+        size: '1024x1024',
+        quality: 'high',
+        transparentBackground: true,
+        referenceImagePaths: [expect.stringMatching(/reference-1\.png$/)],
       }),
     )
-    await expect(backend.generate(request)).rejects.toMatchObject({
-      code: 'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT',
-    })
-    expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
-  it('terminates a streaming request on cancellation and never retries a second 401', async () => {
-    const { backend, fetcher } = setup()
-    fetcher
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-    await expect(backend.generate(request)).rejects.toMatchObject({
-      code: 'subscription_image_auth_required',
+  it('classifies usageLimitExceeded and auth failures cleanly', async () => {
+    const stageRoot = await makeStage()
+    const quota = setup({
+      runImpl: async () => ({
+        savedPath: null,
+        failureType: 'usageLimitExceeded',
+      }),
     })
-    const controller = new AbortController()
-    fetcher.mockResolvedValueOnce(
-      new Response(
-        new ReadableStream({
-          pull() {
-            controller.abort()
-          },
-        }),
-      ),
-    )
     await expect(
-      backend.generate({ ...request, signal: controller.signal }),
-    ).rejects.toMatchObject({ name: 'AbortError' })
+      quota.backend.generate({
+        prompt: 'cover',
+        size: '1024x1024',
+        quality: 'standard',
+        transparentBackground: false,
+        referenceImages: [],
+        stagingDir: stageRoot,
+      }),
+    ).rejects.toMatchObject({ code: 'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT' })
+
+    const signedOut = setup({ signedIn: false })
+    await expect(
+      signedOut.backend.generate({
+        prompt: 'cover',
+        size: '1024x1024',
+        quality: 'standard',
+        transparentBackground: false,
+        referenceImages: [],
+        stagingDir: stageRoot,
+      }),
+    ).rejects.toMatchObject({ code: 'subscription_image_auth_required' })
+  })
+
+  it('rejects symlinks and corrupted non-image files at savedPath', async () => {
+    const stageRoot = await makeStage()
+    const outDir = await makeStage()
+    const realTarget = join(outDir, 'real.png')
+    await writeFile(realTarget, png)
+    const symTarget = join(outDir, 'sym.png')
+    await symlink(realTarget, symTarget)
+
+    const symBackend = setup({
+      runImpl: async () => ({ savedPath: symTarget }),
+    })
+    await expect(
+      symBackend.backend.generate({
+        prompt: 'cover',
+        size: '1024x1024',
+        quality: 'standard',
+        transparentBackground: false,
+        referenceImages: [],
+        stagingDir: stageRoot,
+      }),
+    ).rejects.toThrow()
+
+    const badDir = join(outDir, 'bad')
+    await mkdir(badDir, { recursive: true })
+    const fakeFile = join(badDir, 'not-a-png.png')
+    await writeFile(fakeFile, 'plain text payload')
+    const fakeBackend = setup({
+      runImpl: async () => ({ savedPath: fakeFile }),
+    })
+    await expect(
+      fakeBackend.backend.generate({
+        prompt: 'cover',
+        size: '1024x1024',
+        quality: 'standard',
+        transparentBackground: false,
+        referenceImages: [],
+        stagingDir: stageRoot,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_generated_image' })
   })
 })

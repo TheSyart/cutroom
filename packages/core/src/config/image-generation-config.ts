@@ -21,6 +21,7 @@ export const imageProviderPreference = z.enum([
   'auto',
   'gemini_subscription',
   'gpt_subscription',
+  'grok_subscription',
 ])
 export const imageQuality = z.enum(['standard', 'high'])
 const preferences = z.object({
@@ -54,6 +55,7 @@ export class ImageGenerationConfigStore {
   private providers: ImageGenerationConfigPayload['providers'] = {
     gpt_subscription: disconnected('GPT 订阅'),
     gemini_subscription: disconnected('Gemini 订阅'),
+    grok_subscription: disconnected('Grok 订阅'),
   }
   private checkedAt = 0
   private detecting: Promise<void> | undefined
@@ -126,7 +128,11 @@ export class ImageGenerationConfigStore {
       } catch {
         return {
           ...disconnected(
-            provider === 'gpt_subscription' ? 'GPT 订阅' : 'Gemini 订阅',
+            provider === 'gpt_subscription'
+              ? 'GPT 订阅'
+              : provider === 'grok_subscription'
+                ? 'Grok 订阅'
+                : 'Gemini 订阅',
           ),
           error: '无法检测订阅连接。',
         }
@@ -135,9 +141,14 @@ export class ImageGenerationConfigStore {
     this.detecting = Promise.all([
       read('gpt_subscription'),
       read('gemini_subscription'),
+      read('grok_subscription'),
     ])
-      .then(([gpt, gemini]) => {
-        this.providers = { gpt_subscription: gpt, gemini_subscription: gemini }
+      .then(([gpt, gemini, grok]) => {
+        this.providers = {
+          gpt_subscription: gpt,
+          gemini_subscription: gemini,
+          grok_subscription: grok,
+        }
         this.checkedAt = Date.now()
       })
       .finally(() => {

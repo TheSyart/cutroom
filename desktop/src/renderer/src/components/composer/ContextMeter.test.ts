@@ -136,9 +136,9 @@ describe('ContextMeter', () => {
     expect(pop!.textContent).toContain('14 次 · 3 帧')
     expect(pop!.textContent).toContain('缓存命中 75%')
     expect(pop!.textContent).toContain('剩余可用 757.4K')
-    expect(
-      pop!.querySelector<HTMLElement>('.threshold-tick')?.style.left,
-    ).toBe('85%')
+    expect(pop!.querySelector<HTMLElement>('.threshold-tick')?.style.left).toBe(
+      '85%',
+    )
     // User explicitly requested removing the bottom compact hint/footer row.
     expect(pop!.textContent).not.toContain('点击圆环直接触发')
     expect(pop!.querySelector('button')).toBeNull()
@@ -195,5 +195,125 @@ describe('ContextMeter', () => {
     expect(pop?.textContent).toContain('外部托管')
     expect(pop?.textContent).toContain('外部 CLI 托管')
     expect(pop?.querySelector('.threshold-tick')).toBeNull()
+  })
+
+  it('renders compliant official CLI quota pill and popover when cliQuota is supplied', async () => {
+    const { root } = mountMeter({
+      used: 0,
+      max: 272_000,
+      breakdown: {
+        ...SAMPLE_BREAKDOWN,
+        source: 'external_cli',
+        usedTokens: 0,
+        ratio: 0,
+        remainingTokens: 272_000,
+        autoCompactEnabled: false,
+        autoCompactAtTokens: null,
+        categories: [],
+        lastUsage: null,
+        canCompact: false,
+        compactDisabledReason: 'external_cli',
+      },
+      cliTitle: 'Codex CLI',
+      cliQuota: {
+        mode: 'exact',
+        planLabel: 'Plus',
+        windowLabel: '7 天窗口',
+        usedPercent: 84,
+        resetsAt: Date.now() + 90 * 60_000,
+        limited: false,
+        creditsBalance: null,
+        sourceTag: '官方 RPC',
+        usageUrl: 'https://chatgpt.com/codex/settings/usage',
+        localStats: { turnsToday: 4, imagesToday: 1 },
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    const trigger = root.querySelector<HTMLButtonElement>('.trigger')!
+    expect(trigger.getAttribute('data-tone')).toBe('warn')
+    expect(root.querySelector('.trigger-pct')?.textContent?.trim()).toBe(
+      'week 84%',
+    )
+
+    trigger.dispatchEvent(new FocusEvent('focus'))
+    await nextTick()
+    const pop = document.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="上下文用量"]',
+    )
+    expect(pop?.textContent).toContain('Codex CLI')
+    expect(pop?.textContent).toContain('Plus')
+    expect(pop?.textContent).toContain('今日对话 4 次 · 生图 1 张')
+    expect(pop?.textContent).toContain('查看用量')
+  })
+
+  it('renders Antigravity dual-pool quota breakdown inside the popover', async () => {
+    const { root } = mountMeter({
+      used: 0,
+      max: 1_000_000,
+      breakdown: {
+        ...SAMPLE_BREAKDOWN,
+        source: 'external_cli',
+        usedTokens: 0,
+        ratio: 0,
+        remainingTokens: 1_000_000,
+        autoCompactEnabled: false,
+        autoCompactAtTokens: null,
+        categories: [],
+        lastUsage: null,
+        canCompact: false,
+        compactDisabledReason: 'external_cli',
+      },
+      cliTitle: 'Antigravity (agy)',
+      cliQuota: {
+        mode: 'exact',
+        planLabel: 'Google AI',
+        windowLabel: '7 天窗口',
+        usedPercent: 27,
+        resetsAt: Date.now() + 6 * 86_400_000,
+        limited: false,
+        creditsBalance: '0',
+        sourceTag: 'agy /usage 官方 CLI',
+        usageUrl: 'https://antigravity.google/g1-upgrade',
+        pools: [
+          {
+            id: 'gemini',
+            label: 'Gemini 模型池',
+            shortLabel: 'Gemini',
+            weeklyUsedPercent: 27,
+            weeklyResetsAt: Date.now() + 6 * 86_400_000,
+            fiveHourUsedPercent: 9,
+            fiveHourResetsAt: Date.now() + 4 * 3_600_000,
+            limited: false,
+          },
+          {
+            id: 'third_party',
+            label: 'Claude & GPT 模型池',
+            shortLabel: 'Claude/GPT',
+            weeklyUsedPercent: 30,
+            weeklyResetsAt: Date.now() + 86_400_000,
+            fiveHourUsedPercent: 0,
+            fiveHourResetsAt: null,
+            limited: false,
+          },
+        ],
+        localStats: { turnsToday: 2, imagesToday: 1 },
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    expect(root.querySelector('.trigger-pct')?.textContent?.trim()).toBe(
+      'Gemini week 27%',
+    )
+    const trigger = root.querySelector<HTMLButtonElement>('.trigger')!
+    trigger.dispatchEvent(new FocusEvent('focus'))
+    await nextTick()
+    const pop = document.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="上下文用量"]',
+    )
+    expect(
+      pop?.querySelector('[data-cli-pool="gemini"]')?.textContent,
+    ).toContain('Gemini 模型池')
+    expect(
+      pop?.querySelector('[data-cli-pool="third_party"]')?.textContent,
+    ).toContain('Claude & GPT 模型池')
   })
 })

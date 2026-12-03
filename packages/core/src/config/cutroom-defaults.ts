@@ -60,7 +60,11 @@ export interface CutroomDefaults {
   }
   imageGeneration: {
     enabled: boolean
-    preferredProvider: 'auto' | 'gemini_subscription' | 'gpt_subscription'
+    preferredProvider:
+      | 'auto'
+      | 'gemini_subscription'
+      | 'gpt_subscription'
+      | 'grok_subscription'
     defaultQuality: 'standard' | 'high'
   }
 }
@@ -235,6 +239,7 @@ export function loadRepoCutroomDefaults(runtimeRoot?: string): CutroomDefaults {
         preferredProvider:
           imageGeneration.preferredProvider === 'gemini_subscription' ||
           imageGeneration.preferredProvider === 'gpt_subscription' ||
+          imageGeneration.preferredProvider === 'grok_subscription' ||
           imageGeneration.preferredProvider === 'auto'
             ? imageGeneration.preferredProvider
             : base.imageGeneration.preferredProvider,

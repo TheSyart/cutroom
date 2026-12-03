@@ -1,32 +1,46 @@
 <script setup lang="ts">
 /**
- * ModelPicker — dsh ModelSelect: a 28px trigger (provider logo + model name
- * + caption effort + chevron) opening an upward two-level menu. The root
- * pane opens the model list, reasoning choices, and project motion choices
- * when the editor supplies them. Escape returns to the previous root row
- * before closing; ↑ / ↓ move between rows.
+ * ModelPicker — DS-02 v2.9 Dock model selector.
+ *
+ * Trigger: unified single-surface chip with generous whitespace gaps and
+ * uniform primary text color (`--text-1`), showing:
+ *   [Logo] [Model Name]   [Brain] 强度   [SparkleMotion] 强度
+ * Hides thinking when off/unsupported; hides motion when 'none'.
+ *
+ * Popover: fixed 316px height, 3-column layout (44px vendor rail | 268px
+ * search + scrollable models + pinned 34px single-row quota/balance footer |
+ * 172px 50/50 split fixed-header 思考强度 & 动效强度 panes). Search collapses
+ * the left rail cleanly across all providers. Zero stars, zero shortcut badges,
+ * zero double-stacked Antigravity pools.
  */
+import { computed, nextTick, ref, watch } from 'vue'
+import { Brain, Check, Plug, Plus } from 'lucide-vue-next'
+import type { MotionIntensity } from '@emperor/core/api'
+import type {
+  CliBridgeStatus,
+  ModelEntry,
+  ProviderAccountQuota,
+  ProviderOption,
+} from '../../types'
+import {
+  groupEntriesByProvider,
+  isOfficialCliGroup,
+  providerBillingCategory,
+  type ProviderGroup,
+} from '../../model/providerGroups'
+import { isBuiltInKnownVendor } from '../../model/providerIcons'
+import {
+  formatDockQuotaSummary,
+  type DockQuotaSummary,
+} from '../../model/cliQuotaFormat'
+import Avatar from '../ui/Avatar.vue'
+import Button from '../ui/Button.vue'
+import Chip from '../ui/Chip.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import IconButton from '../ui/IconButton.vue'
-import { computed, nextTick, ref, watch } from 'vue'
-import { Box, Spline } from 'lucide-vue-next'
-import type { MotionIntensity } from '@emperor/core/api'
-import type { ModelEntry, ProviderOption } from '../../types'
-import { DsChevronLeft, DsChevronRight, DsThink } from '../icons/ds'
-import {
-  accessModeLabel,
-  groupEntriesByProvider,
-} from '../../model/providerGroups'
-import Badge from '../ui/Badge.vue'
-import Chip from '../ui/Chip.vue'
-import Menu from '../ui/Menu.vue'
-import MenuItem from '../ui/MenuItem.vue'
-import Avatar from '../ui/Avatar.vue'
+import Popover from '../ui/Popover.vue'
 import SearchField from '../ui/SearchField.vue'
 import { elementOf } from '../ui/elementOf'
-
-/** Entries above this count get a search box in the model list. */
-const SEARCH_THRESHOLD = 6
 
 const motionOptions: ReadonlyArray<{
   value: MotionIntensity
@@ -34,9 +48,9 @@ const motionOptions: ReadonlyArray<{
   description: string
 }> = [
   { value: 'none', label: '无', description: '沿用已有画面，本次不新增动效。' },
-  { value: 'low', label: '低', description: '强调。用克制的局部动作指出重点。' },
-  { value: 'medium', label: '中', description: '解释。用前后状态讲清过程或关系。' },
-  { value: 'high', label: '高', description: '编排。主次动作配合铺垫、重音、交接与停留。' },
+  { value: 'low', label: '低', description: '强调，用克制的局部动作指出重点。' },
+  { value: 'medium', label: '中', description: '解释，用前后状态讲清过程或关系。' },
+  { value: 'high', label: '高', description: '编排，主次动作配合铺垫与交接。' },
 ]
 
 const props = defineProps<{
@@ -51,6 +65,8 @@ const props = defineProps<{
     description?: string
   }>
   providerOptions: readonly ProviderOption[]
+  cliBridges?: readonly CliBridgeStatus[]
+  providerQuotas?: Readonly<Record<string, ProviderAccountQuota>>
   motionIntensity?: MotionIntensity
   motionIntensityDisabled?: boolean
   disabled?: boolean
@@ -61,118 +77,227 @@ const emit = defineEmits<{
   'select-model': [entryId: string]
   'select-reasoning': [value: string | null]
   'select-motion-intensity': [value: MotionIntensity]
-  /** 添加模型… at the bottom of the model pane (MOD-04). */
   'add-model': []
 }>()
 
-type Section = 'model' | 'effort' | 'motion'
-type Pane = 'root' | Section
-
 const open = ref(false)
-const pane = ref<Pane>('root')
 const query = ref('')
+const selectedRailKey = ref<string>('')
+const quotaHover = ref(false)
 const anchor = ref<HTMLElement | null>(null)
-const panes = ref<HTMLElement | null>(null)
+const panelContent = ref<HTMLElement | null>(null)
 
 const entries = computed(() => props.entries.filter((entry) => entry.entryId))
-const hasEffort = computed(
-  () => entries.value.length > 0 && props.reasoningOptions.length > 1,
-)
-const hasMotion = computed(() => props.motionIntensity !== undefined)
-const hasRoot = computed(() => hasEffort.value || hasMotion.value)
-const motionLabel = computed(
-  () => motionOptions.find((option) => option.value === props.motionIntensity)?.label,
-)
-const triggerDisabled = computed(
-  () => props.disabled && (!hasMotion.value || props.motionIntensityDisabled),
-)
-const showEffort = computed(
-  () => hasEffort.value && props.reasoningValue !== '',
-)
+
 const activeEntry = computed(() =>
   entries.value.find((entry) => entry.entryId === props.activeId),
 )
+
 const activeGroup = computed(() =>
   activeEntry.value
     ? groupEntriesByProvider([activeEntry.value], props.providerOptions)[0]
     : undefined,
 )
-const searchable = computed(() => entries.value.length > SEARCH_THRESHOLD)
-const groups = computed(() => {
+
+const effectiveReasoningOptions = computed(() =>
+  props.reasoningOptions.filter((opt) => opt.value !== null && opt.value !== ''),
+)
+
+const hasEffort = computed(
+  () => entries.value.length > 0 && effectiveReasoningOptions.value.length > 0,
+)
+
+const hasMotion = computed(() => props.motionIntensity !== undefined)
+
+const showRightColumn = computed(() => hasEffort.value || hasMotion.value)
+
+const showTriggerEffort = computed(
+  () =>
+    hasEffort.value &&
+    Boolean(props.reasoningValue) &&
+    props.reasoningValue !== 'none',
+)
+
+const showTriggerMotion = computed(
+  () => hasMotion.value && props.motionIntensity !== 'none',
+)
+
+const motionLabel = computed(
+  () =>
+    motionOptions.find((option) => option.value === props.motionIntensity)
+      ?.label ?? '',
+)
+
+const triggerDisabled = computed(
+  () => props.disabled && (!hasMotion.value || props.motionIntensityDisabled),
+)
+
+const allGroups = computed<ProviderGroup[]>(() => {
+  const grouped = groupEntriesByProvider(entries.value, props.providerOptions)
+  const acp = grouped.filter((g) => isOfficialCliGroup(g))
+  const codingPlan = grouped.filter(
+    (g) =>
+      !isOfficialCliGroup(g) &&
+      providerBillingCategory(g.provider, g.option) === 'coding_plan',
+  )
+  const knownApi = grouped.filter(
+    (g) =>
+      !isOfficialCliGroup(g) &&
+      providerBillingCategory(g.provider, g.option) === 'api_key' &&
+      isBuiltInKnownVendor(g.provider),
+  )
+  const custom = grouped.filter(
+    (g) =>
+      !isOfficialCliGroup(g) &&
+      providerBillingCategory(g.provider, g.option) === 'api_key' &&
+      !isBuiltInKnownVendor(g.provider),
+  )
+  return [...acp, ...codingPlan, ...knownApi, ...custom]
+})
+
+interface RailVendorItem {
+  key: string
+  label: string
+  iconId: string
+  isCustomBucket?: boolean
+}
+
+const acpRailItems = computed<RailVendorItem[]>(() =>
+  allGroups.value
+    .filter((g) => isOfficialCliGroup(g))
+    .map((g) => ({ key: g.provider, label: g.label, iconId: g.iconId })),
+)
+
+const vendorRailItems = computed<RailVendorItem[]>(() => {
+  const known: RailVendorItem[] = allGroups.value
+    .filter(
+      (g) => !isOfficialCliGroup(g) && isBuiltInKnownVendor(g.provider),
+    )
+    .map((g) => ({ key: g.provider, label: g.label, iconId: g.iconId }))
+  const hasCustom = allGroups.value.some(
+    (g) => !isOfficialCliGroup(g) && !isBuiltInKnownVendor(g.provider),
+  )
+  if (hasCustom) {
+    known.push({
+      key: '__custom__',
+      label: '自定义',
+      iconId: 'custom',
+      isCustomBucket: true,
+    })
+  }
+  return known
+})
+
+const isSearching = computed(() => query.value.trim().length > 0)
+
+const showLeftRail = computed(
+  () =>
+    !isSearching.value &&
+    acpRailItems.value.length + vendorRailItems.value.length > 0,
+)
+
+const popoverWidth = computed(() => (showRightColumn.value ? 484 : 316))
+
+const visibleModels = computed<ModelEntry[]>(() => {
   const needle = query.value.trim().toLowerCase()
-  const visible = needle
-    ? entries.value.filter((entry) =>
-        `${entryLabel(entry)} ${entry.modelId}`.toLowerCase().includes(needle),
-      )
-    : entries.value
-  return groupEntriesByProvider(visible, props.providerOptions)
+  if (needle) {
+    return entries.value.filter((entry) =>
+      `${entryLabel(entry)} ${entry.modelId} ${entry.provider}`
+        .toLowerCase()
+        .includes(needle),
+    )
+  }
+  const rail = selectedRailKey.value
+  if (!rail) return entries.value
+  if (rail === '__custom__') {
+    return entries.value.filter(
+      (e) =>
+        !allGroups.value.some(
+          (g) =>
+            g.provider === e.provider &&
+            (isOfficialCliGroup(g) || isBuiltInKnownVendor(g.provider)),
+        ),
+    )
+  }
+  return entries.value.filter((e) => e.provider === rail)
+})
+
+const dockQuotaSummary = computed<DockQuotaSummary | null>(() => {
+  const targetProvider =
+    selectedRailKey.value && selectedRailKey.value !== '__custom__'
+      ? selectedRailKey.value
+      : activeEntry.value?.provider
+  if (!targetProvider) return null
+  const bridge = props.cliBridges?.find((b) => b.id === targetProvider)
+  const providerQuota = props.providerQuotas?.[targetProvider] ?? null
+  const targetModelId =
+    activeEntry.value?.provider === targetProvider
+      ? activeEntry.value.modelId
+      : visibleModels.value[0]?.modelId ?? null
+  const groupLabel =
+    allGroups.value.find((g) => g.provider === targetProvider)?.label ??
+    bridge?.title ??
+    targetProvider
+  return formatDockQuotaSummary({
+    bridgeQuota: bridge?.quota ?? null,
+    providerQuota,
+    modelId: targetModelId,
+    providerLabel: groupLabel,
+  })
 })
 
 function entryLabel(entry: ModelEntry): string {
-  return entry.effectiveDisplayName || entry.modelId || '模型'
+  return entry.effectiveDisplayName || entry.displayName || entry.modelId || '模型'
+}
+
+function railKeyForEntry(entry: ModelEntry | undefined): string {
+  if (!entry) return acpRailItems.value[0]?.key ?? vendorRailItems.value[0]?.key ?? ''
+  const grp = allGroups.value.find((g) => g.provider === entry.provider)
+  if (grp && !isOfficialCliGroup(grp) && !isBuiltInKnownVendor(grp.provider)) {
+    return '__custom__'
+  }
+  return entry.provider
 }
 
 function effortSelected(value: string | null): boolean {
   return (value || '') === props.reasoningValue
 }
 
+function ringDashOffset(percent: number): string {
+  const r = 4.6
+  const c = 2 * Math.PI * r
+  const clamped = Math.min(100, Math.max(0, percent))
+  return (c * (1 - clamped / 100)).toFixed(2)
+}
+
+const RING_CIRCUMFERENCE = (2 * Math.PI * 4.6).toFixed(2)
+
 watch(open, (value) => {
-  if (!value) return
+  if (!value) {
+    quotaHover.value = false
+    return
+  }
   query.value = ''
-  pane.value = hasRoot.value ? 'root' : 'model'
+  selectedRailKey.value = railKeyForEntry(activeEntry.value)
 })
 
-async function toggleMenu(focus: boolean): Promise<void> {
+async function toggleMenu(focusSearch: boolean): Promise<void> {
   open.value = !open.value
-  if (!open.value || !focus) return
+  if (!open.value || !focusSearch) return
   await nextTick()
-  focusRow(0)
+  panelContent.value?.querySelector<HTMLElement>('input, button')?.focus()
 }
 
-async function show(next: Section): Promise<void> {
-  pane.value = next
-  await nextTick()
-  focusRow(0)
+function selectModel(entryId: string): void {
+  emit('select-model', entryId)
 }
 
-async function backToRoot(): Promise<void> {
-  const previous = pane.value
-  pane.value = 'root'
-  await nextTick()
-  panes.value?.querySelector<HTMLElement>(`[data-pane-target="${previous}"]`)?.focus()
+function selectReasoning(value: string | null): void {
+  emit('select-reasoning', value)
 }
 
 function selectMotion(value: MotionIntensity): void {
   emit('select-motion-intensity', value)
-  anchor.value?.focus()
-}
-
-function rows(): HTMLElement[] {
-  return [
-    ...(panes.value?.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled), [data-pane-back], input',
-    ) ?? []),
-  ]
-}
-
-function focusRow(index: number): void {
-  const list = rows()
-  if (!list.length) return
-  list[(index + list.length) % list.length]?.focus()
-}
-
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && pane.value !== 'root' && hasRoot.value) {
-    // Escape backs out of a drilled list first; the Menu closes on the next.
-    event.stopPropagation()
-    void backToRoot()
-    return
-  }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  event.preventDefault()
-  const list = rows()
-  const current = list.indexOf(document.activeElement as HTMLElement)
-  focusRow(event.key === 'ArrowDown' ? current + 1 : Math.max(current, 0) - 1)
 }
 </script>
 
@@ -180,15 +305,16 @@ function onKeydown(event: KeyboardEvent): void {
   <span class="model-picker">
     <Chip
       :ref="(element) => (anchor = elementOf(element))"
-      chevron
+      class="model-trigger"
       :active="open"
       :disabled="triggerDisabled"
       :title="title"
-      aria-haspopup="menu"
+      aria-haspopup="dialog"
       aria-label="模型与思考"
       :aria-expanded="open"
+      data-testid="model-trigger"
       @click="toggleMenu($event.detail === 0)"
-      @keydown.down.prevent="open ? focusRow(0) : toggleMenu(true)"
+      @keydown.down.prevent="toggleMenu(true)"
     >
       <template v-if="activeGroup" #icon>
         <Avatar
@@ -198,298 +324,658 @@ function onKeydown(event: KeyboardEvent): void {
           :size="16"
         />
       </template>
-      <span class="name">{{ entries.length ? label : '模型与思考' }}</span>
-      <span v-if="showEffort" class="effort">{{ reasoningLabel }}</span>
+      <span class="trigger-model-name">{{
+        entries.length ? label : '选择模型'
+      }}</span>
+      <span
+        v-if="showTriggerEffort"
+        class="trigger-metric"
+        data-testid="trigger-effort"
+      >
+        <Brain :size="12" class="trigger-icon" aria-hidden="true" />
+        <span>{{ reasoningLabel }}</span>
+      </span>
+      <span
+        v-if="showTriggerMotion"
+        class="trigger-metric"
+        data-testid="trigger-motion"
+      >
+        <svg
+          class="trigger-icon"
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M10.5 2L11.6 5.4L15 6.5L11.6 7.6L10.5 11L9.4 7.6L6 6.5L9.4 5.4L10.5 2Z"
+            stroke="currentColor"
+            stroke-width="1.35"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M2.2 10.5L5.2 7.5M2 13.8L6.2 9.6M5.5 14L7.8 11.7"
+            stroke="currentColor"
+            stroke-width="1.35"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span>{{ motionLabel }}</span>
+      </span>
     </Chip>
   </span>
-  <Menu v-model:open="open" :anchor="anchor" :width="300" label="模型与思考">
-    <div ref="panes" class="panes" :data-pane="pane" @keydown="onKeydown">
-      <template v-if="pane === 'root'">
-        <MenuItem
-          :disabled="disabled"
-          data-pane-target="model"
-          keep-open
-          @select="show('model')"
-        >
-          <template #icon>
-            <Avatar
-              kind="logo"
-              v-if="activeGroup"
-              :icon-id="activeGroup.iconId"
-              :label="activeGroup.label"
-              :size="16"
-            />
-            <Box v-else :size="16" />
-          </template>
-          模型
-          <template #trailing>
-            <span class="cell-value">{{ entries.length ? label : '未配置' }}</span>
-            <DsChevronRight :size="14" class="cell-chevron" />
-          </template>
-        </MenuItem>
-        <MenuItem
-          v-if="hasEffort"
-          :disabled="disabled"
-          data-pane-target="effort"
-          keep-open
-          @select="show('effort')"
-        >
-          <template #icon><DsThink :size="16" /></template>
-          思考强度
-          <template #trailing>
-            <span class="cell-value">{{ reasoningLabel }}</span>
-            <DsChevronRight :size="14" class="cell-chevron" />
-          </template>
-        </MenuItem>
-        <MenuItem
-          v-if="hasMotion"
-          data-pane-target="motion"
-          data-testid="motion-intensity-menu"
-          keep-open
-          @select="show('motion')"
-        >
-          <template #icon><Spline :size="16" /></template>
-          动效强度
-          <template #trailing>
-            <span class="cell-value">{{ motionLabel }}</span>
-            <DsChevronRight :size="14" class="cell-chevron" />
-          </template>
-        </MenuItem>
-      </template>
 
-      <template v-else-if="pane === 'model'">
-        <div class="pane-head">
-          <IconButton
-            v-if="hasRoot"
-            class="back"
-            data-pane-back
-            label="返回"
-            size="xs"
-            @click="backToRoot"
-          >
-            <DsChevronLeft :size="14" />
-          </IconButton>
-          <span class="pane-title">模型 · 下一轮生效</span>
-        </div>
-        <SearchField
-          v-if="searchable"
-          v-model="query"
-          class="search"
-          placeholder="搜索模型"
-        />
-        <section
-          v-for="group in groups"
-          :key="group.provider"
-          class="group"
-          role="group"
-          :aria-label="group.label"
+  <Popover
+    v-model:open="open"
+    :anchor="anchor"
+    :width="popoverWidth"
+    placement="top"
+    align="end"
+    :padded="false"
+    label="模型与思考"
+  >
+    <div
+      ref="panelContent"
+      class="picker-shell"
+      :class="{
+        'no-rail': !showLeftRail,
+        'no-right': !showRightColumn,
+      }"
+      data-testid="model-picker-panel"
+    >
+      <!-- Column 1: Left Vendor Rail -->
+      <div
+        v-if="showLeftRail"
+        class="rail-col"
+        role="tablist"
+        aria-label="模型供应商"
+      >
+        <IconButton
+          v-for="item in acpRailItems"
+          :key="item.key"
+          size="sm"
+          :variant="selectedRailKey === item.key ? 'tonal' : 'ghost'"
+          :label="item.label"
+          :tooltip="item.label"
+          :aria-selected="selectedRailKey === item.key"
+          :data-rail-vendor="item.key"
+          @click="selectedRailKey = item.key"
         >
-          <div class="group-title">
-            <Avatar
-              kind="logo"
-              :icon-id="group.iconId"
-              :label="group.label"
-              :size="16"
+          <Avatar
+            kind="logo"
+            :icon-id="item.iconId"
+            :label="item.label"
+            :size="16"
+          />
+        </IconButton>
+
+        <div
+          v-if="acpRailItems.length && vendorRailItems.length"
+          class="rail-divider"
+          aria-hidden="true"
+        />
+
+        <IconButton
+          v-for="item in vendorRailItems"
+          :key="item.key"
+          size="sm"
+          :variant="selectedRailKey === item.key ? 'tonal' : 'ghost'"
+          :label="item.label"
+          :tooltip="item.label"
+          :aria-selected="selectedRailKey === item.key"
+          :data-rail-vendor="item.key"
+          @click="selectedRailKey = item.key"
+        >
+          <Plug v-if="item.isCustomBucket" :size="16" aria-hidden="true" />
+          <Avatar
+            v-else
+            kind="logo"
+            :icon-id="item.iconId"
+            :label="item.label"
+            :size="16"
+          />
+        </IconButton>
+      </div>
+
+      <!-- Column 2: Search + Model List + Pinned Single-Row Quota/Balance Footer -->
+      <div class="mid-col">
+        <div class="mid-search">
+          <SearchField
+            v-model="query"
+            placeholder="搜索模型"
+            data-testid="model-search-input"
+          />
+        </div>
+
+        <div class="mid-list" role="listbox" aria-label="可用模型">
+          <template v-if="visibleModels.length">
+            <Button
+              v-for="entry in visibleModels"
+              :key="entry.entryId"
+              variant="ghost"
+              size="sm"
+              class="model-opt"
+              :class="{ 'is-active': entry.entryId === activeId }"
+              :disabled="disabled"
+              :data-model-entry="entry.entryId"
+              @click="selectModel(entry.entryId)"
+            >
+              <span class="model-opt-name">{{ entryLabel(entry) }}</span>
+              <Check
+                v-if="entry.entryId === activeId"
+                :size="14"
+                class="opt-check"
+                aria-hidden="true"
+              />
+            </Button>
+          </template>
+          <div v-else class="mid-empty">
+            <EmptyState
+              :title="entries.length ? '没有匹配的模型' : '还没有配置模型'"
+              variant="inline"
             />
-            <span>{{ group.label }}</span>
-            <Badge
-              v-if="accessModeLabel(group)"
-              :tone="
-                accessModeLabel(group) === 'GPT 订阅' ? 'accent' : 'info'
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="model-picker-add"
+              @click="
+                () => {
+                  open = false
+                  emit('add-model')
+                }
               "
             >
-              {{ accessModeLabel(group) }}
-            </Badge>
+              <Plus :size="14" aria-hidden="true" />
+              添加模型…
+            </Button>
           </div>
-          <MenuItem
-            v-for="entry in group.entries"
-            :key="entry.entryId"
-            :selected="entry.entryId === activeId"
-            :description="entry.modelId || '未配置'"
-            :disabled="disabled"
-            @select="emit('select-model', entry.entryId)"
-          >
-            {{ entryLabel(entry) }}
-          </MenuItem>
-        </section>
-        <EmptyState
-          v-if="!groups.length"
-          class="empty"
-          variant="inline"
-          title="没有匹配的模型"
-        />
-        <MenuItem data-add-model @select="emit('add-model')">
-          添加模型…
-        </MenuItem>
-      </template>
+        </div>
 
-      <template v-else-if="pane === 'effort'">
-        <div class="pane-head">
-          <IconButton
-            class="back"
-            data-pane-back
-            label="返回"
-            size="xs"
-            @click="backToRoot"
-          >
-            <DsChevronLeft :size="14" />
-          </IconButton>
-          <span class="pane-title">思考强度</span>
-        </div>
-        <div role="group" aria-label="思考强度">
-          <MenuItem
-            v-for="option in reasoningOptions"
-            :key="option.label"
-            :description="option.description"
-            :selected="effortSelected(option.value)"
-            :disabled="disabled"
-            @select="emit('select-reasoning', option.value)"
-          >
-            {{ option.label }}
-          </MenuItem>
-        </div>
-      </template>
+        <!-- Pinned 34px Single-Row Quota / Balance Footer (No background box) -->
+        <div
+          v-if="dockQuotaSummary"
+          class="mid-foot"
+          data-testid="dock-quota-footer"
+          @mouseenter="quotaHover = true"
+          @mouseleave="quotaHover = false"
+        >
+          <span class="foot-title">{{ dockQuotaSummary.title }}</span>
 
-      <template v-else>
-        <div class="pane-head">
-          <IconButton class="back" data-pane-back label="返回" size="xs" @click="backToRoot">
-            <DsChevronLeft :size="14" />
-          </IconButton>
-          <span class="pane-title">动效强度</span>
-        </div>
-        <div role="group" aria-label="动效强度">
-          <MenuItem
-            v-for="option in motionOptions"
-            :key="option.value"
-            :description="option.description"
-            :selected="option.value === motionIntensity"
-            :disabled="motionIntensityDisabled"
-            @select="selectMotion(option.value)"
+          <div
+            v-if="dockQuotaSummary.kind === 'windows'"
+            class="foot-metrics"
           >
-            {{ option.label }}
-          </MenuItem>
-          <MenuItem variant="separator" />
-          <p class="motion-hint">
-            随工程保存 · 仅影响新建或返修的动效，保留字幕与原声。
-          </p>
+            <template
+              v-for="(win, idx) in dockQuotaSummary.windows"
+              :key="win.id"
+            >
+              <span v-if="idx > 0" class="foot-sep" aria-hidden="true">|</span>
+              <span class="win-pill" :data-quota-window="win.shortLabel">
+                <span class="win-tag">{{ win.shortLabel }}</span>
+                <svg
+                  class="mini-ring"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  aria-hidden="true"
+                >
+                  <circle
+                    class="mini-ring-track"
+                    cx="6"
+                    cy="6"
+                    r="4.6"
+                    fill="none"
+                    stroke-width="1.5"
+                  />
+                  <circle
+                    class="mini-ring-fill"
+                    :data-tone="win.tone"
+                    cx="6"
+                    cy="6"
+                    r="4.6"
+                    fill="none"
+                    stroke-width="1.5"
+                    :stroke-dasharray="RING_CIRCUMFERENCE"
+                    :stroke-dashoffset="ringDashOffset(win.percent)"
+                    transform="rotate(-90 6 6)"
+                  />
+                </svg>
+                <span class="win-pct">{{ win.percent }}%</span>
+              </span>
+            </template>
+          </div>
+
+          <div
+            v-else
+            class="foot-metrics"
+            data-testid="dock-balance-value"
+          >
+            <span class="balance-val" :data-tone="dockQuotaSummary.tone">
+              {{ dockQuotaSummary.formatted }}
+            </span>
+          </div>
+
+          <!-- Opaque Upward Tooltip -->
+          <div
+            v-if="quotaHover"
+            class="quota-tooltip"
+            role="tooltip"
+            data-testid="dock-quota-tooltip"
+          >
+            <div class="tt-title">{{ dockQuotaSummary.tooltipTitle }}</div>
+            <div
+              v-for="line in dockQuotaSummary.tooltipLines"
+              :key="line"
+              class="tt-line"
+            >
+              {{ line }}
+            </div>
+          </div>
         </div>
-      </template>
+      </div>
+
+      <!-- Column 3: 50/50 Split Fixed-Header Panes (思考强度 & 动效强度) -->
+      <div v-if="showRightColumn" class="right-col">
+        <div
+          v-if="hasEffort"
+          class="right-pane"
+          data-testid="effort-pane"
+        >
+          <div class="pane-header">
+            <span class="pane-title">思考强度</span>
+            <span class="pane-count"
+              >{{ effectiveReasoningOptions.length }}档</span
+            >
+          </div>
+          <div class="pane-scroll">
+            <Button
+              v-for="opt in effectiveReasoningOptions"
+              :key="opt.value ?? 'default'"
+              variant="ghost"
+              size="sm"
+              class="opt-row"
+              :class="{ 'is-active': effortSelected(opt.value) }"
+              :disabled="disabled"
+              :title="opt.description"
+              :data-effort-option="opt.value"
+              @click="selectReasoning(opt.value)"
+            >
+              <span class="opt-label">{{ opt.label }}</span>
+              <Check
+                v-if="effortSelected(opt.value)"
+                :size="14"
+                class="opt-check"
+                aria-hidden="true"
+              />
+            </Button>
+          </div>
+        </div>
+
+        <div
+          v-if="hasMotion"
+          class="right-pane"
+          :class="{ 'has-divider': hasEffort }"
+          data-testid="motion-pane"
+        >
+          <div class="pane-header">
+            <span class="pane-title">动效强度</span>
+          </div>
+          <div class="pane-scroll">
+            <Button
+              v-for="opt in motionOptions"
+              :key="opt.value"
+              variant="ghost"
+              size="sm"
+              class="opt-row"
+              :class="{ 'is-active': motionIntensity === opt.value }"
+              :disabled="motionIntensityDisabled"
+              :title="opt.description"
+              :data-motion-option="opt.value"
+              @click="selectMotion(opt.value)"
+            >
+              <span class="opt-label">{{ opt.label }}</span>
+              <Check
+                v-if="motionIntensity === opt.value"
+                :size="14"
+                class="opt-check"
+                aria-hidden="true"
+              />
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
-  </Menu>
+  </Popover>
 </template>
 
 <style scoped>
 .model-picker {
   display: inline-flex;
   min-width: 0;
-  max-width: min(360px, 45cqw);
 }
 
-.model-picker :deep(.ds-chip) {
-  max-width: 100%;
+.model-trigger {
+  gap: var(--space-1-5);
+  color: rgb(var(--text-1));
 }
 
-.name {
-  min-width: 0;
+.trigger-model-name {
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--text-1));
+  font-weight: var(--weight-medium);
 }
 
-.effort {
-  margin-left: var(--space-1);
-  color: rgb(var(--text-3));
+.trigger-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: var(--space-1-5);
+  color: rgb(var(--text-1));
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
 }
 
-.panes {
+.trigger-icon {
+  flex: none;
+  color: rgb(var(--text-1));
+  opacity: 0.82;
+}
+
+.picker-shell {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 172px;
+  height: 316px;
+  min-height: 0;
+  overflow: visible;
+}
+
+.picker-shell.no-rail {
+  grid-template-columns: minmax(0, 1fr) 172px;
+}
+
+.picker-shell.no-right {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.picker-shell.no-rail.no-right {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Column 1: Left Vendor Rail */
+.rail-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 0.5px solid var(--stroke-1);
+}
+
+.rail-divider {
+  width: 20px;
+  height: 0.5px;
+  margin: var(--space-1) 0;
+  background: var(--stroke-2);
+  flex: none;
+}
+
+/* Column 2: Search + Model List + Pinned 34px Footer */
+.mid-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
-.cell-value {
-  max-width: calc(var(--space-8) * 4);
+.mid-search {
+  flex: none;
+  padding: var(--space-2) var(--space-2-5) var(--space-1-5);
+  border-bottom: 0.5px solid var(--stroke-1);
+}
+
+.mid-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1-5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.model-opt {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 var(--space-2);
+  height: 30px;
+  color: rgb(var(--text-2));
+  font-weight: var(--weight-regular);
+}
+
+.model-opt.is-active {
+  background: var(--surface-active);
+  color: rgb(var(--text-1));
+  font-weight: var(--weight-medium);
+}
+
+.model-opt-name {
+  min-width: 0;
   overflow: hidden;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: rgb(var(--text-3));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cell-chevron {
+.opt-check {
   flex: none;
+  color: rgb(var(--editor-accent));
+}
+
+.mid-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  flex: 1;
+}
+
+/* Pinned 34px Single-Row Quota / Balance Footer (No background box) */
+.mid-foot {
+  position: relative;
+  flex: none;
+  height: 34px;
+  padding: 0 var(--space-2-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border-top: 0.5px solid var(--stroke-1);
+  background: transparent;
+}
+
+.foot-title {
+  flex: none;
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--editor-accent));
+  white-space: nowrap;
+}
+
+.foot-metrics {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.foot-sep {
+  color: var(--stroke-2);
+  font-size: var(--fs-xxs);
+}
+
+.win-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+
+.win-tag {
+  font-size: var(--fs-xxs);
   color: rgb(var(--text-3));
 }
 
-.pane-head {
+.win-pct {
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.mini-ring {
+  flex: none;
+}
+
+.mini-ring-track {
+  stroke: var(--stroke-2);
+}
+
+.mini-ring-fill {
+  stroke: rgb(var(--editor-accent));
+  stroke-linecap: round;
+}
+
+.mini-ring-fill[data-tone='warn'] {
+  stroke: rgb(var(--warn));
+}
+
+.mini-ring-fill[data-tone='error'] {
+  stroke: rgb(var(--error));
+}
+
+.balance-val {
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.balance-val[data-tone='warn'] {
+  color: rgb(var(--warn));
+}
+
+.balance-val[data-tone='error'] {
+  color: rgb(var(--error));
+}
+
+.quota-tooltip {
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: calc(100% + 6px);
+  z-index: var(--z-popover);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-cell);
+  background: rgb(var(--surface-overlay));
+  box-shadow:
+    inset 0 0 0 0.5px var(--stroke-2),
+    var(--elev-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.tt-title {
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.tt-line {
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+  font-variant-numeric: tabular-nums;
+}
+
+/* Column 3: 50/50 Split Fixed-Header Panes */
+.right-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 0.5px solid var(--stroke-1);
+}
+
+.right-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.right-pane.has-divider {
+  border-top: 0.5px solid var(--stroke-1);
+}
+
+.pane-header {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--space-7);
-  padding: 0 var(--space-2) 0 var(--space-1);
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-2-5) var(--space-1);
 }
 
 .pane-title {
   font-size: var(--fs-xxs);
-  line-height: var(--lh-xxs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--editor-accent));
+}
+
+.pane-count {
+  font-size: var(--fs-xxxs);
   color: rgb(var(--text-3));
+  font-variant-numeric: tabular-nums;
 }
 
-.motion-hint {
-  margin: 0;
-  padding: var(--space-1-5) var(--space-2);
-  color: rgb(var(--text-3));
-  font: var(--font-xxxs);
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-6);
-  height: var(--space-6);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: rgb(var(--text-2));
-  cursor: pointer;
-}
-
-.back:hover {
-  background: var(--surface-hover);
-}
-
-.back:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgb(var(--focus-ring) / 0.5);
-}
-
-.search {
-  width: auto;
-  margin: 0 var(--space-1) var(--space-1);
-}
-
-.group + .group {
-  margin-top: var(--space-1);
-}
-
-.group-title {
-  position: sticky;
-  top: 0;
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-1-5) var(--space-1-5);
   display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-1-5) var(--space-2-5) var(--space-1);
-  background: rgb(var(--menu-fill));
-  font-size: var(--fs-xxs);
-  line-height: var(--lh-xxs);
-  font-weight: var(--weight-medium);
-  color: rgb(var(--text-3));
+  flex-direction: column;
+  gap: 2px;
 }
 
-.empty {
-  margin: 0 var(--space-2-5);
+.opt-row {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 var(--space-2);
+  height: 28px;
+  color: rgb(var(--text-2));
+  font-weight: var(--weight-regular);
+}
+
+.opt-row.is-active {
+  background: var(--surface-active);
+  color: rgb(var(--text-1));
+  font-weight: var(--weight-medium);
+}
+
+.opt-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

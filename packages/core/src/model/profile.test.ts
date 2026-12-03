@@ -208,6 +208,7 @@ describe('resolveModelProfile', () => {
       'high',
       'xhigh',
       'max',
+      'ultra',
     ])
     const profile = resolveModelProfile(
       entry({

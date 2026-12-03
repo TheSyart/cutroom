@@ -52,7 +52,9 @@ async function fixture() {
     'image2pipe',
     'pipe:1',
   ])
-  const backend = (provider: SubscriptionImageProvider) => ({
+  const backend = (
+    provider: 'gpt_subscription' | 'gemini_subscription',
+  ) => ({
     provider,
     getStatus: async () => config.providers[provider],
     generate: vi.fn<

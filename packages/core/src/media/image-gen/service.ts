@@ -33,7 +33,12 @@ export const imageGenerationInputSchema = z
   .object({
     prompt: z.string().trim().min(1).max(16000),
     provider: z
-      .enum(['auto', 'gpt_subscription', 'gemini_subscription'])
+      .enum([
+        'auto',
+        'gpt_subscription',
+        'gemini_subscription',
+        'grok_subscription',
+      ])
       .optional(),
     quality: z.enum(['standard', 'high']).optional(),
     transparentBackground: z.boolean().optional(),
@@ -69,14 +74,15 @@ interface Options {
     enabled: boolean
     preferredProvider: ImageGenerationPreference
     defaultQuality: ImageGenerationQuality
-    providers: Record<SubscriptionImageProvider, ImageProviderStatus>
+    providers: Partial<Record<SubscriptionImageProvider, ImageProviderStatus>>
   }>
-  backends: Record<SubscriptionImageProvider, ImageGenerationBackend>
+  backends: Partial<Record<SubscriptionImageProvider, ImageGenerationBackend>>
   onProjectChanged?: (sessionId: string, project: VideoProject) => void
 }
 const providers: SubscriptionImageProvider[] = [
   'gpt_subscription',
   'gemini_subscription',
+  'grok_subscription',
 ]
 function fail(message: string, code: string): never {
   throw new EmperorError(message, code)
@@ -364,9 +370,11 @@ export class ImageGenerationService {
             ]),
           ].filter(
             (p): p is SubscriptionImageProvider =>
-              !!p && config.providers[p].ready,
+              !!p &&
+              Boolean(config.providers[p]?.ready) &&
+              Boolean(this.options.backends[p]),
           )
-        : config.providers[requested].ready
+        : config.providers[requested]?.ready && this.options.backends[requested]
           ? [requested]
           : []
     if (!ready.length)
@@ -405,7 +413,7 @@ export class ImageGenerationService {
         let result: Awaited<ReturnType<ImageGenerationBackend['generate']>>
         let image: Awaited<ReturnType<typeof normalizeImage>>
         try {
-          result = await this.options.backends[provider].generate({
+          result = await this.options.backends[provider]!.generate({
             prompt: args.prompt,
             size: width + 'x' + height,
             quality,

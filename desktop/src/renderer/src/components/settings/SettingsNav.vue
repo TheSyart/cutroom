@@ -1,40 +1,52 @@
 <script setup lang="ts">
 import {
   Activity,
-  Cpu,
-  CreditCard,
-  Globe,
-  Image,
+  AudioLines,
+  AudioWaveform,
   BookOpen,
   ChartNoAxesCombined,
-  AudioLines,
+  Clapperboard,
+  Globe,
+  Image,
+  KeyRound,
+  Terminal,
 } from 'lucide-vue-next'
 import {
   EDITOR_SETTINGS_SECTIONS as labels,
+  SETTINGS_NAV_GROUPS,
   type SettingsModalSection,
 } from './settingsSections'
+
 defineProps<{ active: SettingsModalSection; titleId: string }>()
 const emit = defineEmits<{ select: [section: SettingsModalSection] }>()
+
 const icons = {
-  model: Cpu,
-  plans: CreditCard,
+  acp: Terminal,
+  api_key: KeyRound,
+  tokens: ChartNoAxesCombined,
   search: Globe,
   images: Image,
+  video: Clapperboard,
+  audio: AudioWaveform,
   skills: BookOpen,
   media: AudioLines,
   voice: Activity,
-  tokens: ChartNoAxesCombined,
-}
-const sections = Object.keys(labels) as SettingsModalSection[]
+} as const
 </script>
 
 <template>
   <nav class="settings-nav editor-nav" aria-label="设置分区">
     <div :id="titleId" class="nav-title">设置</div>
     <div class="nav-list">
-      <div class="nav-group">
+      <div
+        v-for="group in SETTINGS_NAV_GROUPS"
+        :key="group.id"
+        class="nav-group"
+        :data-nav-group="group.id"
+      >
+        <div class="nav-group-label">{{ group.label }}</div>
         <button
-          v-for="key in sections"
+          v-for="key in group.sections"
           :key="key"
           type="button"
           class="nav-cell"
@@ -57,8 +69,8 @@ const sections = Object.keys(labels) as SettingsModalSection[]
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2-5);
-  width: 190px;
+  gap: var(--space-2);
+  width: 192px;
   min-height: 0;
   padding: var(--space-5) var(--space-2) 0;
   box-sizing: border-box;
@@ -78,6 +90,7 @@ const sections = Object.keys(labels) as SettingsModalSection[]
 .nav-list {
   display: flex;
   flex-direction: column;
+  gap: var(--space-1);
   padding-bottom: var(--space-3);
 }
 
@@ -87,22 +100,24 @@ const sections = Object.keys(labels) as SettingsModalSection[]
   gap: 1px;
 }
 
-/* Muted gold group titles (BUG-04): readable without competing with the
-   items or the gold of actions and links. */
 .nav-group-label {
-  padding: var(--space-4) var(--space-2-5) var(--space-1);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
+  padding: var(--space-3) var(--space-2-5) var(--space-1);
+  font-size: var(--fs-xxs);
+  line-height: var(--lh-xxs);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.02em;
-  color: rgb(var(--text-3));
+  letter-spacing: 0.03em;
+  color: rgb(var(--editor-accent));
+}
+
+.nav-group:first-child .nav-group-label {
+  padding-top: var(--space-1-5);
 }
 
 .nav-cell {
   display: flex;
   align-items: center;
-  height: 34px;
-  gap: var(--space-2-5);
+  height: 32px;
+  gap: var(--space-2);
   padding: 0 var(--space-2-5);
   box-sizing: border-box;
   border: none;
@@ -113,17 +128,21 @@ const sections = Object.keys(labels) as SettingsModalSection[]
   font-size: var(--fs-s);
   line-height: var(--lh-s);
   font-weight: var(--weight-regular);
-  color: rgb(var(--text-1));
+  color: rgb(var(--text-2));
   text-align: left;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .nav-cell:hover:not(.active) {
   background: var(--surface-hover);
+  color: rgb(var(--text-1));
 }
 
 .nav-cell.active {
-  color: rgb(var(--editor-accent));
-  background: rgb(var(--editor-accent-soft));
+  background: var(--surface-active);
+  color: rgb(var(--text-1));
   font-weight: var(--weight-medium);
 }
 
@@ -132,79 +151,10 @@ const sections = Object.keys(labels) as SettingsModalSection[]
   outline-offset: -2px;
 }
 
-.nav-cell svg {
-  flex: none;
-}
-
 .nav-label {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.nav-mark {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-left: var(--space-2);
-  border-radius: 50%;
-  background: rgb(var(--accent));
-}
-
-/* Read out, not shown. */
-.nav-mark-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
   white-space: nowrap;
-}
-
-@container settings-panel (max-width: 639px) {
-  .settings-nav {
-    width: 100%;
-    padding: var(--space-2);
-    border-right: none;
-    border-bottom: 0.5px solid var(--stroke-1);
-    overflow: visible;
-  }
-  .nav-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .nav-list {
-    padding: 0;
-  }
-  .nav-group {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .nav-cell {
-    justify-content: center;
-    height: 28px;
-    padding-inline: var(--space-1);
-    text-align: center;
-  }
-  .nav-label {
-    flex: initial;
-  }
-  .nav-cell svg {
-    display: none;
-  }
-}
-@container settings-panel (min-width: 640px) {
-  .editor-nav .nav-list {
-    margin-top: var(--space-3);
-  }
-  [data-section='skills'] {
-    margin-top: var(--space-3);
-  }
 }
 </style>

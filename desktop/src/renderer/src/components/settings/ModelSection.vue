@@ -22,7 +22,14 @@
  * bootstrap state (model/applyModelConfig: current model, provider,
  * availability).
  */
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import {
   activateModelEntry,
   deleteModelEntry,
@@ -31,10 +38,14 @@ import {
 import { addModelRequested, takeAddModelRequest } from './model/addModelRequest'
 import { core } from '../../api/http'
 import { useAppContext } from '../../composables/useAppContext'
+import { useModelAccess } from '../../composables/useModelAccess'
 import { applyModelConfig } from '../../model/applyModelConfig'
+import { formatResetCountdown, percentTone } from '../../model/cliQuotaFormat'
 import type {
   ModelConfigPayload,
   ModelEntry,
+  ProviderBalanceQuota,
+  ProviderCodingPlanQuota,
   ProviderOption,
 } from '../../types'
 import Button from '../ui/Button.vue'
@@ -56,6 +67,8 @@ import {
 } from './model/modelListModel'
 import {
   groupEntriesByProvider,
+  isCodingPlanProvider,
+  providerBillingCategory,
   providerCredentialState,
   providerEndpointSummary,
   type ProviderGroup,
@@ -79,6 +92,7 @@ const AddModelDialog = defineAsyncComponent(
 )
 
 const ctx = useAppContext()
+const access = useModelAccess()
 
 const payload = computed<ModelConfigPayload | null>(
   () => ctx.boot.value?.modelConfig ?? null,
@@ -93,6 +107,36 @@ const activating = ref(false)
 const groups = computed(() =>
   groupEntriesByProvider(entries.value, providerOptions.value),
 )
+const apiKeyGroups = computed(() =>
+  groups.value.filter(
+    (group) =>
+      providerBillingCategory(group.provider, group.option) !== 'acp',
+  ),
+)
+const collapsedCards = ref<Record<string, boolean>>({})
+
+function toggleCard(provider: string): void {
+  collapsedCards.value = {
+    ...collapsedCards.value,
+    [provider]: !collapsedCards.value[provider],
+  }
+}
+
+function groupBalance(group: ProviderGroup): ProviderBalanceQuota | null {
+  const q = access.providerQuotas.value[group.provider]
+  return q?.kind === 'balance' ? q : null
+}
+
+function groupCodingPlanQuota(
+  group: ProviderGroup,
+): ProviderCodingPlanQuota | null {
+  const q = access.providerQuotas.value[group.provider]
+  return q?.kind === 'coding_plan' ? q : null
+}
+
+onMounted(() => {
+  void access.loadProviderQuotas()
+})
 
 /** The add-model dialog: open, and the provider it manages (null: add). */
 const dialogOpen = ref(false)
@@ -243,7 +287,8 @@ function cardMenu(group: ProviderGroup) {
         {
           id: 'change-key',
           label: '更换 Key',
-          onSelect: () => openConnection('key', group.label, connectionOf(lead)),
+          onSelect: () =>
+            openConnection('key', group.label, connectionOf(lead)),
         },
         {
           id: 'edit-address',
@@ -285,6 +330,7 @@ async function onDialogSaved(
   result: ModelConfigPayload & { savedEntryIds: string[] },
 ): Promise<void> {
   applyPayload(result)
+  void access.loadProviderQuotas({ forceRefresh: true })
   const ids = result.savedEntryIds
   highlight.value = new Set(ids)
   clearTimeout(highlightTimer)
@@ -356,6 +402,7 @@ async function reload(options: { quiet?: boolean } = {}): Promise<void> {
   try {
     const next = await core('model.getConfig')
     if (next && Array.isArray(next.models)) applyPayload(next)
+    if (!options.quiet) void access.loadProviderQuotas({ forceRefresh: true })
   } catch (error) {
     if (!options.quiet)
       listError.value = error instanceof Error ? error.message : String(error)
@@ -480,7 +527,9 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
 </script>
 
 <template>
-  <SettingsSection intro="为剪辑助手选择模型，设置模型切换策略。">
+  <SettingsSection
+    intro="统一管理所有通过 API Key 接入的厂商与套餐（含 Coding Plan、按量 API、本地部署与自定义接口）；在此统一新增，按已添加厂商卡片展示。"
+  >
     <EmptyState v-if="!payload" title="正在读取模型配置…" variant="inline" />
     <template v-else>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -507,17 +556,17 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
       <SettingsGroup
         variant="stack"
         data-testid="model-entries"
-        title="已配置模型"
+        title="API Key 供应商"
         :description="
-          entries.length
-            ? `${groups.length} 个供应商 · ${entries.length} 个模型`
+          apiKeyGroups.length
+            ? `${apiKeyGroups.length} 家供应商 · ${apiKeyGroups.reduce((n, g) => n + g.entries.length, 0)} 个模型 · 支持自主精剪`
             : undefined
         "
       >
         <SettingsCard
-          v-for="group in groups"
+          v-for="group in apiKeyGroups"
           :key="group.provider"
-          variant="outline"
+          variant="default"
           class="provider-card"
           :title="group.label"
           :data-provider="group.provider"
@@ -527,21 +576,50 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
               kind="logo"
               :icon-id="group.iconId"
               :label="group.label"
-              :size="40"
+              :size="28"
             />
           </template>
           <template #meta>
+            <Badge
+              v-if="isCodingPlanProvider(group.provider, group.option)"
+              tone="neutral"
+              data-coding-plan-badge
+            >
+              Coding Plan
+            </Badge>
             <Badge
               :tone="cardStatus(group).tone"
               variant="dot-label"
               data-connection-status
               >{{ cardStatus(group).text }}</Badge
             >
+            <Badge
+              v-if="groupBalance(group)"
+              :tone="
+                groupBalance(group)!.depleted
+                  ? 'error'
+                  : groupBalance(group)!.low
+                    ? 'warn'
+                    : 'accent'
+              "
+              data-provider-balance
+            >
+              余额 {{ groupBalance(group)!.formatted }}
+              {{ groupBalance(group)!.currency }}
+            </Badge>
           </template>
           <template #description>
             <span class="endpoint">{{ cardDetail(group) }}</span>
           </template>
           <template #actions>
+            <Button
+              size="sm"
+              variant="ghost"
+              :aria-expanded="!collapsedCards[group.provider]"
+              @click="toggleCard(group.provider)"
+            >
+              {{ collapsedCards[group.provider] ? '展开' : '收起' }}
+            </Button>
             <Button
               v-if="isApiKeyGroup(group)"
               size="sm"
@@ -557,39 +635,79 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
             />
           </template>
 
-          <ul class="model-list" :aria-label="`${group.label} 的模型`">
-            <ModelRow
-              v-for="entry in group.entries"
-              :key="entry.entryId"
-              :entry="entry"
-              :active="entry.entryId === payload.activeModelId"
-              :activating="activating"
-              @activate="activate(entry.entryId)"
-              :editing="editing === entry.entryId"
-              :highlight="highlight.has(entry.entryId)"
-              :testing="testing.has(entry.entryId)"
-              :test-summary="testSummaries[entry.entryId] ?? ''"
-              @test="testEntry(entry)"
-              @edit="toggleEdit(entry)"
-              @delete="deleteEntry(entry)"
-              @replace="(modelId: string) => replaceEntry(entry, modelId)"
+          <div
+            v-if="!collapsedCards[group.provider]"
+            class="provider-drawer"
+          >
+            <div
+              v-if="
+                groupCodingPlanQuota(group) &&
+                groupCodingPlanQuota(group)!.windows.length
+              "
+              class="coding-plan-quota"
+              data-coding-plan-quota
             >
-              <ModelEntryEditor
-                v-if="editing === entry.entryId"
+              <div
+                v-for="win in groupCodingPlanQuota(group)!.windows"
+                :key="win.id"
+                class="cp-win-row"
+              >
+                <div class="cp-win-line">
+                  <span>{{ win.shortLabel }} · 已用 {{ win.usedPercent }}%</span>
+                  <span class="cp-win-reset">{{
+                    formatResetCountdown(win.resetsAt) || '周期内可用'
+                  }}</span>
+                </div>
+                <div class="cp-meter-track">
+                  <div
+                    class="cp-meter-fill"
+                    :data-tone="
+                      percentTone(
+                        win.usedPercent,
+                        groupCodingPlanQuota(group)!.limited,
+                      )
+                    "
+                    :style="{
+                      transform: `scaleX(${Math.min(1, Math.max(0, win.usedPercent / 100))})`,
+                    }"
+                  />
+                </div>
+              </div>
+            </div>
+            <ul class="model-list" :aria-label="`${group.label} 的模型`">
+              <ModelRow
+                v-for="entry in group.entries"
+                :key="entry.entryId"
                 :entry="entry"
-                :provider-options="providerOptions"
-                @saved="onSaved"
-                @cancel="closeEditor"
-                @edit-address="editAddress(entry)"
-              />
-            </ModelRow>
-          </ul>
+                :active="entry.entryId === payload.activeModelId"
+                :activating="activating"
+                @activate="activate(entry.entryId)"
+                :editing="editing === entry.entryId"
+                :highlight="highlight.has(entry.entryId)"
+                :testing="testing.has(entry.entryId)"
+                :test-summary="testSummaries[entry.entryId] ?? ''"
+                @test="testEntry(entry)"
+                @edit="toggleEdit(entry)"
+                @delete="deleteEntry(entry)"
+                @replace="(modelId: string) => replaceEntry(entry, modelId)"
+              >
+                <ModelEntryEditor
+                  v-if="editing === entry.entryId"
+                  :entry="entry"
+                  :provider-options="providerOptions"
+                  @saved="onSaved"
+                  @cancel="closeEditor"
+                  @edit-address="editAddress(entry)"
+                />
+              </ModelRow>
+            </ul>
+          </div>
         </SettingsCard>
 
         <EmptyState
-          v-if="!entries.length"
-          title="还没有模型"
-          description="添加一个模型后即可开始对话。"
+          v-if="!apiKeyGroups.length"
+          title="还没有 API Key 模型"
+          description="添加 DeepSeek、OpenRouter、Kimi 或自定义接口后即可开始使用。"
           framed
         >
           <Button size="sm" variant="secondary" @click="openAdd">
@@ -598,10 +716,7 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
         </EmptyState>
       </SettingsGroup>
 
-      <ModelPolicyGroup
-        :payload="payload"
-        @updated="applyPayload"
-      />
+      <ModelPolicyGroup :payload="payload" @updated="applyPayload" />
       <CutroomConfigGroup />
       <AddModelDialog
         v-if="dialogOpen"
@@ -654,6 +769,65 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
   font: var(--font-code-small);
   color: rgb(var(--text-3));
   overflow-wrap: anywhere;
+}
+
+.provider-drawer {
+  display: grid;
+  gap: var(--space-2-5);
+  padding-top: var(--space-2-5);
+  border-top: 0.5px solid var(--stroke-1);
+}
+
+.coding-plan-quota {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-row);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
+}
+
+.cp-win-row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cp-win-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-win-reset {
+  color: rgb(var(--text-3));
+}
+
+.cp-meter-track {
+  height: 5px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--surface-sunken));
+}
+
+.cp-meter-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--editor-accent));
+  transform-origin: left center;
+  transition: transform 160ms var(--ease-out);
+}
+
+.cp-meter-fill[data-tone='warn'] {
+  background: rgb(var(--warn));
+}
+
+.cp-meter-fill[data-tone='error'] {
+  background: rgb(var(--error));
 }
 
 .model-list {

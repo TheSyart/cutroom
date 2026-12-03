@@ -1,4 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -20,13 +26,16 @@ function makeTempDir(): string {
 }
 
 function makeFakeJwt(payload: Record<string, unknown>): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'none', typ: 'JWT' }),
+  ).toString('base64url')
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
   return `${header}.${body}.sig`
 }
 
 afterEach(() => {
-  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  while (tempDirs.length)
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
 })
 
 describe('CodexSubscriptionAuth & tri-mode isolation', () => {
@@ -116,7 +125,8 @@ describe('CodexSubscriptionAuth & tri-mode isolation', () => {
     const dir = makeTempDir()
     const sealer = {
       available: true,
-      seal: (plain: string, ctx: string) => `el1:${Buffer.from(`${ctx}:${plain}`).toString('base64')}`,
+      seal: (plain: string, ctx: string) =>
+        `el1:${Buffer.from(`${ctx}:${plain}`).toString('base64')}`,
       open: (sealed: string, ctx: string) => {
         const raw = Buffer.from(sealed.slice(4), 'base64').toString('utf8')
         if (!raw.startsWith(`${ctx}:`)) throw new Error('bad ctx')
@@ -154,7 +164,11 @@ describe('CodexSubscriptionAuth & tri-mode isolation', () => {
             visibility: 'list',
             priority: 1,
             default_reasoning_level: 'high',
-            supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'xhigh' }],
+            supported_reasoning_levels: [
+              { effort: 'low' },
+              { effort: 'high' },
+              { effort: 'xhigh' },
+            ],
           },
           { slug: 'hidden-internal', visibility: 'hide', priority: 0 },
         ],
@@ -220,7 +234,10 @@ describe('CodexSubscriptionAuth & tri-mode isolation', () => {
             context_window: 272_000,
             input_modalities: ['text', 'image'],
             default_reasoning_level: 'low',
-            supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }],
+            supported_reasoning_levels: [
+              { effort: 'high' },
+              { effort: 'xhigh' },
+            ],
           },
         ],
       }),
@@ -249,57 +266,26 @@ describe('CodexSubscriptionAuth & tri-mode isolation', () => {
       accountId: 'acct_live',
     })
     expect(runCodexModels).not.toHaveBeenCalled()
-
-    // Route & profile also infer full vision/reasoning + xhigh/max for gpt-6.2-sol.
-    const route = routeFromEntry(
-      compatibilityEntryForTest({
-        entryId: 'codex-62',
-        provider: 'openai_codex',
-        protocol: 'openai-codex',
-        authMode: 'oauth',
-        oauthProvider: 'openai_codex',
-        modelId: 'gpt-6.2-sol',
-        apiBase: 'https://chatgpt.com/backend-api',
-        apiKey: null,
-        contextWindowTokens: 500_000,
-        maxTokens: 128_000,
-        reasoningEffort: 'xhigh',
-      }),
-    )
-    expect(route).toMatchObject({
-      adapter: 'pi-ai',
-      protocol: 'openai-codex',
-      vision: true,
-      reasoning: true,
-      defaultReasoningEffort: 'xhigh',
-    })
-    expect(route.reasoningEfforts).toContain('xhigh')
-    expect(route.reasoningEfforts).toContain('max')
   })
 
-  it('routes openai-codex and google-genai through pi-ai while rejecting cli-bridge from LlmClient', () => {
-    const codexRoute = routeFromEntry(
-      compatibilityEntryForTest({
-        entryId: 'codex-1',
-        provider: 'openai_codex',
-        protocol: 'openai-codex',
-        authMode: 'oauth',
-        oauthProvider: 'openai_codex',
-        modelId: 'gpt-5.6-sol',
-        apiBase: 'https://chatgpt.com/backend-api',
-        apiKey: null,
-        contextWindowTokens: 272_000,
-        maxTokens: 128_000,
-        reasoningEffort: 'high',
-      }),
-    )
-    expect(codexRoute).toMatchObject({
-      adapter: 'pi-ai',
-      protocol: 'openai-codex',
-      authMode: 'oauth',
-      vision: true,
-      reasoning: true,
-    })
+  it('rejects retired private oauth routes and cli-bridge routes from LlmClient while allowing google-genai API key fallback', () => {
+    expect(() =>
+      routeFromEntry(
+        compatibilityEntryForTest({
+          entryId: 'codex-1',
+          provider: 'codex_cli',
+          protocol: 'cli-bridge',
+          authMode: 'external_cli',
+          cliBridge: { cli: 'codex_cli', slug: 'gpt-5.4' },
+          modelId: 'gpt-5.4',
+          apiBase: 'cli://codex',
+          apiKey: null,
+          contextWindowTokens: 1_000_000,
+          maxTokens: 65_536,
+          reasoningEffort: 'high',
+        }),
+      ),
+    ).toThrow(/external_cli/i)
 
     const geminiRoute = routeFromEntry(
       compatibilityEntryForTest({

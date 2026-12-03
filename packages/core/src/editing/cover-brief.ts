@@ -30,7 +30,12 @@ export const coverBriefSchema = z
     references: z.array(coverReferenceSchema).max(8).optional(),
     quality: z.enum(['standard', 'high']).optional(),
     provider: z
-      .enum(['auto', 'gpt_subscription', 'gemini_subscription'])
+      .enum([
+        'auto',
+        'gpt_subscription',
+        'gemini_subscription',
+        'grok_subscription',
+      ])
       .optional(),
   })
   .strict()

@@ -188,7 +188,12 @@ export function routeFromEntry(entry: ModelEntry): RouteSpec {
     protocol: entry.protocol ?? 'openai',
     ...(entry.authMode ? { authMode: entry.authMode } : {}),
   })
-  if (authMode === 'external_cli' || entry.protocol === 'cli-bridge') {
+  if (
+    authMode === 'external_cli' ||
+    authMode === 'oauth' ||
+    entry.protocol === 'cli-bridge' ||
+    entry.protocol === 'openai-codex'
+  ) {
     throw new Error(
       `external_cli entry "${entry.entryId ?? entry.id}" cannot be routed through LlmClient`,
     )
@@ -245,13 +250,10 @@ export function routeFromEntry(entry: ModelEntry): RouteSpec {
           ? 'openai'
           : protocol,
     ...(authMode !== 'api_key' ? { authMode } : {}),
-    ...(authMode === 'oauth'
-      ? { oauthProvider: entry.oauthProvider ?? 'openai_codex' }
-      : {}),
     adapter,
     modelId,
     baseURL,
-    apiKey: authMode === 'oauth' ? null : entry.apiKey,
+    apiKey: entry.apiKey,
     contextWindow: profile.contextWindowTokens,
     maxTokens: profile.maxTokens,
     vision: profile.vision,

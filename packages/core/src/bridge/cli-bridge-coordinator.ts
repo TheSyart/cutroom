@@ -1,49 +1,68 @@
 /**
- * Zero-conflict coordinator for official CLI (`agy` / `gemini`) integrated
- * turns inside Cutroom.
+ * Unified Official Agent Control Surface coordinator (`claude_code`,
+ * `antigravity_cli`, `codex_cli`) inside Cutroom (T3 Code architecture).
  *
- * Isolation guarantees:
- * 1. Concurrency guard: refuses to run an external CLI turn if an `EditRun`
- *    precision-edit state machine is active in the same session, preventing
- *    concurrent writes against draft vs main timeline.
- * 2. Unified SessionLog projection: appends standard `turn/start`,
- *    `user/message`, `step/start`, `assistant/chunk`, `assistant/message`,
- *    `step/end`, and `turn/end` events to Cutroom's session log so the UI
- *    chat stream, stop button, `todo_write`, `ask_user_question`, and
- *    cross-model switching remain 100% seamless.
- * 3. Clean lifecycle: cancels running CLI turns on `stop(sessionId)` and
- *    disposes warm child processes when switching back to a native local
- *    model, closing a project, or quitting Cutroom.
+ * Design guarantees:
+ * 1. Zero credential touching: invokes only unmodified official binaries
+ *    (`claude`, `agy acp`, `codex app-server`) using the user's local login.
+ * 2. Unified SessionLog projection: maps all external harness events
+ *    (`text_delta`, `thinking_delta`, `tool_start`, `tool_end`,
+ *    `permission_request`, `turn/end`) into Cutroom's standard SessionLog stream.
+ * 3. Shared resident CodexAppServerHost: allows concurrent chat threads and
+ *    isolated `image_generation` threads without auth lock contention.
+ * 4. Full Cutroom capability injection: exposes `cutroom-mcp` (editing,
+ *    motion director, image/cover generation, EditRun precision drafts) and
+ *    syncs Cutroom domain skills into the session workspace.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ModelEntry } from '../config/model-config'
 import { EmperorError } from '../errors'
-import type { HarnessHost, SubmitInput, SubmitResult } from '../harness/host/host'
-import {
-  createAssistantMessage,
-  messageText,
-} from '../llm/message'
+import type {
+  HarnessHost,
+  SubmitInput,
+  SubmitResult,
+} from '../harness/host/host'
+import { createAssistantMessage, messageText } from '../llm/message'
 import { AntigravityCliAdapter } from './antigravity-adapter'
+import { ClaudeCodeAdapter } from './claude-code-adapter'
 import { launchCliSignInTerminal } from './cli-executable'
+import { CodexAppServerHost } from './codex-app-server-host'
+import { CodexCliAdapter } from './codex-cli-adapter'
 import { CutroomMcpHost } from './cutroom-mcp-host'
 import {
   inspectExternalCliMcp,
   setExternalCliMcpRegistration,
 } from './external-cli-integrations'
-import { GeminiCliAdapter } from './gemini-cli-adapter'
-import type { CliBridgeAdapter, CliBridgeId, CliBridgeStatus } from './types'
+import { GrokCliAdapter } from './grok-cli-adapter'
+import type {
+  CliBridgeAdapter,
+  CliBridgeId,
+  CliBridgePermissionDecision,
+  CliBridgeStatus,
+} from './types'
+
+export const ACTIVE_CLI_BRIDGES: readonly CliBridgeId[] = [
+  'claude_code',
+  'antigravity_cli',
+  'codex_cli',
+  'grok_cli',
+]
 
 export interface CliBridgeCoordinatorOptions {
   stateRoot: string
   host: HarnessHost
-  hasActiveEditRun: (sessionId: string) => Promise<boolean>
+  hasActiveEditRun?: (sessionId: string) => Promise<boolean>
   adapters?: Partial<Record<CliBridgeId, CliBridgeAdapter>>
+  codexHost?: CodexAppServerHost
+  skillsSourceDir?: string
   homeDir?: string
 }
 
-function nextTurnNumber(events: readonly { type: string; data: unknown }[]): number {
+function nextTurnNumber(
+  events: readonly { type: string; data: unknown }[],
+): number {
   let max = 0
   for (const event of events) {
     if (event.type === 'turn/start') {
@@ -61,11 +80,14 @@ function recentConversationBrief(
   const lines: string[] = []
   for (const event of events) {
     if (event.type === 'user/message') {
-      const text = messageText(event.data as Parameters<typeof messageText>[0]).trim()
+      const text = messageText(
+        event.data as Parameters<typeof messageText>[0],
+      ).trim()
       if (text) lines.push(`User: ${text.slice(0, 600)}`)
     } else if (event.type === 'assistant/message') {
-      const msg = (event.data as { message?: Parameters<typeof messageText>[0] })
-        .message
+      const msg = (
+        event.data as { message?: Parameters<typeof messageText>[0] }
+      ).message
       const text = msg ? messageText(msg).trim() : ''
       if (text) lines.push(`Assistant: ${text.slice(0, 600)}`)
     }
@@ -76,13 +98,33 @@ function recentConversationBrief(
     : ''
 }
 
+function resolveBridgeId(entry: ModelEntry): CliBridgeId {
+  const candidate = entry.cliBridge?.cli
+  if (
+    candidate === 'claude_code' ||
+    candidate === 'antigravity_cli' ||
+    candidate === 'codex_cli' ||
+    candidate === 'grok_cli'
+  ) {
+    return candidate
+  }
+  if (entry.provider === 'claude_code') return 'claude_code'
+  if (entry.provider === 'codex_cli' || entry.provider === 'openai_codex') {
+    return 'codex_cli'
+  }
+  if (entry.provider === 'grok_cli') return 'grok_cli'
+  return 'antigravity_cli'
+}
+
 const CLI_STATUS_CACHE_TTL_MS = 45_000
 
 export class CliBridgeCoordinator {
   readonly mcpHost: CutroomMcpHost
+  readonly codexHost: CodexAppServerHost
   private readonly adapters: Record<CliBridgeId, CliBridgeAdapter>
   private readonly activeAborts = new Map<string, AbortController>()
   private readonly conversationIds = new Map<string, string>()
+  private readonly sessionAllowedTools = new Map<string, Set<string>>()
   private readonly homeDir?: string
   private lastBoundSessionId: string | null = null
   private fullStatusCache: {
@@ -93,11 +135,15 @@ export class CliBridgeCoordinator {
 
   constructor(private readonly options: CliBridgeCoordinatorOptions) {
     this.homeDir = options.homeDir
+    this.codexHost = options.codexHost ?? new CodexAppServerHost()
     this.adapters = {
+      claude_code: options.adapters?.claude_code ?? new ClaudeCodeAdapter(),
       antigravity_cli:
         options.adapters?.antigravity_cli ??
         new AntigravityCliAdapter({ homeDir: options.homeDir }),
-      gemini_cli: options.adapters?.gemini_cli ?? new GeminiCliAdapter(),
+      codex_cli:
+        options.adapters?.codex_cli ?? new CodexCliAdapter(this.codexHost),
+      grok_cli: options.adapters?.grok_cli ?? new GrokCliAdapter(),
     }
     this.mcpHost = new CutroomMcpHost(options.stateRoot, {
       resolveSessionId: () => this.lastBoundSessionId,
@@ -105,7 +151,13 @@ export class CliBridgeCoordinator {
         options.host.listBridgeToolSchemas(sessionId, allowlist),
       executeTool: (sessionId, name, args, signal) =>
         options.host.executeBridgeTool(sessionId, name, args, signal),
+      readImageAttachment: (attachmentId) =>
+        options.host.readBridgeImageAttachment(attachmentId),
     })
+  }
+
+  getAdapter(id: CliBridgeId): CliBridgeAdapter {
+    return this.adapters[id]
   }
 
   async detectAllStatuses(
@@ -124,7 +176,7 @@ export class CliBridgeCoordinator {
     const launcherPath = this.mcpHost.launcher
     if (mode === 'fast') {
       return Promise.all(
-        (['antigravity_cli', 'gemini_cli'] as const).map(async (id) => {
+        ACTIVE_CLI_BRIDGES.map(async (id) => {
           const base = await this.adapters[id].detectStatus({ mode: 'fast' })
           const externalMcp = inspectExternalCliMcp(
             id,
@@ -140,7 +192,7 @@ export class CliBridgeCoordinator {
       return structuredClone(await this.fullDetectInFlight)
     }
     const run = Promise.all(
-      (['antigravity_cli', 'gemini_cli'] as const).map(async (id) => {
+      ACTIVE_CLI_BRIDGES.map(async (id) => {
         const base = await this.adapters[id].detectStatus({ mode: 'full' })
         const externalMcp = inspectExternalCliMcp(
           id,
@@ -194,10 +246,15 @@ export class CliBridgeCoordinator {
     status: CliBridgeStatus
   }> {
     const status = await this.detectStatus(id)
-    const args = id === 'antigravity_cli' ? [] : []
+    const args =
+      id === 'antigravity_cli'
+        ? ['acp', '--login']
+        : id === 'codex_cli' || id === 'grok_cli'
+          ? ['login']
+          : ['auth', 'login']
     const command = status.executablePath
-      ? `${status.executablePath}${args.length ? ` ${args.join(' ')}` : ''}`
-      : status.executable
+      ? `${status.executablePath} ${args.join(' ')}`
+      : `${status.executable} ${args.join(' ')}`
     const launched = status.executablePath
       ? launchCliSignInTerminal(status.executablePath, args)
       : false
@@ -244,12 +301,14 @@ export class CliBridgeCoordinator {
     for (const key of [...this.conversationIds.keys()]) {
       if (key.startsWith(`${sessionId}:`)) this.conversationIds.delete(key)
     }
+    this.sessionAllowedTools.delete(sessionId)
   }
 
   async close(): Promise<void> {
     for (const controller of this.activeAborts.values()) controller.abort()
     this.activeAborts.clear()
     for (const adapter of Object.values(this.adapters)) adapter.disposeAll()
+    this.codexHost.close()
     await this.mcpHost.close()
   }
 
@@ -260,20 +319,21 @@ export class CliBridgeCoordinator {
     const sessionId = input.sessionId
     if (this.activeAborts.has(sessionId)) {
       throw new EmperorError(
-        '当前 CLI 桥接会话仍在执行上一轮回复，请等待完成或先点击停止。',
+        '当前官方 Agent 会话仍在执行上一轮回复，请等待完成或先点击停止。',
         'cli_bridge_busy',
       )
     }
-    if (await this.options.hasActiveEditRun(sessionId)) {
+    if (
+      this.options.hasActiveEditRun &&
+      (await this.options.hasActiveEditRun(sessionId))
+    ) {
       throw new EmperorError(
-        '当前工程正在运行本地精剪任务（EditRun），为避免与精剪草稿冲突，请先完成或暂停当前精剪后再使用官方 CLI 桥接模式。',
+        '当前工程正在运行本地精剪任务（EditRun），为避免与精剪草稿冲突，请先完成或暂停当前精剪后再使用官方 Agent 桥接模式。',
         'cli_bridge_edit_run_conflict',
       )
     }
 
-    const cliId: CliBridgeId =
-      entry.cliBridge?.cli ??
-      (entry.provider === 'gemini_cli' ? 'gemini_cli' : 'antigravity_cli')
+    const cliId = resolveBridgeId(entry)
     const adapter = this.adapters[cliId]
     const { launcherPath } = await this.mcpHost.ensureStarted()
     this.bindActiveSession(sessionId)
@@ -296,7 +356,7 @@ export class CliBridgeCoordinator {
       ? ''
       : recentConversationBrief(session.events)
     const prompt = [
-      'You are working inside Cutroom via the `cutroom` MCP server. Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_apply`, `video_motion_*`, `todo_write`, `ask_user_question`) to inspect and edit the currently open project directly. Reply concisely in the user’s language without exposing internal tool JSON variable names.',
+      'You are working inside Cutroom via the `cutroom` MCP server. Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_preview`, `video_edit_apply`, `video_inspect_frames`, `video_motion_*`, `video_generate_image`, `video_cover`, `todo_write`, `ask_user_question`) to inspect and edit the currently open project directly. Follow the synced Cutroom skills (`precision-editing`, `motion-director`, `video-cover`). Reply concisely in the user’s language without exposing internal tool JSON variable names.',
       contextPrefix ? `\n${contextPrefix}` : '',
       `User request:\n${input.content}`,
     ]
@@ -304,7 +364,10 @@ export class CliBridgeCoordinator {
       .join('\n')
 
     session.append('turn/start', { turn: turnNumber })
-    const userMessage = this.options.host.createSubmittedUserMessage(agent, input)
+    const userMessage = this.options.host.createSubmittedUserMessage(
+      agent,
+      input,
+    )
     const actualMessageId = userMessage.id
     session.append('user/message', userMessage, { surfaceOp: 'append' })
     session.append('step/start', { turn: turnNumber, step: 1 })
@@ -320,6 +383,9 @@ export class CliBridgeCoordinator {
         sessionId,
         workspaceDir,
         mcpLauncherPath: launcherPath,
+        ...(this.options.skillsSourceDir
+          ? { skillsSourceDir: this.options.skillsSourceDir }
+          : {}),
         modelSlug:
           entry.cliBridge?.slug ??
           (entry.modelId === 'default' ? '' : (entry.modelId ?? '')),
@@ -327,6 +393,21 @@ export class CliBridgeCoordinator {
         prompt,
         conversationId: existingConvId,
         signal: abort.signal,
+        onPermissionRequest: async (
+          req,
+        ): Promise<CliBridgePermissionDecision> => {
+          const allowedSet = this.sessionAllowedTools.get(sessionId)
+          if (allowedSet?.has(req.toolName)) return 'allow_session'
+          const decision = await this.options.host.approval.request({
+            agent,
+            toolName: req.toolName,
+            callId: req.requestId,
+            reason: req.summary,
+            risk: 'escalation',
+            signal: abort.signal,
+          })
+          return decision === 'allowed-once' ? 'allow' : 'deny'
+        },
         onEvent: (event) => {
           if (event.type === 'conversation_id') {
             this.conversationIds.set(convKey, event.id)
@@ -336,12 +417,18 @@ export class CliBridgeCoordinator {
               step: 1,
               chunk: { type: 'text-delta', index: 0, text: event.text },
             })
+          } else if (event.type === 'thinking_delta' && event.text) {
+            session.append('assistant/chunk', {
+              turn: turnNumber,
+              step: 1,
+              chunk: { type: 'reasoning-delta', index: 0, text: event.text },
+            })
           } else if (event.type === 'tool_start') {
             toolCounter += 1
             session.append('tool/call', {
               turn: turnNumber,
               step: 1,
-              callId: `cli-call-${turnNumber}-${toolCounter}`,
+              callId: event.callId ?? `cli-call-${turnNumber}-${toolCounter}`,
               name: event.name.replace(/^mcp__cutroom__/, ''),
               arguments: event.detail ?? '{}',
             })
@@ -355,7 +442,7 @@ export class CliBridgeCoordinator {
 
       const finalText =
         outcome.reply ||
-        (outcome.error ? `CLI 桥接执行失败：${outcome.error}` : '')
+        (outcome.error ? `官方 Agent 执行失败：${outcome.error}` : '')
       if (finalText) {
         session.append(
           'assistant/message',

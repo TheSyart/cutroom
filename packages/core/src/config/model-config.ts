@@ -36,15 +36,12 @@ export function modelApiKeyContext(entryId: string): string {
 }
 
 export type ModelProtocol =
-  | 'openai'
-  | 'anthropic'
-  | 'openai-codex'
-  | 'google-genai'
-  | 'cli-bridge'
+  'openai' | 'anthropic' | 'openai-codex' | 'google-genai' | 'cli-bridge'
 
 export type ModelAuthMode = 'api_key' | 'oauth' | 'external_cli'
 export type SubscriptionProviderId = 'openai_codex'
-export type CliBridgeProviderId = 'antigravity_cli' | 'gemini_cli'
+export type CliBridgeProviderId =
+  'claude_code' | 'antigravity_cli' | 'codex_cli' | 'grok_cli'
 
 export interface ModelCliBridgeConfig {
   cli: CliBridgeProviderId
@@ -324,11 +321,7 @@ export interface ModelConfigPersistenceOptions {
   sealer?: SecretSealer | null
 }
 
-const REMOVED_PROVIDERS = new Set([
-  'azure_openai',
-  'bedrock',
-  'github_copilot',
-])
+const REMOVED_PROVIDERS = new Set(['azure_openai', 'bedrock', 'github_copilot'])
 
 const VALID_PROTOCOLS: ReadonlySet<string> = new Set<ModelProtocol>([
   'openai',
@@ -343,17 +336,17 @@ export function resolveModelAuthMode(entry: {
   protocol?: ModelProtocol
   authMode?: ModelAuthMode
 }): ModelAuthMode {
-  if (
-    entry.authMode === 'api_key' ||
-    entry.authMode === 'oauth' ||
-    entry.authMode === 'external_cli'
-  )
+  if (entry.authMode === 'api_key' || entry.authMode === 'external_cli')
     return entry.authMode
-  if (entry.protocol === 'openai-codex' || entry.provider === 'openai_codex')
-    return 'oauth'
   if (
+    entry.authMode === 'oauth' ||
+    entry.protocol === 'openai-codex' ||
+    entry.provider === 'openai_codex' ||
     entry.protocol === 'cli-bridge' ||
+    entry.provider === 'claude_code' ||
     entry.provider === 'antigravity_cli' ||
+    entry.provider === 'codex_cli' ||
+    entry.provider === 'grok_cli' ||
     entry.provider === 'gemini_cli'
   )
     return 'external_cli'
@@ -726,11 +719,39 @@ function normalizeEntry(
   if (!entryId && !options.allowMissingEntryId)
     throw new ValidationError('entryId 不能为空')
   const submittedProvider = optionalString(input.provider)
-  const provider = canonicalProviderName(submittedProvider)
-  if (!provider || REMOVED_PROVIDERS.has(provider))
-    throw new ValidationError(`provider 无效: ${submittedProvider ?? ''}`)
+  let provider = canonicalProviderName(submittedProvider)
   let protocol = optionalString(input.protocol)
   let transport = optionalString(input.transport)
+  const rawBridgeInput = isRecord(input.cliBridge) ? input.cliBridge : null
+
+  // Lossless legacy migrations:
+  // 1. `openai_codex` / `oauth` / `openai-codex` -> `codex_cli` (`cli-bridge`)
+  // 2. Retired `gemini_cli` -> `antigravity_cli` (`cli-bridge`)
+  let migratedApiBase: string | null = null
+  let migratedCli: CliBridgeProviderId | null = null
+  if (
+    provider === 'openai_codex' ||
+    protocol === 'openai-codex' ||
+    input.authMode === 'oauth'
+  ) {
+    provider = 'codex_cli'
+    protocol = 'cli-bridge'
+    transport = null
+    migratedApiBase = 'cli://codex'
+    migratedCli = 'codex_cli'
+  } else if (
+    provider === 'gemini_cli' ||
+    rawBridgeInput?.cli === 'gemini_cli'
+  ) {
+    provider = 'antigravity_cli'
+    protocol = 'cli-bridge'
+    transport = null
+    migratedApiBase = 'cli://antigravity'
+    migratedCli = 'antigravity_cli'
+  }
+
+  if (!provider || REMOVED_PROVIDERS.has(provider))
+    throw new ValidationError(`provider 无效: ${submittedProvider ?? ''}`)
   // KRN-07: the documented shorthand for an OpenAI-protocol entry that
   // stays on chat-completions.
   if (protocol === 'chat-completions') {
@@ -752,20 +773,22 @@ function normalizeEntry(
   const authMode = resolveModelAuthMode({
     protocol: validProtocol,
     provider,
-    ...(typeof input.authMode === 'string'
-      ? { authMode: input.authMode as ModelAuthMode }
-      : {}),
+    ...(migratedCli
+      ? { authMode: 'external_cli' as const }
+      : typeof input.authMode === 'string'
+        ? { authMode: input.authMode as ModelAuthMode }
+        : {}),
   })
   const submittedApiBase =
+    migratedApiBase ??
     optionalString(input.apiBase) ??
-    (authMode === 'oauth' || authMode === 'external_cli'
+    (authMode === 'external_cli'
       ? defaultApiBase(provider, validProtocol)
       : null)
   if (!submittedApiBase) throw new ValidationError('apiBase 不能为空')
   const apiBase = normalizeApiBase(validProtocol, submittedApiBase)
   if (!apiBase) throw new ValidationError('apiBase 规范化后不能为空')
-  // Zero credential mixing: OAuth subscriptions and external CLI bridges
-  // never persist secrets inside model_config.json.
+  // Zero credential mixing: external CLI bridges never persist secrets inside model_config.json.
   const apiKey =
     authMode !== 'api_key' ||
     input.apiKey === null ||
@@ -794,19 +817,19 @@ function normalizeEntry(
     reasoningEffort: optionalString(input.reasoningEffort),
   }
   if (authMode !== 'api_key') result.authMode = authMode
-  if (authMode === 'oauth') {
-    result.oauthProvider =
-      input.oauthProvider === 'openai_codex' ? 'openai_codex' : 'openai_codex'
-  }
   if (authMode === 'external_cli') {
-    const rawBridge = isRecord(input.cliBridge) ? input.cliBridge : null
     const cli: CliBridgeProviderId =
-      rawBridge?.cli === 'gemini_cli' || provider === 'gemini_cli'
-        ? 'gemini_cli'
-        : 'antigravity_cli'
+      migratedCli ??
+      (rawBridgeInput?.cli === 'claude_code' || provider === 'claude_code'
+        ? 'claude_code'
+        : rawBridgeInput?.cli === 'codex_cli' || provider === 'codex_cli'
+          ? 'codex_cli'
+          : rawBridgeInput?.cli === 'grok_cli' || provider === 'grok_cli'
+            ? 'grok_cli'
+            : 'antigravity_cli')
     const slug =
-      rawBridge && typeof rawBridge.slug === 'string'
-        ? rawBridge.slug.trim()
+      rawBridgeInput && typeof rawBridgeInput.slug === 'string'
+        ? rawBridgeInput.slug.trim()
         : modelId === 'default'
           ? ''
           : modelId

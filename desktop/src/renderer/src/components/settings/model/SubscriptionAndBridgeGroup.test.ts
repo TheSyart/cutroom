@@ -30,40 +30,85 @@ function makeOverview(
       provider: 'openai_codex',
       state: 'signed_in',
       source: 'codex_cli',
-      accountLabel: 'editor@cutroom.dev',
-      accountId: 'acc-1',
-      expiresAt: Date.now() + 3_600_000,
+      accountLabel: 'plus@cutroom.dev',
+      accountId: null,
+      expiresAt: null,
       localCodexAvailable: true,
       authUrl: null,
       deviceCode: null,
       error: null,
     },
-    codexModels: [
-      {
-        id: 'gpt-6.2-sol',
-        name: 'GPT-6.2-Sol',
-        description: '',
-        contextWindow: 1_000_000,
-        maxTokens: 64_000,
-        vision: true,
-        reasoning: true,
-        efforts: ['low', 'medium', 'high'],
-        defaultEffort: 'high',
-      },
-    ],
-    codexModelsSource: 'codex_api',
+    codexModels: [],
+    codexModelsSource: 'codex_cli',
     cliBridges: [
+      {
+        id: 'claude_code',
+        title: 'Claude Code',
+        executable: 'claude',
+        executablePath: '/opt/homebrew/bin/claude',
+        protocol: 'stream-json',
+        version: '2.1.0',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: '本机终端已就绪',
+        supportsNativeImageGen: false,
+        quota: {
+          mode: 'passive',
+          planLabel: 'Pro / Max',
+          windowLabel: '5 小时窗口',
+          usedPercent: 34,
+          resetsAt: Date.now() + 90 * 60_000,
+          limited: false,
+          creditsBalance: null,
+          sourceTag: '流式事件同步',
+          usageUrl: 'https://claude.ai/settings/usage',
+          localStats: { turnsToday: 4, imagesToday: 0, sessionTokens: 12_400 },
+          updatedAt: new Date().toISOString(),
+        },
+        models: [
+          {
+            slug: 'claude-sonnet-4-6',
+            name: 'Claude Sonnet 4.6',
+            description: '',
+            efforts: ['low', 'medium', 'high'],
+            defaultEffort: 'medium',
+          },
+        ],
+        externalMcp: {
+          connected: false,
+          outdated: false,
+          configPath: '/tmp/claude.json',
+        },
+        error: null,
+      },
       {
         id: 'antigravity_cli',
         title: 'Antigravity CLI',
         executable: 'agy',
         executablePath: '/opt/homebrew/bin/agy',
+        protocol: 'acp',
+        version: '1.5.20',
         installed: true,
         accountState: 'signed_in',
+        accountLabel: 'Google AI 套餐',
+        supportsNativeImageGen: true,
+        quota: {
+          mode: 'managed',
+          planLabel: 'Google AI',
+          windowLabel: null,
+          usedPercent: null,
+          resetsAt: null,
+          limited: false,
+          creditsBalance: null,
+          sourceTag: '套餐托管',
+          usageUrl: 'https://one.google.com',
+          localStats: { turnsToday: 2, imagesToday: 1 },
+          updatedAt: new Date().toISOString(),
+        },
         models: [
           {
-            slug: 'gemini-4-neon',
-            name: 'Gemini 4 Neon',
+            slug: 'gemini-3-pro',
+            name: 'Gemini 3 Pro',
             description: '',
             efforts: ['low', 'medium', 'high'],
             defaultEffort: 'medium',
@@ -72,7 +117,47 @@ function makeOverview(
         externalMcp: {
           connected: true,
           outdated: false,
-          configPath: '/tmp/mcp.json',
+          configPath: '/tmp/agy-mcp.json',
+        },
+        error: null,
+      },
+      {
+        id: 'codex_cli',
+        title: 'Codex CLI',
+        executable: 'codex',
+        executablePath: '/opt/homebrew/bin/codex',
+        protocol: 'app-server',
+        version: '0.116.0',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: 'plus@cutroom.dev (Plus)',
+        supportsNativeImageGen: true,
+        quota: {
+          mode: 'exact',
+          planLabel: 'Plus',
+          windowLabel: '7 天窗口',
+          usedPercent: 18,
+          resetsAt: Date.now() + 3 * 3_600_000,
+          limited: false,
+          creditsBalance: '12.50',
+          sourceTag: '官方 RPC',
+          usageUrl: 'https://chatgpt.com/codex/settings/usage',
+          localStats: { turnsToday: 5, imagesToday: 2 },
+          updatedAt: new Date().toISOString(),
+        },
+        models: [
+          {
+            slug: 'gpt-5.4',
+            name: 'GPT-5.4',
+            description: '',
+            efforts: ['low', 'medium', 'high'],
+            defaultEffort: 'high',
+          },
+        ],
+        externalMcp: {
+          connected: false,
+          outdated: false,
+          configPath: '/tmp/codex.toml',
         },
         error: null,
       },
@@ -86,13 +171,13 @@ function makeOverview(
 let app: App | null = null
 let host: HTMLDivElement | null = null
 
-function mountGroup() {
+function mountGroup(compact = true) {
   host = document.createElement('div')
   document.body.append(host)
   app = createApp({
     render: () =>
       h(SubscriptionAndBridgeGroup, {
-        compact: true,
+        compact,
         entries: [],
       }),
   })
@@ -120,8 +205,8 @@ afterEach(() => {
   resetModelAccessCache()
 })
 
-describe('SubscriptionAndBridgeGroup loading & cache behavior', () => {
-  it('shows checking state with disabled loading buttons on both cards before fast probe resolves (no 未连接 flicker)', async () => {
+describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior', () => {
+  it('shows checking state with disabled loading buttons on all 3 official Agent cards before fast probe resolves', async () => {
     let resolveFast!: (value: ModelAccessOverviewPayload) => void
     let resolveFull!: (value: ModelAccessOverviewPayload) => void
     api.getModelAccessOverview.mockImplementation(
@@ -137,62 +222,172 @@ describe('SubscriptionAndBridgeGroup loading & cache behavior', () => {
       },
     )
 
-    const root = mountGroup()
+    const root = mountGroup(true)
     await nextTick()
 
-    const codexStatus = root.querySelector('[data-access-status="codex"]')
-    const cliStatus = root.querySelector('[data-access-status="cli-bridge"]')
-    expect(codexStatus?.textContent?.trim()).toBe('检测中…')
-    expect(cliStatus?.textContent?.trim()).toBe('检测中…')
-    expect(root.textContent).not.toContain('未连接')
-    expect(root.textContent).not.toContain('连接 GPT')
-    expect(root.textContent).not.toContain('连接 Gemini')
+    for (const id of [
+      'claude_code',
+      'codex_cli',
+      'antigravity_cli',
+      'grok_cli',
+    ]) {
+      expect(
+        root.querySelector(`[data-access-status="${id}"]`)?.textContent?.trim(),
+      ).toBe('检测中…')
+    }
+    expect(root.textContent).not.toContain('未安装')
 
     const buttons = [
       ...root.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
     ]
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(4)
     expect(buttons.every((btn) => btn.disabled)).toBe(true)
 
-    // Phase 1 fast resolves -> cards immediately display connected state while catalog probes
     resolveFast(makeOverview({ probingCatalog: true }))
     await flush()
-    expect(codexStatus?.textContent?.trim()).toBe('已连接')
-    expect(cliStatus?.textContent?.trim()).toBe('1 个可用')
-    expect(root.textContent).toContain('同步目录中…')
-    expect(buttons.every((btn) => !btn.disabled)).toBe(true)
+    expect(
+      root
+        .querySelector('[data-access-status="codex_cli"]')
+        ?.textContent?.trim(),
+    ).toContain('已就绪')
+    expect(
+      root
+        .querySelector('[data-access-status="claude_code"]')
+        ?.textContent?.trim(),
+    ).toContain('已就绪')
+    expect(root.textContent).toContain('检测目录中…')
+    const liveButtons = [
+      ...root.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
+    ]
+    expect(liveButtons.every((btn) => !btn.disabled)).toBe(true)
 
-    // Phase 2 full resolves -> probing indicator clears
     resolveFull(makeOverview({ probingCatalog: false }))
     await flush()
-    expect(root.textContent).not.toContain('同步目录中…')
-    expect(root.textContent).toContain('管理连接')
+    expect(root.textContent).not.toContain('检测目录中…')
+    expect(root.textContent).toContain('模型详情')
   })
 
-  it('reuses cached overview across unmount/remount without reloading or flickering', async () => {
+  it('reuses cached overview across unmount/remount without extra IPC calls', async () => {
     api.getModelAccessOverview.mockResolvedValue(makeOverview())
 
-    const first = mountGroup()
+    const first = mountGroup(true)
     await flush()
     expect(
-      first.querySelector('[data-access-status="codex"]')?.textContent?.trim(),
-    ).toBe('已连接')
+      first
+        .querySelector('[data-access-status="codex_cli"]')
+        ?.textContent?.trim(),
+    ).toContain('plus@cutroom.dev')
     const callsAfterFirst = api.getModelAccessOverview.mock.calls.length
     expect(callsAfterFirst).toBeGreaterThanOrEqual(1)
 
     app!.unmount()
     host!.remove()
 
-    const second = mountGroup()
+    const second = mountGroup(true)
     await nextTick()
     expect(
-      second.querySelector('[data-access-status="codex"]')?.textContent?.trim(),
-    ).toBe('已连接')
+      second
+        .querySelector('[data-access-status="codex_cli"]')
+        ?.textContent?.trim(),
+    ).toContain('plus@cutroom.dev')
     expect(
       second
-        .querySelector('[data-access-status="cli-bridge"]')
+        .querySelector('[data-access-status="antigravity_cli"]')
         ?.textContent?.trim(),
-    ).toBe('1 个可用')
+    ).toContain('Google AI 套餐')
     expect(api.getModelAccessOverview.mock.calls.length).toBe(callsAfterFirst)
+  })
+
+  it('renders compliant exact, passive and managed/limited quota panels inside expanded official cards', async () => {
+    const overview = makeOverview()
+    // Mark Antigravity as 429 limited to verify warning styling
+    overview.cliBridges[1]!.quota!.limited = true
+    api.getModelAccessOverview.mockResolvedValue(overview)
+
+    const root = mountGroup(false)
+    await flush()
+
+    const codexPanel = root.querySelector<HTMLElement>(
+      '[data-access-card="codex_cli"] .quota-section',
+    )!
+    expect(codexPanel.dataset.quotaMode).toBe('exact')
+    expect(codexPanel.textContent).toContain('7 天窗口 · 已用 18%')
+    expect(codexPanel.textContent).toContain('官方 RPC')
+    expect(codexPanel.textContent).toContain('点数 12.50')
+    expect(
+      codexPanel.querySelector<HTMLElement>('.meter-fill')?.style.transform,
+    ).toBe('scaleX(0.18)')
+    // MCP toggle is removed from Settings (default-on MCP control)
+    expect(root.textContent).not.toContain('外部终端 MCP')
+
+    const claudePanel = root.querySelector<HTMLElement>(
+      '[data-access-card="claude_code"] .quota-section',
+    )!
+    expect(claudePanel.dataset.quotaMode).toBe('passive')
+    expect(claudePanel.textContent).toContain('5 小时窗口 · 已用 34%')
+    expect(claudePanel.textContent).toContain('本机累计 12.4k tokens')
+
+    const agyPanel = root.querySelector<HTMLElement>(
+      '[data-access-card="antigravity_cli"] .quota-section',
+    )!
+    expect(agyPanel.dataset.quotaMode).toBe('managed')
+    expect(agyPanel.classList.contains('is-limited')).toBe(true)
+    expect(agyPanel.textContent).toContain('当前已触发官方限流 (429)')
+  })
+
+  it('renders Antigravity dual-pool quota grid when `agy /usage` pools are present', async () => {
+    const overview = makeOverview()
+    overview.cliBridges[1]!.quota = {
+      mode: 'exact',
+      planLabel: 'Google AI',
+      windowLabel: '7 天窗口',
+      usedPercent: 27,
+      resetsAt: Date.now() + 6 * 86_400_000,
+      limited: false,
+      creditsBalance: '0',
+      sourceTag: 'agy /usage 官方 CLI',
+      usageUrl: 'https://antigravity.google/g1-upgrade',
+      pools: [
+        {
+          id: 'gemini',
+          label: 'Gemini 模型池',
+          shortLabel: 'Gemini',
+          weeklyUsedPercent: 27,
+          weeklyResetsAt: Date.now() + 6 * 86_400_000,
+          fiveHourUsedPercent: 9,
+          fiveHourResetsAt: Date.now() + 4 * 3_600_000,
+          limited: false,
+        },
+        {
+          id: 'third_party',
+          label: 'Claude & GPT 模型池',
+          shortLabel: 'Claude/GPT',
+          weeklyUsedPercent: 30,
+          weeklyResetsAt: Date.now() + 86_400_000,
+          fiveHourUsedPercent: 0,
+          fiveHourResetsAt: null,
+          limited: false,
+        },
+      ],
+      localStats: { turnsToday: 2, imagesToday: 1 },
+      updatedAt: new Date().toISOString(),
+    }
+    api.getModelAccessOverview.mockResolvedValue(overview)
+
+    const root = mountGroup(false)
+    await flush()
+
+    const agyPanel = root.querySelector<HTMLElement>(
+      '[data-access-card="antigravity_cli"] .quota-section',
+    )!
+    expect(agyPanel.dataset.quotaMode).toBe('exact')
+    expect(agyPanel.textContent).toContain('实时套餐额度')
+    expect(
+      agyPanel.querySelector('[data-quota-pool="gemini"]')?.textContent,
+    ).toContain('Gemini 模型池')
+    expect(
+      agyPanel.querySelector('[data-quota-pool="third_party"]')?.textContent,
+    ).toContain('Claude & GPT 模型池')
+    expect(agyPanel.textContent).toContain('套餐点数：0')
   })
 })

@@ -374,7 +374,8 @@ export async function ensureCutroomConfig(
       if (
         rawImageGen.preferredProvider === 'auto' ||
         rawImageGen.preferredProvider === 'gemini_subscription' ||
-        rawImageGen.preferredProvider === 'gpt_subscription'
+        rawImageGen.preferredProvider === 'gpt_subscription' ||
+        rawImageGen.preferredProvider === 'grok_subscription'
       ) {
         ig.preferredProvider = rawImageGen.preferredProvider
       }

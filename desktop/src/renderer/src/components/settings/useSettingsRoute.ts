@@ -13,20 +13,23 @@ export function settingsPageKey(value: unknown): string | null {
   return typeof raw === 'string' && PAGE_KEY.test(raw) ? raw : null
 }
 
+export type SettingsRouteTarget = SettingsSectionKey | 'model' | 'plans'
+
 export function settingsQuery(
   query: LocationQuery,
-  section: SettingsSectionKey | null,
+  section: SettingsRouteTarget | null,
   page: string | null = null,
 ): LocationQuery {
+  const normalized = section ? editorSettingsSection(section) : null
   const next: LocationQuery = { ...query }
   delete next.settings
   delete next.settingsOrigin
-  if (section === 'plans' && query.settings === 'images')
+  if (normalized === 'acp' && query.settings === 'images')
     next.settingsOrigin = 'images'
   delete next.page
-  if (query.settings === 'skills' && section !== 'skills') delete next.skill
-  if (section) {
-    next.settings = section
+  if (query.settings === 'skills' && normalized !== 'skills') delete next.skill
+  if (normalized) {
+    next.settings = normalized
     if (page) next.page = page
   }
   return next
@@ -45,7 +48,7 @@ export function useSettingsRoute() {
   const page = computed(() => settingsPageKey(route.query.page) ?? null)
 
   function openSettings(
-    target: SettingsSectionKey = 'model',
+    target: SettingsRouteTarget = 'acp',
     subPage: string | null = null,
   ): Promise<unknown> {
     return router
@@ -56,7 +59,7 @@ export function useSettingsRoute() {
       .catch(() => undefined)
   }
 
-  function selectSection(target: SettingsSectionKey): Promise<unknown> {
+  function selectSection(target: SettingsRouteTarget): Promise<unknown> {
     return router
       .replace({ path: route.path, query: settingsQuery(route.query, target) })
       .catch(() => undefined)

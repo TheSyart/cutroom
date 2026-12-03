@@ -72,6 +72,7 @@ export function reasoningChoices(
     'high',
     'xhigh',
     'max',
+    'ultra',
   ])
   return [
     ...new Set(

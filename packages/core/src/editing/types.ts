@@ -83,11 +83,16 @@ export const coverReferenceSchema = z
 
 export const generatedImageMetadataSchema = z
   .object({
-    provider: z.enum(['gpt_subscription', 'gemini_subscription']),
+    provider: z.enum([
+      'gpt_subscription',
+      'gemini_subscription',
+      'grok_subscription',
+    ]),
     source: z.enum([
       'cutroom_oauth',
       'codex_cli',
       'antigravity_cli',
+      'grok_cli',
       'gemini_cli',
       'none',
     ]),

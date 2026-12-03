@@ -34,7 +34,9 @@ function update(payload: ModelConfigPayload) {
 }
 </script>
 <template>
-  <SettingsSection intro="管理 GPT 与 Gemini 的订阅连接。">
+  <SettingsSection
+    intro="管理本机 Claude Code、Codex、Antigravity 与 Grok 官方 ACP 连接与实时套餐额度（默认通过 cutroom-mcp 操控工程，零凭证碰触）。"
+  >
     <SubscriptionAndBridgeGroup
       compact
       :entries="ctx.boot.value?.modelConfig?.models ?? []"

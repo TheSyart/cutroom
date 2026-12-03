@@ -26,9 +26,13 @@ export { CoreApi } from '../api/core-api'
 export const renderVideoProject: typeof import('../editing/export').renderVideoProject =
   async (...args) =>
     (await import('../editing/export')).renderVideoProject(...args)
-export type { MasterAudioCalibration, LoudnessMeasurement } from '../editing/master-audio'
+export type {
+  MasterAudioCalibration,
+  LoudnessMeasurement,
+} from '../editing/master-audio'
 export const calibrateProjectAudio: typeof import('../editing/master-audio').calibrateProjectAudio =
-  async (...args) => (await import('../editing/master-audio')).calibrateProjectAudio(...args)
+  async (...args) =>
+    (await import('../editing/master-audio')).calibrateProjectAudio(...args)
 export type { CoreApiCreateOptions } from '../api/core-api'
 export { coreOperationKeys, invokeCoreOperation } from '../api/operations'
 export type {
@@ -87,9 +91,32 @@ export type {
 export type {
   CliBridgeId,
   CliBridgeModel,
+  CliBridgeQuota,
+  CliBridgeQuotaPool,
   CliBridgeStatus,
   ExternalCliMcpState,
 } from '../bridge/types'
+export type { ProviderBillingCategory } from '../llm/catalog'
+export type {
+  ProviderAccountQuota,
+  ProviderBalanceQuota,
+  ProviderCodingPlanQuota,
+  ProviderQuotaWindow,
+} from '../model/provider-quota'
+export type {
+  VideoGenConfigPatch,
+  VideoGenConfigPublic,
+  VideoGenProviderId,
+  VideoGenTestOutcome,
+  VideoGenTestRequest,
+} from '../media-gen/video-gen-service'
+export type {
+  AudioGenConfigPatch,
+  AudioGenConfigPublic,
+  AudioGenProviderId,
+  AudioGenTestOutcome,
+  AudioGenTestRequest,
+} from '../media-gen/audio-gen-service'
 export type { ModelTestRecord } from '../api/services/model-test-log'
 export type {
   CliBridgeProviderId,

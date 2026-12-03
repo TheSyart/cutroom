@@ -1,10 +1,12 @@
 /** The Cutroom conversation host owns the model loop, project tools, approvals and durable history. */
 
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { AttachmentStore, type AttachmentRef } from '../../attachments/store'
 import { referencesFit, type SubmittedReference } from './message-references'
 import {
+  activeEntry,
   findEntry,
   loadModelConfig,
   resolveModelAuthMode,
@@ -430,9 +432,24 @@ export class HarnessHost {
       )
     })
     this.planMode.setReviewer(
-      async ({ agent, callId, plan, title, signal, exitPlan, execution, narrativeReview }) => {
+      async ({
+        agent,
+        callId,
+        plan,
+        title,
+        signal,
+        exitPlan,
+        execution,
+        narrativeReview,
+      }) => {
         this.approvedEditingPlans.clear(agent.session)
-        if (narrativeReview) return askNarrative(this.questions, {agent, callId, signal}, narrativeReview, plan)
+        if (narrativeReview)
+          return askNarrative(
+            this.questions,
+            { agent, callId, signal },
+            narrativeReview,
+            plan,
+          )
         const scope =
           exitPlan && this.isEditingAgent(agent)
             ? await this.editingApprovalScope(agent)
@@ -639,7 +656,11 @@ export class HarnessHost {
         return undefined
       }
     }
-    return this.llm.activeRoute()
+    try {
+      return this.llm.activeRoute()
+    } catch {
+      return undefined
+    }
   }
 
   private async start(options: HarnessHostOptions): Promise<void> {
@@ -901,6 +922,19 @@ export class HarnessHost {
       .filter((schema) => allowlist.has(schema.name))
   }
 
+  /** Read an image attachment stored by an allowlisted bridge tool call. */
+  readBridgeImageAttachment(
+    attachmentId: string,
+  ): { bytes: Buffer; mime: string } | null {
+    const ref = this.attachments.get(attachmentId)
+    if (!ref || !ref.has_image) return null
+    try {
+      return { bytes: this.attachments.readBytes(ref), mime: ref.mime }
+    } catch {
+      return null
+    }
+  }
+
   /** Execute one allowlisted Cutroom tool on behalf of the CLI MCP bridge. */
   async executeBridgeTool(
     sessionId: string,
@@ -992,7 +1026,7 @@ export class HarnessHost {
       protectedStateRoot: this.kept.paths.stateRoot,
       withLiveProjectImport: (sessionId, write) =>
         this.precisionRuns?.withLiveMotionTarget(sessionId, write) ?? write(),
-      focusDraft: async agent => {
+      focusDraft: async (agent) => {
         const recipient = this.precisionRecipient(agent.id)
         if (recipient && this.precisionRuns?.isRunning(agent.id))
           return this.precisionRuns.source(agent.id, recipient.scope)
@@ -1011,10 +1045,17 @@ export class HarnessHost {
               },
               currentProvider: (agent: Agent) => {
                 const route = this.requestRoute(agent)
-                if (route?.oauthProvider === 'openai_codex')
-                  return 'gpt_subscription' as const
                 if (route?.catalogProvider === 'gemini')
                   return 'gemini_subscription' as const
+                const entry = activeEntry(this.kept.modelConfig)
+                if (entry && resolveModelAuthMode(entry) === 'external_cli') {
+                  if (entry.provider === 'codex_cli')
+                    return 'gpt_subscription' as const
+                  if (entry.provider === 'antigravity_cli')
+                    return 'gemini_subscription' as const
+                  if (entry.provider === 'grok_cli')
+                    return 'grok_subscription' as const
+                }
                 return undefined
               },
             },
@@ -1022,20 +1063,20 @@ export class HarnessHost {
         : {}),
       approval: this.approval,
       attachments: this.attachments,
-      visionRecipient: (agent) =>
-        this.editingRecipient(this.requestRoute(agent)),
+      visionRecipient: (agent) => this.visionRecipientFor(agent),
       emit: (event) => this.emitHost(event),
     })
     const motionScope = (agent: Agent) => {
       const route = this.requestRoute(agent)
-      return route && routeRecipientScope(route)
+      return route
+        ? routeRecipientScope(route)
+        : this.visionRecipientFor(agent)?.scope
     }
     const motionTools = createMotionTools(service, motionScope, {
       carryPlan: (agent, proposal) => this.consumeEditingPlan(agent, proposal),
       questions: this.questions,
       attachments: this.attachments,
-      visionRecipient: (agent) =>
-        this.editingRecipient(this.requestRoute(agent)),
+      visionRecipient: (agent) => this.visionRecipientFor(agent),
       emit: (event) => this.emitHost(event),
     })
     const motionNames = new Set(motionTools.map((tool) => tool.name))
@@ -1088,8 +1129,11 @@ export class HarnessHost {
         return undefined
       if (name === 'video_export_settings') {
         const input = args as Record<string, unknown> | undefined
-        const hasWrite = input?.action === 'update' ||
-          Object.entries(input ?? {}).some(([key, value]) => key !== 'action' && value !== undefined)
+        const hasWrite =
+          input?.action === 'update' ||
+          Object.entries(input ?? {}).some(
+            ([key, value]) => key !== 'action' && value !== undefined,
+          )
         if (!hasWrite) return undefined
       }
       if (name === 'video_start_precision_edit')
@@ -1282,6 +1326,21 @@ export class HarnessHost {
   private isPlanModeActive(agent: Agent): boolean {
     const plan = this.planMode.get(agent.session)
     return plan.pending ?? plan.active
+  }
+
+  private visionRecipientFor(agent: Agent): EditRecipient | null {
+    const routeRecipient = this.editingRecipient(this.requestRoute(agent))
+    if (routeRecipient) return routeRecipient
+    const entry = activeEntry(this.kept.modelConfig)
+    if (!entry || resolveModelAuthMode(entry) !== 'external_cli') return null
+    const cli = entry.cliBridge?.cli ?? entry.provider
+    const model = entry.modelId || 'default'
+    return {
+      label: `${entry.displayName || entry.provider}（${model} · 官方 CLI）`,
+      scope: createHash('sha256')
+        .update(JSON.stringify(['external_cli', cli, model]))
+        .digest('hex'),
+    }
   }
 
   private editingRecipient(route: RouteSpec | undefined): EditRecipient | null {

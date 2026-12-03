@@ -5,9 +5,7 @@ import {
   coverSelectionSchema,
   coverExportSchema,
 } from '../editing/cover-brief'
-import {
-  cutroomConfigUpdateSchema,
-} from '../config/cutroom-config'
+import { cutroomConfigUpdateSchema } from '../config/cutroom-config'
 import { imageGenerationUpdate } from '../config/image-generation-config'
 import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
@@ -30,7 +28,10 @@ import {
   videoProjectFramesInputSchema,
 } from '../editing/types'
 import { timelineSnapshotSchema } from '../editing/timeline-reference'
-import { playbackHeightSchema, previewQualitySchema } from '../editing/preview-quality'
+import {
+  playbackHeightSchema,
+  previewQualitySchema,
+} from '../editing/preview-quality'
 import { SessionRequiredError, type ViewScope } from '../harness/host/scope'
 import {
   MAX_MESSAGE_REFERENCES,
@@ -199,7 +200,12 @@ const modelProtocolSchema = z.enum([
   'google-genai',
   'cli-bridge',
 ])
-const cliBridgeProviderSchema = z.enum(['antigravity_cli', 'gemini_cli'])
+const cliBridgeProviderSchema = z.enum([
+  'claude_code',
+  'antigravity_cli',
+  'codex_cli',
+  'grok_cli',
+])
 const modelCapabilityOverridesSchema = z
   .object({
     toolCall: z.boolean().optional(),
@@ -1133,6 +1139,10 @@ export const CORE_OPERATION_REGISTRY = {
                   slug: z.string().trim().max(256),
                   name: z.string().trim().max(256).optional(),
                   reasoningEffort: z.string().trim().nullable().optional(),
+                  reasoningEfforts: z
+                    .array(z.string().trim().min(1))
+                    .max(16)
+                    .optional(),
                 })
                 .strict(),
             )
@@ -1153,6 +1163,19 @@ export const CORE_OPERATION_REGISTRY = {
         .strict(),
     ]),
     (api, [input]) => api.model.setExternalCliMcp(input),
+  ),
+  'model.getProviderQuotas': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([
+        z
+          .object({
+            forceRefresh: z.boolean().optional(),
+          })
+          .strict(),
+      ]),
+    ]),
+    (api, args) => api.model.getProviderQuotas(args[0]),
   ),
   'projects.list': operation(z.tuple([]), (api) => api.projects.list()),
   'projects.resolve': operation(z.tuple([z.string()]), (api, [path]) =>
@@ -1487,10 +1510,12 @@ export const CORE_OPERATION_REGISTRY = {
   ),
   'videoProject.setMotionIntensity': operation(
     z.tuple([
-      z.object({
-        sessionId: z.string().min(1).max(256),
-        motionIntensity: motionIntensitySchema,
-      }).strict(),
+      z
+        .object({
+          sessionId: z.string().min(1).max(256),
+          motionIntensity: motionIntensitySchema,
+        })
+        .strict(),
     ]),
     (api, [input]) => api.videoProject.setMotionIntensity(input),
   ),
@@ -1547,7 +1572,14 @@ export const CORE_OPERATION_REGISTRY = {
       ),
   ),
   'videoProject.previewQuality': operation(
-    z.tuple([z.object({ sessionId: idSchema, quality: previewQualitySchema.optional() }).strict()]),
+    z.tuple([
+      z
+        .object({
+          sessionId: idSchema,
+          quality: previewQualitySchema.optional(),
+        })
+        .strict(),
+    ]),
     (api, [input]) => api.videoProject.previewQuality(input),
   ),
   'videoProject.previewMedia': operation(
@@ -1583,7 +1615,11 @@ export const CORE_OPERATION_REGISTRY = {
     (api, [input]) => api.videoProject.editRunStatus(input),
   ),
   'videoProject.masterAudio': operation(
-    z.tuple([z.object({ sessionId: idSchema, runId: z.string().uuid().optional() }).strict()]),
+    z.tuple([
+      z
+        .object({ sessionId: idSchema, runId: z.string().uuid().optional() })
+        .strict(),
+    ]),
     (api, [input]) => api.videoProject.masterAudio(input),
   ),
   'videoProject.editRunDraft': operation(
@@ -1787,6 +1823,105 @@ export const CORE_OPERATION_REGISTRY = {
         .strict(),
     ]),
     (api, [input]) => api.imageGeneration.redraw(input),
+  ),
+  'videoGen.getConfig': operation(z.tuple([]), (api) =>
+    api.videoGen.getConfig(),
+  ),
+  'videoGen.saveConfig': operation(
+    z.tuple([
+      z
+        .object({
+          minimax: z
+            .object({
+              apiKey: z.string().max(4096).optional(),
+              model: z
+                .enum(['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite'])
+                .optional(),
+              resolution: z.enum(['768P', '2K']).optional(),
+              duration: z.number().int().min(1).max(30).optional(),
+              generateAudio: z.boolean().optional(),
+            })
+            .strict()
+            .optional(),
+          seedance: z
+            .object({
+              apiKey: z.string().max(4096).optional(),
+              model: z
+                .enum([
+                  'doubao-seedance-2-5-260628',
+                  'doubao-seedance-2-0-260128',
+                  'doubao-seedance-2-0-fast-260128',
+                ])
+                .optional(),
+              ratio: z.enum(['16:9', '9:16', '1:1']).optional(),
+              duration: z.number().int().min(1).max(30).optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    ]),
+    (api, [patch]) => api.videoGen.saveConfig(patch),
+  ),
+  'videoGen.test': operation(
+    z.tuple([
+      z
+        .object({
+          provider: z.enum(['minimax_h3', 'volcengine_seedance']),
+          prompt: z.string().max(4000).optional(),
+          pollOnce: z.boolean().optional(),
+        })
+        .strict(),
+    ]),
+    (api, [req]) => api.videoGen.test(req),
+  ),
+  'audioGen.getConfig': operation(z.tuple([]), (api) =>
+    api.audioGen.getConfig(),
+  ),
+  'audioGen.saveConfig': operation(
+    z.tuple([
+      z
+        .object({
+          aliyun: z
+            .object({
+              apiKey: z.string().max(4096).optional(),
+              model: z
+                .enum(['qwen-tts', 'qwen3-tts-flash', 'cosyvoice-v3'])
+                .optional(),
+              voice: z.string().trim().min(1).max(128).optional(),
+            })
+            .strict()
+            .optional(),
+          volcengine: z
+            .object({
+              mode: z.enum(['doubao_tts_v3', 'seed_audio_1_5']).optional(),
+              appId: z.string().max(256).optional(),
+              accessToken: z.string().max(4096).optional(),
+              voiceType: z.string().trim().min(1).max(256).optional(),
+              arkApiKey: z.string().max(4096).optional(),
+              seedAudioModel: z.string().trim().min(1).max(256).optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    ]),
+    (api, [patch]) => api.audioGen.saveConfig(patch),
+  ),
+  'audioGen.test': operation(
+    z.tuple([
+      z
+        .object({
+          provider: z.enum([
+            'aliyun_dashscope_tts',
+            'volcengine_doubao_tts',
+            'volcengine_seed_audio',
+          ]),
+          text: z.string().max(4000).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [req]) => api.audioGen.test(req),
   ),
   'webSearch.getConfig': operation(z.tuple([]), (api) =>
     api.webSearch.getConfig(),

@@ -1,7 +1,14 @@
 import type {
+  AudioGenConfigPatch,
+  AudioGenConfigPublic,
+  AudioGenProviderId,
+  AudioGenTestOutcome,
+  AudioGenTestRequest,
   CliBridgeId,
   CliBridgeModel,
   CliBridgeProviderId,
+  CliBridgeQuota,
+  CliBridgeQuotaPool,
   CliBridgeStatus,
   CodexCatalogModel,
   CodexLoginMethod,
@@ -40,9 +47,19 @@ import type {
   ModelMetadataField,
   ModelProtocol,
   ModelTestRecord,
+  ProviderAccountQuota,
+  ProviderBalanceQuota,
+  ProviderBillingCategory,
+  ProviderCodingPlanQuota,
+  ProviderQuotaWindow,
   RejectedModelEntryPayload,
   SessionContextBreakdown,
   SubscriptionProviderId,
+  VideoGenConfigPatch,
+  VideoGenConfigPublic,
+  VideoGenProviderId,
+  VideoGenTestOutcome,
+  VideoGenTestRequest,
 } from '@emperor/core/api'
 
 export type {
@@ -157,9 +174,16 @@ export interface McpStatusPayload {
 
 // Hooks: Claude Code `hooks.json` payloads owned by Core `hooks.*`.
 export type {
+  AudioGenConfigPatch,
+  AudioGenConfigPublic,
+  AudioGenProviderId,
+  AudioGenTestOutcome,
+  AudioGenTestRequest,
   CliBridgeId,
   CliBridgeModel,
   CliBridgeProviderId,
+  CliBridgeQuota,
+  CliBridgeQuotaPool,
   CliBridgeStatus,
   CodexCatalogModel,
   CodexLoginMethod,
@@ -176,8 +200,18 @@ export type {
   ModelMetadataField,
   ModelProtocol,
   ModelTestRecord,
+  ProviderAccountQuota,
+  ProviderBalanceQuota,
+  ProviderBillingCategory,
+  ProviderCodingPlanQuota,
+  ProviderQuotaWindow,
   RejectedModelEntryPayload,
   SubscriptionProviderId,
+  VideoGenConfigPatch,
+  VideoGenConfigPublic,
+  VideoGenProviderId,
+  VideoGenTestOutcome,
+  VideoGenTestRequest,
 }
 export type HooksConfigPayload = CoreHooksConfigPayload
 export type HooksValidationPayload = CoreHooksValidationPayload
@@ -454,10 +488,7 @@ export type ProviderRegion =
   'foreign' | 'aggregator' | 'cloud' | 'cn' | 'local' | 'other'
 
 export type ProviderAccessKind =
-  | 'subscription'
-  | 'cli_bridge'
-  | 'api_key'
-  | 'local'
+  'subscription' | 'cli_bridge' | 'api_key' | 'local'
 
 export interface ProviderOption {
   name: string
@@ -481,6 +512,7 @@ export interface ProviderOption {
   >
   region?: ProviderRegion
   accessKind?: ProviderAccessKind
+  billingCategory?: ProviderBillingCategory
   isGateway?: boolean
   isLocal?: boolean
   isOauth?: boolean
@@ -1235,7 +1267,9 @@ export interface TodoItem {
   blocked_reason?: string | null
 }
 
-export type NarrativeReview = NonNullable<import('@emperor/core/runtime-contract').SessionEventMap['question/asked']['questions'][number]['narrativeReview']>
+export type NarrativeReview = NonNullable<
+  import('@emperor/core/runtime-contract').SessionEventMap['question/asked']['questions'][number]['narrativeReview']
+>
 
 export interface ControlQuestionOption {
   id?: string

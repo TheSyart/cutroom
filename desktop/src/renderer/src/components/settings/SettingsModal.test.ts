@@ -103,23 +103,25 @@ describe('Cutroom settings', () => {
       ...modal()!.querySelectorAll<HTMLButtonElement>('button[data-section]'),
     ]
     expect(buttons.map((b) => b.dataset.section)).toEqual([
-      'model',
-      'plans',
+      'acp',
+      'api_key',
+      'tokens',
       'search',
       'images',
+      'video',
+      'audio',
       'skills',
-      'voice',
       'media',
-      'tokens',
+      'voice',
     ])
-    buttons.at(-1)!.click()
+    buttons.find((b) => b.dataset.section === 'tokens')!.click()
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({
       settings: 'tokens',
       projectSession: 's',
     })
     expect(modal()?.querySelector('.nav-cell.active')?.textContent).toContain(
-      'Token 用量',
+      '用量',
     )
   })
   it('closes on Escape, the close button and a mask click', async () => {

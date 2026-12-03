@@ -24,21 +24,26 @@ export const CATALOG_PROVIDER_MAP: Readonly<Record<string, string>> = {
   deepseek: 'deepseek',
   dashscope: 'alibaba-cn',
   moonshot: 'moonshotai-cn',
+  kimi_coding_plan: 'kimi-code-plan-cn',
   zhipu: 'zhipuai',
+  zhipu_coding_plan: 'zhipuai',
   volcengine: 'volcengine',
   volcengine_coding_plan: 'volcengine-coding-plan',
   minimax: 'minimax',
+  minimax_coding_plan: 'minimax-cn',
   stepfun: 'stepfun',
   xiaomi_mimo: 'xiaomi',
+  xiaomi_mimo_token_plan: 'xiaomi',
   longcat: 'longcat',
   lm_studio: 'lmstudio',
 }
 
 /** Catalog providers models.dev has no list for; lookups go cross-provider. */
 export const UNMAPPED_CATALOG_PROVIDERS: readonly string[] = [
-  'openai_codex',
+  'claude_code',
   'antigravity_cli',
-  'gemini_cli',
+  'codex_cli',
+  'grok_cli',
   'byteplus',
   'qianfan',
   'ollama',

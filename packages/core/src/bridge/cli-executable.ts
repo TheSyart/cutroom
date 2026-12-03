@@ -14,6 +14,7 @@ export function cliSearchPath(): string {
   const home = homedir()
   const extra = [
     join(home, '.local', 'bin'),
+    join(home, '.grok', 'bin'),
     join(home, '.npm-global', 'bin'),
     join(home, '.volta', 'bin'),
     '/opt/homebrew/bin',

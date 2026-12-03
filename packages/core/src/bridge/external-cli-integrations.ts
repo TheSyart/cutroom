@@ -1,8 +1,8 @@
 /**
  * Optional one-click registration of Cutroom's local `cutroom-mcp` launcher
- * into external official CLI user configs (`~/.gemini/config/mcp_config.json`
- * for `agy` and `~/.gemini/settings.json` for `gemini`), strictly preserving
- * every other entry the user configured.
+ * into external official CLI user configs (`~/.claude.json` for `claude`,
+ * `~/.gemini/config/mcp_config.json` for `agy`, and `~/.codex/config.toml`
+ * for `codex`), strictly preserving every other entry the user configured.
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,9 +11,10 @@ import { durableReplaceSync } from '../store/persistence'
 import type { CliBridgeId, ExternalCliMcpState } from './types'
 
 function configPathFor(id: CliBridgeId, homeDir: string): string {
-  return id === 'antigravity_cli'
-    ? join(homeDir, '.gemini', 'config', 'mcp_config.json')
-    : join(homeDir, '.gemini', 'settings.json')
+  if (id === 'claude_code') return join(homeDir, '.claude.json')
+  if (id === 'codex_cli') return join(homeDir, '.codex', 'config.toml')
+  if (id === 'grok_cli') return join(homeDir, '.grok', 'mcp.json')
+  return join(homeDir, '.gemini', 'config', 'mcp_config.json')
 }
 
 function readJsonObject(filePath: string): Record<string, unknown> {
@@ -28,12 +29,71 @@ function readJsonObject(filePath: string): Record<string, unknown> {
   }
 }
 
+function inspectCodexToml(
+  configPath: string,
+  expectedLauncherPath: string,
+): ExternalCliMcpState {
+  if (!existsSync(configPath)) {
+    return { connected: false, outdated: false, configPath }
+  }
+  const raw = readFileSync(configPath, 'utf8')
+  const sectionMatch =
+    /^\[mcp_servers\.cutroom\]\s*([\s\S]*?)(?=^\[|$(?![\r\n]))/m.exec(raw)
+  if (!sectionMatch) {
+    return { connected: false, outdated: false, configPath }
+  }
+  const body = sectionMatch[1] ?? ''
+  const cmdMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(body)
+  const command = cmdMatch?.[1] ?? null
+  if (!command) {
+    return { connected: false, outdated: false, configPath }
+  }
+  return {
+    connected: true,
+    outdated: command !== expectedLauncherPath,
+    configPath,
+  }
+}
+
+function updateCodexToml(
+  configPath: string,
+  enabled: boolean,
+  launcherPath: string,
+): void {
+  const raw = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
+  const stripped = raw
+    .replace(/^\[mcp_servers\.cutroom\]\s*[\s\S]*?(?=^\[|$(?![\r\n]))/m, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd()
+
+  let next = stripped
+  if (enabled) {
+    const escaped = launcherPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    const block = [
+      '[mcp_servers.cutroom]',
+      `command = "${escaped}"`,
+      'args = []',
+      'startup_timeout_sec = 30',
+      'tool_timeout_sec = 900',
+    ].join('\n')
+    next = stripped ? `${stripped}\n\n${block}\n` : `${block}\n`
+  } else {
+    next = stripped ? `${stripped}\n` : ''
+  }
+
+  mkdirSync(dirname(configPath), { recursive: true })
+  durableReplaceSync(configPath, next)
+}
+
 export function inspectExternalCliMcp(
   id: CliBridgeId,
   expectedLauncherPath: string,
   homeDir = homedir(),
 ): ExternalCliMcpState {
   const configPath = configPathFor(id, homeDir)
+  if (id === 'codex_cli') {
+    return inspectCodexToml(configPath, expectedLauncherPath)
+  }
   const root = readJsonObject(configPath)
   const servers =
     root.mcpServers &&
@@ -65,6 +125,11 @@ export function setExternalCliMcpRegistration(
   homeDir = homedir(),
 ): ExternalCliMcpState {
   const configPath = configPathFor(id, homeDir)
+  if (id === 'codex_cli') {
+    updateCodexToml(configPath, enabled, launcherPath)
+    return inspectExternalCliMcp(id, launcherPath, homeDir)
+  }
+
   const root = readJsonObject(configPath)
   const servers =
     root.mcpServers &&
@@ -77,7 +142,7 @@ export function setExternalCliMcpRegistration(
     servers.cutroom =
       id === 'antigravity_cli'
         ? { command: launcherPath, args: [], timeoutSeconds: 900 }
-        : { command: launcherPath, args: [], timeout: 900_000, trust: true }
+        : { command: launcherPath, args: [] }
     root.mcpServers = servers
   } else {
     delete servers.cutroom

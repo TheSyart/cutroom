@@ -14,7 +14,13 @@ import {
   watch,
 } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
-import { Captions, MessageSquarePlus, Scissors, Sparkles, Spline } from 'lucide-vue-next'
+import {
+  Captions,
+  MessageSquarePlus,
+  Scissors,
+  Sparkles,
+  Spline,
+} from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import ChatTimeline from '../conversation/ChatTimeline.vue'
@@ -30,9 +36,13 @@ import {
 import { invokeCore, onCoreEvent } from '../../api/backend'
 import { core } from '../../api/http'
 import { useAppContext } from '../../composables/useAppContext'
+import { useModelAccess } from '../../composables/useModelAccess'
 import { useSessionConversation } from '../../composables/useSessionConversation'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
-import { useEditingWorkspace, type TimelineReferenceTarget } from './editingStore'
+import {
+  useEditingWorkspace,
+  type TimelineReferenceTarget,
+} from './editingStore'
 import ComposerCard from '../composer/ComposerCard.vue'
 import { activateModelEntry, setModelReasoningEffort } from '../../api/model'
 import { applyModelConfig } from '../../model/applyModelConfig'
@@ -65,13 +75,17 @@ const props = defineProps<{
 }>()
 
 const ctx = useAppContext()
+const access = useModelAccess()
 const settingsRoute = useSettingsRoute()
 const workspace = useEditingWorkspace()
 const hasIntensityProject = computed(
-  () => workspace.state.sessionId === props.sessionId && !workspace.state.loading,
+  () =>
+    workspace.state.sessionId === props.sessionId && !workspace.state.loading,
 )
 const currentIntensity = computed(() =>
-  hasIntensityProject.value ? (workspace.state.motionIntensity ?? 'none') : 'none',
+  hasIntensityProject.value
+    ? (workspace.state.motionIntensity ?? 'none')
+    : 'none',
 )
 const conversation = useSessionConversation(() => props.sessionId)
 const composer = ref<InstanceType<typeof ComposerCard> | null>(null)
@@ -132,7 +146,12 @@ let awaitingMessage: {
 
 const running = computed(() => conversation.value?.running.value ?? false)
 watch(running, (busy, wasBusy) => {
-  if (!busy && wasBusy) links.refresh()
+  if (!busy && wasBusy) {
+    links.refresh()
+    if (model.value?.authMode === 'external_cli') {
+      void access.load({ forceRefresh: false, silent: true })
+    }
+  }
 })
 const todoBoard = computed(
   () => conversation.value?.snapshot?.value?.todoBoard ?? null,
@@ -151,6 +170,13 @@ const folded = computed(
   () => pending.value && isTakeoverMinimized(pending.value.id),
 )
 const model = computed(() => ctx.boot.value?.modelConfig?.current ?? null)
+const activeCliBridge = computed(() => {
+  const cur = model.value
+  if (!cur || cur.authMode !== 'external_cli') return null
+  return (
+    access.overview.value?.cliBridges.find((b) => b.id === cur.provider) ?? null
+  )
+})
 const vision = computed(
   () => ctx.boot.value?.modelConfig?.current?.capabilities?.vision === true,
 )
@@ -374,18 +400,25 @@ const selectedReferenceTarget = computed<TimelineReferenceTarget | null>(() => {
     return {
       kind: 'motion',
       id: selection.selectedMotionSceneId,
-      ...(selection.selectedMotionObjectId ? { objectId: selection.selectedMotionObjectId } : {}),
-      ...(selection.selectedMotionMarkerFrame != null ? { markerFrame: selection.selectedMotionMarkerFrame } : {}),
+      ...(selection.selectedMotionObjectId
+        ? { objectId: selection.selectedMotionObjectId }
+        : {}),
+      ...(selection.selectedMotionMarkerFrame != null
+        ? { markerFrame: selection.selectedMotionMarkerFrame }
+        : {}),
     }
   }
-  if (selection.selectedSubtitleId) return { kind: 'subtitle', id: selection.selectedSubtitleId }
-  if (selection.selectedClipId) return { kind: 'clip', id: selection.selectedClipId }
+  if (selection.selectedSubtitleId)
+    return { kind: 'subtitle', id: selection.selectedSubtitleId }
+  if (selection.selectedClipId)
+    return { kind: 'clip', id: selection.selectedClipId }
   return null
 })
 
 const selectedEffectChip = computed(() => {
   const target = selectedReferenceTarget.value
-  if (!target || !['motion','camera','annotation'].includes(target.kind)) return null
+  if (!target || !['motion', 'camera', 'annotation'].includes(target.kind))
+    return null
   return workspace.timelineReference(target)
 })
 
@@ -571,7 +604,8 @@ async function triggerCompact(rawInput = '/compact'): Promise<void> {
       if (sessionId === props.sessionId) {
         compacting.value = false
         if (ctx.showError) ctx.showError(cause, '压缩上下文失败')
-        else error.value = cause instanceof Error ? cause.message : String(cause)
+        else
+          error.value = cause instanceof Error ? cause.message : String(cause)
       }
     }
   }
@@ -849,7 +883,10 @@ function seekConversationLink(event: MouseEvent): void {
   const anchor = (event.target as Element | null)?.closest(
     'a[href^="#ve-cut-"], a[href^="#ve-cover-"]',
   )
-  const cover = /^#ve-cover-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(anchor?.getAttribute('href') ?? '')
+  const cover =
+    /^#ve-cover-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(
+      anchor?.getAttribute('href') ?? '',
+    )
   if (cover) {
     event.preventDefault()
     event.stopPropagation()
@@ -871,7 +908,11 @@ function focusComposer(): void {
   const request = editorAgentFocus.value
   if (!request || request.target !== 'composer') return
   void nextTick(() => {
-    if (!composer.value || (request.coverSessionId && request.coverSessionId !== props.sessionId)) return
+    if (
+      !composer.value ||
+      (request.coverSessionId && request.coverSessionId !== props.sessionId)
+    )
+      return
     if (request.coverSessionId && isEmptyDraft(composer.value.takeSnapshot())) {
       composer.value.setDraft('为当前视频生成封面')
     }
@@ -1020,7 +1061,11 @@ onBeforeUnmount(() => {
         ref="timeline"
         :session-id="sessionId"
         :root-session-id="sessionId"
-        :image-project="workspace.state.sessionId === sessionId ? workspace.state.project : null"
+        :image-project="
+          workspace.state.sessionId === sessionId
+            ? workspace.state.project
+            : null
+        "
         :missing-image-ids="workspace.state.missingAssetIds"
         :edit-run="editRun"
         :edit-task-busy="busy || sending || Boolean(takeover)"
@@ -1063,17 +1108,18 @@ onBeforeUnmount(() => {
         :interaction="takeover.interaction"
         @settled="clearConfirmedQuestion"
       />
-    <Button
-      v-if="selectedEffectChip"
-      class="selected-effect-reference"
-      type="button"
-      data-testid="ask-agent-about-effect"
-      :title="'添加到对话 · ' + selectedEffectChip.label"
-      @click="attachSelectedReference"
-    >
-      <span>{{ selectedEffectChip.label }}</span><b>让 Agent 修改</b>
-    </Button>
-    <ComposerCard
+      <Button
+        v-if="selectedEffectChip"
+        class="selected-effect-reference"
+        type="button"
+        data-testid="ask-agent-about-effect"
+        :title="'添加到对话 · ' + selectedEffectChip.label"
+        @click="attachSelectedReference"
+      >
+        <span>{{ selectedEffectChip.label }}</span
+        ><b>让 Agent 修改</b>
+      </Button>
+      <ComposerCard
         v-show="!takeover || (takeover.kind !== 'question' && folded)"
         :key="sessionId"
         ref="composer"
@@ -1095,8 +1141,15 @@ onBeforeUnmount(() => {
         :current-model="model"
         :model-entries="modelEntries"
         :provider-options="providerOptions"
+        :cli-bridges="access.overview.value?.cliBridges ?? []"
+        :provider-quotas="access.providerQuotas.value"
+        :cli-quota="activeCliBridge?.quota ?? null"
+        :cli-title="activeCliBridge?.title ?? null"
+        :cli-protocol="activeCliBridge?.protocol ?? null"
         :motion-intensity="currentIntensity"
-        :motion-intensity-disabled="workspace.state.motionSettingsBusy || !hasIntensityProject"
+        :motion-intensity-disabled="
+          workspace.state.motionSettingsBusy || !hasIntensityProject
+        "
         :supports-vision="vision"
         :complete-command="ctx.completeSlashCommand"
         :refresh-commands="ctx.refreshCommands"
@@ -1113,7 +1166,11 @@ onBeforeUnmount(() => {
         @refresh-context="refreshContextBreakdown()"
       >
         <template v-slot:add-menu-items>
-          <MenuItem v-if="selectedReferenceTarget" data-testid="attach-selected-timeline" @select="attachSelectedReference">
+          <MenuItem
+            v-if="selectedReferenceTarget"
+            data-testid="attach-selected-timeline"
+            @select="attachSelectedReference"
+          >
             <template #icon><MessageSquarePlus :size="16" /></template>
             添加所选时间线片段
           </MenuItem>

@@ -33,7 +33,6 @@ describe('provider registry', () => {
       new Set<ProviderProtocol>([
         'openai',
         'anthropic',
-        'openai-codex',
         'google-genai',
         'cli-bridge',
       ]),
@@ -94,23 +93,34 @@ describe('provider registry', () => {
     expect(findByName(name)).toBeUndefined()
   })
 
-  it('preserves existing provider metadata and registers tri-mode providers', () => {
-    expect(PROVIDERS).toHaveLength(30)
-    expect(findByName('openai_codex')).toMatchObject({
-      accessKind: 'subscription',
-      iconId: 'codex',
-      protocols: ['openai-codex'],
-      defaultProtocol: 'openai-codex',
-      isOauth: true,
+  it('registers unified official CLI bridges and retires legacy openai_codex and gemini_cli', () => {
+    expect(PROVIDERS).toHaveLength(35)
+    expect(findByName('openai_codex')).toBeUndefined()
+    expect(findByName('gemini_cli')).toBeUndefined()
+    expect(findByName('grok_cli')).toMatchObject({
+      accessKind: 'cli_bridge',
+      billingCategory: 'acp',
+      iconId: 'xai',
+      protocols: ['cli-bridge'],
+    })
+    expect(findByName('kimi_coding_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('minimax_coding_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('zhipu_coding_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('xiaomi_mimo_token_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('claude_code')).toMatchObject({
+      accessKind: 'cli_bridge',
+      iconId: 'anthropic',
+      protocols: ['cli-bridge'],
+      defaultProtocol: 'cli-bridge',
     })
     expect(findByName('antigravity_cli')).toMatchObject({
       accessKind: 'cli_bridge',
       iconId: 'antigravity',
       protocols: ['cli-bridge'],
     })
-    expect(findByName('gemini_cli')).toMatchObject({
+    expect(findByName('codex_cli')).toMatchObject({
       accessKind: 'cli_bridge',
-      iconId: 'gemini',
+      iconId: 'codex',
       protocols: ['cli-bridge'],
     })
     expect(findByName('moonshot')).toMatchObject({
@@ -163,7 +173,13 @@ describe('provider registry', () => {
     expect(options.some((option) => option.name === 'github_copilot')).toBe(
       false,
     )
-    expect(options.some((option) => option.name === 'openai_codex')).toBe(true)
+    expect(options.some((option) => option.name === 'openai_codex')).toBe(false)
+    expect(options.some((option) => option.name === 'gemini_cli')).toBe(false)
+    expect(options.some((option) => option.name === 'claude_code')).toBe(true)
+    expect(options.some((option) => option.name === 'antigravity_cli')).toBe(
+      true,
+    )
+    expect(options.some((option) => option.name === 'codex_cli')).toBe(true)
     expect(deepseek).toMatchObject({
       protocols: ['openai', 'anthropic'],
       defaultProtocol: 'openai',

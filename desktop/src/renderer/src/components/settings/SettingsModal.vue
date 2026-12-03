@@ -26,18 +26,18 @@ import { settingsPageKey, useSettingsRoute } from './useSettingsRoute'
 
 const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
   {
-    model: defineAsyncComponent(() => import('./ModelSection.vue')),
-    plans: defineAsyncComponent(() => import('./PlansSection.vue')),
-    search: defineAsyncComponent(
-      () => import('./model/DeepSeekWebSearchGroup.vue'),
-    ),
+    acp: defineAsyncComponent(() => import('./PlansSection.vue')),
+    api_key: defineAsyncComponent(() => import('./ModelSection.vue')),
+    tokens: defineAsyncComponent(() => import('./TokensSection.vue')),
+    search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
     images: defineAsyncComponent(() => import('./ImageGenerationSection.vue')),
+    video: defineAsyncComponent(() => import('./VideoGenerationSection.vue')),
+    audio: defineAsyncComponent(() => import('./AudioGenerationSection.vue')),
     skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
-    voice: defineAsyncComponent(() => import('./VoiceSettingsSection.vue')),
     media: defineAsyncComponent(
       () => import('./mediaAnalysis/MediaAnalysisSection.vue'),
     ),
-    tokens: defineAsyncComponent(() => import('./TokensSection.vue')),
+    voice: defineAsyncComponent(() => import('./VoiceSettingsSection.vue')),
   }
 
 /** What the modal shows for a query: '' closed, else section/page. */

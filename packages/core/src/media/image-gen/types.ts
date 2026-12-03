@@ -1,12 +1,19 @@
 export type SubscriptionImageProvider =
-  'gpt_subscription' | 'gemini_subscription'
+  | 'gpt_subscription'
+  | 'gemini_subscription'
+  | 'grok_subscription'
 export type ImageGenerationPreference = 'auto' | SubscriptionImageProvider
 export type ImageGenerationQuality = 'standard' | 'high'
 
 export interface ImageProviderStatus {
   ready: boolean
   source:
-    'cutroom_oauth' | 'codex_cli' | 'antigravity_cli' | 'gemini_cli' | 'none'
+    | 'codex_cli'
+    | 'antigravity_cli'
+    | 'grok_cli'
+    | 'cutroom_oauth'
+    | 'gemini_cli'
+    | 'none'
   label: string
   error: string | null
 }

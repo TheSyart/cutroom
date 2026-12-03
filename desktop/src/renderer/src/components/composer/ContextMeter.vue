@@ -8,9 +8,20 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type {
+  CliBridgeQuota,
   ContextBreakdownCategoryKey,
   SessionContextBreakdown,
 } from '../../types'
+import { openExternal } from '../../api/backend'
+import {
+  formatLocalStatsSummary,
+  formatQuotaPillText,
+  formatResetCountdown,
+  percentTone,
+  poolTone,
+  quotaTone,
+} from '../../model/cliQuotaFormat'
+import LinkButton from '../ui/LinkButton.vue'
 import Popover from '../ui/Popover.vue'
 
 const props = defineProps<{
@@ -18,6 +29,9 @@ const props = defineProps<{
   max: number
   breakdown?: SessionContextBreakdown | null
   compacting?: boolean
+  cliQuota?: CliBridgeQuota | null
+  cliTitle?: string | null
+  cliProtocol?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -49,11 +63,18 @@ const isCompacting = computed(() =>
   Boolean(props.compacting || props.breakdown?.isCompacting),
 )
 
-const ratio = computed(() =>
-  effectiveMax.value > 0
+const ratio = computed(() => {
+  if (
+    isExternalCli.value &&
+    props.cliQuota &&
+    props.cliQuota.usedPercent !== null
+  ) {
+    return Math.min(1, Math.max(0, props.cliQuota.usedPercent / 100))
+  }
+  return effectiveMax.value > 0
     ? Math.min(1, Math.max(0, effectiveUsed.value / effectiveMax.value))
-    : 0,
-)
+    : 0
+})
 const percent = computed(() => Math.round(ratio.value * 100))
 const percentExact = computed(() => (ratio.value * 100).toFixed(1))
 
@@ -70,7 +91,15 @@ const dashOffset = computed(() =>
 
 const tone = computed(() => {
   if (isCompacting.value) return 'compacting'
-  if (isExternalCli.value) return 'readonly'
+  if (isExternalCli.value) {
+    if (props.cliQuota) {
+      const qt = quotaTone(props.cliQuota)
+      if (qt === 'error') return 'danger'
+      if (qt === 'warn') return 'warn'
+      return 'normal'
+    }
+    return 'readonly'
+  }
   if (effectiveUsed.value <= 0) return 'idle'
   if (ratio.value >= 0.88) return 'danger'
   if (ratio.value >= 0.72) return 'warn'
@@ -79,16 +108,29 @@ const tone = computed(() => {
 
 const triggerText = computed(() => {
   if (isCompacting.value) return '压缩中'
-  if (isExternalCli.value) return 'CLI'
+  if (isExternalCli.value) {
+    return props.cliQuota ? formatQuotaPillText(props.cliQuota) : 'CLI'
+  }
   return `${percent.value}%`
 })
 
 const label = computed(() => {
   if (isCompacting.value) return '正在压缩上下文'
-  if (isExternalCli.value)
+  if (isExternalCli.value) {
+    if (props.cliQuota) {
+      return `${props.cliTitle || '官方 Agent'} · ${formatQuotaPillText(props.cliQuota)}`
+    }
     return `上下文外部托管，窗口 ${fmt(effectiveMax.value)}`
+  }
   return `上下文 ${fmt(effectiveUsed.value)} / ${fmt(effectiveMax.value)}，已用 ${percent.value}%`
 })
+
+const cliResetLine = computed(() =>
+  props.cliQuota ? formatResetCountdown(props.cliQuota.resetsAt) : '',
+)
+const cliLocalStats = computed(() =>
+  props.cliQuota ? formatLocalStatsSummary(props.cliQuota) : '',
+)
 
 const categories = computed(() => props.breakdown?.categories ?? [])
 
@@ -281,7 +323,110 @@ onBeforeUnmount(clearTimers)
       @mouseenter="onPopoverEnter"
       @mouseleave="onPopoverLeave"
     >
-      <div class="usage">
+      <div v-if="isExternalCli && props.cliQuota" class="usage">
+        <div class="header">
+          <span class="headline">{{
+            props.cliTitle || '官方 Agent 合规额度'
+          }}</span>
+          <span class="figures">
+            {{ formatQuotaPillText(props.cliQuota) }}
+            <span v-if="props.cliQuota.planLabel" class="figures-pct">
+              {{ props.cliQuota.planLabel }}
+            </span>
+          </span>
+        </div>
+
+        <div
+          v-if="props.cliQuota.pools && props.cliQuota.pools.length > 0"
+          class="cli-pool-stack"
+        >
+          <div
+            v-for="pool in props.cliQuota.pools"
+            :key="pool.id"
+            class="cli-pool-item"
+            :class="{ 'is-limited': pool.limited }"
+            :data-cli-pool="pool.id"
+          >
+            <div class="cli-pool-head">
+              <span class="cli-pool-name">{{ pool.label }}</span>
+              <span class="cli-pool-pct" :data-tone="poolTone(pool)">
+                7d {{ pool.weeklyUsedPercent ?? 0 }}%
+                <template v-if="pool.fiveHourUsedPercent !== null">
+                  · 5h {{ pool.fiveHourUsedPercent }}%
+                </template>
+              </span>
+            </div>
+            <div v-if="pool.weeklyUsedPercent !== null" class="stacked-bar">
+              <span
+                class="cli-pool-fill"
+                :data-tone="percentTone(pool.weeklyUsedPercent, pool.limited)"
+                :style="{
+                  transform: `scaleX(${Math.min(1, Math.max(0.02, pool.weeklyUsedPercent / 100))})`,
+                }"
+              />
+            </div>
+            <div class="cli-pool-resets">
+              <span>
+                7d：{{
+                  formatResetCountdown(pool.weeklyResetsAt) || '满额可用'
+                }}
+              </span>
+              <span>
+                5h：{{
+                  formatResetCountdown(pool.fiveHourResetsAt) || '满额可用'
+                }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <template v-else>
+          <div
+            v-if="
+              props.cliQuota.mode !== 'managed' &&
+              props.cliQuota.usedPercent !== null
+            "
+            class="stacked-wrap"
+          >
+            <div class="stacked-bar">
+              <span
+                class="stacked-seg fallback-seg"
+                :data-tone="tone"
+                :style="{
+                  width: `${Math.min(100, Math.max(2, props.cliQuota.usedPercent))}%`,
+                }"
+              />
+            </div>
+          </div>
+
+          <p class="empty-hint">
+            <template v-if="props.cliQuota.mode === 'managed'">
+              {{
+                props.cliQuota.limited
+                  ? '已触发官方限流 (429)，建议稍候或切换其他引擎。'
+                  : '由本机官方 CLI 套餐托管，官方暂未对第三方开放剩余百分比查询。'
+              }}
+            </template>
+            <template v-else>
+              {{
+                cliResetLine ||
+                (props.cliQuota.mode === 'passive'
+                  ? '运行中通过官方流式事件被动同步，绝不触碰本机凭证。'
+                  : '通过官方 app-server 协议同步。')
+              }}
+            </template>
+          </p>
+        </template>
+
+        <div class="pop-meta">
+          <span>{{ cliLocalStats || props.cliQuota.sourceTag }}</span>
+          <LinkButton @click="openExternal(props.cliQuota.usageUrl)">
+            查看用量 ↗
+          </LinkButton>
+        </div>
+      </div>
+
+      <div v-else class="usage">
         <div class="header">
           <span class="headline">上下文用量</span>
           <span v-if="isExternalCli" class="figures">
@@ -322,11 +467,7 @@ onBeforeUnmount(clearTimers)
         </div>
 
         <ul v-if="categories.length" class="breakdown-list">
-          <li
-            v-for="item in categories"
-            :key="item.key"
-            class="breakdown-item"
-          >
+          <li v-for="item in categories" :key="item.key" class="breakdown-item">
             <span class="cat-dot" :data-cat="categoryKey(item.key)" />
             <span class="cat-name">
               <span>{{ item.label }}</span>
@@ -521,6 +662,79 @@ onBeforeUnmount(clearTimers)
 
 .fallback-seg[data-tone='danger'] {
   background: rgb(var(--error));
+}
+
+.cli-pool-stack {
+  display: grid;
+  gap: var(--space-1-5);
+  margin: var(--space-2) 0 var(--space-1);
+}
+
+.cli-pool-item {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-row);
+  background: rgb(var(--surface-raised));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
+}
+
+.cli-pool-item.is-limited {
+  background: rgb(var(--error-soft));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--error) / 0.35);
+}
+
+.cli-pool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xxxs);
+}
+
+.cli-pool-name {
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.cli-pool-pct {
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--ok));
+}
+
+.cli-pool-pct[data-tone='warn'] {
+  color: rgb(var(--warn));
+}
+
+.cli-pool-pct[data-tone='error'] {
+  color: rgb(var(--error));
+}
+
+.cli-pool-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--ok));
+  transform-origin: left center;
+}
+
+.cli-pool-fill[data-tone='warn'] {
+  background: rgb(var(--warn));
+}
+
+.cli-pool-fill[data-tone='error'] {
+  background: rgb(var(--error));
+}
+
+.cli-pool-resets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
 }
 
 .threshold-tick {

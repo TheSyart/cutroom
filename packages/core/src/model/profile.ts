@@ -18,6 +18,7 @@ export const REASONING_EFFORT_ORDER = [
   'high',
   'xhigh',
   'max',
+  'ultra',
 ] as const
 
 export type ReasoningEffort = (typeof REASONING_EFFORT_ORDER)[number]

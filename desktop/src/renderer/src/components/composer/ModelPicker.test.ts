@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// MOD-04: the composer's model menu ends with 添加模型…, which asks the
-// owner to open the add-model dialog.
 import { createApp, h, nextTick, type App } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelEntry } from '../../types'
@@ -21,9 +19,8 @@ async function flush(): Promise<void> {
   }
 }
 
-describe('ModelPicker › 添加模型…', () => {
-  it('offers 添加模型… under the model list and emits add-model', async () => {
-    const onAddModel = vi.fn()
+describe('ModelPicker (DS-02 v2.9)', () => {
+  it('renders unified trigger with model + thinking + motion and hides none/off', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     app = createApp(() =>
@@ -32,12 +29,40 @@ describe('ModelPicker › 添加模型…', () => {
           {
             entryId: 'main',
             provider: 'deepseek',
-            modelId: 'deepseek-flash',
-            effectiveDisplayName: 'Main',
+            modelId: 'deepseek-chat',
+            effectiveDisplayName: 'DeepSeek',
           } as ModelEntry,
         ],
         activeId: 'main',
-        label: 'Main',
+        label: 'DeepSeek',
+        reasoningLabel: '高',
+        reasoningValue: 'high',
+        reasoningOptions: [
+          { value: 'low', label: '低' },
+          { value: 'high', label: '高' },
+        ],
+        providerOptions: [{ name: 'deepseek', displayName: 'DeepSeek' } as never],
+        motionIntensity: 'medium',
+      }),
+    )
+    app.mount(host)
+    await flush()
+
+    const trigger = host.querySelector<HTMLElement>('[data-testid="model-trigger"]')!
+    expect(trigger.textContent).toContain('DeepSeek')
+    expect(host.querySelector('[data-testid="trigger-effort"]')?.textContent).toContain('高')
+    expect(host.querySelector('[data-testid="trigger-motion"]')?.textContent).toContain('中')
+  })
+
+  it('offers 添加模型… in empty state and emits add-model', async () => {
+    const onAddModel = vi.fn()
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp(() =>
+      h(ModelPicker, {
+        entries: [],
+        activeId: '',
+        label: '',
         reasoningLabel: '',
         reasoningValue: '',
         reasoningOptions: [],
@@ -47,113 +72,189 @@ describe('ModelPicker › 添加模型…', () => {
     )
     app.mount(host)
     await flush()
-    host.querySelector<HTMLButtonElement>('button')!.click()
+    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
     await flush()
-    const add = document.querySelector<HTMLElement>('[data-add-model]')
-    expect(add?.textContent?.trim()).toBe('添加模型…')
-    add!.click()
+    const add = document.querySelector<HTMLButtonElement>('[data-testid="model-picker-add"]')!
+    expect(add.textContent).toContain('添加模型…')
+    add.click()
     await flush()
     expect(onAddModel).toHaveBeenCalledOnce()
   })
-})
 
-describe('ModelPicker › effort descriptions (KRN-07)', () => {
-  it('shows the note under an effort option', async () => {
+  it('renders 50/50 split 思考强度 & 动效强度 panes and updates each independently', async () => {
     const host = document.createElement('div')
     document.body.append(host)
+    const selectMotion = vi.fn()
+    const selectReasoning = vi.fn()
     app = createApp(() =>
       h(ModelPicker, {
         entries: [
           {
             entryId: 'main',
             provider: 'deepseek',
-            modelId: 'deepseek-flash',
-            effectiveDisplayName: 'Main',
+            modelId: 'deepseek-chat',
+            effectiveDisplayName: 'DeepSeek',
           } as ModelEntry,
         ],
         activeId: 'main',
-        label: 'Main',
-        reasoningLabel: 'High',
-        reasoningValue: 'high',
+        label: 'DeepSeek',
+        reasoningLabel: '中',
+        reasoningValue: 'medium',
         reasoningOptions: [
-          { value: null, label: 'Default' },
-          { value: 'low', label: 'Low' },
-          {
-            value: 'high',
-            label: 'High',
-            description: '选「中」时也按「高」发送',
-          },
+          { value: null, label: '默认' },
+          { value: 'low', label: '低' },
+          { value: 'medium', label: '中' },
+          { value: 'high', label: '高', description: '选「中」时也按「高」发送' },
         ],
         providerOptions: [],
+        motionIntensity: 'low',
+        onSelectMotionIntensity: selectMotion,
+        onSelectReasoning: selectReasoning,
       }),
     )
     app.mount(host)
     await flush()
-    host.querySelector<HTMLButtonElement>('button')!.click()
+    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
     await flush()
-    const effortRow = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((item) => item.textContent?.includes('思考强度'))!
-    effortRow.click()
+
+    const effortPane = document.querySelector('[data-testid="effort-pane"]')!
+    const motionPane = document.querySelector('[data-testid="motion-pane"]')!
+    expect(effortPane.textContent).toContain('思考强度')
+    expect(effortPane.textContent).toContain('3档')
+    expect(motionPane.textContent).toContain('动效强度')
+
+    const highBtn = document.querySelector<HTMLButtonElement>(
+      '[data-effort-option="high"]',
+    )!
+    expect(highBtn.title).toBe('选「中」时也按「高」发送')
+
+    document
+      .querySelector<HTMLButtonElement>('[data-motion-option="high"]')!
+      .click()
     await flush()
-    const high = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[aria-label="思考强度"] [role="menuitem"]',
-      ),
-    ].find((item) => item.textContent?.includes('High'))!
-    expect(high.textContent).toContain('选「中」时也按「高」发送')
+    expect(selectMotion).toHaveBeenCalledWith('high')
+    expect(selectReasoning).not.toHaveBeenCalled()
   })
-})
 
-it('puts project motion directly below model effort and changes only the chosen setting', async () => {
-  const host = document.createElement('div')
-  document.body.append(host)
-  const selectMotion = vi.fn()
-  const selectReasoning = vi.fn()
-  app = createApp(() =>
-    h(ModelPicker, {
-      entries: [{
-        entryId: 'main',
-        provider: 'deepseek',
-        modelId: 'deepseek-flash',
-        effectiveDisplayName: 'Main',
-      } as ModelEntry],
-      activeId: 'main',
-      label: 'Main',
-      reasoningLabel: '中',
-      reasoningValue: 'medium',
-      reasoningOptions: [
-        { value: null, label: '默认' },
-        { value: 'medium', label: '中' },
-        { value: 'high', label: '高' },
-      ],
-      providerOptions: [],
-      motionIntensity: 'low',
-      onSelectMotionIntensity: selectMotion,
-      onSelectReasoning: selectReasoning,
-    }),
-  )
-  app.mount(host)
-  const trigger = host.querySelector<HTMLButtonElement>('button')!
-  trigger.click()
-  await flush()
-  const rows = () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[data-pane="root"] [role="menuitem"]')]
-  expect(rows().map(row => row.querySelector('.item-label')?.textContent?.trim()))
-    .toEqual(['模型', '思考强度', '动效强度'])
-  expect(rows()[2]?.textContent).toContain('低')
+  it('renders pinned single-row quota footer for active ACP pool and balance for API vendors', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp(() =>
+      h(ModelPicker, {
+        entries: [
+          {
+            entryId: 'ds-1',
+            provider: 'deepseek',
+            protocol: 'openai',
+            authMode: 'api_key',
+            modelId: 'deepseek-chat',
+            effectiveDisplayName: 'DeepSeek',
+          } as ModelEntry,
+          {
+            entryId: 'codex-1',
+            provider: 'codex_cli',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            cliBridge: { cli: 'codex_cli', slug: 'gpt-6.1-terra' },
+            modelId: 'gpt-6.1-terra',
+            effectiveDisplayName: 'GPT 6.1 Terra',
+          } as ModelEntry,
+        ],
+        activeId: 'codex-1',
+        label: 'GPT 6.1 Terra',
+        reasoningLabel: '高',
+        reasoningValue: 'high',
+        reasoningOptions: [
+          { value: 'low', label: '低' },
+          { value: 'high', label: '高' },
+        ],
+        providerOptions: [
+          { name: 'deepseek', displayName: 'DeepSeek' } as never,
+          {
+            name: 'codex_cli',
+            displayName: 'Codex CLI',
+            isCliBridge: true,
+            accessKind: 'cli_bridge',
+          } as never,
+        ],
+        cliBridges: [
+          {
+            id: 'codex_cli',
+            title: 'Codex CLI',
+            executable: 'codex',
+            executablePath: '/usr/local/bin/codex',
+            protocol: 'app-server',
+            version: '0.116.0',
+            installed: true,
+            accountState: 'signed_in',
+            accountLabel: null,
+            supportsNativeImageGen: true,
+            quota: {
+              mode: 'exact',
+              planLabel: 'Pro Lite',
+              windowLabel: '7 天窗口',
+              usedPercent: 1,
+              resetsAt: null,
+              limited: false,
+              creditsBalance: null,
+              sourceTag: '官方 RPC',
+              usageUrl: 'https://chatgpt.com/codex/settings/usage',
+              pools: [
+                {
+                  id: 'codex',
+                  label: 'Codex 套餐',
+                  shortLabel: 'Codex',
+                  weeklyUsedPercent: 1,
+                  weeklyResetsAt: null,
+                  fiveHourUsedPercent: null,
+                  fiveHourResetsAt: null,
+                  limited: false,
+                },
+              ],
+              localStats: { turnsToday: 1, imagesToday: 0 },
+              updatedAt: null,
+            },
+            models: [],
+            externalMcp: { connected: false, outdated: false, configPath: '' },
+            error: null,
+          },
+        ],
+        providerQuotas: {
+          deepseek: {
+            kind: 'balance',
+            provider: 'deepseek',
+            apiBase: 'https://api.deepseek.com/v1',
+            label: 'DeepSeek',
+            remaining: 28.4,
+            currency: 'CNY',
+            formatted: '¥28.40',
+            details: [],
+            low: false,
+            depleted: false,
+            sourceHint: 'GET api.deepseek.com/user/balance',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      }),
+    )
+    app.mount(host)
+    await flush()
+    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
+    await flush()
 
-  rows()[2]!.click()
-  await flush()
-  document.querySelector('[data-pane="motion"] [role="menuitem"]')!
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  await flush()
-  expect(document.activeElement).toBe(rows()[2])
-  rows()[2]!.click()
-  await flush()
-  document.querySelectorAll<HTMLButtonElement>('[data-pane="motion"] [role="menuitem"]')[3]!.click()
-  await flush()
-  expect(selectMotion).toHaveBeenCalledWith('high')
-  expect(selectReasoning).not.toHaveBeenCalled()
-  expect(document.activeElement).toBe(trigger)
+    const foot = document.querySelector('[data-testid="dock-quota-footer"]')!
+    expect(foot.textContent).toContain('套餐额度')
+    expect(foot.textContent).toContain('week')
+    expect(foot.textContent).toContain('1%')
+    expect(foot.textContent).not.toContain('5h')
+
+    // Switch left rail to DeepSeek -> footer switches to 账户余额 ¥28.40 CNY
+    document
+      .querySelector<HTMLButtonElement>('[data-rail-vendor="deepseek"]')!
+      .click()
+    await flush()
+    const dsFoot = document.querySelector('[data-testid="dock-quota-footer"]')!
+    expect(dsFoot.textContent).toContain('账户余额')
+    expect(dsFoot.textContent).toContain('¥28.40 CNY')
+  })
 })

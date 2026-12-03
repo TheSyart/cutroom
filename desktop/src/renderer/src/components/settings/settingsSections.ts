@@ -1,22 +1,59 @@
 export const EDITOR_SETTINGS_SECTIONS = {
-  model: '模型',
-  plans: '套餐',
-  search: '网络搜索',
+  acp: 'ACP',
+  api_key: 'API Key',
+  tokens: '用量',
+  search: '联网搜索',
   images: '生图',
+  video: '生视频',
+  audio: '音频',
   skills: 'Skills',
-  voice: '语音输入',
   media: '媒体与转写',
-  tokens: 'Token 用量',
+  voice: '语音输入',
 } as const
-
-export function editorSettingsSection(
-  value: unknown,
-): keyof typeof EDITOR_SETTINGS_SECTIONS {
-  const key = Array.isArray(value) ? value[0] : value
-  return typeof key === 'string' && Object.hasOwn(EDITOR_SETTINGS_SECTIONS, key)
-    ? (key as keyof typeof EDITOR_SETTINGS_SECTIONS)
-    : 'model'
-}
 
 export type SettingsModalSection = keyof typeof EDITOR_SETTINGS_SECTIONS
 export type SettingsSectionKey = SettingsModalSection
+
+export interface SettingsNavGroup {
+  id: 'models' | 'creative' | 'environment'
+  label: string
+  sections: readonly SettingsModalSection[]
+}
+
+export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
+  {
+    id: 'models',
+    label: '模型',
+    sections: ['acp', 'api_key', 'tokens'],
+  },
+  {
+    id: 'creative',
+    label: '创作能力',
+    sections: ['search', 'images', 'video', 'audio', 'skills'],
+  },
+  {
+    id: 'environment',
+    label: '剪辑环境',
+    sections: ['media', 'voice'],
+  },
+]
+
+const LEGACY_SECTION_REDIRECTS: Readonly<Record<string, SettingsModalSection>> =
+  {
+    plans: 'acp',
+    model: 'acp',
+    coding_plan: 'api_key',
+  }
+
+export function editorSettingsSection(value: unknown): SettingsModalSection {
+  const key = Array.isArray(value) ? value[0] : value
+  if (typeof key === 'string') {
+    if (Object.hasOwn(EDITOR_SETTINGS_SECTIONS, key)) {
+      return key as SettingsModalSection
+    }
+    if (Object.hasOwn(LEGACY_SECTION_REDIRECTS, key)) {
+      return LEGACY_SECTION_REDIRECTS[key]!
+    }
+  }
+  return 'acp'
+}

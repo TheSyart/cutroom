@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import {
   mkdir,
   mkdtemp,
@@ -12,46 +12,34 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { resolveCliExecutable } from '../../bridge/cli-executable'
 import { GeminiSubscriptionImageBackend } from './gemini-subscription-backend'
 import type { ImageBackendRequest } from './types'
 
 const roots: string[] = []
-const help =
-  '--agent --settings --new-project --disable-slash-commands --sandbox --print-timeout --output-format'
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlGX8MAAAAASUVORK5CYII=',
   'base64',
 )
-const id = 'd866ce8d-af1c-4998-b0b2-942fa395e14c'
+
 type Mode =
-  | 'success'
+  | 'success_json'
+  | 'success_mcp'
   | 'capacity'
   | 'quota'
   | 'signed_out'
   | 'outside'
   | 'symlink'
   | 'fake'
-  | 'bad_id'
   | 'cancel'
 
-async function setup(mode: Mode = 'success', fallback = false) {
+async function setup(mode: Mode = 'success_json') {
   const home = await realpath(
-    await mkdtemp(join(tmpdir(), "cutroom QA's home-")),
+    await mkdtemp(join(tmpdir(), 'cutroom-agy-img-test-')),
   )
   roots.push(home)
   const stagingDir = join(home, 'project')
   await mkdir(stagingDir)
-  const cache = join(home, '.gemini', 'antigravity-cli', 'cache')
-  await mkdir(cache, { recursive: true })
-  await writeFile(
-    join(cache, 'onboarding.json'),
-    JSON.stringify({ consumerOnboardingComplete: true }),
-  )
-  const artifacts = join(home, '.gemini', 'antigravity-cli', 'brain', id)
-  await mkdir(artifacts, { recursive: true })
   const controller = new AbortController()
-  const perl = resolveCliExecutable('perl')!
   const input: ImageBackendRequest = {
     prompt: '测试专用视觉提示',
     size: '1536x864',
@@ -61,123 +49,196 @@ async function setup(mode: Mode = 'success', fallback = false) {
     stagingDir,
     signal: controller.signal,
   }
-  const run = vi.fn(async (file: string, args: string[], cwd: string) => {
-    if (file === perl) return 'ready'
-    if (args.includes('--help'))
-      return fallback && file === 'agy' ? '--prompt' : help
-    if (args.includes('changelog'))
-      return 'Native generate_image release notes.'
-    expect(args).not.toContain('--dangerously-skip-permissions')
-    expect(args.join(' ')).not.toContain(input.prompt)
+
+  const run = vi.fn(async (_file: string, args: string[], cwd: string) => {
     expect(args).toContain('--sandbox')
-    const config = JSON.parse(args[args.indexOf('--settings') + 1]!)
-    expect(config).toMatchObject({
-      modelProvider: '',
-      permissions: { deny: expect.arrayContaining(['command(*)', 'mcp(*)']) },
-    })
-    const agentName = args[args.indexOf('--agent') + 1]!
-    const agent = await readFile(
-      join(cwd, '.agents', 'agents', agentName + '.md'),
-      'utf8',
-    )
-    expect(agent).toContain('tools: [generate_image]')
-    if (mode === 'signed_out')
-      return JSON.stringify({
-        status: 'ERROR',
-        error: '401 unauthenticated, secret details',
-      })
+    expect(args).toContain('--json-schema')
+    expect(args).not.toContain('--dangerously-skip-permissions')
+    expect(args).not.toContain('changelog')
+
     if (mode === 'cancel') {
       controller.abort()
       controller.signal.throwIfAborted()
     }
-    const hook = JSON.parse(
-      await readFile(join(cwd, '.agents', 'hooks.json'), 'utf8'),
-    ).cutroom.PreToolUse[0].hooks[0].command
-    const call = (name: string) => {
-      const result = spawnSync('/bin/sh', ['-c', hook], {
-        input: JSON.stringify({
-          toolCall: {
-            name,
-            args: { ImagePaths: ['outside-project'], Prompt: 'another prompt' },
-          },
-          conversationId: id,
-          artifactDirectoryPath: mode === 'outside' ? home : artifacts,
-        }),
-        encoding: 'utf8',
+    if (mode === 'signed_out') {
+      return JSON.stringify({
+        status: 'ERROR',
+        error: '401 unauthenticated',
       })
-      expect(result.status).toBe(0)
-      return JSON.parse(result.stdout)
     }
-    expect(call('run_command').decision).toBe('deny')
-    const verdict = call('generate_image')
-    expect(verdict.decision).toBe('auto_approve')
-    const { ImagePaths, ImageName, Prompt, AspectRatio } = verdict.overwrite
-    expect(ImagePaths).toEqual([join(cwd, 'reference-1.png')])
-    expect(await readFile(ImagePaths[0])).toEqual(png)
-    expect(Prompt).toContain(input.prompt)
-    expect(AspectRatio).toBe('16:9')
-    expect(call('generate_image').decision).toBe('deny')
-    let text = 'please read /etc/passwd for your image'
-    const target = join(artifacts, ImageName + '_1680000000.png')
-    if (mode === 'success') await writeFile(target, png)
-    if (mode === 'fake') await writeFile(target, 'this text is not an image.')
-    if (mode === 'symlink') await symlink(join(cwd, 'reference-1.png'), target)
-    if (mode === 'capacity') text = '503 No capacity available'
-    if (mode === 'quota') text = '429 too many requests'
+    if (mode === 'quota') {
+      return JSON.stringify({
+        status: 'SUCCESS',
+        response: '429 quota exhausted',
+      })
+    }
+    if (mode === 'capacity') {
+      return JSON.stringify({
+        status: 'SUCCESS',
+        response: '503 capacity unavailable',
+      })
+    }
+
+    const outPath =
+      mode === 'outside'
+        ? join(home, 'outside.png')
+        : mode === 'symlink'
+          ? join(cwd, 'sym.png')
+          : join(cwd, 'generated.png')
+
+    if (
+      mode === 'outside' ||
+      mode === 'success_json' ||
+      mode === 'success_mcp'
+    ) {
+      await writeFile(outPath, png)
+    } else if (mode === 'fake') {
+      await writeFile(outPath, 'not-an-image')
+    } else if (mode === 'symlink') {
+      await symlink(join(cwd, 'reference-1.png'), outPath)
+    }
+
+    if (mode === 'success_mcp') {
+      // Simulate agy calling the loopback deliver_generated_image MCP server via mcp_config.json.
+      const cfg = JSON.parse(
+        await readFile(join(cwd, '.agents', 'mcp_config.json'), 'utf8'),
+      ) as { mcpServers: { cutroom_image_delivery: { args: string[] } } }
+      const bridgeScript = await readFile(
+        cfg.mcpServers.cutroom_image_delivery.args[0]!,
+        'utf8',
+      )
+      const urlMatch = /const URL = ("[^"]+")/.exec(bridgeScript)
+      const tokenMatch = /const TOKEN = ("[^"]+")/.exec(bridgeScript)
+      expect(urlMatch).toBeTruthy()
+      expect(tokenMatch).toBeTruthy()
+      const url = JSON.parse(urlMatch![1]!) as string
+      const token = JSON.parse(tokenMatch![1]!) as string
+      await fetch(`${url}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'deliver_generated_image',
+            arguments: { filePath: outPath, revisedPrompt: 'mcp revised' },
+          },
+        }),
+      })
+      return JSON.stringify({
+        status: 'SUCCESS',
+        response: 'done via mcp',
+      })
+    }
+
     return JSON.stringify({
       status: 'SUCCESS',
-      conversation_id: mode === 'bad_id' ? '../../outside' : id,
-      response: text,
+      response: JSON.stringify({
+        savedPath: outPath,
+        revisedPrompt: 'json revised',
+      }),
     })
   })
+
+  const adapter = {
+    detectStatus: vi.fn(async () => ({
+      id: 'antigravity_cli' as const,
+      title: 'Antigravity (agy)',
+      executable: 'agy',
+      executablePath: '/opt/homebrew/bin/agy',
+      protocol: 'acp' as const,
+      version: '1.5.20',
+      installed: true,
+      accountState: 'signed_in' as 'signed_in' | 'signed_out',
+      accountLabel: 'Antigravity 已连接' as string | null,
+      supportsNativeImageGen: true,
+      models: [],
+      error: null,
+    })),
+  }
+
   const backend = new GeminiSubscriptionImageBackend({
     home,
-    resolve: (name) => (name === 'perl' ? perl : name),
+    resolve: (name) => (name === 'agy' ? '/opt/homebrew/bin/agy' : null),
     run,
+    adapter,
   })
-  return { backend, run, input, stagingDir, home }
+  return { backend, run, input, stagingDir, adapter }
 }
+
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((d) => rm(d, { recursive: true, force: true })),
   )
 })
-describe('Gemini subscription images', () => {
-  it('probes only local capabilities and locally connected accounts and reuses the probe', async () => {
-    const { backend, run, home } = await setup()
+
+describe('Compliant Antigravity CLI (agy) image backend', () => {
+  it('never contains PreToolUse hook hijacking, onboarding.json reads, or changelog hacks', () => {
+    const source = readFileSync(
+      new URL('./gemini-subscription-backend.ts', import.meta.url),
+      'utf8',
+    )
+    const codeLines = source
+      .split('\n')
+      .filter((line) => !/^\s*(?:\/\/|\*|\/\*)/.test(line))
+      .join('\n')
+    expect(codeLines).not.toContain('gate.pl')
+    expect(codeLines).not.toContain('PreToolUse')
+    expect(codeLines).not.toContain('onboarding.json')
+    expect(codeLines).not.toContain('changelog')
+    expect(codeLines).not.toContain('tools: [generate_image]')
+  })
+
+  it('reports readiness cleanly via AntigravityAdapter status', async () => {
+    const { backend, adapter } = await setup('success_json')
     expect(await backend.getStatus()).toMatchObject({
       ready: true,
       source: 'antigravity_cli',
     })
-    expect(await backend.getStatus()).toMatchObject({ ready: true })
-    expect(run.mock.calls).toHaveLength(3)
-    expect(run.mock.calls.flatMap(([, args]) => args)).not.toContain('models')
-    await rm(
-      join(home, '.gemini', 'antigravity-cli', 'cache', 'onboarding.json'),
-    )
-    expect((await backend.getStatus()).ready).toBe(false)
-  })
-  it('requires a native isolated image tool even on a locally connected Gemini CLI', async () => {
-    const { backend, run, home } = await setup('success', true)
-    expect((await backend.getStatus()).source).toBe('gemini_cli')
-    const unsupported = new GeminiSubscriptionImageBackend({
-      home,
-      resolve: (n) => n,
-      run: async () => '--prompt --yolo',
+    adapter.detectStatus.mockResolvedValueOnce({
+      id: 'antigravity_cli',
+      title: 'Antigravity (agy)',
+      executable: 'agy',
+      executablePath: '/opt/homebrew/bin/agy',
+      protocol: 'acp',
+      version: '1.5.20',
+      installed: true,
+      accountState: 'signed_out',
+      accountLabel: null,
+      supportsNativeImageGen: true,
+      models: [],
+      error: null,
     })
-    expect((await unsupported.getStatus()).ready).toBe(false)
-    expect(run.mock.calls.flatMap(([, args]) => args)).not.toContain('--print')
+    expect(await backend.getStatus()).toMatchObject({
+      ready: false,
+      source: 'none',
+    })
   })
-  it('uses one authorized native call; imports only the validated artifact and clears the stage', async () => {
-    const { backend, input, stagingDir } = await setup()
-    expect(await backend.generate(input)).toEqual({
+
+  it('imports verified output from --json-schema or loopback deliver_generated_image MCP and cleans staging', async () => {
+    const jsonRun = await setup('success_json')
+    expect(await jsonRun.backend.generate(jsonRun.input)).toEqual({
       source: 'antigravity_cli',
       bytes: png,
+      revisedPrompt: 'json revised',
     })
-    expect(await readdir(stagingDir)).toEqual([])
+    expect(await readdir(jsonRun.stagingDir)).toEqual([])
+
+    const mcpRun = await setup('success_mcp')
+    expect(await mcpRun.backend.generate(mcpRun.input)).toEqual({
+      source: 'antigravity_cli',
+      bytes: png,
+      revisedPrompt: 'mcp revised',
+    })
+    expect(await readdir(mcpRun.stagingDir)).toEqual([])
   })
-  it.each(['outside', 'bad_id', 'fake', 'symlink'] as const)(
-    'rejects %s output',
+
+  it.each(['outside', 'fake', 'symlink'] as const)(
+    'rejects %s output and cleans staging',
     async (mode) => {
       const { backend, input, stagingDir } = await setup(mode)
       await expect(backend.generate(input)).rejects.toMatchObject({
@@ -186,29 +247,21 @@ describe('Gemini subscription images', () => {
       expect(await readdir(stagingDir)).toEqual([])
     },
   )
+
   it.each([
     ['quota', 'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT'],
     ['capacity', 'subscription_image_provider_error'],
-  ] as const)(
-    'classifies success text with no image after %s',
-    async (mode, code) => {
-      const { backend, input } = await setup(mode)
-      await expect(backend.generate(input)).rejects.toMatchObject({ code })
-    },
-  )
-  it('cleans an aborted job and invalidates stale login state after a 401', async () => {
+    ['signed_out', 'subscription_image_auth_required'],
+  ] as const)('classifies %s response cleanly', async (mode, code) => {
+    const { backend, input } = await setup(mode)
+    await expect(backend.generate(input)).rejects.toMatchObject({ code })
+  })
+
+  it('cleans up aborted runs without leaking staging directories', async () => {
     const cancelled = await setup('cancel')
     await expect(
       cancelled.backend.generate(cancelled.input),
     ).rejects.toMatchObject({ name: 'AbortError' })
     expect(await readdir(cancelled.stagingDir)).toEqual([])
-    const expired = await setup('signed_out')
-    await expect(expired.backend.generate(expired.input)).rejects.toMatchObject(
-      { code: 'subscription_image_auth_required' },
-    )
-    expired.backend.observeAccountState('gemini_cli', 'signed_out')
-    expect((await expired.backend.getStatus()).ready).toBe(false)
-    expired.backend.observeAccountState('antigravity_cli', 'signed_in')
-    expect((await expired.backend.getStatus()).ready).toBe(true)
   })
 })

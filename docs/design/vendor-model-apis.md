@@ -2,10 +2,10 @@
 
 > 文档状态：Active<br>
 > 面向读者：开发者、维护者<br>
-> 最后核验：2026-11-28<br>
+> 最后核验：2026-12-03<br>
 > 事实源：[解析器、传输、合并与测试夹具](../../packages/core/src/model/discovery/)、[模型服务](../../packages/core/src/api/services/model-service.ts)、[操作参数](../../packages/core/src/api/operations.ts)、[供应商与协议预设](../../packages/core/src/llm/catalog.ts)、[桌面模型设置](../../desktop/src/renderer/src/components/settings/model/)
 
-在「设置 › 模型」中添加 API 模型时，Cutroom 先测试连接，再读取供应商列表。选择模型时可以查看上下文与输出上限、工具、识图与思考能力、资料来源及生命周期标记，最后确认参数并保存。厂商缺少的字段由[随包模型目录](model-metadata.md)补充。已保存模型的行内编辑器通过 `model.resolveProfile` 预览参数，通过 `model.saveEntry` 保存；重新选择同一连接上的模型时，管理对话框直接读取列表。
+在「设置 › API Key」中添加 API 模型时，Cutroom 先测试连接，再读取供应商列表。选择模型时可以查看上下文与输出上限、工具、识图与思考能力、资料来源及生命周期标记，最后确认参数并保存。厂商缺少的字段由[随包模型目录](model-metadata.md)补充。已保存模型的行内编辑器通过 `model.resolveProfile` 预览参数，通过 `model.saveEntry` 保存；重新选择同一连接上的模型时，管理对话框直接读取列表。
 
 ## 两个 operation
 

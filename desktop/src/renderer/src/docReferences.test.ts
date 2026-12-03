@@ -61,14 +61,16 @@ describe('settings paths in the docs (test 2)', () => {
 
   it('reads the sections and the names in their components', () => {
     expect([...navigation.sections.keys()]).toEqual([
-      '模型',
-      '套餐',
-      '网络搜索',
+      'ACP',
+      'API Key',
+      '用量',
+      '联网搜索',
       '生图',
+      '生视频',
+      '音频',
       'Skills',
-      '语音输入',
       '媒体与转写',
-      'Token 用量',
+      '语音输入',
     ])
     const media = navigation.sections.get('媒体与转写')!
     for (const name of [
@@ -83,7 +85,8 @@ describe('settings paths in the docs (test 2)', () => {
   it('accepts paths that exist and skips macOS 系统设置', () => {
     const doc = [
       '在「设置 › 媒体与转写 › 媒体缓存 › 清理缓存」里打开。',
-      '「设置 › 模型」',
+      '「设置 › ACP」',
+      '「设置 › API Key」',
       '「设置 › 媒体与转写 › 语音与转写」',
       '到「系统设置 › 隐私与安全性」点「仍要打开」。',
       '菜单栏「Cutroom › 偏好设置…」',

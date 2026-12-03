@@ -24,19 +24,25 @@ describe('CoreModelService access overview caching, fast mode & Codex 1M sync', 
       runCodexModels,
     })
 
-    const detectAllStatuses = vi.fn(async (opts?: { mode?: 'fast' | 'full'; forceRefresh?: boolean }) => [
-      {
-        id: 'antigravity_cli' as const,
-        title: 'Antigravity CLI (agy)',
-        executable: 'agy',
-        executablePath: '/opt/homebrew/bin/agy',
-        installed: true,
-        accountState: 'signed_in' as const,
-        models: [],
-        externalMcp: { connected: false, outdated: false, configPath: '' },
-        error: opts?.mode === 'fast' ? null : null,
-      },
-    ])
+    const detectAllStatuses = vi.fn(
+      async (opts?: { mode?: 'fast' | 'full'; forceRefresh?: boolean }) => [
+        {
+          id: 'antigravity_cli' as const,
+          title: 'Antigravity (agy)',
+          executable: 'agy',
+          executablePath: '/opt/homebrew/bin/agy',
+          protocol: 'acp' as const,
+          version: '1.5.20',
+          installed: true,
+          accountState: 'signed_in' as const,
+          accountLabel: 'Antigravity 已连接',
+          supportsNativeImageGen: true,
+          models: [],
+          externalMcp: { connected: false, outdated: false, configPath: '' },
+          error: opts?.mode === 'fast' ? null : null,
+        },
+      ],
+    )
 
     const service = new CoreModelService(root, {
       codexAuth,
@@ -82,10 +88,10 @@ describe('CoreModelService access overview caching, fast mode & Codex 1M sync', 
     // User manually locks a custom context window (e.g. 2_000_000)
     await service.saveEntry({
       entryId: entry.entryId,
-      provider: 'openai_codex',
-      protocol: 'openai-codex',
+      provider: 'codex_cli',
+      protocol: 'cli-bridge',
       modelId: 'gpt-5.6-sol',
-      apiBase: 'https://chatgpt.com/backend-api',
+      apiBase: 'cli://codex',
       contextWindowTokens: 2_000_000,
       maxTokens: 65_536,
       reasoningEffort: 'high',
@@ -118,14 +124,24 @@ describe('createSpillMiddleware mixed text + image handling', () => {
     const hugeTranscript = '口播台词内容 '.repeat(300)
     const outcome = await mw(
       { name: 'video_read_video', callId: 'c1', args: {} } as never,
-      { isError: false, content: [imageBlock, { type: 'text', text: hugeTranscript }] },
+      {
+        isError: false,
+        content: [imageBlock, { type: 'text', text: hugeTranscript }],
+      },
     )
     expect(outcome).toBeDefined()
     expect(outcome?.kind).toBe('accept')
-    const blocks = (outcome as { kind: 'accept'; content: Array<{ type: string; text?: string }> }).content
+    const blocks = (
+      outcome as {
+        kind: 'accept'
+        content: Array<{ type: string; text?: string }>
+      }
+    ).content
     expect(blocks).toHaveLength(2)
     expect(blocks[0]).toEqual(imageBlock)
     expect(blocks[1]?.type).toBe('text')
-    expect(Buffer.byteLength(blocks[1]?.text ?? '', 'utf8')).toBeLessThanOrEqual(512)
+    expect(
+      Buffer.byteLength(blocks[1]?.text ?? '', 'utf8'),
+    ).toBeLessThanOrEqual(512)
   })
 })

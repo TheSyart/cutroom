@@ -114,6 +114,26 @@ import {
 import { CodexSubscriptionAuth } from '../auth/codex-subscription-auth'
 import { CliBridgeCoordinator } from '../bridge/cli-bridge-coordinator'
 import type { CliBridgeProviderId } from '../config/model-config'
+import { loadModelConfig } from '../config/model-config'
+import { GrokSubscriptionImageBackend } from '../media/image-gen/grok-subscription-backend'
+import {
+  ProviderQuotaService,
+  type ProviderAccountQuota,
+} from '../model/provider-quota'
+import {
+  VideoGenService,
+  type VideoGenConfigPatch,
+  type VideoGenConfigPublic,
+  type VideoGenTestOutcome,
+  type VideoGenTestRequest,
+} from '../media-gen/video-gen-service'
+import {
+  AudioGenService,
+  type AudioGenConfigPatch,
+  type AudioGenConfigPublic,
+  type AudioGenTestOutcome,
+  type AudioGenTestRequest,
+} from '../media-gen/audio-gen-service'
 import { CoreSkillService } from './services/skill-service'
 
 import { logger } from '../util/log'
@@ -165,9 +185,8 @@ import type {
 type Dict = Record<string, unknown>
 
 export interface CoreApiCreateOptions extends HarnessHostOptions {
-  imageGenerationBackends?: Record<
-    SubscriptionImageProvider,
-    ImageGenerationBackend
+  imageGenerationBackends?: Partial<
+    Record<SubscriptionImageProvider, ImageGenerationBackend>
   >
   renderMotionFrame?: import('../editing/motion-export').RenderMotionFrame
   renderPipAssets?: import('../editing/motion-export').RenderPipAssets
@@ -279,6 +298,12 @@ export class CoreApi {
 
   readonly modelService: CoreModelService
 
+  readonly providerQuotaService: ProviderQuotaService
+
+  /** Standalone creative capability plumbing — NOT registered in Agent/MCP tools. */
+  readonly videoGenService: VideoGenService
+  readonly audioGenService: AudioGenService
+
   readonly skillService: CoreSkillService
 
   readonly workspaceFilesService: WorkspaceFilesService
@@ -364,6 +389,15 @@ export class CoreApi {
       codexAuth: this.codexAuth,
       cliBridge: this.cliBridge,
     })
+    this.providerQuotaService = new ProviderQuotaService()
+    this.videoGenService = new VideoGenService(
+      this.paths.stateRoot,
+      kept.secretSealer,
+    )
+    this.audioGenService = new AudioGenService(
+      this.paths.stateRoot,
+      kept.secretSealer,
+    )
     this.memoryService = new CoreMemoryService({
       stateRoot: this.paths.stateRoot,
       sharedMemory: kept.sharedMemory,
@@ -539,9 +573,27 @@ export class CoreApi {
         host.agentFor(sessionId)
       },
     })
-    const imageBackends = opts.imageGenerationBackends ?? {
-      gpt_subscription: new GptSubscriptionImageBackend(this.codexAuth),
-      gemini_subscription: new GeminiSubscriptionImageBackend(),
+    const defaultImageBackends: Record<
+      SubscriptionImageProvider,
+      ImageGenerationBackend
+    > = {
+      gpt_subscription: new GptSubscriptionImageBackend(
+        this.cliBridge.codexHost,
+        this.cliBridge.getAdapter('codex_cli'),
+      ),
+      gemini_subscription: new GeminiSubscriptionImageBackend({
+        adapter: this.cliBridge.getAdapter('antigravity_cli'),
+      }),
+      grok_subscription: new GrokSubscriptionImageBackend({
+        adapter: this.cliBridge.getAdapter('grok_cli'),
+      }),
+    }
+    const imageBackends: Record<
+      SubscriptionImageProvider,
+      ImageGenerationBackend
+    > = {
+      ...defaultImageBackends,
+      ...(opts.imageGenerationBackends ?? {}),
     }
     if (
       imageBackends.gemini_subscription instanceof
@@ -563,12 +615,21 @@ export class CoreApi {
           totalDuration: timelineLayout(project).totalDuration,
         }),
     })
-    this.videoCover = new ProjectCoverService(this.videoProject, this.imageService,
-      ({ sessionId, projectId }) => host.emitHost({
-        event: 'video_cover_changed', session_id: sessionId, project_id: projectId,
-      }),
+    this.videoCover = new ProjectCoverService(
+      this.videoProject,
+      this.imageService,
+      ({ sessionId, projectId }) =>
+        host.emitHost({
+          event: 'video_cover_changed',
+          session_id: sessionId,
+          project_id: projectId,
+        }),
     )
-    host.installVideoProjectTools(this.videoProject, this.imageService, this.videoCover)
+    host.installVideoProjectTools(
+      this.videoProject,
+      this.imageService,
+      this.videoCover,
+    )
     this.sessionTransitionService = new SessionTransitionService({
       stateRoot: this.paths.stateRoot,
       sessions: kept.sessionStore,
@@ -662,24 +723,14 @@ export class CoreApi {
   }
   static async create(opts: CoreApiCreateOptions): Promise<CoreApi> {
     const root = resolve(opts.root)
-    let codexAuthRef: CodexSubscriptionAuth | null = null
     const host =
       opts.host ??
       (await HarnessHost.create({
         ...opts,
-        resolveOAuthToken:
-          opts.resolveOAuthToken ??
-          (async (_provider, refreshOpts) => {
-            if (!codexAuthRef) {
-              throw new Error('GPT 订阅 OAuth 认证服务尚未就绪')
-            }
-            return codexAuthRef.getAccessToken(refreshOpts)
-          }),
       }))
     let api: CoreApi | null = null
     try {
       api = new CoreApi(root, host, opts)
-      codexAuthRef = api.codexAuth
       if (opts.legacyModelHome) {
         try {
           const imported = await importLegacyDeepSeek({
@@ -716,17 +767,9 @@ export class CoreApi {
   }
 
   private async updateImageAccounts(
-    bridges: readonly CliBridgeStatus[] = [],
+    _bridges: readonly CliBridgeStatus[] = [],
     force = false,
   ) {
-    for (const bridge of bridges) {
-      this.geminiImages?.observeAccountState(
-        bridge.id,
-        bridge.accountState === 'not_installed'
-          ? 'signed_out'
-          : bridge.accountState,
-      )
-    }
     await this.host.kept.imageGenerationConfig.refresh(force)
   }
   private imagePreview(
@@ -768,6 +811,26 @@ export class CoreApi {
       assetId: string
       expectedRevision: number
     }) => this.imagePreview(await this.imageService.redraw(input)),
+  }
+  /** Standalone video generation plumbing (isolated from Agent/MCP). */
+  readonly videoGen: {
+    getConfig: () => VideoGenConfigPublic
+    saveConfig: (patch: VideoGenConfigPatch) => VideoGenConfigPublic
+    test: (req: VideoGenTestRequest) => Promise<VideoGenTestOutcome>
+  } = {
+    getConfig: () => this.videoGenService.getPublicConfig(),
+    saveConfig: (patch) => this.videoGenService.saveConfig(patch),
+    test: (req) => this.videoGenService.testInvoke(req),
+  }
+  /** Standalone audio/TTS generation plumbing (isolated from Agent/MCP). */
+  readonly audioGen: {
+    getConfig: () => AudioGenConfigPublic
+    saveConfig: (patch: AudioGenConfigPatch) => AudioGenConfigPublic
+    test: (req: AudioGenTestRequest) => Promise<AudioGenTestOutcome>
+  } = {
+    getConfig: () => this.audioGenService.getPublicConfig(),
+    saveConfig: (patch) => this.audioGenService.saveConfig(patch),
+    test: (req) => this.audioGenService.testSynthesize(req),
   }
   get webSearch(): {
     getConfig: () => WebSearchConfigPayload
@@ -1256,9 +1319,18 @@ export class CoreApi {
         slug: string
         name?: string
         reasoningEffort?: string | null
+        reasoningEfforts?: string[]
       }>
       activateSlug?: string | null
     }) => this.modelService.saveCliModels(input),
+    getProviderQuotas: async (
+      opts?: { forceRefresh?: boolean },
+    ): Promise<Record<string, ProviderAccountQuota>> => {
+      const config = await loadModelConfig(this.paths.stateRoot, {
+        sealer: this.host.kept.secretSealer,
+      })
+      return this.providerQuotaService.queryForEntries(config.models, opts)
+    },
     setExternalCliMcp: async (input: {
       id: CliBridgeProviderId
       enabled: boolean

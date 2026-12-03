@@ -54,11 +54,12 @@ describe('ComposerCard controller/view ownership', () => {
   })
 
   it('switches models by entry id and keeps reasoning choices distinct', () => {
-    expect(model).toContain("emit('select-model', entry.entryId)")
+    expect(model).toContain("emit('select-model', entryId)")
     expect(model).toContain('entry.entryId === activeId')
     expect(modelControl).toContain('currentModel?.reasoningEfforts')
     expect(modelControl).toContain("if (normalized === 'xhigh') return '超高'")
     expect(modelControl).toContain("if (normalized === 'max') return '最高'")
+    expect(modelControl).toContain("if (normalized === 'ultra') return 'Ultra'")
   })
 
   it('caps the draft at the dsh 14-line height', () => {

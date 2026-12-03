@@ -22,7 +22,7 @@ import { useAddModel } from './addModelController'
 
 const add = useAddModel()
 const advanced = ref(false)
-type AccessTab = 'api_key' | 'codex' | 'cli'
+type AccessTab = 'api_key' | 'cli'
 const accessTab = ref<AccessTab>('api_key')
 
 const needsKey = computed(() => !add.isLocal)
@@ -76,18 +76,7 @@ function protocolLabel(value: string): string {
         @click="accessTab = 'api_key'"
       >
         <Avatar kind="logo" icon-id="deepseek" label="API Key" :size="16" />
-        API Key 与本地
-      </Button>
-      <Button
-        size="sm"
-        :variant="accessTab === 'codex' ? 'primary' : 'secondary'"
-        role="tab"
-        :aria-selected="accessTab === 'codex'"
-        data-access-tab="codex"
-        @click="accessTab = 'codex'"
-      >
-        <Avatar kind="logo" icon-id="codex" label="OpenAI Codex" :size="16" />
-        GPT 订阅
+        API Key 与本地（支持精剪）
       </Button>
       <Button
         size="sm"
@@ -99,17 +88,18 @@ function protocolLabel(value: string): string {
       >
         <Avatar
           kind="logo"
-          icon-id="antigravity"
-          label="Antigravity 官方 CLI"
+          icon-id="claude_code"
+          label="Claude Code"
           :size="16"
         />
         <Avatar
           kind="logo"
-          icon-id="gemini"
-          label="Gemini 官方 CLI"
+          icon-id="antigravity"
+          label="Antigravity"
           :size="16"
         />
-        官方 CLI 桥接
+        <Avatar kind="logo" icon-id="codex" label="Codex" :size="16" />
+        官方 Agent
       </Button>
     </div>
 
@@ -159,134 +149,137 @@ function protocolLabel(value: string): string {
       </div>
 
       <div v-else class="form">
-      <div class="chosen" :data-provider="add.connection.provider">
-        <Avatar
-          kind="logo"
-          :icon-id="add.option?.iconId ?? null"
-          :label="add.option?.displayName ?? add.connection.provider"
-          :size="28"
-        />
-        <span class="chosen-name">{{
-          add.option?.displayName ?? add.connection.provider
-        }}</span>
-        <span v-if="add.isLocal" class="chosen-meta">{{
-          localLabel(add.connection.provider)
-        }}</span>
-        <LinkButton @click="add.connection.provider = null">换一个</LinkButton>
-      </div>
+        <div class="chosen" :data-provider="add.connection.provider">
+          <Avatar
+            kind="logo"
+            :icon-id="add.option?.iconId ?? null"
+            :label="add.option?.displayName ?? add.connection.provider"
+            :size="28"
+          />
+          <span class="chosen-name">{{
+            add.option?.displayName ?? add.connection.provider
+          }}</span>
+          <span v-if="add.isLocal" class="chosen-meta">{{
+            localLabel(add.connection.provider)
+          }}</span>
+          <LinkButton @click="add.connection.provider = null"
+            >换一个</LinkButton
+          >
+        </div>
 
-      <template v-if="needsKey">
-        <Checkbox
-          v-if="add.savedKey"
-          v-model="add.connection.useSavedKey"
-          :label="`沿用已保存的 Key（···${add.savedKey.tail}）`"
-        />
+        <template v-if="needsKey">
+          <Checkbox
+            v-if="add.savedKey"
+            v-model="add.connection.useSavedKey"
+            :label="`沿用已保存的 Key（···${add.savedKey.tail}）`"
+          />
+          <Field
+            v-if="!add.connection.useSavedKey"
+            label="API Key"
+            :error="keyError?.message"
+          >
+            <TextField
+              v-model="add.connection.apiKey"
+              type="password"
+              autocomplete="off"
+              aria-label="API Key"
+            />
+            <template #hint>
+              <LinkButton
+                v-if="add.option?.apiKeyUrl"
+                @click="openExternal(add.option.apiKeyUrl)"
+                >获取 Key ↗</LinkButton
+              >
+            </template>
+          </Field>
+          <p v-if="add.keyHint" class="key-hint" role="status">
+            {{ add.keyHint.label }}
+            <LinkButton @click="add.pickProvider(add.keyHint.provider)"
+              >切换</LinkButton
+            >
+          </p>
+          <Notice
+            v-if="keyError && add.connection.useSavedKey"
+            tone="error"
+            :title="keyError.message"
+          />
+        </template>
+
+        <Field v-if="add.protocols.length > 1" label="协议">
+          <Segmented
+            :model-value="add.connection.protocol"
+            :options="
+              add.protocols.map((value) => ({
+                value,
+                label: protocolLabel(value),
+              }))
+            "
+            aria-label="协议"
+            @update:model-value="(value) => value && add.setProtocol(value)"
+          />
+        </Field>
+
+        <LinkButton
+          v-if="add.connection.provider !== 'custom'"
+          class="advanced-toggle"
+          :aria-expanded="advanced"
+          @click="advanced = !advanced"
+          >{{ advanced ? '收起高级' : '高级' }}</LinkButton
+        >
         <Field
-          v-if="!add.connection.useSavedKey"
-          label="API Key"
-          :error="keyError?.message"
+          v-if="showAddress"
+          label="API 地址"
+          :hint="`将请求 GET ${listUrl}`"
         >
           <TextField
-            v-model="add.connection.apiKey"
-            type="password"
-            autocomplete="off"
-            aria-label="API Key"
+            v-model="add.connection.apiBase"
+            monospace
+            aria-label="API 地址"
           />
-          <template #hint>
-            <LinkButton
-              v-if="add.option?.apiKeyUrl"
-              @click="openExternal(add.option.apiKeyUrl)"
-              >获取 Key ↗</LinkButton
+        </Field>
+
+        <Notice
+          v-if="otherError"
+          :tone="otherError.kind === 'rate' ? 'warn' : 'error'"
+          :title="otherError.message"
+        >
+          <template #actions>
+            <Button
+              v-if="otherError.fixApiBase || otherError.fixProvider"
+              size="sm"
+              variant="secondary"
+              @click="add.applyFix()"
+              >改为
+              {{ otherError.fixApiBase ?? otherError.fixProvider }}</Button
+            >
+            <Button v-else size="sm" variant="secondary" @click="add.connect()"
+              >重试</Button
             >
           </template>
-        </Field>
-        <p v-if="add.keyHint" class="key-hint" role="status">
-          {{ add.keyHint.label }}
-          <LinkButton @click="add.pickProvider(add.keyHint.provider)"
-            >切换</LinkButton
-          >
-        </p>
+        </Notice>
         <Notice
-          v-if="keyError && add.connection.useSavedKey"
-          tone="error"
-          :title="keyError.message"
-        />
-      </template>
-
-      <Field v-if="add.protocols.length > 1" label="协议">
-        <Segmented
-          :model-value="add.connection.protocol"
-          :options="
-            add.protocols.map((value) => ({
-              value,
-              label: protocolLabel(value),
-            }))
-          "
-          aria-label="协议"
-          @update:model-value="(value) => value && add.setProtocol(value)"
-        />
-      </Field>
-
-      <LinkButton
-        v-if="add.connection.provider !== 'custom'"
-        class="advanced-toggle"
-        :aria-expanded="advanced"
-        @click="advanced = !advanced"
-        >{{ advanced ? '收起高级' : '高级' }}</LinkButton
-      >
-      <Field
-        v-if="showAddress"
-        label="API 地址"
-        :hint="`将请求 GET ${listUrl}`"
-      >
-        <TextField
-          v-model="add.connection.apiBase"
-          monospace
-          aria-label="API 地址"
-        />
-      </Field>
-
-      <Notice
-        v-if="otherError"
-        :tone="otherError.kind === 'rate' ? 'warn' : 'error'"
-        :title="otherError.message"
-      >
-        <template #actions>
-          <Button
-            v-if="otherError.fixApiBase || otherError.fixProvider"
-            size="sm"
-            variant="secondary"
-            @click="add.applyFix()"
-            >改为 {{ otherError.fixApiBase ?? otherError.fixProvider }}</Button
-          >
-          <Button v-else size="sm" variant="secondary" @click="add.connect()"
-            >重试</Button
-          >
-        </template>
-      </Notice>
-      <Notice
-        v-if="keyError?.fixApiBase"
-        tone="info"
-        :title="`这个 Key 可以在 ${keyError.fixApiBase} 使用`"
-      >
-        <template #actions>
-          <Button size="sm" variant="secondary" @click="add.applyFix()"
-            >改为 {{ keyError.fixApiBase }}</Button
-          >
-        </template>
-      </Notice>
-      <p v-if="add.note" class="note" role="status">{{ add.note }}</p>
-
-      <div class="actions">
-        <Button
-          variant="primary"
-          :loading="add.connecting"
-          :disabled="!canConnect"
-          @click="add.connect()"
-          >连接并获取模型</Button
+          v-if="keyError?.fixApiBase"
+          tone="info"
+          :title="`这个 Key 可以在 ${keyError.fixApiBase} 使用`"
         >
+          <template #actions>
+            <Button size="sm" variant="secondary" @click="add.applyFix()"
+              >改为 {{ keyError.fixApiBase }}</Button
+            >
+          </template>
+        </Notice>
+        <p v-if="add.note" class="note" role="status">{{ add.note }}</p>
+
+        <div class="actions">
+          <Button
+            variant="primary"
+            :loading="add.connecting"
+            :disabled="!canConnect"
+            @click="add.connect()"
+            >连接并获取模型</Button
+          >
+        </div>
       </div>
-    </div>
     </template>
   </section>
 </template>

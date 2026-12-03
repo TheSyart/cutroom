@@ -12,7 +12,11 @@ import { ScriptedAdapter } from '../testing'
 import { CompactionEngine, DEFAULT_COMPACTION_CONFIG } from './engine'
 
 function makeSession(): Session {
-  return new Session({ id: 'sess-breakdown', version: 0, createdAt: Date.now() })
+  return new Session({
+    id: 'sess-breakdown',
+    version: 0,
+    createdAt: Date.now(),
+  })
 }
 
 function makeEngine(contextWindow = 1_000_000, maxTokens = 32_768) {
@@ -22,13 +26,12 @@ function makeEngine(contextWindow = 1_000_000, maxTokens = 32_768) {
   const route = routeFromEntry(
     compatibilityEntryForTest({
       entryId: 'route-main',
-      provider: 'openai_codex',
-      protocol: 'openai-codex',
-      authMode: 'oauth',
-      oauthProvider: 'openai_codex',
-      modelId: 'gpt-6-sol',
-      apiBase: 'https://chatgpt.com/backend-api',
-      apiKey: null,
+      provider: 'openai',
+      protocol: 'openai',
+      authMode: 'api_key',
+      modelId: 'gpt-5',
+      apiBase: 'https://api.openai.com/v1',
+      apiKey: 'sk-test',
       contextWindowTokens: contextWindow,
       maxTokens,
       reasoningEffort: 'high',

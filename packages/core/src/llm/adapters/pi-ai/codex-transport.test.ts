@@ -1,20 +1,14 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { testRoute } from '../../../harness/testing'
 import { PiAiAdapter } from './adapter'
 import { mapStopReason } from './stream'
 
-const { streamSimple } = vi.hoisted(() => ({ streamSimple: vi.fn() }))
-vi.mock('@earendil-works/pi-ai/api/openai-codex-responses.lazy', () => ({
-  openAICodexResponsesApi: () => ({ streamSimple }),
-}))
-
-const route = testRoute({ protocol: 'openai-codex', modelId: 'codex-test' })
 const message: AssistantMessage = {
   role: 'assistant',
-  api: 'openai-codex-responses',
-  provider: 'openai-codex',
-  model: route.modelId,
+  api: 'openai-completions',
+  provider: 'openai',
+  model: 'gpt-5',
   content: [{ type: 'text', text: '|' }],
   usage: {
     input: 1,
@@ -28,7 +22,7 @@ const message: AssistantMessage = {
   stopReason: 'stop',
 }
 
-describe('Codex subscription transport', () => {
+describe('Direct API-key fallback transport & retired private OAuth guard', () => {
   it.each([
     'WebSocket error',
     '503 upstream connect error',
@@ -56,46 +50,25 @@ describe('Codex subscription transport', () => {
     ).toMatchObject({ kind: 'error', failure: { code: 'TRANSPORT' } })
   })
 
-  it('downgrades the failed session after partial output and isolates the next session', async () => {
-    streamSimple
-      .mockImplementationOnce(async function* () {
-        yield {
-          type: 'text_delta',
-          contentIndex: 0,
-          delta: '|',
-          partial: message,
-        }
-        yield {
-          type: 'error',
-          reason: 'error',
-          error: {
-            ...message,
-            stopReason: 'error',
-            errorMessage: 'WebSocket error',
-          },
-        }
-      })
-      .mockImplementation(async function* () {
-        yield { type: 'done', reason: 'stop', message }
-      })
-    const adapter = new PiAiAdapter({ resolveOAuthToken: async () => 'test' })
-    for (const sessionId of ['first', 'first', 'second']) {
-      const chunks = []
-      for await (const chunk of adapter.stream(
-        route,
+  it('rejects retired private openai-codex / oauth routes cleanly in PiAiAdapter', async () => {
+    const adapter = new PiAiAdapter()
+    const legacyRoute = {
+      ...testRoute({ protocol: 'openai', modelId: 'gpt-5' }),
+      protocol: 'openai-codex',
+    } as never
+    await expect(async () => {
+      for await (const _chunk of adapter.stream(
+        legacyRoute,
         {
-          provider: route.id,
-          model: route.modelId,
-          sessionId,
+          provider: 'openai_codex',
+          model: 'gpt-5',
+          sessionId: 's1',
           messages: [],
         },
         {},
-      ))
-        chunks.push(chunk)
-      expect(chunks.at(-1)?.type).toBe('finish')
-    }
-    expect(
-      streamSimple.mock.calls.map((call) => call[2].transport ?? 'auto'),
-    ).toEqual(['auto', 'sse', 'auto'])
+      )) {
+        // drain
+      }
+    }).rejects.toThrow(/CLI|Codex/i)
   })
 })

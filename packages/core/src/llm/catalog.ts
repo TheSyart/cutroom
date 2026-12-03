@@ -3,23 +3,17 @@
  *
  * ProviderSpec 只描述访问方式，不内嵌 model 列表。
  * 对外协议支持：
- * - 通用 API Key：OpenAI Chat Completions (`openai`)、Anthropic Messages (`anthropic`)、Google Gemini 原生 (`google-genai`)
- * - GPT 订阅：OpenAI Codex Responses (`openai-codex`)
- * - 官方 CLI 桥接：Antigravity / Gemini CLI (`cli-bridge`)
+ * - 通用 API Key（本地内置兜底引擎）：OpenAI Chat Completions (`openai`)、Anthropic Messages (`anthropic`)、Google Gemini 原生 (`google-genai`)
+ * - 官方 Agent 引擎（T3 Code 风格统一控制面）：Claude Code / Antigravity (`agy`) / Codex (`codex`) (`cli-bridge`)
  */
 
 export type ProviderProtocol =
-  | 'openai'
-  | 'anthropic'
-  | 'openai-codex'
-  | 'google-genai'
-  | 'cli-bridge'
+  'openai' | 'anthropic' | 'openai-codex' | 'google-genai' | 'cli-bridge'
 
 export type ProviderAccessKind =
-  | 'subscription'
-  | 'cli_bridge'
-  | 'api_key'
-  | 'local'
+  'subscription' | 'cli_bridge' | 'api_key' | 'local'
+
+export type ProviderBillingCategory = 'acp' | 'coding_plan' | 'api_key'
 
 export type ProviderModelDiscovery =
   | 'openai_compat'
@@ -53,6 +47,7 @@ export interface ProviderSpec {
   name: string
   displayName: string
   accessKind: ProviderAccessKind
+  billingCategory: ProviderBillingCategory
   protocols: readonly ProviderProtocol[]
   defaultProtocol: ProviderProtocol | null
   apiBases: Readonly<Partial<Record<ProviderProtocol, string>>>
@@ -92,6 +87,7 @@ export interface ProviderOption {
   name: string
   displayName: string
   accessKind: ProviderAccessKind
+  billingCategory: ProviderBillingCategory
   protocols: readonly ProviderProtocol[]
   defaultProtocol: ProviderProtocol | null
   apiBases: Readonly<Partial<Record<ProviderProtocol, string>>>
@@ -115,6 +111,7 @@ type SpecInput = Pick<RegistryProviderSpec, 'name' | 'displayName'> &
     Omit<
       RegistryProviderSpec,
       | 'accessKind'
+      | 'billingCategory'
       | 'protocols'
       | 'defaultProtocol'
       | 'apiBases'
@@ -124,6 +121,7 @@ type SpecInput = Pick<RegistryProviderSpec, 'name' | 'displayName'> &
     >
   > & {
     accessKind?: ProviderAccessKind
+    billingCategory?: ProviderBillingCategory
     protocols?: readonly ProviderProtocol[]
     defaultProtocol?: ProviderProtocol | null
     apiBases?: Readonly<Partial<Record<ProviderProtocol, string>>>
@@ -135,13 +133,17 @@ const ANTHROPIC_API_BASES: Readonly<Record<string, string>> = {
   deepseek: 'https://api.deepseek.com/anthropic',
   dashscope: 'https://dashscope.aliyuncs.com/apps/anthropic',
   moonshot: 'https://api.moonshot.cn/anthropic',
+  kimi_coding_plan: 'https://api.kimi.com/coding',
   zhipu: 'https://open.bigmodel.cn/api/anthropic',
+  zhipu_coding_plan: 'https://open.bigmodel.cn/api/anthropic',
   volcengine: 'https://ark.cn-beijing.volces.com/api/compatible',
   volcengine_coding_plan: 'https://ark.cn-beijing.volces.com/api/coding',
   byteplus: 'https://ark.ap-southeast.bytepluses.com/api/coding',
   minimax: 'https://api.minimax.io/anthropic',
+  minimax_coding_plan: 'https://api.minimaxi.com/anthropic',
   stepfun: 'https://api.stepfun.com/step_plan',
   xiaomi_mimo: 'https://api.xiaomimimo.com/anthropic',
+  xiaomi_mimo_token_plan: 'https://token-plan-cn.xiaomimimo.com/anthropic',
   longcat: 'https://api.longcat.chat/anthropic',
   qianfan: 'https://qianfan.baidubce.com/anthropic/coding',
   siliconflow: 'https://api.siliconflow.cn',
@@ -156,6 +158,9 @@ const OPENAI_REASONING_ADAPTERS: Readonly<
   volcengine_coding_plan: 'thinking_toggle',
   byteplus: 'thinking_toggle',
   minimax: 'reasoning_split_toggle',
+  minimax_coding_plan: 'reasoning_split_toggle',
+  kimi_coding_plan: 'thinking_toggle',
+  zhipu_coding_plan: 'thinking_toggle',
 }
 
 function spec(input: SpecInput): RegistryProviderSpec {
@@ -186,7 +191,8 @@ function spec(input: SpecInput): RegistryProviderSpec {
   else if (ANTHROPIC_API_BASES[input.name])
     apiBases.anthropic = ANTHROPIC_API_BASES[input.name]
   if (input.name === 'gemini' && !apiBases['google-genai'])
-    apiBases['google-genai'] = 'https://generativelanguage.googleapis.com/v1beta'
+    apiBases['google-genai'] =
+      'https://generativelanguage.googleapis.com/v1beta'
   const discovery: Partial<Record<ProviderProtocol, ProviderModelDiscovery>> =
     {}
   for (const protocol of protocols)
@@ -215,6 +221,11 @@ function spec(input: SpecInput): RegistryProviderSpec {
   const accessKind: ProviderAccessKind =
     input.accessKind ??
     (input.isLocal ? 'local' : input.isOauth ? 'subscription' : 'api_key')
+  const billingCategory: ProviderBillingCategory =
+    input.billingCategory ??
+    (accessKind === 'cli_bridge' || accessKind === 'subscription'
+      ? 'acp'
+      : 'api_key')
 
   return {
     websiteUrl: null,
@@ -238,6 +249,7 @@ function spec(input: SpecInput): RegistryProviderSpec {
     modelOverrides: [],
     ...input,
     accessKind,
+    billingCategory,
     protocols,
     defaultProtocol,
     apiBases,
@@ -254,47 +266,124 @@ function spec(input: SpecInput): RegistryProviderSpec {
 }
 
 export const PROVIDERS: readonly RegistryProviderSpec[] = [
-  // ─── 订阅账号与官方 CLI 桥接 ───
+  // ─── 官方 Agent 引擎（本机 CLI 托管，零凭证碰触） ───
   spec({
-    name: 'openai_codex',
-    displayName: 'OpenAI Codex (GPT 订阅)',
-    accessKind: 'subscription',
-    iconId: 'codex',
-    protocols: ['openai-codex'],
-    defaultProtocol: 'openai-codex',
-    apiBases: { 'openai-codex': 'https://chatgpt.com/backend-api' },
-    keywords: ['codex', 'chatgpt', 'gpt', 'subscription', '订阅'],
+    name: 'claude_code',
+    displayName: 'Claude Code (claude)',
+    accessKind: 'cli_bridge',
+    iconId: 'anthropic',
+    protocols: ['cli-bridge'],
+    defaultProtocol: 'cli-bridge',
+    apiBases: { 'cli-bridge': 'cli://claude-code' },
+    keywords: ['claude', 'claude-code', 'anthropic', 'cli', 'agent', '桥接'],
     region: 'foreign',
     isOauth: true,
-    supportsMaxCompletionTokens: true,
-    supportsPromptCaching: true,
-    websiteUrl: 'https://chatgpt.com',
+    websiteUrl: 'https://claude.ai/code',
   }),
   spec({
     name: 'antigravity_cli',
-    displayName: 'Antigravity CLI (agy)',
+    displayName: 'Antigravity (agy)',
     accessKind: 'cli_bridge',
     iconId: 'antigravity',
     protocols: ['cli-bridge'],
     defaultProtocol: 'cli-bridge',
     apiBases: { 'cli-bridge': 'cli://antigravity' },
-    keywords: ['antigravity', 'agy', 'gemini', 'cli', '桥接'],
+    keywords: ['antigravity', 'agy', 'gemini', 'acp', 'cli', 'agent', '桥接'],
     region: 'foreign',
     isOauth: true,
     websiteUrl: 'https://antigravity.google',
   }),
   spec({
-    name: 'gemini_cli',
-    displayName: 'Gemini CLI (gemini)',
+    name: 'codex_cli',
+    displayName: 'Codex (codex)',
     accessKind: 'cli_bridge',
-    iconId: 'gemini',
+    iconId: 'codex',
     protocols: ['cli-bridge'],
     defaultProtocol: 'cli-bridge',
-    apiBases: { 'cli-bridge': 'cli://gemini' },
-    keywords: ['gemini-cli', 'gemini', 'cli', 'google', '桥接'],
+    apiBases: { 'cli-bridge': 'cli://codex' },
+    keywords: [
+      'codex',
+      'openai',
+      'chatgpt',
+      'app-server',
+      'cli',
+      'agent',
+      '桥接',
+    ],
     region: 'foreign',
     isOauth: true,
-    websiteUrl: 'https://geminicli.com',
+    websiteUrl: 'https://chatgpt.com/codex',
+  }),
+  spec({
+    name: 'grok_cli',
+    displayName: 'Grok (grok)',
+    accessKind: 'cli_bridge',
+    billingCategory: 'acp',
+    iconId: 'xai',
+    protocols: ['cli-bridge'],
+    defaultProtocol: 'cli-bridge',
+    apiBases: { 'cli-bridge': 'cli://grok' },
+    keywords: ['grok', 'xai', 'acp', 'cli', 'agent', '桥接'],
+    region: 'foreign',
+    isOauth: true,
+    websiteUrl: 'https://grok.com',
+  }),
+  // ─── 国内 Coding Plan 套餐 ───
+  spec({
+    name: 'kimi_coding_plan',
+    displayName: 'Kimi For Coding',
+    billingCategory: 'coding_plan',
+    iconId: 'moonshot',
+    keywords: ['kimi', 'moonshot', 'coding', 'plan', '套餐'],
+    defaultApiBase: 'https://api.kimi.com/coding/v1',
+    envKey: 'KIMI_CODING_API_KEY',
+    region: 'cn',
+    modelOverrides: [
+      ['kimi-k2', { temperature: 1.0 }],
+      ['kimi-k2.5', { temperature: 1.0 }],
+      ['kimi-k2.6', { temperature: 1.0 }],
+    ],
+    websiteUrl: 'https://www.kimi.com/coding',
+    apiKeyUrl: 'https://www.kimi.com/coding',
+  }),
+  spec({
+    name: 'minimax_coding_plan',
+    displayName: 'MiniMax 套餐',
+    billingCategory: 'coding_plan',
+    iconId: 'minimax',
+    keywords: ['minimax', 'coding', 'plan', '套餐'],
+    defaultApiBase: 'https://api.minimaxi.com/v1',
+    envKey: 'MINIMAX_API_KEY',
+    region: 'cn',
+    thinkingStyle: 'reasoning_split',
+    websiteUrl: 'https://platform.minimaxi.com',
+    apiKeyUrl:
+      'https://platform.minimaxi.com/user-center/basic-information/interface-key',
+  }),
+  spec({
+    name: 'zhipu_coding_plan',
+    displayName: '智谱 GLM 套餐',
+    billingCategory: 'coding_plan',
+    iconId: 'zhipu',
+    keywords: ['zhipu', 'glm', 'zai', 'coding', 'plan', '套餐'],
+    defaultApiBase: 'https://open.bigmodel.cn/api/paas/v4/',
+    envKey: 'ZAI_API_KEY',
+    envExtras: [['ZHIPUAI_API_KEY', '{api_key}']],
+    region: 'cn',
+    websiteUrl: 'https://open.bigmodel.cn',
+    apiKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+  }),
+  spec({
+    name: 'xiaomi_mimo_token_plan',
+    displayName: '小米 MiMo Token Plan',
+    billingCategory: 'coding_plan',
+    iconId: 'xiaomi_mimo',
+    keywords: ['xiaomi', 'mimo', 'token', 'plan', '套餐'],
+    defaultApiBase: 'https://token-plan-cn.xiaomimimo.com/v1',
+    envKey: 'XIAOMIMIMO_TOKEN_PLAN_KEY',
+    region: 'cn',
+    websiteUrl: 'https://platform.xiaomimimo.com',
+    apiKeyUrl: 'https://platform.xiaomimimo.com/console/api-keys',
   }),
   // ─── 海外大厂 ───
   spec({
@@ -476,6 +565,7 @@ export const PROVIDERS: readonly RegistryProviderSpec[] = [
   spec({
     name: 'volcengine_coding_plan',
     displayName: 'VolcEngine Coding Plan',
+    billingCategory: 'coding_plan',
     keywords: ['volcengine-plan'],
     defaultApiBase: 'https://ark.cn-beijing.volces.com/api/coding/v3',
     envKey: 'ARK_API_KEY',
@@ -649,6 +739,7 @@ export function providerOptions(): ProviderOption[] {
     name: s.name,
     displayName: s.displayName,
     accessKind: s.accessKind,
+    billingCategory: s.billingCategory,
     protocols: s.protocols,
     defaultProtocol: s.defaultProtocol,
     apiBases: s.apiBases,

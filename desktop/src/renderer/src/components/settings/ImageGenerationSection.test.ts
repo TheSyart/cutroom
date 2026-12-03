@@ -1,16 +1,25 @@
 // @vitest-environment jsdom
-import { createApp, nextTick, reactive, type App } from 'vue'
+import { createApp, nextTick, reactive, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ModelAccessOverviewPayload } from '../../types'
 import ImageGenerationSection from './ImageGenerationSection.vue'
 
-const { core, selectView, selectAsset, refreshFromDisk } = vi.hoisted(() => ({
-  core: vi.fn(),
-  selectView: vi.fn(),
-  selectAsset: vi.fn(),
-  refreshFromDisk: vi.fn(),
-}))
+const { core, selectView, selectAsset, refreshFromDisk, mockOverview } =
+  vi.hoisted(() => ({
+    core: vi.fn(),
+    selectView: vi.fn(),
+    selectAsset: vi.fn(),
+    refreshFromDisk: vi.fn(),
+    mockOverview: { value: null as ModelAccessOverviewPayload | null },
+  }))
 vi.mock('../../api/http', () => ({ core }))
+vi.mock('../../composables/useModelAccess', () => ({
+  useModelAccess: () => ({
+    overview: ref(mockOverview.value),
+    load: vi.fn(async () => mockOverview.value),
+  }),
+}))
 const state = reactive({
   sessionId: '',
   project: null as { assets: { id: string }[] } | null,
@@ -27,17 +36,18 @@ vi.mock('../editing/editingStore', () => ({
 const provider = (ready: boolean) => ({
   ready,
   source: 'none',
-  label: '订阅',
+  label: '官方 CLI',
   error: null,
 })
-const config = (gpt = true, gemini = true) => ({
+const config = (gpt = true, gemini = true, grok = false) => ({
   enabled: true,
-  active: gpt || gemini,
+  active: gpt || gemini || grok,
   preferredProvider: 'auto',
   defaultQuality: 'standard',
   providers: {
     gpt_subscription: provider(gpt),
     gemini_subscription: provider(gemini),
+    grok_subscription: provider(grok),
   },
 })
 const generated = {
@@ -75,6 +85,7 @@ beforeEach(() => {
   el = document.createElement('div')
   document.body.append(el)
   current = config()
+  mockOverview.value = null
   state.project = null
   state.sessionId = ''
   core.mockImplementation(async (operation, update) => {
@@ -98,35 +109,117 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 it.each([
-  [true, true, '双订阅就绪'],
-  [true, false, '仅 GPT 就绪'],
-  [false, true, '仅 Gemini 就绪'],
-  [false, false, '未连接'],
+  [true, true, 'Codex / Antigravity 就绪'],
+  [true, false, 'Codex 就绪'],
+  [false, true, 'Antigravity 就绪'],
+  [false, false, '暂无可用引擎'],
 ] as const)(
-  'reflects actual account readiness %s/%s and links to account management',
+  'reflects actual official CLI readiness %s/%s and links to ACP settings',
   async (gpt, gemini, label) => {
     current = config(gpt, gemini)
     const router = await mount()
     expect(el.textContent).toContain(label)
     expect(el.querySelector('input[type=password]')).toBeNull()
     expect(button('测试生图').disabled).toBe(!(gpt || gemini))
-    button('管理套餐连接 →').click()
+    if (!gpt && !gemini) {
+      expect(el.querySelector('[data-testid="image-no-engine-notice"]')).not.toBeNull()
+    }
+    button('前往 ACP 管理授权 →').click()
     await flush()
     expect(router.currentRoute.value.query).toEqual({
-      settings: 'plans',
+      settings: 'acp',
       settingsOrigin: 'images',
     })
   },
 )
-it('saves only the selected field, shows fallback availability and previews without a project', async () => {
+it('saves only the selected field, shows fallback availability, quota badges, and previews without a project', async () => {
   current = config(true, false)
+  mockOverview.value = {
+    codex: {
+      provider: 'openai_codex',
+      state: 'signed_in',
+      source: 'codex_cli',
+      accountLabel: 'editor@cutroom.dev',
+      accountId: null,
+      expiresAt: null,
+      localCodexAvailable: true,
+      authUrl: null,
+      deviceCode: null,
+      error: null,
+    },
+    codexModels: [],
+    codexModelsSource: 'codex_cli',
+    cliBridges: [
+      {
+        id: 'codex_cli',
+        title: 'Codex CLI',
+        executable: 'codex',
+        executablePath: '/opt/homebrew/bin/codex',
+        protocol: 'app-server',
+        version: '0.116.0',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: 'editor@cutroom.dev',
+        supportsNativeImageGen: true,
+        quota: {
+          mode: 'exact',
+          planLabel: 'Plus',
+          windowLabel: '7 天窗口',
+          usedPercent: 25,
+          resetsAt: Date.now() + 3_600_000,
+          limited: false,
+          creditsBalance: null,
+          sourceTag: '官方 RPC',
+          usageUrl: 'https://chatgpt.com/codex/settings/usage',
+          localStats: { turnsToday: 1, imagesToday: 1 },
+          updatedAt: new Date().toISOString(),
+        },
+        models: [],
+        externalMcp: { connected: false, outdated: false, configPath: '' },
+        error: null,
+      },
+      {
+        id: 'antigravity_cli',
+        title: 'Antigravity CLI',
+        executable: 'agy',
+        executablePath: '/opt/homebrew/bin/agy',
+        protocol: 'acp',
+        version: '1.5.20',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: null,
+        supportsNativeImageGen: true,
+        quota: {
+          mode: 'managed',
+          planLabel: 'Google AI',
+          windowLabel: null,
+          usedPercent: null,
+          resetsAt: null,
+          limited: false,
+          creditsBalance: null,
+          sourceTag: '套餐托管',
+          usageUrl: 'https://one.google.com',
+          localStats: { turnsToday: 0, imagesToday: 0 },
+          updatedAt: new Date().toISOString(),
+        },
+        models: [],
+        externalMcp: { connected: false, outdated: false, configPath: '' },
+        error: null,
+      },
+    ],
+    checkedAt: new Date().toISOString(),
+    probingCatalog: false,
+  }
   await mount()
-  button('Gemini 订阅').click()
+  expect(el.textContent).toContain('Codex')
+  expect(el.textContent).toContain('Antigravity')
+  expect(el.textContent).toContain('Grok')
+  button('Antigravity').click()
   await flush()
   expect(core).toHaveBeenLastCalledWith('imageGeneration.setConfig', {
     preferredProvider: 'gemini_subscription',
   })
-  expect(el.textContent).toContain('首选引擎未连接')
+  expect(el.textContent).toContain('首选引擎未就绪')
   button('高清').click()
   await flush()
   expect(core).toHaveBeenLastCalledWith('imageGeneration.setConfig', {

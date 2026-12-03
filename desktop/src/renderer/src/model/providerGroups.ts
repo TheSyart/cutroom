@@ -8,6 +8,7 @@
 import type {
   ModelAuthMode,
   ModelEntry,
+  ProviderBillingCategory,
   ProviderOption,
   ProviderRegion,
 } from '../types'
@@ -15,40 +16,83 @@ import type {
 export const PROTOCOL_SHORT_LABELS: Record<ModelEntry['protocol'], string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic',
-  'openai-codex': 'Codex OAuth',
+  'openai-codex': 'Codex',
   'google-genai': 'Gemini 原生',
-  'cli-bridge': '官方 CLI 桥接',
+  'cli-bridge': 'ACP',
+}
+
+const OFFICIAL_CLI_PROVIDERS = new Set([
+  'claude_code',
+  'antigravity_cli',
+  'codex_cli',
+  'grok_cli',
+  'gemini_cli',
+])
+
+export const CODING_PLAN_PROVIDERS = new Set([
+  'kimi_coding_plan',
+  'minimax_coding_plan',
+  'zhipu_coding_plan',
+  'xiaomi_mimo_token_plan',
+  'volcengine_coding_plan',
+])
+
+export function isCodingPlanProvider(
+  provider: string,
+  option?: Pick<ProviderOption, 'billingCategory'>,
+): boolean {
+  return (
+    option?.billingCategory === 'coding_plan' ||
+    CODING_PLAN_PROVIDERS.has(provider)
+  )
+}
+
+export function providerBillingCategory(
+  provider: string,
+  option?: Pick<ProviderOption, 'billingCategory' | 'accessKind'>,
+): ProviderBillingCategory {
+  if (option?.billingCategory) return option.billingCategory
+  if (
+    option?.accessKind === 'cli_bridge' ||
+    OFFICIAL_CLI_PROVIDERS.has(provider)
+  )
+    return 'acp'
+  if (CODING_PLAN_PROVIDERS.has(provider)) return 'coding_plan'
+  return 'api_key'
 }
 
 export function entryAuthMode(
   entry: Pick<ModelEntry, 'provider' | 'protocol' | 'authMode'>,
 ): ModelAuthMode {
   if (entry.authMode) return entry.authMode
-  if (entry.protocol === 'openai-codex' || entry.provider === 'openai_codex')
-    return 'oauth'
   if (
     entry.protocol === 'cli-bridge' ||
-    entry.provider === 'antigravity_cli' ||
-    entry.provider === 'gemini_cli'
+    OFFICIAL_CLI_PROVIDERS.has(entry.provider)
   )
     return 'external_cli'
+  if (entry.protocol === 'openai-codex' || entry.provider === 'openai_codex')
+    return 'external_cli'
   return 'api_key'
+}
+
+export function isOfficialCliGroup(
+  group: Pick<ProviderGroup, 'provider' | 'entries' | 'option'>,
+): boolean {
+  if (group.entries.length > 0) {
+    return group.entries.every(
+      (entry) => entryAuthMode(entry) === 'external_cli',
+    )
+  }
+  return (
+    group.option?.accessKind === 'cli_bridge' ||
+    OFFICIAL_CLI_PROVIDERS.has(group.provider)
+  )
 }
 
 export function accessModeLabel(
   group: Pick<ProviderGroup, 'provider' | 'entries' | 'option'>,
 ): string {
-  const first = group.entries[0]
-  const mode = first ? entryAuthMode(first) : undefined
-  if (mode === 'oauth' || group.option?.isOauth || group.provider === 'openai_codex')
-    return 'GPT 订阅'
-  if (
-    mode === 'external_cli' ||
-    group.option?.isCliBridge ||
-    group.provider === 'antigravity_cli' ||
-    group.provider === 'gemini_cli'
-  )
-    return '官方 CLI 桥接'
+  if (isOfficialCliGroup(group)) return '官方 Agent'
   return ''
 }
 
@@ -62,12 +106,7 @@ export interface ProviderGroup {
 }
 
 export type ProviderCredentialState =
-  | 'ok'
-  | 'missing'
-  | 'keyless'
-  | 'reentry'
-  | 'oauth'
-  | 'cli_bridge'
+  'ok' | 'missing' | 'keyless' | 'reentry' | 'oauth' | 'cli_bridge'
 
 export interface ProviderSection {
   region: ProviderRegion
@@ -187,14 +226,13 @@ export function providerEndpointSummary(
     group.entries.every((entry) => entryAuthMode(entry) === 'external_cli')
   ) {
     const cli = group.entries[0]?.cliBridge?.cli ?? group.entries[0]?.provider
-    return [
-      cli === 'antigravity_cli'
-        ? 'Antigravity CLI (agy)'
-        : cli === 'gemini_cli'
-          ? 'Gemini CLI (gemini)'
-          : '官方 CLI',
-      '内置 cutroom-mcp 桥接',
-    ].join(' · ')
+    const label =
+      cli === 'claude_code'
+        ? 'Claude Code (claude) · stream-json'
+        : cli === 'codex_cli' || cli === 'openai_codex'
+          ? 'Codex (codex) · app-server'
+          : 'Antigravity (agy) · ACP'
+    return [label, '内置 cutroom-mcp 桥接'].join(' · ')
   }
   const hosts = [
     ...new Set(group.entries.map((entry) => endpointHost(entry.apiBase))),

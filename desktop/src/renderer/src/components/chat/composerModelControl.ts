@@ -151,6 +151,7 @@ export function normalizeReasoningValue(value?: string | null): string {
 export function reasoningLabel(value?: string | null): string {
   const normalized = normalizeReasoningValue(value)
   if (!normalized) return '默认'
+  if (normalized === 'ultra') return 'Ultra'
   if (normalized === 'max') return '最高'
   if (normalized === 'xhigh') return '超高'
   if (normalized === 'high') return '高'

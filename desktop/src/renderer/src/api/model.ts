@@ -220,3 +220,47 @@ export async function setExternalCliMcp(
 ): Promise<CoreOperationResult<'model.setExternalCliMcp'>> {
   return invokeCore('model.setExternalCliMcp', input)
 }
+
+export async function getProviderQuotas(
+  options?: { forceRefresh?: boolean },
+): Promise<CoreOperationResult<'model.getProviderQuotas'>> {
+  return options
+    ? invokeCore('model.getProviderQuotas', options)
+    : invokeCore('model.getProviderQuotas')
+}
+
+export async function getVideoGenConfig(): Promise<
+  CoreOperationResult<'videoGen.getConfig'>
+> {
+  return invokeCore('videoGen.getConfig')
+}
+
+export async function saveVideoGenConfig(
+  patch: CoreOperationArgs<'videoGen.saveConfig'>[0],
+): Promise<CoreOperationResult<'videoGen.saveConfig'>> {
+  return invokeCore('videoGen.saveConfig', patch)
+}
+
+export async function testVideoGen(
+  req: CoreOperationArgs<'videoGen.test'>[0],
+): Promise<CoreOperationResult<'videoGen.test'>> {
+  return invokeCore('videoGen.test', req)
+}
+
+export async function getAudioGenConfig(): Promise<
+  CoreOperationResult<'audioGen.getConfig'>
+> {
+  return invokeCore('audioGen.getConfig')
+}
+
+export async function saveAudioGenConfig(
+  patch: CoreOperationArgs<'audioGen.saveConfig'>[0],
+): Promise<CoreOperationResult<'audioGen.saveConfig'>> {
+  return invokeCore('audioGen.saveConfig', patch)
+}
+
+export async function testAudioGen(
+  req: CoreOperationArgs<'audioGen.test'>[0],
+): Promise<CoreOperationResult<'audioGen.test'>> {
+  return invokeCore('audioGen.test', req)
+}

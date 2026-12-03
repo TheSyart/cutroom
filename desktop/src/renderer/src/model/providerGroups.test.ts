@@ -5,6 +5,7 @@ import {
   accessModeLabel,
   credentialSourceEntry,
   groupEntriesByProvider,
+  isOfficialCliGroup,
   providerCredentialState,
   providerEndpointSummary,
   providerNameParts,
@@ -151,50 +152,89 @@ describe('provider groups', () => {
     expect(providerSections(options, 'nothing')).toEqual([])
   })
 
-  it('recognizes GPT subscription OAuth and Official CLI bridge groups without missing-key warnings', () => {
-    const [codexGroup, agyGroup] = groupEntriesByProvider(
-      [
-        entry({
-          entryId: 'codex-1',
-          provider: 'openai_codex',
-          protocol: 'openai-codex',
-          authMode: 'oauth',
-          modelId: 'gpt-5.6-sol',
-          apiKey: '',
-          apiBase: 'https://chatgpt.com/backend-api',
-        }),
-        entry({
-          entryId: 'agy-1',
-          provider: 'antigravity_cli',
-          protocol: 'cli-bridge',
-          authMode: 'external_cli',
-          cliBridge: { cli: 'antigravity_cli', slug: 'gemini-3-pro' },
-          modelId: 'gemini-3-pro',
-          apiKey: '',
-          apiBase: '',
-        }),
-      ],
-      [
-        {
-          name: 'openai_codex',
-          displayName: 'OpenAI Codex (GPT 订阅)',
-          iconId: 'codex',
-          isOauth: true,
-        },
-        {
-          name: 'antigravity_cli',
-          displayName: 'Antigravity CLI (agy)',
-          iconId: 'antigravity',
-          isCliBridge: true,
-        },
-      ],
-    )
-    expect(providerCredentialState(codexGroup!)).toBe('oauth')
+  it('recognizes unified Official Agent CLI groups and legacy Codex entries without missing-key warnings', () => {
+    const [codexGroup, agyGroup, claudeGroup, legacyCodexGroup] =
+      groupEntriesByProvider(
+        [
+          entry({
+            entryId: 'codex-1',
+            provider: 'codex_cli',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            cliBridge: { cli: 'codex_cli', slug: 'gpt-5.4' },
+            modelId: 'gpt-5.4',
+            apiKey: '',
+            apiBase: '',
+          }),
+          entry({
+            entryId: 'agy-1',
+            provider: 'antigravity_cli',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            cliBridge: { cli: 'antigravity_cli', slug: 'gemini-3-pro' },
+            modelId: 'gemini-3-pro',
+            apiKey: '',
+            apiBase: '',
+          }),
+          entry({
+            entryId: 'claude-1',
+            provider: 'claude_code',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            cliBridge: { cli: 'claude_code', slug: 'claude-sonnet-4-6' },
+            modelId: 'claude-sonnet-4-6',
+            apiKey: '',
+            apiBase: '',
+          }),
+          entry({
+            entryId: 'legacy-codex-1',
+            provider: 'openai_codex',
+            protocol: 'openai-codex',
+            modelId: 'gpt-5.4',
+            apiKey: '',
+            apiBase: '',
+          }),
+        ],
+        [
+          {
+            name: 'codex_cli',
+            displayName: 'Codex CLI',
+            iconId: 'codex',
+            isCliBridge: true,
+          },
+          {
+            name: 'antigravity_cli',
+            displayName: 'Antigravity CLI (agy)',
+            iconId: 'antigravity',
+            isCliBridge: true,
+          },
+          {
+            name: 'claude_code',
+            displayName: 'Claude Code',
+            iconId: 'claude_code',
+            isCliBridge: true,
+          },
+        ],
+      )
+    expect(providerCredentialState(codexGroup!)).toBe('cli_bridge')
     expect(providerCredentialState(agyGroup!)).toBe('cli_bridge')
-    expect(accessModeLabel(codexGroup!)).toBe('GPT 订阅')
-    expect(accessModeLabel(agyGroup!)).toBe('官方 CLI 桥接')
-    expect(providerEndpointSummary(codexGroup!)).toContain('Codex OAuth')
-    expect(providerEndpointSummary(agyGroup!)).toContain('内置 cutroom-mcp 桥接')
+    expect(providerCredentialState(claudeGroup!)).toBe('cli_bridge')
+    expect(providerCredentialState(legacyCodexGroup!)).toBe('cli_bridge')
+    expect(isOfficialCliGroup(codexGroup!)).toBe(true)
+    expect(isOfficialCliGroup(agyGroup!)).toBe(true)
+    expect(isOfficialCliGroup(legacyCodexGroup!)).toBe(true)
+    expect(accessModeLabel(codexGroup!)).toBe('官方 Agent')
+    expect(accessModeLabel(agyGroup!)).toBe('官方 Agent')
+    expect(accessModeLabel(claudeGroup!)).toBe('官方 Agent')
+    expect(providerEndpointSummary(codexGroup!)).toContain(
+      'Codex (codex) · app-server',
+    )
+    expect(providerEndpointSummary(agyGroup!)).toContain(
+      'Antigravity (agy) · ACP',
+    )
+    expect(providerEndpointSummary(claudeGroup!)).toContain(
+      'Claude Code (claude) · stream-json',
+    )
   })
 })
 

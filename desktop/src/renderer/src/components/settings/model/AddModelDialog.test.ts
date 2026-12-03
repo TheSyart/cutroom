@@ -173,21 +173,58 @@ beforeEach(() => {
     totalCount: 0,
   })
   api.getModelAccessOverview.mockResolvedValue({
-    codex: {
-      provider: 'openai_codex',
-      state: 'signed_out',
-      source: null,
-      accountLabel: null,
-      accountId: null,
-      expiresAt: null,
-      localCodexAvailable: true,
-      authUrl: null,
-      deviceCode: null,
-      error: null,
-    },
-    codexModels: [],
-    codexModelsSource: 'bundled',
-    cliBridges: [],
+    cliBridges: [
+      {
+        id: 'claude_code',
+        title: 'Claude Code',
+        executable: 'claude',
+        executablePath: '/usr/local/bin/claude',
+        protocol: 'stream-json',
+        version: '2.1.0',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: '本机已就绪',
+        supportsNativeImageGen: false,
+        quota: null,
+        models: [],
+        externalMcp: { connected: false, outdated: false, configPath: '' },
+        error: null,
+      },
+      {
+        id: 'antigravity_cli',
+        title: 'Antigravity CLI',
+        executable: 'agy',
+        executablePath: '/usr/local/bin/agy',
+        protocol: 'acp',
+        version: '1.5.20',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: null,
+        supportsNativeImageGen: true,
+        quota: null,
+        models: [],
+        externalMcp: { connected: false, outdated: false, configPath: '' },
+        error: null,
+      },
+      {
+        id: 'codex_cli',
+        title: 'Codex CLI',
+        executable: 'codex',
+        executablePath: '/usr/local/bin/codex',
+        protocol: 'app-server',
+        version: '0.116.0',
+        installed: true,
+        accountState: 'signed_in',
+        accountLabel: null,
+        supportsNativeImageGen: true,
+        quota: null,
+        models: [],
+        externalMcp: { connected: false, outdated: false, configPath: '' },
+        error: null,
+      },
+    ],
+    checkedAt: new Date().toISOString(),
+    probingCatalog: false,
   })
 })
 
@@ -404,7 +441,7 @@ describe('AddModelDialog › manage models (9)', () => {
     expect(dialog().textContent).toContain('正在使用的模型不能移除')
   })
 
-  it('switches between API Key, GPT subscription and Official CLI bridge tabs with vendor logos', async () => {
+  it('switches between API Key fallback and unified Official Agent tabs with vendor logos', async () => {
     mount(
       config({
         providerOptions: [
@@ -416,8 +453,7 @@ describe('AddModelDialog › manage models (9)', () => {
             apiBases: {
               'google-genai':
                 'https://generativelanguage.googleapis.com/v1beta',
-              openai:
-                'https://generativelanguage.googleapis.com/v1beta/openai',
+              openai: 'https://generativelanguage.googleapis.com/v1beta/openai',
             },
             region: 'foreign',
           }),
@@ -432,18 +468,27 @@ describe('AddModelDialog › manage models (9)', () => {
       }),
     )
     await flush()
-    // Subscription providers stay out of the API Key grid
+    // Legacy subscription providers stay out of the API Key grid
     expect(dialog().querySelector('[data-provider="openai_codex"]')).toBeNull()
     // Gemini API Key shows native protocol option
     dialog().querySelector<HTMLElement>('[data-provider="gemini"]')!.click()
     await flush()
     expect(dialog().textContent).toContain('Gemini 原生协议')
-    // Back to picker, switch to GPT 订阅 tab
+    // Back to picker, switch to 官方 Agent tab
     button('换一个').click()
     await flush()
-    dialog().querySelector<HTMLButtonElement>('[data-access-tab="codex"]')!.click()
+    dialog()
+      .querySelector<HTMLButtonElement>('[data-access-tab="cli"]')!
+      .click()
     await flush()
-    expect(dialog().querySelector('[data-access-card="codex"]')).not.toBeNull()
-    expect(dialog().textContent).toContain('复用本机 Codex')
+    expect(
+      dialog().querySelector('[data-access-card="claude_code"]'),
+    ).not.toBeNull()
+    expect(
+      dialog().querySelector('[data-access-card="antigravity_cli"]'),
+    ).not.toBeNull()
+    expect(
+      dialog().querySelector('[data-access-card="codex_cli"]'),
+    ).not.toBeNull()
   })
 })

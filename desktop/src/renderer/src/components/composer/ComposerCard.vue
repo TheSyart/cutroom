@@ -70,6 +70,13 @@ const props = defineProps<
     captureFrame?: () => Promise<File>
     motionIntensity?: MotionIntensity
     motionIntensityDisabled?: boolean
+    cliBridges?: readonly import('../../types').CliBridgeStatus[]
+    providerQuotas?: Readonly<
+      Record<string, import('../../types').ProviderAccountQuota>
+    >
+    cliQuota?: import('../../types').CliBridgeQuota | null
+    cliTitle?: string | null
+    cliProtocol?: string | null
   }
 >()
 const emit = defineEmits<ComposerEmit>()
@@ -432,6 +439,8 @@ function addModel(): void {
           :reasoning-value="currentReasoningValue"
           :reasoning-options="reasoningOptions"
           :provider-options="props.providerOptions"
+          :cli-bridges="props.cliBridges"
+          :provider-quotas="props.providerQuotas"
           :motion-intensity="props.motionIntensity"
           :motion-intensity-disabled="
             unavailable || props.motionIntensityDisabled
@@ -447,6 +456,9 @@ function addModel(): void {
           v-if="
             (props.contextMax > 0 ||
               (props.contextBreakdown?.contextWindow ?? 0) > 0) &&
+            props.contextBreakdown?.source !== 'external_cli' &&
+            props.contextBreakdown?.compactDisabledReason !== 'external_cli' &&
+            !props.cliQuota &&
             !unavailable
           "
           :used="props.contextUsed"

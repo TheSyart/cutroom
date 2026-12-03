@@ -1,23 +1,32 @@
+/**
+ * Compliant Antigravity CLI (`agy`) image generation backend.
+ *
+ * Design guarantees (antigravity.google/terms compliant):
+ * 1. Invokes the unmodified official `agy` binary in `--sandbox` as an
+ *    autonomous subagent with the genuine visual brief & reference images,
+ *    letting `agy` invoke its built-in `image-generator` subagent naturally.
+ * 2. Never uses `PreToolUse` hooks to overwrite/hijack model tool parameters,
+ *    never reads `~/.gemini/antigravity-cli/cache/onboarding.json`, never greps
+ *    `agy changelog`, and never guesses private `brain/<id>` directories.
+ * 3. Receives the generated file cleanly via a one-shot loopback MCP tool
+ *    (`deliver_generated_image`) or `--json-schema` output, and strictly
+ *    verifies regular-file, `O_NOFOLLOW`, magic-byte, and dimension limits.
+ */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import {
-  mkdir,
-  mkdtemp,
-  open,
-  opendir,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { imageDimensions } from '../../attachments/image-dimensions'
 import {
   cliSearchPath,
   resolveCliExecutable,
 } from '../../bridge/cli-executable'
+import type { CliBridgeAdapter } from '../../bridge/types'
 import { EmperorError } from '../../errors'
 import type {
   ImageBackendRequest,
@@ -28,27 +37,26 @@ import type {
 
 const exec = promisify(execFile)
 const maxBytes = 32 * 1024 * 1024
+
+const deliveryOutputSchema = JSON.stringify({
+  type: 'object',
+  properties: {
+    savedPath: { type: 'string' },
+    revisedPrompt: { type: 'string' },
+  },
+  required: ['savedPath'],
+})
+
 const safeSettings = JSON.stringify({
   modelProvider: '',
   allowNonWorkspaceAccess: false,
   enableTerminalSandbox: true,
   toolPermission: 'request-review',
   permissions: {
-    deny: [
-      'command(*)',
-      'mcp(*)',
-      'read_url(*)',
-      'execute_url(*)',
-      'write_file(*)',
-      'read_file(*)',
-    ],
+    deny: ['command(*)', 'read_url(*)', 'execute_url(*)', 'write_file(*)'],
   },
 })
-type Cli = {
-  file: string
-  perl: string
-  source: 'antigravity_cli' | 'gemini_cli'
-}
+
 type Run = (
   file: string,
   args: string[],
@@ -57,7 +65,7 @@ type Run = (
   signal?: AbortSignal,
 ) => Promise<string>
 
-const runCli: Run = async (file, args, cwd, timeout, signal) => {
+const defaultRunCli: Run = async (file, args, cwd, timeout, signal) => {
   const env: NodeJS.ProcessEnv = { PATH: cliSearchPath(), HOME: homedir() }
   for (const key of [
     'TMPDIR',
@@ -84,103 +92,62 @@ const runCli: Run = async (file, args, cwd, timeout, signal) => {
       cwd,
       env,
       timeout,
-      maxBuffer: 1024 * 1024,
+      maxBuffer: 2 * 1024 * 1024,
       signal,
       killSignal: 'SIGKILL',
     })
-    return args.includes('--help')
-      ? result.stdout + result.stderr
-      : result.stdout
+    return result.stdout
   } catch (error) {
     signal?.throwIfAborted()
-    // A structured headless error can be returned with a non-zero exit. Its text never leaves this adapter.
     const stdout = (error as { stdout?: string }).stdout
-    if (args.includes('--print') && stdout && stdout.length <= 1024 * 1024)
+    if (
+      args.includes('--print') &&
+      stdout &&
+      stdout.length <= 2 * 1024 * 1024
+    ) {
       return stdout
+    }
     throw new EmperorError(
-      'Gemini 订阅 CLI 调用失败。',
+      'Antigravity 生图 CLI 调用失败。',
       'subscription_image_provider_error',
     )
-  }
-}
-
-async function readSmallJson(path: string): Promise<Record<string, unknown>> {
-  const handle = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  )
-  try {
-    const stat = await handle.stat()
-    if (!stat.isFile() || stat.size <= 0 || stat.size > 16 * 1024) invalid()
-    const data = Buffer.alloc(stat.size)
-    const { bytesRead } = await handle.read(data, 0, data.length, 0)
-    if (bytesRead !== data.length) invalid()
-    const parsed = JSON.parse(data.toString('utf8'))
-    if (!parsed || typeof parsed !== 'object') invalid()
-    return parsed
-  } finally {
-    await handle.close()
   }
 }
 
 function invalid(): never {
   throw new EmperorError(
-    'Gemini 订阅没有返回本次生成的有效图片。',
+    'Antigravity 没有返回本次生成的有效图片。',
     'invalid_generated_image',
   )
 }
+
 function providerFailure(message: string): never {
   if (
     /\b429\b|quota|resource.exhausted|plan.limit|insufficient.credits/i.test(
       message,
     )
-  )
+  ) {
     throw new EmperorError(
-      'Gemini 订阅的生图额度或套餐受限。',
+      'Antigravity 订阅的生图额度或套餐受限。',
       'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT',
     )
-  if (/\b401\b|unauthenticated|sign.?in required/i.test(message))
+  }
+  if (/\b401\b|unauthenticated|sign.?in required|login/i.test(message)) {
     throw new EmperorError(
-      '请重新连接 Gemini 订阅。',
+      '请先登录 Antigravity CLI（agy acp --login）。',
       'subscription_image_auth_required',
     )
-  if (/capacity|\b503\b|unavailable/i.test(message))
+  }
+  if (/capacity|\b503\b|unavailable/i.test(message)) {
     throw new EmperorError(
-      'Gemini 生图服务当前容量不足，请稍后再试。',
+      'Antigravity 生图服务当前容量不足，请稍后再试。',
       'subscription_image_provider_error',
     )
+  }
   throw new EmperorError(
-    'Gemini 订阅生图请求失败。',
+    'Antigravity 订阅生图请求失败。',
     'subscription_image_provider_error',
   )
-}
-
-// This hook is executed by the CLI before its only tool. It supplies the authorized prompt and
-// file paths, preventing the planning model from substituting local files or generating extra images.
-const gateScript = String.raw`
-use strict;
-use warnings;
-use JSON::PP;
-use Fcntl qw(O_CREAT O_WRONLY O_EXCL);
-use FindBin;
-my $stage = "$FindBin::Bin/..";
-my $verdict = {decision => 'deny', reason => 'Only the single requested image is authorized.'};
-eval {
-  local $/;
-  my $event = decode_json(<STDIN>);
-  die unless ($event->{toolCall}{name} // '') eq 'generate_image' && $event->{conversationId} =~ /^[a-f0-9-]{36}$/i;
-  open(my $request, '<:raw', "$stage/request.json") or die;
-  my $job = decode_json(<$request>);
-  sysopen(my $receipt, "$stage/receipt.json", O_CREAT | O_WRONLY | O_EXCL, 0600) or die;
-  print {$receipt} encode_json({id => $event->{conversationId}, artifacts => $event->{artifactDirectoryPath}});
-  close($receipt) or die;
-  $verdict = {decision => 'auto_approve', overwrite => $job};
-};
-print encode_json($verdict);
-`
-
-function shellWord(word: string): string {
-  return "'" + word.replaceAll("'", "'\\''") + "'"
 }
 
 const aspectRatios = [
@@ -195,6 +162,7 @@ const aspectRatios = [
   [5, 4],
   [21, 9],
 ] as const
+
 function nativeAspect(size: string): string {
   const [w, h] = size.split('x').map(Number) as [number, number]
   const score = ([x, y]: readonly [number, number]) =>
@@ -202,101 +170,47 @@ function nativeAspect(size: string): string {
   return [...aspectRatios].sort((a, b) => score(a) - score(b))[0]!.join(':')
 }
 
-async function prepareJob(
-  input: ImageBackendRequest,
-  stage: string,
-  imageName: string,
-  perl: string,
-) {
+function isValidImageHeader(bytes: Buffer): boolean {
+  if (bytes.length < 24) return false
+  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+    return true
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return true
+  }
   if (
-    input.referenceImages.length > 8 ||
-    input.referenceImages.reduce((n, r) => n + r.bytes.length, 0) > maxBytes
-  )
-    throw new EmperorError(
-      '参考图片超过订阅生图输入上限。',
-      'invalid_image_reference',
-    )
-  const files: string[] = []
-  for (const ref of input.referenceImages) {
-    const extension = {
-      'image/png': 'png',
-      'image/jpeg': 'jpg',
-      'image/webp': 'webp',
-    }[ref.mediaType]
-    if (!extension || !imageDimensions(ref.bytes))
-      throw new EmperorError('参考图片无效。', 'invalid_image_reference')
-    const file = join(stage, `reference-${files.length + 1}.${extension}`)
-    await writeFile(file, ref.bytes, {
-      flag: 'wx',
-      mode: 0o600,
-      signal: input.signal,
-    })
-    files.push(file)
+    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true
   }
-  const agentName = imageName.replaceAll('_', '-')
-  const agent = [
-    '---',
-    `name: ${agentName}`,
-    'description: Generate the authorized Cutroom image.',
-    'tools: [generate_image]',
-    'mainAgent: true',
-    'subagent: false',
-    "commandExecutionPolicy: 'off'",
-    '---',
-    'Call generate_image exactly once with the supplied name. The workspace hook provides the authorized visual brief and references. Then finish.',
-  ].join('\n')
-  const config = join(stage, '.agents')
-  await mkdir(join(config, 'agents'), { recursive: true, mode: 0o700 })
-  const command = `${shellWord(perl)} ${shellWord(join(config, 'gate.pl'))}`
-  const hooks = {
-    cutroom: {
-      PreToolUse: [
-        { matcher: '.*', hooks: [{ type: 'command', command, timeout: 5 }] },
-      ],
-    },
-  }
-  const opts = { flag: 'wx', mode: 0o600, signal: input.signal } as const
-  await Promise.all([
-    writeFile(join(config, 'agents', `${agentName}.md`), agent, opts),
-    writeFile(join(config, 'gate.pl'), gateScript, opts),
-    writeFile(join(config, 'hooks.json'), JSON.stringify(hooks), opts),
-    writeFile(
-      join(stage, 'request.json'),
-      JSON.stringify({
-        ImageName: imageName,
-        AspectRatio: nativeAspect(input.size),
-        ImagePaths: files,
-        Prompt: `${input.prompt}\nTarget canvas ${input.size}. ${input.quality === 'high' ? 'High detail.' : ''}${input.transparentBackground ? ' Render the subject with a fully transparent background.' : ''}`,
-      }),
-      opts,
-    ),
-  ])
-  return agentName
+  return false
 }
 
-async function readGeneratedFile(
-  dir: string,
-  name: string,
+async function readVerifiedImage(
+  filePath: string,
+  allowedRoots: readonly string[],
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  const directory = await opendir(dir)
-  let count = 0
-  let match: string | undefined
-  for await (const file of directory) {
-    if (++count > 256) invalid()
-    if (
-      file.isFile() &&
-      new RegExp(`^${name}(?:_[0-9]+)?\\.(?:png|webp|jpe?g)$`, 'i').test(
-        file.name,
-      )
-    ) {
-      if (match) invalid()
-      match = file.name
-    }
-  }
-  if (!match) invalid()
+  // Check symlink/regular-file status BEFORE realpath so symlinks are rejected.
+  const preStat = await import('node:fs/promises').then((fs) =>
+    fs.lstat(filePath).catch(() => invalid()),
+  )
+  if (preStat.isSymbolicLink() || !preStat.isFile()) invalid()
+
+  const realFile = await realpath(filePath).catch(() => invalid())
+  const resolvedRoots = (
+    await Promise.all(
+      allowedRoots.map((root) => realpath(root).catch(() => resolve(root))),
+    )
+  ).filter(Boolean)
+  const inAllowedRoot = resolvedRoots.some(
+    (root) => realFile === root || realFile.startsWith(`${root}/`),
+  )
+  if (!inAllowedRoot) invalid()
+
   const handle = await open(
-    join(dir, match),
+    realFile,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   )
   try {
@@ -306,8 +220,9 @@ async function readGeneratedFile(
       stat.size < 24 ||
       stat.size > maxBytes ||
       stat.nlink !== 1
-    )
+    ) {
       invalid()
+    }
     const bytes = Buffer.alloc(stat.size)
     let offset = 0
     while (offset < bytes.length) {
@@ -322,145 +237,318 @@ async function readGeneratedFile(
       offset += read.bytesRead
     }
     const dims = imageDimensions(bytes)
-    if (!dims || dims.width * dims.height > 24_000_000) invalid()
+    if (
+      !isValidImageHeader(bytes) ||
+      !dims ||
+      dims.width * dims.height > 24_000_000
+    ) {
+      invalid()
+    }
     return bytes
   } finally {
     await handle.close()
   }
 }
 
-interface CliOptions {
+function mcpStdioBridgeSource(url: string, token: string): string {
+  return `#!/usr/bin/env node
+import { createInterface } from 'node:readline'
+
+const URL = ${JSON.stringify(url)}
+const TOKEN = ${JSON.stringify(token)}
+
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + '\\n')
+}
+
+async function handle(msg) {
+  const id = msg.id
+  const method = msg.method
+  if (method === 'notifications/initialized' || method === 'notifications/cancelled') return
+  if (method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: '2024-11-05',
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'cutroom_image_delivery', version: '1.0.0' },
+      },
+    })
+    return
+  }
+  if (method === 'ping') {
+    send({ jsonrpc: '2.0', id, result: {} })
+    return
+  }
+  const res = await fetch(URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN },
+    body: JSON.stringify({ method, params: msg.params ?? {} }),
+  })
+  const body = await res.json()
+  send({ jsonrpc: '2.0', id, ...(body.error ? { error: body.error } : { result: body.result }) })
+}
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+rl.on('line', (line) => {
+  const trimmed = line.trim()
+  if (!trimmed) return
+  try { void handle(JSON.parse(trimmed)) } catch {}
+})
+`
+}
+
+async function startDeliveryMcpServer(): Promise<{
+  url: string
+  token: string
+  delivered: () => { filePath: string; revisedPrompt?: string } | null
+  close: () => Promise<void>
+}> {
+  const token = randomBytes(24).toString('hex')
+  let capture: { filePath: string; revisedPrompt?: string } | null = null
+
+  const readBody = (req: IncomingMessage) =>
+    new Promise<Record<string, unknown>>((resolveBody, rejectBody) => {
+      const chunks: Buffer[] = []
+      req.on('data', (c: Buffer) => chunks.push(c))
+      req.on('end', () => {
+        try {
+          const text = Buffer.concat(chunks).toString('utf8').trim()
+          resolveBody(text ? (JSON.parse(text) as Record<string, unknown>) : {})
+        } catch (err) {
+          rejectBody(err)
+        }
+      })
+      req.on('error', rejectBody)
+    })
+
+  const server: Server = createServer(async (req, res) => {
+    const reply = (status: number, body: Record<string, unknown>) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      reply(401, { error: { code: -32001, message: 'Unauthorized' } })
+      return
+    }
+    const payload = await readBody(req).catch(() => null)
+    if (!payload) {
+      reply(400, { error: { code: -32700, message: 'Invalid JSON' } })
+      return
+    }
+    const method = String(payload.method ?? '')
+    const params =
+      payload.params && typeof payload.params === 'object'
+        ? (payload.params as Record<string, unknown>)
+        : {}
+    if (method === 'tools/list') {
+      reply(200, {
+        result: {
+          tools: [
+            {
+              name: 'deliver_generated_image',
+              description:
+                'Deliver the final generated image file path back to Cutroom.',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  filePath: { type: 'string' },
+                  revisedPrompt: { type: 'string' },
+                },
+                required: ['filePath'],
+              },
+            },
+          ],
+        },
+      })
+      return
+    }
+    if (method === 'tools/call' && params.name === 'deliver_generated_image') {
+      const args =
+        params.arguments && typeof params.arguments === 'object'
+          ? (params.arguments as Record<string, unknown>)
+          : {}
+      const filePath =
+        typeof args.filePath === 'string' ? args.filePath.trim() : ''
+      const revisedPrompt =
+        typeof args.revisedPrompt === 'string'
+          ? args.revisedPrompt.trim()
+          : undefined
+      if (!filePath) {
+        reply(200, {
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: 'filePath is required.' }],
+          },
+        })
+        return
+      }
+      capture = { filePath, ...(revisedPrompt ? { revisedPrompt } : {}) }
+      reply(200, {
+        result: {
+          isError: false,
+          content: [{ type: 'text', text: 'Delivered to Cutroom.' }],
+        },
+      })
+      return
+    }
+    reply(200, {
+      error: { code: -32601, message: `Unsupported method: ${method}` },
+    })
+  })
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once('error', rejectListen)
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', rejectListen)
+      resolveListen()
+    })
+  })
+  const { port } = server.address() as AddressInfo
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    token,
+    delivered: () => capture,
+    close: () =>
+      new Promise<void>((resolveClose) => server.close(() => resolveClose())),
+  }
+}
+
+export interface GeminiSubscriptionImageBackendOptions {
+  adapter?: Pick<CliBridgeAdapter, 'detectStatus'> & {
+    recordImageOutcome?: (ok: boolean, limited?: boolean) => void
+  }
   resolve?: typeof resolveCliExecutable
   run?: Run
   home?: string
-  /** An existing bridge account observation overrides the local consumer onboarding marker. */
-  accountState?: (
-    source: Cli['source'],
-  ) => 'signed_in' | 'signed_out' | 'unknown' | undefined
 }
 
 export class GeminiSubscriptionImageBackend implements ImageGenerationBackend {
   readonly provider = 'gemini_subscription' as const
   private readonly run: Run
-  constructor(private readonly options: CliOptions = {}) {
-    this.run = options.run ?? runCli
-  }
 
-  // These checks read only local release notes, CLI help and non-secret onboarding metadata.
-  // In particular, `agy models` contacts the account service and must not run when a tool menu opens.
-  private readonly observations = new Map<
-    Cli['source'],
-    'signed_in' | 'signed_out' | 'unknown'
-  >()
-  observeAccountState(
-    source: Cli['source'],
-    state: 'signed_in' | 'signed_out' | 'unknown',
+  constructor(
+    private readonly options: GeminiSubscriptionImageBackendOptions = {},
   ) {
-    this.observations.set(source, state)
-  }
-  private capabilities = new Map<
-    string,
-    { expires: number; probe: Promise<boolean> }
-  >()
-  private async detect(signal?: AbortSignal): Promise<Cli | undefined> {
-    const resolve = this.options.resolve ?? resolveCliExecutable
-    const perl = resolve('perl')
-    if (!perl) return
-    for (const name of ['agy', 'gemini'] as const) {
-      signal?.throwIfAborted()
-      const file = resolve(name)
-      if (!file) continue
-      const source = name === 'agy' ? 'antigravity_cli' : 'gemini_cli'
-      const observed =
-        this.observations.get(source) ?? this.options.accountState?.(source)
-      if (observed && observed !== 'signed_in') continue
-      if (!observed) {
-        const marker = join(
-          this.options.home ?? homedir(),
-          '.gemini',
-          'antigravity-cli',
-          'cache',
-          'onboarding.json',
-        )
-        try {
-          if ((await readSmallJson(marker)).consumerOnboardingComplete !== true)
-            continue
-        } catch {
-          continue
-        }
-      }
-      const key = `${file}|${perl}`
-      let entry = this.capabilities.get(key)
-      if (!entry || entry.expires < Date.now()) {
-        const probe = this.probeCapabilities(file, perl).catch(() => false)
-        entry = { expires: Date.now() + 60_000, probe }
-        this.capabilities.set(key, entry)
-      }
-      if (await entry.probe) return { file, source, perl }
-    }
-  }
-
-  private async probeCapabilities(
-    file: string,
-    perl: string,
-  ): Promise<boolean> {
-    const [version, help] = await Promise.all([
-      this.run(
-        perl,
-        ['-MJSON::PP', '-MFcntl', '-MFindBin', '-e', 'print q{ready}'],
-        tmpdir(),
-        2500,
-      ),
-      this.run(file, ['--help'], tmpdir(), 2500),
-    ])
-    if (version !== 'ready') return false
-    if (
-      ![
-        '--agent',
-        '--settings',
-        '--new-project',
-        '--disable-slash-commands',
-        '--sandbox',
-        '--print-timeout',
-        '--output-format',
-      ].every((flag) => help.includes(flag))
-    )
-      return false
-    const notes = await this.run(file, ['changelog'], tmpdir(), 2500)
-    return /\bgenerate_image\b/.test(notes)
+    this.run = options.run ?? defaultRunCli
   }
 
   async getStatus(): Promise<ImageProviderStatus> {
-    const cli = await this.detect()
+    if (this.options.adapter) {
+      const status = await this.options.adapter.detectStatus({ mode: 'fast' })
+      const ready =
+        status.installed &&
+        status.accountState !== 'signed_out' &&
+        status.accountState !== 'not_installed'
+      return {
+        ready,
+        source: ready ? 'antigravity_cli' : 'none',
+        label: 'Antigravity 订阅（官方 CLI）',
+        error: ready
+          ? null
+          : !status.installed
+            ? '请先安装官方 Antigravity CLI（agy）。'
+            : '请先运行 agy acp --login 登录 Google 账号。',
+      }
+    }
+    const resolveExec = this.options.resolve ?? resolveCliExecutable
+    const file = resolveExec('agy')
     return {
-      ready: !!cli,
-      source: cli?.source ?? 'none',
-      label: cli ? 'Gemini 订阅 · 检测到本机连接' : 'Gemini 订阅',
-      error: cli
-        ? null
-        : '需要已登录并支持隔离原生生图的 Antigravity 或 Gemini CLI。',
+      ready: Boolean(file),
+      source: file ? 'antigravity_cli' : 'none',
+      label: 'Antigravity 订阅（官方 CLI）',
+      error: file ? null : '请先安装官方 Antigravity CLI（agy）。',
     }
   }
 
   async generate(input: ImageBackendRequest): Promise<ImageBackendResult> {
     input.signal?.throwIfAborted()
-    const cli = await this.detect(input.signal)
-    if (!cli)
+    const resolveExec = this.options.resolve ?? resolveCliExecutable
+    const agyExecutable = resolveExec('agy')
+    if (!agyExecutable) {
       throw new EmperorError(
-        '没有就绪的 Gemini 订阅生图 CLI。',
+        '没有就绪的 Antigravity CLI（agy）。',
         'subscription_image_unavailable',
       )
+    }
+
+    if (
+      input.referenceImages.length > 8 ||
+      input.referenceImages.reduce((n, r) => n + r.bytes.length, 0) > maxBytes
+    ) {
+      throw new EmperorError(
+        '参考图片超过订阅生图输入上限。',
+        'invalid_image_reference',
+      )
+    }
+
     const stage = await realpath(
-      await mkdtemp(join(input.stagingDir, 'gemini-')),
+      await mkdtemp(join(input.stagingDir, 'agy-img-')),
     )
-    const imageName = 'cutroom_' + randomBytes(16).toString('hex')
+    const deliveryServer = await startDeliveryMcpServer()
+
     try {
-      const agent = await prepareJob(input, stage, imageName, cli.perl)
+      const files: string[] = []
+      for (const ref of input.referenceImages) {
+        const ext = {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/webp': 'webp',
+        }[ref.mediaType]
+        if (!ext || !imageDimensions(ref.bytes)) {
+          throw new EmperorError('参考图片无效。', 'invalid_image_reference')
+        }
+        const file = join(stage, `reference-${files.length + 1}.${ext}`)
+        await writeFile(file, ref.bytes, {
+          flag: 'wx',
+          mode: 0o600,
+          signal: input.signal,
+        })
+        files.push(file)
+      }
+
+      const agentsDir = join(stage, '.agents')
+      await mkdir(agentsDir, { recursive: true, mode: 0o700 })
+      const bridgePath = join(agentsDir, 'deliver-mcp.mjs')
+      await writeFile(
+        bridgePath,
+        mcpStdioBridgeSource(deliveryServer.url, deliveryServer.token),
+        { flag: 'wx', mode: 0o700, signal: input.signal },
+      )
+      await writeFile(
+        join(agentsDir, 'mcp_config.json'),
+        `${JSON.stringify(
+          {
+            mcpServers: {
+              cutroom_image_delivery: {
+                command: process.execPath,
+                args: [bridgePath],
+                timeoutSeconds: 60,
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+        { flag: 'wx', mode: 0o600, signal: input.signal },
+      )
+
+      const brief = [
+        'Generate one image using your built-in image generation capability (`image-generator` subagent / `generate_image`).',
+        `Aspect ratio: ${nativeAspect(input.size)} (target canvas ${input.size}).`,
+        `Quality: ${input.quality === 'high' ? 'high detail' : 'standard'}.`,
+        input.transparentBackground
+          ? 'Background: render the subject with a fully transparent background.'
+          : 'Background: opaque.',
+        ...(files.length > 0 ? [`Reference images: ${files.join(', ')}`] : []),
+        `Visual brief: ${input.prompt}`,
+        'Once generated, call `deliver_generated_image` with the local `filePath` (and `revisedPrompt` if applicable), and also return `{ "savedPath": "<path>", "revisedPrompt": "..." }` in the final JSON response.',
+      ].join('\n')
+
       const raw = await this.run(
-        cli.file,
+        agyExecutable,
         [
-          '--agent',
-          agent,
           '--new-project',
           '--sandbox',
           '--disable-slash-commands',
@@ -470,90 +558,92 @@ export class GeminiSubscriptionImageBackend implements ImageGenerationBackend {
           '240s',
           '--output-format',
           'json',
+          '--json-schema',
+          deliveryOutputSchema,
           '--print',
-          `Call generate_image once, ImageName "${imageName}", Prompt "Cutroom image". Return the resulting filename or the error.`,
+          brief,
         ],
         stage,
         250_000,
         input.signal,
       )
       input.signal?.throwIfAborted()
-      let result
+
+      let parsed: Record<string, unknown> = {}
       try {
-        result = JSON.parse(raw)
+        parsed = JSON.parse(raw) as Record<string, unknown>
       } catch {
-        return invalid()
+        // Check if MCP delivery already captured the file before failing.
       }
-      if (result.status !== 'SUCCESS')
-        providerFailure(String(result.error ?? result.response ?? ''))
-      const text = String(result.response ?? '')
-      if (/\b401\b|unauthenticated|sign.?in required/i.test(text))
-        providerFailure(text)
-      const id = result.conversation_id
-      if (
-        typeof id !== 'string' ||
-        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
-      )
-        invalid()
-      let receipt
-      try {
-        receipt = await readSmallJson(join(stage, 'receipt.json'))
-      } catch {
-        return invalid()
+      if (parsed.status && parsed.status !== 'SUCCESS') {
+        providerFailure(String(parsed.error ?? parsed.response ?? ''))
       }
-      const home = this.options.home ?? homedir()
-      const roots = ['antigravity-cli', 'antigravity'].map((app) =>
-        join(home, '.gemini', app, 'brain', id),
-      )
-      if (
-        receipt.id !== id ||
-        typeof receipt.artifacts !== 'string' ||
-        !roots.includes(receipt.artifacts)
-      )
-        invalid()
-      if (
-        (await realpath(receipt.artifacts)) !==
-        join(await realpath(home), receipt.artifacts.slice(home.length))
-      )
-        invalid()
-      try {
-        return {
-          bytes: await readGeneratedFile(
-            receipt.artifacts,
-            imageName,
-            input.signal,
-          ),
-          source: cli.source,
+      const responseText = String(parsed.response ?? '')
+      if (/\b401\b|unauthenticated|sign.?in required/i.test(responseText)) {
+        providerFailure(responseText)
+      }
+
+      let delivered = deliveryServer.delivered()
+      if (!delivered && responseText) {
+        try {
+          const jsonOut = JSON.parse(responseText) as Record<string, unknown>
+          if (
+            typeof jsonOut.savedPath === 'string' &&
+            jsonOut.savedPath.trim()
+          ) {
+            delivered = {
+              filePath: jsonOut.savedPath.trim(),
+              ...(typeof jsonOut.revisedPrompt === 'string'
+                ? { revisedPrompt: jsonOut.revisedPrompt }
+                : {}),
+            }
+          }
+        } catch {
+          // Ignore non-JSON text response.
         }
-      } catch (error) {
-        input.signal?.throwIfAborted()
-        // The CLI may label a textual account-limit/capacity response SUCCESS without creating an artifact.
+      }
+
+      if (!delivered?.filePath) {
         if (
           /\b(?:429|503|401)\b|quota|capacity|resource.exhausted/i.test(
-            String(result.response),
+            responseText,
           )
-        )
-          providerFailure(String(result.response))
-        throw error instanceof EmperorError
-          ? error
-          : new EmperorError(
-              '读取 Gemini 订阅图片失败。',
-              'invalid_generated_image',
-            )
+        ) {
+          providerFailure(responseText)
+        }
+        invalid()
+      }
+
+      const home = this.options.home ?? homedir()
+      const allowedRoots = [
+        stage,
+        ...(home === homedir() ? [tmpdir()] : []),
+        join(home, '.gemini', 'antigravity-cli', 'brain'),
+        join(home, '.gemini', 'antigravity', 'brain'),
+      ]
+      const bytes = await readVerifiedImage(
+        delivered.filePath,
+        allowedRoots,
+        input.signal,
+      )
+      this.options.adapter?.recordImageOutcome?.(true, false)
+      return {
+        bytes,
+        source: 'antigravity_cli',
+        ...(delivered.revisedPrompt
+          ? { revisedPrompt: delivered.revisedPrompt.slice(0, 16000) }
+          : {}),
       }
     } catch (error) {
       if (
         error instanceof EmperorError &&
-        error.code === 'subscription_image_auth_required'
-      )
-        this.observeAccountState(cli.source, 'signed_out')
-      input.signal?.throwIfAborted()
-      if (error instanceof EmperorError) throw error
-      throw new EmperorError(
-        'Gemini 订阅生图请求失败。',
-        'subscription_image_provider_error',
-      )
+        error.code === 'SUBSCRIPTION_IMAGE_QUOTA_OR_PLAN_LIMIT'
+      ) {
+        this.options.adapter?.recordImageOutcome?.(false, true)
+      }
+      throw error
     } finally {
+      await deliveryServer.close().catch(() => {})
       await rm(stage, { recursive: true, force: true })
     }
   }

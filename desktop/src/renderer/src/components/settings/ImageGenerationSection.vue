@@ -22,6 +22,7 @@ import { useSettingsRoute } from './useSettingsRoute'
 type Config = CoreOperationResult<'imageGeneration.getConfig'>
 type Update = CoreOperationArgs<'imageGeneration.setConfig'>[0]
 type TestResult = CoreOperationResult<'imageGeneration.test'>
+
 const settings = useSettingsRoute()
 const workspace = useEditingWorkspace()
 const session = computed(() =>
@@ -33,52 +34,110 @@ const testing = ref(false)
 const error = ref('')
 const result = ref<TestResult>()
 const resultSession = ref('')
+
+const readyCount = computed(() => {
+  const p = config.value?.providers
+  if (!p) return 0
+  return [
+    p.gpt_subscription?.ready,
+    p.gemini_subscription?.ready,
+    p.grok_subscription?.ready,
+  ].filter(Boolean).length
+})
+
+const noEngineReady = computed(
+  () => Boolean(config.value) && readyCount.value === 0,
+)
+
 const badge = computed(() => {
   const state = config.value
   if (!state) return '读取中'
   if (!state.enabled) return '已关闭'
-  const gpt = state.providers.gpt_subscription.ready
-  const gemini = state.providers.gemini_subscription.ready
-  return gpt && gemini
-    ? '双订阅就绪'
-    : gpt
-      ? '仅 GPT 就绪'
-      : gemini
-        ? '仅 Gemini 就绪'
-        : '未连接'
+  if (readyCount.value === 0) return '暂无可用引擎'
+  if (readyCount.value === 3) return '3 个 ACP 引擎就绪'
+  const readyNames: string[] = []
+  if (state.providers.gpt_subscription?.ready) readyNames.push('Codex')
+  if (state.providers.gemini_subscription?.ready) readyNames.push('Antigravity')
+  if (state.providers.grok_subscription?.ready) readyNames.push('Grok')
+  return `${readyNames.join(' / ')} 就绪`
 })
+
 const testHint = computed(() => {
   const state = config.value
-  if (!state?.enabled) return '开启订阅生图后可测试。'
-  if (!state.active) return '登录 GPT 订阅或本机 Gemini 生图 CLI 后再试。'
+  if (!state?.enabled) return '开启生图后可测试。'
+  if (!state.active)
+    return '尚未检测到已登录的 Codex、Antigravity 或 Grok，请先前往 ACP 登录。'
   if (
     state.preferredProvider !== 'auto' &&
-    !state.providers[state.preferredProvider].ready
+    !state.providers[state.preferredProvider]?.ready
   )
-    return '首选引擎未连接，测试将使用可用订阅。'
+    return '首选引擎未就绪，测试将自动回退到可用 ACP 引擎。'
   return session.value
     ? '生成结果将保存到当前工程素材库。'
     : '用当前设置预览生成结果。'
 })
+
 const engines = [
   { value: 'auto', label: '自动' },
   {
-    value: 'gemini_subscription',
-    label: 'Gemini 订阅',
+    value: 'gpt_subscription',
+    label: 'Codex',
     icon: () =>
-      h(Avatar, { kind: 'logo', iconId: 'gemini', label: 'Gemini', size: 16 }),
+      h(Avatar, { kind: 'logo', iconId: 'codex', label: 'Codex', size: 16 }),
   },
   {
-    value: 'gpt_subscription',
-    label: 'GPT 订阅',
+    value: 'gemini_subscription',
+    label: 'Antigravity',
     icon: () =>
-      h(Avatar, { kind: 'logo', iconId: 'openai', label: 'OpenAI', size: 16 }),
+      h(Avatar, {
+        kind: 'logo',
+        iconId: 'antigravity',
+        label: 'Antigravity',
+        size: 16,
+      }),
+  },
+  {
+    value: 'grok_subscription',
+    label: 'Grok',
+    icon: () =>
+      h(Avatar, {
+        kind: 'logo',
+        iconId: 'grok_cli',
+        label: 'Grok',
+        size: 16,
+      }),
   },
 ] as const
+
 const qualities = [
   { value: 'standard', label: '标准' },
   { value: 'high', label: '高清' },
 ] as const
+
+const providerRows = computed(() => {
+  const p = config.value?.providers
+  return [
+    {
+      key: 'gpt_subscription',
+      title: 'Codex',
+      iconId: 'codex',
+      ready: Boolean(p?.gpt_subscription?.ready),
+    },
+    {
+      key: 'gemini_subscription',
+      title: 'Antigravity',
+      iconId: 'antigravity',
+      ready: Boolean(p?.gemini_subscription?.ready),
+    },
+    {
+      key: 'grok_subscription',
+      title: 'Grok',
+      iconId: 'grok_cli',
+      ready: Boolean(p?.grok_subscription?.ready),
+    },
+  ]
+})
+
 const locked = computed(() => busy.value || testing.value || !config.value)
 const failure = (cause: unknown) =>
   cause instanceof Error ? cause.message : String(cause)
@@ -95,6 +154,7 @@ async function load() {
     busy.value = false
   }
 }
+
 async function save(update: Update) {
   if (locked.value) return
   busy.value = true
@@ -108,6 +168,7 @@ async function save(update: Update) {
     busy.value = false
   }
 }
+
 async function generate() {
   if (locked.value || !config.value?.active) return
   testing.value = true
@@ -124,6 +185,7 @@ async function generate() {
     testing.value = false
   }
 }
+
 async function showLibrary(assetId?: string) {
   const sessionId = session.value
   if (!sessionId || (assetId && resultSession.value !== sessionId)) return
@@ -148,6 +210,13 @@ async function showLibrary(assetId?: string) {
   if (session.value === sessionId)
     window.dispatchEvent(new Event('cutroom:open-asset-library'))
 }
+
+function resultProviderLabel(provider: string): string {
+  if (provider === 'gpt_subscription') return 'Codex'
+  if (provider === 'grok_subscription') return 'Grok'
+  return 'Antigravity'
+}
+
 useSettingsHeader({
   actions: () => [
     refreshAction(load, { disabled: busy.value || testing.value }),
@@ -157,28 +226,60 @@ onMounted(load)
 </script>
 
 <template>
-  <SettingsSection intro="设置用于生成图片的引擎与画质。">
-    <SettingsGroup>
+  <SettingsSection
+    intro="使用已授权的 Codex、Antigravity 或 Grok 生成封面、插画与补充镜头。"
+  >
+    <Notice
+      v-if="noEngineReady"
+      tone="warn"
+      title="当前未检测到可用的生图引擎"
+      data-testid="image-no-engine-notice"
+    >
+      生图能力复用本机已登录的 Codex、Antigravity 或 Grok。请先前往「设置 › ACP」完成任一账号授权。
+      <template #actions>
+        <LinkButton @click="settings.selectSection('acp')">
+          前往 ACP 登录 →
+        </LinkButton>
+      </template>
+    </Notice>
+
+    <SettingsGroup title="可用生图通道">
+      <SettingsRow
+        v-for="item in providerRows"
+        :key="item.key"
+        :title="item.title"
+        :data-image-provider="item.key"
+      >
+        <template #leading>
+          <Avatar
+            kind="logo"
+            :icon-id="item.iconId"
+            :label="item.title"
+            :size="20"
+          />
+        </template>
+        <Badge :tone="item.ready ? 'ok' : 'neutral'" variant="dot-label">
+          {{ item.ready ? '已授权 · 可用' : '未登录 · 不可用' }}
+        </Badge>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup title="生图配置">
       <SettingsRow
         class="image-summary"
-        title="订阅生图"
-        description="生成封面、插画和补充镜头。"
+        title="启用生图"
+        description="允许在剪辑与封面流程中调用已就绪的 ACP 生图引擎。"
+        label-for="enable-subscription-images"
       >
-        <template #leading
-          ><ImageIcon :size="16" aria-hidden="true"
-        /></template>
+        <template #leading>
+          <ImageIcon :size="16" aria-hidden="true" />
+        </template>
         <Badge
           :tone="config?.active ? 'ok' : 'neutral'"
           variant="dot-label"
           role="status"
           >{{ badge }}</Badge
         >
-      </SettingsRow>
-      <SettingsRow
-        title="启用生图"
-        description="使用「套餐」中已连接的订阅。"
-        label-for="enable-subscription-images"
-      >
         <Switch
           id="enable-subscription-images"
           :model-value="config?.enabled ?? false"
@@ -223,11 +324,11 @@ onMounted(load)
           @click="generate"
           >{{ testing ? '正在生成…' : '测试生图' }}</Button
         >
-        <template #below
-          ><LinkButton @click="settings.selectSection('plans')"
-            >管理套餐连接 →</LinkButton
-          ></template
-        >
+        <template #below>
+          <LinkButton @click="settings.selectSection('acp')">
+            前往 ACP 管理授权 →
+          </LinkButton>
+        </template>
       </SettingsRow>
       <Notice v-if="error" tone="error" :title="error" />
       <div v-if="result" class="test-result" role="status">
@@ -235,11 +336,7 @@ onMounted(load)
           :src="`data:${result.thumbnail.mimeType};base64,${result.thumbnail.data}`"
           alt="测试生成的图片"
         />
-        <span
-          >{{
-            result.provider === 'gpt_subscription' ? 'GPT 订阅' : 'Gemini 订阅'
-          }}已生成测试图。</span
-        >
+        <span>{{ resultProviderLabel(result.provider) }} 已生成测试图。</span>
         <Button
           v-if="result.assetId && session && resultSession === session"
           size="sm"
@@ -261,19 +358,24 @@ onMounted(load)
 }
 .image-summary.ds-settings-row :deep(.control) {
   grid-column: 3;
-  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .test-result {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-cell);
+  background: rgb(var(--surface-raised));
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-2));
 }
 .test-result img {
-  width: 76px;
-  height: 60px;
-  object-fit: contain;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
   border-radius: var(--radius-row);
-  background: rgb(var(--surface-canvas));
 }
 </style>

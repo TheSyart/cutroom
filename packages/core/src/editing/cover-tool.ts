@@ -98,7 +98,11 @@ export function createCoverTool(
         authorizeProvider: async (provider) => {
           if (approved.has(provider)) return
           const label =
-            provider === 'gpt_subscription' ? 'GPT 订阅' : 'Gemini 订阅'
+            provider === 'gpt_subscription'
+              ? 'GPT 订阅'
+              : provider === 'grok_subscription'
+                ? 'Grok 订阅'
+                : 'Gemini 订阅'
           const outcome = await deps.approval.request({
             agent,
             callId: ctx.callId,

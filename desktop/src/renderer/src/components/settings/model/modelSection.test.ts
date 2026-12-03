@@ -983,43 +983,34 @@ describe('ModelSection › DeepSeek interface (KRN-07)', () => {
   })
 })
 
-describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
-  it('renders GPT subscription & CLI bridge cards with vendor logos and syncs Codex models', async () => {
+describe('ModelSection › Unified Official Agent & Fallback Kernel', () => {
+  it('renders two-zone Official Agent vs Local Fallback cards and saves Codex CLI models', async () => {
     api.getModelAccessOverview.mockResolvedValue({
-      codex: {
-        provider: 'openai_codex',
-        state: 'signed_in',
-        source: 'codex_cli',
-        accountLabel: 'plus@example.com',
-        accountId: 'acc-1',
-        expiresAt: Date.now() + 3600_000,
-        localCodexAvailable: true,
-        authUrl: null,
-        deviceCode: null,
-        error: null,
-      },
-      codexModels: [
-        {
-          id: 'gpt-5.6-sol',
-          name: 'GPT-5.6 Sol',
-          description: '',
-          contextWindow: 272_000,
-          maxTokens: 128_000,
-          vision: true,
-          reasoning: true,
-          efforts: ['low', 'medium', 'high', 'xhigh'],
-          defaultEffort: 'high',
-        },
-      ],
-      codexModelsSource: 'codex_cli',
       cliBridges: [
         {
           id: 'antigravity_cli',
           title: 'Antigravity CLI',
           executable: 'agy',
           executablePath: '/Users/test/.local/bin/agy',
+          protocol: 'acp',
+          version: '1.5.20',
           installed: true,
           accountState: 'signed_in',
+          accountLabel: 'Google AI 套餐',
+          supportsNativeImageGen: true,
+          quota: {
+            mode: 'managed',
+            planLabel: 'Google AI',
+            windowLabel: null,
+            usedPercent: null,
+            resetsAt: null,
+            limited: false,
+            creditsBalance: null,
+            sourceTag: '套餐托管',
+            usageUrl: 'https://one.google.com',
+            localStats: { turnsToday: 0, imagesToday: 0 },
+            updatedAt: new Date().toISOString(),
+          },
           models: [
             {
               slug: 'gemini-3-pro',
@@ -1036,20 +1027,63 @@ describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
           },
           error: null,
         },
+        {
+          id: 'codex_cli',
+          title: 'Codex CLI',
+          executable: 'codex',
+          executablePath: '/Users/test/.local/bin/codex',
+          protocol: 'app-server',
+          version: '0.116.0',
+          installed: true,
+          accountState: 'signed_in',
+          accountLabel: 'plus@example.com (Plus)',
+          supportsNativeImageGen: true,
+          quota: {
+            mode: 'exact',
+            planLabel: 'Plus',
+            windowLabel: '7 天窗口',
+            usedPercent: 18,
+            resetsAt: Date.now() + 3_600_000,
+            limited: false,
+            creditsBalance: null,
+            sourceTag: '官方 RPC',
+            usageUrl: 'https://chatgpt.com/codex/settings/usage',
+            localStats: { turnsToday: 2, imagesToday: 0 },
+            updatedAt: new Date().toISOString(),
+          },
+          models: [
+            {
+              slug: 'gpt-5.4',
+              name: 'GPT-5.4',
+              description: '',
+              efforts: ['low', 'medium', 'high', 'xhigh'],
+              defaultEffort: 'high',
+            },
+          ],
+          externalMcp: {
+            connected: true,
+            outdated: false,
+            configPath: '/tmp/codex.toml',
+          },
+          error: null,
+        },
       ],
+      checkedAt: new Date().toISOString(),
+      probingCatalog: false,
     })
     const codexEntry = entry({
       entryId: 'codex-1',
-      provider: 'openai_codex',
-      protocol: 'openai-codex',
-      authMode: 'oauth',
-      modelId: 'gpt-5.6-sol',
-      displayName: 'GPT-5.6 Sol',
-      effectiveDisplayName: 'GPT-5.6 Sol',
+      provider: 'codex_cli',
+      protocol: 'cli-bridge',
+      authMode: 'external_cli',
+      cliBridge: { cli: 'codex_cli', slug: 'gpt-5.4' },
+      modelId: 'gpt-5.4',
+      displayName: 'GPT-5.4',
+      effectiveDisplayName: 'GPT-5.4',
       apiKey: '',
-      apiBase: 'https://chatgpt.com/backend-api',
+      apiBase: '',
     })
-    api.syncCodexModels.mockResolvedValue({
+    api.saveCliModels.mockResolvedValue({
       ...payload([entry({}), codexEntry]),
       activeModelId: 'codex-1',
       savedEntryIds: ['codex-1'],
@@ -1060,30 +1094,30 @@ describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
       providerOptions: [
         ...payload([]).providerOptions,
         {
-          name: 'openai_codex',
-          displayName: 'OpenAI Codex (GPT 订阅)',
+          name: 'codex_cli',
+          displayName: 'Codex CLI',
           iconId: 'codex',
-          isOauth: true,
-          accessKind: 'subscription',
+          isCliBridge: true,
+          accessKind: 'cli_bridge',
         },
       ],
     })
 
-    // OAuth provider card does not expose API-key-only "更换 Key" or "编辑地址"
-    button('OpenAI Codex (GPT 订阅) 的更多操作').click()
-    await flush()
-    const menuItems = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].map((el) => el.textContent?.trim())
-    expect(menuItems).not.toContain('更换 Key')
-    expect(menuItems).not.toContain('编辑地址')
-    expect(menuItems).toContain('删除供应商')
+    // API Key page isolates API Key providers away from ACP bridges
+    expect(
+      container!.querySelector('[data-testid="model-entries-cli"]'),
+    ).toBeNull()
+    expect(
+      container!.querySelector('[data-testid="model-entries"]')?.textContent,
+    ).toContain('API Key 供应商')
+    expect(
+      container!.querySelector('[data-provider="codex_cli"]'),
+    ).toBeNull()
 
-    expect(container!.querySelector('[data-access-card="codex"]')).toBeNull()
     app!.unmount()
     container!.remove()
     await mount(payload([entry({}), codexEntry]), true)
-    for (const card of ['codex', 'cli-bridge']) {
+    for (const card of ['codex_cli', 'antigravity_cli']) {
       container!
         .querySelector<HTMLButtonElement>(
           `[data-access-card="${card}"] button[aria-expanded]`,
@@ -1092,7 +1126,7 @@ describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
     }
     await flush()
     expect(
-      container!.querySelector('[data-access-card="codex"]')?.textContent,
+      container!.querySelector('[data-access-card="codex_cli"]')?.textContent,
     ).toContain('plus@example.com')
     expect(
       container!.querySelector('[data-cli-bridge="antigravity_cli"]')
@@ -1100,13 +1134,18 @@ describe('ModelSection › Tri-Mode Subscription & Official CLI Bridge', () => {
     ).toContain('Antigravity CLI')
 
     container!
-      .querySelector<HTMLButtonElement>('[data-testid="sync-codex-models"]')!
+      .querySelector<HTMLButtonElement>('[data-testid="save-cli-codex_cli"]')!
       .click()
     await flush()
-    expect(api.syncCodexModels).toHaveBeenCalledWith(
+    expect(api.saveCliModels).toHaveBeenCalledWith(
       expect.objectContaining({
-        modelIds: ['gpt-5.6-sol'],
-        activateModelId: 'gpt-5.6-sol',
+        cli: 'codex_cli',
+        models: [
+          expect.objectContaining({
+            slug: 'gpt-5.4',
+            name: 'GPT-5.4',
+          }),
+        ],
       }),
     )
   })
