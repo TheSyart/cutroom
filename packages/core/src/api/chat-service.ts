@@ -7,10 +7,7 @@
  */
 
 import { EmperorError } from '../errors'
-import {
-  activeEntry,
-  resolveModelAuthMode,
-} from '../config/model-config'
+import { activeEntry, resolveModelAuthMode } from '../config/model-config'
 import type { CliBridgeCoordinator } from '../bridge/cli-bridge-coordinator'
 import { DRAFT_SESSION_PREFIX } from '../sessions/constants'
 import { InvalidSessionError } from '../harness/host/scope'
@@ -121,6 +118,16 @@ export class ChatService {
   constructor(
     private readonly host: HarnessHost,
     private readonly cliBridge?: CliBridgeCoordinator,
+    private readonly prepareManaged?: (
+      sessionId: string,
+      content: string,
+    ) => Promise<
+      | {
+          instructions: string
+          settle(completed: boolean): Promise<void>
+        }
+      | undefined
+    >,
   ) {}
 
   async submit(input: MainlineSubmitInput): Promise<MainlineSubmitResult> {
@@ -219,9 +226,24 @@ export class ChatService {
         this.cliBridge.disposeSession(sessionId)
       }
 
-      const result = useCliBridge
-        ? await this.cliBridge!.submitTurn(submitPayload, currentEntry!)
-        : await this.host.submit(submitPayload)
+      const managed =
+        source === 'chat'
+          ? await this.prepareManaged?.(sessionId, content)
+          : undefined
+      if (managed) {
+        submitPayload.content = `${modelContent}\n\n${managed.instructions}`
+        submitPayload.source = 'video-precision-edit'
+      }
+      let result: SubmitResult
+      try {
+        result = useCliBridge
+          ? await this.cliBridge!.submitTurn(submitPayload, currentEntry!)
+          : await this.host.submit(submitPayload)
+      } catch (cause) {
+        await managed?.settle(false)
+        throw cause
+      }
+      await managed?.settle(result.result?.kind === 'completed')
       replyResolve(result.content)
       return {
         turnId: result.turnId,

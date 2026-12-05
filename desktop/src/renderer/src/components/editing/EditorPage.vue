@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type {
   ResolvedStructureChapter,
-  ResolvedStructureMotionNode,
   ResolvedStructureScene,
   TimelineChip,
   TimelineReferenceTarget,
@@ -16,10 +15,17 @@ import {
   ref,
   watch,
 } from 'vue'
-import { Sparkles, Unlink, X } from 'lucide-vue-next'
-import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
+import type { ResourcePlacement } from '@emperor/core/api'
+import { Unlink } from 'lucide-vue-next'
+import Modal from '../ui/Modal.vue'
+import { useEditingProcessTree } from './useEditingProcessTree'
+import EditorTodoBoard from './EditorTodoBoard.vue'
+import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
+import {
+  editingMediaTarget,
+  useMediaAddress,
+} from '../workspace/useFileAddress'
 import Button from '../ui/Button.vue'
-import IconButton from '../ui/IconButton.vue'
 import EditorTopBar from './EditorTopBar.vue'
 import EditorDraftBar from './EditorDraftBar.vue'
 import EditorOfflineRelinkDialog from './EditorOfflineRelinkDialog.vue'
@@ -27,19 +33,18 @@ import DisclosureRow from '../ui/DisclosureRow.vue'
 import { formatTimecode } from './editingViewModel'
 import ProjectHome from './ProjectHome.vue'
 import EditorPreview from './EditorPreview.vue'
-import EditorTimeline from './EditorTimeline.vue'
 import PipPlayerWindow from './PipPlayerWindow.vue'
 import FilmStructureTree, {
   type ActivePlayerSlotRect,
   type PipTargetPayload,
 } from './FilmStructureTree.vue'
+import { pushToast } from '../ui/toasts'
 import { onCoreEvent, openPath } from '../../api/backend'
 import {
   useEditingWorkspace,
   type MotionWork,
   type RecentVideoProject,
 } from './editingStore'
-import { useEditorLayout } from './useEditorLayout'
 import { handTimelineReferenceTo } from './editorTimelineHandoff'
 import { isEditableTarget } from '../../composables/useShortcuts'
 import {
@@ -53,6 +58,44 @@ const EditorAgentDock = defineAsyncComponent(
 )
 
 const workspace = useEditingWorkspace()
+const filmTree = ref<InstanceType<typeof FilmStructureTree> | null>(null)
+const ResourceLibraryPanel = defineAsyncComponent(
+  () => import('./ResourceLibraryPanel.vue'),
+)
+const libraryOpen = ref(false)
+
+async function locateLibraryPlacement(row: ResourcePlacement) {
+  if (
+    workspace.state.project?.projectId !== row.projectId ||
+    workspace.state.projectPath !== row.projectPath
+  ) {
+    const opened = await workspace.openProject({ projectPath: row.projectPath })
+    if (!opened) throw new Error('未能打开素材所在的工程。')
+  }
+  if (workspace.state.readOnlySnapshot) {
+    if (workspace.state.readOnlySnapshot.project.projectId === row.projectId)
+      return
+    throw new Error('此路径对应的工程已更换。')
+  }
+  if (workspace.state.project?.projectId !== row.projectId)
+    throw new Error('此路径对应的工程已更换。')
+  workspace.selectView('live')
+  await nextTick()
+  if (
+    !filmTree.value ||
+    !workspace.displayProject.value?.assets.some(
+      (asset) => asset.id === row.assetId,
+    )
+  ) {
+    throw new Error('工程里的素材位置已变化，请重新打开资源库。')
+  }
+  if (row.use) {
+    const found = await filmTree.value.focusAssetUse(row.use.id, row.sceneId)
+    if (!found) throw new Error('该使用位置已变更，请重新打开资源库查看。')
+    return
+  }
+  await filmTree.value.showMediaFile(row.assetId)
+}
 const preview = ref<InstanceType<typeof EditorPreview> | null>(null)
 function captureFrame() {
   if (!preview.value) throw new Error('播放器尚未就绪。')
@@ -60,21 +103,66 @@ function captureFrame() {
 }
 
 const body = ref<HTMLElement | null>(null)
-const {
-  layout,
-  drawer,
-  rightOpen,
-  sideDocked,
-  setRightOpen,
-  rightPanelWidth,
-  timelineHeight,
-  rightPanelResize,
-  timelineResize,
-} = useEditorLayout(body)
+const chatOpen = ref(true)
+const chatPanel = ref<HTMLElement | null>(null)
+watch(
+  chatPanel,
+  (panel, _, onCleanup) => {
+    const container = body.value
+    if (!panel || !container || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      container.style.setProperty(
+        '--editor-chat-height',
+        panel.offsetHeight + 'px',
+      )
+    })
+    observer.observe(panel)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
+const agentDock = ref<InstanceType<typeof EditorAgentDock> | null>(null)
+const selectedTarget = ref<TimelineReferenceTarget | null>(null)
+const taskBoard = ref<TodoBoardPayload | null>(null)
+function receiveTodo(sessionId: string, board: TodoBoardPayload | null) {
+  if (sessionId === workspace.state.sessionId) taskBoard.value = board
+}
+const delivery = ref<{
+  runId: string
+  exportPath: string
+  revision?: number
+} | null>(null)
+const deliveryOpen = ref(false)
+const deliveryUrl = useMediaAddress(() =>
+  delivery.value
+    ? editingMediaTarget(workspace.state.sessionId, delivery.value.exportPath)
+    : null,
+)
+watch(
+  () => delivery.value?.runId,
+  (id) => {
+    deliveryOpen.value = Boolean(id)
+    if (id) workspace.state.playing = false
+  },
+)
+const analysisProgress = ref<{ assetId: string; percent: number } | null>(null)
+const processTree = useEditingProcessTree(
+  () => workspace.state.sessionId,
+  () => workspace.state.project?.projectId,
+  () => workspace.state.view,
+  () =>
+    workspace.state.view === 'draft' ? workspace.state.draft?.runId : undefined,
+  () =>
+    workspace.state.view === 'draft'
+      ? workspace.state.draft?.generation
+      : workspace.state.project?.revision,
+)
+const seenActivity = new Set<string>()
 
 watch(
   () => workspace.state.sessionId,
   (id) => {
+    analysisProgress.value = null
     if (id) void workspace.setPreviewQuality().catch(() => undefined)
   },
   { immediate: true },
@@ -83,7 +171,6 @@ watch(
 const coverRevision = ref(0)
 const pipOpen = ref(false)
 const pipTarget = ref<PipTargetPayload | null>(null)
-const debugTimelineOpen = ref(false)
 const activePlayerNodeId = ref<string | null>(null)
 const activeSlotRect = ref<ActivePlayerSlotRect | null>(null)
 const agentActivity = ref<VideoAgentActivityEvent | null>(null)
@@ -113,6 +200,16 @@ watch(
     activePlayerNodeId.value = null
     activeSlotRect.value = null
     agentActivity.value = null
+    selectedTarget.value = null
+    taskBoard.value = null
+    delivery.value = null
+    seenActivity.clear()
+  },
+)
+watch(
+  () => workspace.state.view,
+  () => {
+    selectedTarget.value = null
   },
 )
 
@@ -140,6 +237,7 @@ const saveLabel = computed(() => {
 })
 
 function openPip(target: PipTargetPayload): void {
+  selectedTarget.value = null
   pipTarget.value = target
   pipOpen.value = true
   activePlayerNodeId.value = null
@@ -173,10 +271,13 @@ function referenceCurrentPipTarget(): void {
       return
     }
   }
+  const duration = workspace.layout.value.totalDuration
+  if (duration <= 0) return
+  const playhead = Math.max(0, Math.min(workspace.state.playhead, duration))
   addTreeReference({
     kind: 'range',
-    start: Math.max(0, workspace.state.playhead - 2),
-    end: workspace.state.playhead + 2,
+    start: Math.max(0, playhead - 2),
+    end: Math.min(duration, playhead + 2),
   })
 }
 
@@ -185,6 +286,11 @@ function refreshSceneRationale(scene: ResolvedStructureScene): void {
 }
 
 function playTreeRoot(seekTime?: number): void {
+  selectedTarget.value = null
+  if (delivery.value && seekTime === undefined) {
+    deliveryOpen.value = true
+    return
+  }
   if (pipOpen.value) {
     openPip({
       id: 'root',
@@ -206,7 +312,11 @@ function playTreeRoot(seekTime?: number): void {
   })
 }
 
-function playTreeChapter(chapter: ResolvedStructureChapter, seekTime?: number): void {
+function playTreeChapter(
+  chapter: ResolvedStructureChapter,
+  seekTime?: number,
+): void {
+  selectedTarget.value = null
   const startAt =
     typeof seekTime === 'number'
       ? Math.max(chapter.start, Math.min(chapter.end - 0.1, seekTime))
@@ -229,6 +339,7 @@ function playTreeChapter(chapter: ResolvedStructureChapter, seekTime?: number): 
 }
 
 function playTreeScene(scene: ResolvedStructureScene, seekTime?: number): void {
+  selectedTarget.value = null
   if (scene.status === 'empty') return
   const startAt =
     typeof seekTime === 'number'
@@ -251,13 +362,19 @@ function playTreeScene(scene: ResolvedStructureScene, seekTime?: number): void {
   workspace.auditionRange(startAt, scene.end)
 }
 
-function playTreeMotion(motion: ResolvedStructureMotionNode): void {
-  openPip({
-    id: `motion-${motion.id}`,
-    title: `动效 · ${motion.name}`,
-    start: motion.start,
-    end: motion.end,
-  })
+function playTreeRange(
+  id: string,
+  title: string,
+  start: number,
+  end: number,
+): void {
+  selectedTarget.value = null
+  if (pipOpen.value) {
+    openPip({ id, title, start, end })
+    return
+  }
+  activePlayerNodeId.value = id
+  workspace.auditionRange(start, end)
 }
 
 function handleSlotRectChange(rect: ActivePlayerSlotRect | null): void {
@@ -265,7 +382,7 @@ function handleSlotRectChange(rect: ActivePlayerSlotRect | null): void {
 }
 
 function startCoverChat(): void {
-  if (!rightOpen.value) setRightOpen(true)
+  if (!chatOpen.value) chatOpen.value = true
   requestEditorAgentFocus('composer', workspace.state.sessionId)
 }
 
@@ -274,6 +391,7 @@ function viewCoverFromChat(setId: string): void {
 }
 
 function addTreeReference(target: TimelineReferenceTarget): void {
+  selectedTarget.value = null
   const chip = workspace.timelineReference(target)
   if (chip) addTimelineReference(chip)
 }
@@ -281,7 +399,7 @@ function addTreeReference(target: TimelineReferenceTarget): void {
 function addTimelineReference(reference: TimelineChip): void {
   const sessionId = workspace.state.sessionId
   if (!sessionId) return
-  if (!rightOpen.value) setRightOpen(true)
+  if (!chatOpen.value) chatOpen.value = true
   handTimelineReferenceTo(sessionId, reference)
   requestEditorAgentFocus('composer')
 }
@@ -291,7 +409,12 @@ let focusRequest = 0
 
 async function focusAgentTarget(data: Record<string, unknown>): Promise<void> {
   const quality = data.previewQuality
-  if (quality === 'auto' || quality === 540 || quality === 720 || quality === 1080) {
+  if (
+    quality === 'auto' ||
+    quality === 540 ||
+    quality === 720 ||
+    quality === 1080
+  ) {
     workspace.applyPreviewQuality(quality)
     if (
       data.time == null &&
@@ -304,6 +427,38 @@ async function focusAgentTarget(data: Record<string, unknown>): Promise<void> {
   }
   const request = ++focusRequest
   const sessionId = workspace.state.sessionId
+  if (typeof data.useId === 'string') {
+    if (
+      typeof data.projectId !== 'string' ||
+      data.projectId !== project.value?.projectId
+    )
+      return
+    if (typeof data.runId === 'string' && typeof data.generation === 'number') {
+      await workspace.refreshDraft(sessionId, {
+        runId: data.runId,
+        generation: data.generation,
+      })
+      if (
+        request !== focusRequest ||
+        workspace.state.sessionId !== sessionId ||
+        !workspace.focusDraftGeneration(data.runId, data.generation)
+      )
+        return
+    } else {
+      await workspace.refreshFromDisk(sessionId)
+      if (
+        request !== focusRequest ||
+        workspace.state.sessionId !== sessionId ||
+        workspace.state.project?.revision !== data.revision
+      )
+        return
+      workspace.selectView('live')
+    }
+    await nextTick()
+    if (request === focusRequest && workspace.state.sessionId === sessionId)
+      await filmTree.value?.focusAssetUse(data.useId)
+    return
+  }
   if (
     typeof data.runId === 'string' &&
     typeof data.generation === 'number' &&
@@ -368,6 +523,21 @@ function handleCoreEvent(event: unknown): void {
     return
   if (data.event === 'video_agent_activity') {
     const act = data as unknown as VideoAgentActivityEvent
+    if (act.projectId && act.projectId !== project.value?.projectId) return
+    if (act.callId) {
+      const key = JSON.stringify([
+        act.source,
+        act.turnId ?? act.turn,
+        act.callId,
+        act.phase,
+      ])
+      if (seenActivity.has(key)) return
+      seenActivity.add(key)
+      if (seenActivity.size > 1024)
+        seenActivity.delete(seenActivity.values().next().value!)
+    }
+    if (act.phase === 'start' && act.toolName === 'video_transcribe')
+      analysisProgress.value = null
     agentActivity.value = act
     if (activityClearTimer) clearTimeout(activityClearTimer)
     if (act.phase === 'done') {
@@ -425,11 +595,26 @@ function handleCoreEvent(event: unknown): void {
         typeof data.copied_bytes === 'number' ? data.copied_bytes : 0,
       totalBytes: typeof data.total_bytes === 'number' ? data.total_bytes : 0,
     })
+  } else if (data.event === 'video_export_job') {
+    if (data.status === 'succeeded')
+      pushToast(
+        '外部 Agent 已导出成片' +
+          (typeof data.output_path === 'string'
+            ? ' · ' + data.output_path.split(/[\\/]/).at(-1)
+            : ''),
+        { tone: 'ok' },
+      )
+    else if (data.status === 'failed' || data.status === 'interrupted')
+      pushToast('外部 Agent 导出失败', { tone: 'error' })
   } else if (
     data.event === 'video_project_analysis' &&
     typeof data.asset_id === 'string' &&
     typeof data.progress === 'number'
   ) {
+    analysisProgress.value = {
+      assetId: data.asset_id,
+      percent: Math.round(Math.max(0, Math.min(100, data.progress))),
+    }
     workspace.applyAnalysisProgress({
       assetId: data.asset_id,
       stage: typeof data.stage === 'string' ? data.stage : 'transcribe',
@@ -515,7 +700,7 @@ async function importMedia(): Promise<void> {
     if (workspace.isCurrent(origin)) {
       await workspace.probeAssets(assets, origin, true)
       if (!hadStructure && assets.length > 0 && workspace.state.sessionId) {
-        if (!rightOpen.value) setRightOpen(true)
+        if (!chatOpen.value) chatOpen.value = true
         const names = assets
           .slice(0, 4)
           .map((a) => a.displayName)
@@ -564,39 +749,20 @@ watch(
 )
 
 function toggleAgentDock(): void {
-  if (rightOpen.value) {
-    setRightOpen(false)
+  if (chatOpen.value) {
+    chatOpen.value = false
     void nextTick(() =>
       page.value
-        ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
+        ?.querySelector<HTMLButtonElement>(
+          '[data-testid="editor-agent-toggle"]',
+        )
         ?.focus(),
     )
     return
   }
-  setRightOpen(true)
+  chatOpen.value = true
   requestEditorAgentFocus('composer')
 }
-
-function closeSide(): void {
-  const hadFocus = Boolean(document.activeElement?.closest('#editor-side-panel'))
-  setRightOpen(false)
-  if (hadFocus) {
-    void nextTick(() => {
-      page.value
-        ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
-        ?.focus()
-    })
-  }
-}
-
-watch(layout, () => {
-  const focused = document.activeElement
-  if (!rightOpen.value && focused?.closest('#editor-side-panel')) {
-    page.value
-      ?.querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')
-      ?.focus()
-  }
-})
 
 async function reloadProject(): Promise<void> {
   if (!workspace.state.sessionId) return
@@ -620,13 +786,10 @@ function onKeydown(event: KeyboardEvent): void {
       preview.value.exitFullscreen()
       return
     }
-    if (drawer.value === 'side') {
-      event.preventDefault()
-      closeSide()
-      return
-    }
   }
-  if (document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]'))
+  if (
+    document.querySelector('[aria-modal="true"], dialog[open], [role="menu"]')
+  )
     return
 
   const target =
@@ -638,6 +801,7 @@ function onKeydown(event: KeyboardEvent): void {
     return
 
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+    if (chatPanel.value?.contains(target)) return
     event.preventDefault()
     if (!workspace.readOnly.value) {
       void (event.shiftKey ? workspace.redo() : workspace.undo()).catch(
@@ -654,10 +818,14 @@ function onKeydown(event: KeyboardEvent): void {
     !event.altKey &&
     !event.shiftKey
   ) {
-    if (target?.closest('button, input, textarea, select, #editor-side-panel'))
+    if (target?.closest('button, input, textarea, select, #editor-chat-panel'))
       return
     event.preventDefault()
     if (!event.repeat) {
+      if (delivery.value && !pipOpen.value) {
+        deliveryOpen.value = true
+        return
+      }
       if (!activePlayerNodeId.value && !pipOpen.value) {
         activePlayerNodeId.value = 'root'
       }
@@ -689,13 +857,12 @@ watch(
       :save-label="saveLabel"
       :can-undo="workspace.state.canUndo"
       :can-redo="workspace.state.canRedo"
-      :agent-open="rightOpen"
-      :debug-timeline-open="debugTimelineOpen"
+      :agent-open="chatOpen"
       @undo="workspace.undo"
       @redo="workspace.redo"
       @toggle-agent="toggleAgentDock"
-      @toggle-debug-timeline="debugTimelineOpen = !debugTimelineOpen"
       @cover-chat="startCoverChat"
+      @open-library="libraryOpen = true"
       @home="workspace.closeProject"
       @import="importMedia"
       @rename="(name) => void workspace.renameProject({ name })"
@@ -805,33 +972,24 @@ watch(
       </div>
 
       <div
-        v-if="!workspace.readOnly.value && workspace.offlineLinkedAssets.value.length"
+        v-if="
+          !workspace.readOnly.value &&
+          workspace.offlineLinkedAssets.value.length
+        "
         class="editor-offline-bar"
       >
         <div class="editor-offline-message" role="status">
           <Unlink :size="14" aria-hidden="true" />
           还有 {{ workspace.offlineLinkedAssets.value.length }} 个原片离线
         </div>
-        <Button size="sm" @click="workspace.openOfflineRelink()">重新链接</Button>
+        <Button size="sm" @click="workspace.openOfflineRelink()"
+          >重新链接</Button
+        >
       </div>
       <EditorOfflineRelinkDialog v-if="workspace.state.offlineRelink" />
 
-      <div
-        ref="body"
-        class="editor-body"
-        :data-layout="layout"
-        :data-side-docked="sideDocked || undefined"
-        :style="{
-          '--editor-side-width': `${rightPanelWidth}px`,
-          '--editor-timeline-height': `${timelineHeight}px`,
-        }"
-      >
-        <!-- Left/Main Full-Canvas Film Structure Tree + Optional Read-Only Debug Timeline Drawer -->
-        <div
-          class="editor-stage"
-          :data-debug-open="debugTimelineOpen || undefined"
-          data-testid="editor-stage"
-        >
+      <div ref="body" class="editor-body">
+        <div class="editor-stage" data-testid="editor-stage">
           <div
             v-if="workspace.state.draft"
             class="draft-banner"
@@ -840,19 +998,20 @@ watch(
             <EditorDraftBar />
           </div>
 
-          <div
-            class="workbench-panel tree-panel"
-            :inert="drawer === 'side' ? true : undefined"
-          >
+          <div class="workbench-panel tree-panel">
             <FilmStructureTree
+              ref="filmTree"
               :activity="agentActivity"
+              :process="processTree"
+              :analysis-progress="analysisProgress"
               :active-player-node-id="pipOpen ? null : activePlayerNodeId"
               :pip-active-node-id="pipOpen ? (pipTarget?.id ?? 'root') : null"
               :cover-revision="coverRevision"
               @play-root="playTreeRoot"
               @play-chapter="playTreeChapter"
               @play-scene="playTreeScene"
-              @play-motion="playTreeMotion"
+              @play-range="playTreeRange"
+              @select-motion="selectedTarget = $event"
               @open-pip="openPip"
               @add-reference="addTreeReference"
               @refresh-rationale="refreshSceneRationale"
@@ -881,88 +1040,76 @@ watch(
               </template>
             </FilmStructureTree>
           </div>
-
-          <template v-if="debugTimelineOpen">
-            <div
-              class="horizontal-resizer"
-              aria-label="调整调试时间线高度"
-              aria-controls="editor-timeline-panel"
-              v-bind="timelineResize.separatorProps"
-            />
-            <div
-              id="editor-timeline-panel"
-              class="workbench-panel debug-timeline-drawer"
-              data-testid="editor-debug-timeline"
-            >
-              <div class="debug-drawer-head">
-                <span>只读时间线调试视图（仅排查 AI 真实轨道状态）</span>
-                <IconButton
-                  size="sm"
-                  label="收起只读时间线"
-                  @click="debugTimelineOpen = false"
-                >
-                  <X :size="14" />
-                </IconButton>
-              </div>
-              <div class="debug-drawer-body" inert>
-                <EditorTimeline
-                  @import="importMedia"
-                  @add-reference="addTimelineReference"
-                />
-              </div>
-            </div>
-          </template>
         </div>
 
-        <div
-          v-if="sideDocked"
-          class="vertical-resizer right-resizer"
-          aria-label="调整右侧面板宽度"
-          aria-controls="editor-side-panel"
-          v-bind="rightPanelResize.separatorProps"
-        />
-
-        <!-- Right Dock: Cutroom Agent ONLY (Zero Manual Inspector/Subtitle/Cover Tabs) -->
+        <aside
+          v-if="taskBoard?.todos.length"
+          class="task-pin"
+          aria-label="本次任务"
+        >
+          <EditorTodoBoard
+            :board="taskBoard"
+            :has-subtitles="
+              Boolean(workspace.displayProject.value?.subtitles?.length)
+            "
+            @open-subtitles="workspace.openSubtitleModal()"
+          />
+        </aside>
         <section
-          v-show="rightOpen"
-          id="editor-side-panel"
-          class="workbench-panel editor-side"
-          :class="{ drawer: drawer === 'side' }"
+          ref="chatPanel"
+          v-show="chatOpen"
+          id="editor-chat-panel"
+          class="editor-chat"
           aria-label="剪辑对话"
           data-testid="editor-agent-only-dock"
         >
-          <div class="side-heading">
-            <div class="agent-dock-title">
-              <Sparkles :size="14" class="agent-tab-icon" aria-hidden="true" />
-              <strong>{{ EDITING_AGENT_NAME }}</strong>
-            </div>
-            <IconButton
-              class="side-close"
-              label="关闭对话栏"
-              @click="closeSide"
-            >
-              <X :size="16" />
-            </IconButton>
-          </div>
-          <div id="editor-chat-panel" class="side-panel">
-            <EditorAgentDock
-              :capture-frame="captureFrame"
-              :session-id="workspace.state.sessionId"
-              @view-cover="viewCoverFromChat"
-              @inspect-timeline="debugTimelineOpen = true"
-              @import-media="importMedia"
-            />
-          </div>
+          <EditorAgentDock
+            ref="agentDock"
+            :capture-frame="captureFrame"
+            :session-id="workspace.state.sessionId"
+            :selected-target="selectedTarget"
+            @todo="receiveTodo"
+            @delivery="delivery = $event"
+            @ask-pending="chatOpen = true"
+            @view-cover="viewCoverFromChat"
+            @import-media="importMedia"
+          />
         </section>
-
-        <div
-          v-if="drawer === 'side'"
-          class="drawer-scrim"
-          aria-hidden="true"
-          @click="closeSide"
-        />
       </div>
     </div>
+    <ResourceLibraryPanel
+      v-if="libraryOpen"
+      :standalone="!project"
+      :locate="locateLibraryPlacement"
+      @close="libraryOpen = false"
+    />
+    <Modal
+      v-if="delivery"
+      v-model:open="deliveryOpen"
+      title="新成片"
+      :width="960"
+    >
+      <template v-if="deliveryOpen">
+        <video
+          v-if="deliveryUrl.url.value"
+          class="delivered-film"
+          :src="deliveryUrl.url.value"
+          controls
+          autoplay
+          playsinline
+          @error="deliveryUrl.failed"
+          @loadeddata="deliveryUrl.loaded"
+        />
+        <p v-else role="status">
+          {{ deliveryUrl.failure.value || '正在读取新成片…' }}
+        </p>
+      </template>
+      <template #footer
+        ><Button size="sm" @click="agentDock?.restoreFilm(delivery.runId)"
+          >恢复开工前版本</Button
+        ></template
+      >
+    </Modal>
   </main>
 </template>
 
@@ -1042,9 +1189,6 @@ watch(
 .editor-error span {
   flex: 1;
 }
-.editor-body[data-side-docked] {
-  grid-template-columns: minmax(0, 1fr) 6px var(--editor-side-width);
-}
 .editor-stage {
   display: flex;
   flex-direction: column;
@@ -1069,94 +1213,44 @@ watch(
   flex-direction: column;
 }
 
-/* ── Read-Only Debug Timeline Drawer (Hidden by Default) ── */
-.debug-timeline-drawer {
-  height: var(--editor-timeline-height);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-}
-.debug-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 30px;
-  padding: 0 var(--space-3);
-  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
-  background: rgb(var(--editor-panel-raised));
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  flex: none;
-}
-.debug-drawer-body {
-  flex: 1;
-  min-height: 0;
-  opacity: 0.92;
-}
-
-.editor-side {
-  display: flex;
-  flex-direction: column;
-}
-.side-heading {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  align-items: center;
-  height: var(--editor-pane-header-h);
-  padding-inline: var(--space-3);
-  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
-  background: rgb(var(--editor-panel-raised));
-}
-.agent-dock-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  font-size: var(--fs-xs);
-  color: rgb(var(--text-1));
-}
-.agent-tab-icon {
-  color: rgb(var(--editor-accent));
-  flex: none;
-}
-.side-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-.vertical-resizer,
-.horizontal-resizer {
+.editor-chat {
+  position: absolute;
   z-index: var(--z-raised);
-  touch-action: none;
+  bottom: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(670px, calc(100% - var(--space-4)));
+  min-width: 0;
+  max-height: min(43dvh, 360px);
+  display: flex;
+  flex-direction: column;
 }
-.vertical-resizer {
-  cursor: col-resize;
+.delivered-film {
+  width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  background: rgb(var(--editor-stage));
 }
-.horizontal-resizer {
-  height: 6px;
-  cursor: row-resize;
-}
-.vertical-resizer:hover,
-.horizontal-resizer:hover,
-.vertical-resizer:focus-visible,
-.horizontal-resizer:focus-visible {
-  background: rgb(var(--editor-accent) / 0.45);
-}
-.drawer-scrim {
+.task-pin {
   position: absolute;
-  z-index: var(--z-overlay);
-  inset: 0;
-  background: var(--scrim-soft);
-}
-.workbench-panel.drawer {
-  position: absolute;
-  z-index: var(--z-drawer);
-  inset-block: 0;
+  z-index: var(--z-raised);
+  top: calc(40px + var(--space-3));
+  right: var(--space-4);
+  width: min(280px, calc(100% - var(--space-8)));
+  max-height: calc(100% - 64px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-base));
   box-shadow: var(--elev-2);
 }
-.editor-side.drawer {
-  right: 0;
-  width: min(400px, 92%);
+.task-pin :deep(.todo-board) {
+  margin: 0;
+}
+@media (max-width: 850px) {
+  .task-pin {
+    width: min(245px, calc(100% - var(--space-6)));
+    right: var(--space-3);
+  }
 }
 </style>

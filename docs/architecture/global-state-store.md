@@ -2,21 +2,23 @@
 
 > 文档状态：Active<br>
 > 面向读者：用户、开发者、支持人员<br>
-> 最后核验：2026-11-28<br>
+> 最后核验：2026-12-05<br>
 > 事实源：[工程读写与撤销](../../packages/core/src/editing/project-store.ts)、[工程设置](../../packages/core/src/editing/project-manifest.ts)、[精剪任务](../../packages/core/src/editing/edit-run.ts)、[旧工程迁移](../../packages/core/src/editing/project-layout.ts)、[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[桌面配置](../../desktop/src/main/config.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)
 
 ## 复制、备份工程
 
-复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材副本 `assets/` 和时间线。新工程写入 `timeline.json`，旧工程可以继续使用 `video-edit.json`。导出到其他位置的视频和独立音频需要单独备份。
+复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材目录 `assets/` 和时间线。新导入的视频在 `assets/` 内使用指向原片的链接，搬迁时还要复制实际原片。重新打开后如导入的视频显示离线，点「重新链接」并选择原片或所在文件夹。新工程写入 `timeline.json`，旧工程可以继续使用 `video-edit.json`。导出到其他位置的视频和独立音频需要单独备份。
 
-| 工程内的位置                                         | 恢复后可取回的内容                                                                                       |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `.cutroom/project.json`                              | 工程名称、画幅、帧率、动效强度和默认导出设置，包括是否添加品牌片尾。                                     |
-| `.cutroom/workspace.json`                            | 工程与会话的绑定、使用的时间线文件名及动效强度。会话正文随本机配置备份。                                 |
-| `.cutroom/precision/`                                | 精剪任务记录。`latest.json` 指向最近任务，每个任务的 `run.json` 保存带签名的基础时间线、草稿和任务状态。 |
-| `.cutroom/analysis/transcripts/`、`.cutroom/skills/` | 工程转写结果和项目专用 Skills。                                                                          |
+通过「全局资源库」添加的素材引用资源库中的原件。备份时还要保存本机数据目录下的 `resource-library/`，其中含目录数据库和原件。[资源库实现](../../packages/core/src/media/resource-library.ts)
 
-普通时间线的撤销、重做栈保存在 Core 进程内存中。重启应用或在新进程中打开备份后，从已保存的时间线继续编辑。要保留一个日后能独立打开的剪辑版本，可以在该版本保存后复制整个工程目录。
+| 工程内的位置                                         | 恢复后可取回的内容                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `.cutroom/project.json`                              | 工程名称、画幅、帧率、动效强度和默认导出设置，包括是否添加品牌片尾。                                              |
+| `.cutroom/workspace.json`                            | 绑定工程的 `chatSessionId`、时间线文件名及动效强度。会话正文位于数据目录的 `sessions/<chatSessionId>/log.jsonl`。 |
+| `.cutroom/precision/`                                | 精剪任务记录。`latest.json` 指向最近任务，每个任务的 `run.json` 保存带签名的基础时间线、草稿和任务状态。          |
+| `.cutroom/analysis/transcripts/`、`.cutroom/skills/` | 工程转写结果和项目专用 Skills。                                                                                   |
+
+普通时间线的撤销、重做栈保存在 Core 进程内存中。重启应用或在新进程中打开备份后，从已保存的时间线继续编辑。完全托管成功交付后，若工程仍是交付时的修订且没有正在运行的剪辑任务，可从「新成片」恢复开工前的时间线。要保留可独立打开的版本，需备份工程目录及所链接的原片。
 
 首次打开旧工程时，程序将 `.video-edit-agent/` 中的持久数据及旧项目的 `.emperor/skills/` 校验复制到 `.cutroom/`。源目录保留。新旧目录之间有冲突时会提示处理。预览代理与抽帧可以重建。与本机签名绑定的既有精剪授权需要原来的 `precision-run.key`，移动机器或恢复配置时应一并保管。
 

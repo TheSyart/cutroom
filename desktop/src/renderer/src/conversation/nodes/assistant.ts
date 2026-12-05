@@ -133,7 +133,11 @@ function project(
         blocks,
         time: event.time,
         messageId: String(event.data.message.id),
-        provenance: { provider: source.provider, model: source.model },
+        provenance: {
+          provider: source.provider,
+          model: source.model,
+          ...(source.cliModel ? { cliModel: source.cliModel } : {}),
+        },
         timing: {
           stepStartTime: state.stepStartTime,
           firstTokenTime: state.firstTokenTime ?? null,

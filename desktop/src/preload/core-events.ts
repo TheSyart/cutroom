@@ -1,3 +1,4 @@
+import type { DesktopBridge } from '../shared/bridge-contract'
 import {
   CORE_EVENT_CHANNEL,
   SESSION_EVENT_CHANNEL,
@@ -15,11 +16,10 @@ export interface CoreEventIpcRendererLike {
   ): void
 }
 
-export interface CoreEventBridge {
-  onCoreEvent(listener: (event: unknown) => void): () => void
-  /** Raw session-log event batches of the sessions passed to `sessions.watch`. */
-  onSessionEvents(listener: (batch: SessionEventBatch) => void): () => void
-}
+export type CoreEventBridge = Pick<
+  DesktopBridge,
+  'onCoreEvent' | 'onSessionEvents'
+>
 
 function isSessionEventBatch(value: unknown): value is SessionEventBatch {
   if (!value || typeof value !== 'object') return false

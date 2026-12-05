@@ -5,6 +5,7 @@
  * directories is used.
  */
 import assert from 'node:assert/strict'
+import { citePlayerRange, openRootPlayer, projectEdit } from './project-actions'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -310,11 +311,20 @@ function workspaceSession(workspace: string): string {
   return metadata.chatSessionId ?? ''
 }
 async function showAgent(): Promise<void> {
-  const tab = page.getByRole('tab', { name: 'Cutroom Agent', exact: true })
-  if (!(await tab.isVisible()))
-    await page.getByTestId('editor-agent-toggle').click()
-  else if ((await tab.getAttribute('aria-selected')) !== 'true')
-    await tab.click()
+  const dock = page.getByTestId('editor-agent-only-dock')
+  const toggle = page.getByTestId('editor-agent-toggle')
+  await dock.waitFor({ state: 'attached' })
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true')
+    await toggle.click()
+  await dock.waitFor()
+}
+async function openHistory(): Promise<Locator> {
+  await showAgent()
+  await page.getByRole('button', { name: '添加附件与能力' }).click()
+  await page.getByTestId('open-editing-history').click()
+  const dialog = page.getByRole('dialog', { name: '剪辑对话历史' })
+  await dialog.waitFor()
+  return dialog
 }
 async function sendAgentPrompt(text: string): Promise<void> {
   await showAgent()
@@ -333,115 +343,51 @@ function toolStep(
 function textStep(text: string): () => { text: string } {
   return () => ({ text })
 }
-async function citeTimelineTarget(
-  target: Locator,
-  position?: { x: number; y: number },
-): Promise<void> {
-  await target.click({ button: 'right', position })
-  await page
-    .getByRole('menu', { name: '时间线操作' })
-    .getByRole('menuitem', { name: '添加到对话', exact: true })
-    .click()
-}
-
-async function verifyTimelineReferences(
+async function verifyPlayerReference(
   workspace: string,
   model: FakeModel,
 ): Promise<void> {
   const before = readProject(workspace)
-  const [first, target] = before.clips
-  const cue = before.subtitles[0]
-  assert.ok(
-    first && target && cue,
-    'timeline fixture needs two clips and a subtitle',
-  )
   const served = model.served.length
   await showAgent()
   const input = page.getByRole('textbox', { name: '消息输入框' })
   await input.fill('请检查这几处')
-  await page.locator(`[data-clip-id="${first.id}"]`).click()
-  await page.getByRole('tab', { name: '参数', exact: true }).click()
-  assert.equal(await input.isVisible(), false)
-  await citeTimelineTarget(page.locator(`[data-clip-id="${target.id}"]`))
-  const chips = input.locator('button[data-kind=timeline]')
-  const clipChip = chips.filter({ has: page.locator('.poster') }).first()
-  await clipChip.waitFor()
-  assert.equal(
-    await page.locator(`[data-clip-id="${first.id}"].selected`).count(),
-    1,
-  )
-  const clipAsset = before.assets.find((asset) => asset.id === target.assetId)!
-  assert.ok(
-    (await clipChip.innerText()).includes(clipAsset.displayName.slice(0, 16)),
-  )
-  await until(
-    () =>
-      clipChip
-        .locator('img')
-        .evaluateAll((images) =>
-          images.some((image) => (image as HTMLImageElement).naturalWidth > 0),
-        ),
-    'clip source frame decoded',
-  )
-  await citeTimelineTarget(page.locator(`[data-subtitle-id="${cue.id}"]`))
-  assert.ok(
-    (await input.locator('[data-target=subtitle]').innerText()).includes(
-      cue.text.slice(0, 20),
-    ),
-  )
-  await citeTimelineTarget(page.locator('[data-timeline-track]').first())
-  await input.locator('[data-target=track]').waitFor()
-  const ruler = page.locator('.timeline-ruler')
-  const point = { x: 100, y: 14 }
-  await page.locator('.timeline-scroll').evaluate((node) => {
-    node.scrollLeft = 0
-  })
-  await citeTimelineTarget(ruler, point)
-  await input.locator('[data-target=point]').waitFor()
-  await ruler.click({ position: { x: 12, y: 14 } })
-  await ruler.click({ position: point, modifiers: ['Shift'] })
-  await citeTimelineTarget(ruler, point)
-  await input.locator('[data-target=range]').waitFor()
-  assert.equal(await chips.count(), 5)
-  assert.ok((await input.innerText()).startsWith('请检查这几处'))
+  await citePlayerRange(page)
+  const chip = page
+    .getByTestId('editor-agent-composer')
+    .locator('[data-kind=timeline]')
+  await chip.waitFor()
+  assert.equal(await chip.count(), 1)
+  assert.ok((await input.innerText()).includes('请检查这几处'))
   assert.equal(model.served.length, served)
-  await page.screenshot({ path: join(shots, 'timeline-references.png') })
+  await page.screenshot({ path: join(shots, 'player-range-reference.png') })
   model.enqueue((request) => {
     const prompt = JSON.stringify(request.messages)
-    assert.ok(prompt.includes('时间线引用快照'))
-    assert.ok(
-      prompt.includes(target.id) &&
-        prompt.includes(cue.id) &&
-        prompt.includes('sourceIn'),
-    )
-    return { text: '已收到五处时间线引用。' }
+    assert.ok(prompt.includes('时间线引用快照') && prompt.includes('range'))
+    return { text: '已收到播放器选区。' }
   })
   await page
     .getByTestId('editor-agent-composer')
     .getByRole('button', { name: '发送', exact: true })
     .click()
-  const row = page
+  await until(
+    () => model.served.length > served,
+    'player range reached local model',
+  )
+  assert.equal(model.errors.length, 0)
+  const history = await openHistory()
+  const row = history
     .locator('.user-row')
     .filter({ hasText: '请检查这几处' })
     .last()
-  await row.locator('[data-target=clip]').click()
-  await page.locator(`[data-clip-id="${target.id}"].selected`).waitFor()
-  await row.locator('[data-target=subtitle]').click()
-  await page.locator(`[data-subtitle-id="${cue.id}"].selected`).waitFor()
-  await row.locator('[data-target=range]').click()
-  await page.locator('[data-reference-range]').waitFor()
-  await until(
-    () => model.served.length > served,
-    'structured snapshots reached local model',
-  )
-  assert.equal(model.errors.length, 0)
+  const saved = row.locator('button[data-target=range]')
+  await saved.waitFor()
+  assert.ok(await saved.getAttribute('title'))
   await row.hover()
   await row.getByRole('button', { name: '编辑后重新发送' }).click()
-  await until(
-    async () => (await chips.count()) === 5,
-    'edit restores five inline references',
-  )
-  await page.screenshot({ path: join(shots, 'timeline-reference-history.png') })
+  await chip.waitFor()
+  assert.equal(await chip.count(), 1)
+  await page.screenshot({ path: join(shots, 'player-reference-history.png') })
   assert.deepEqual(readProject(workspace), before)
 }
 function hash(path: string): string {
@@ -495,11 +441,21 @@ async function buttonContrast(button: Locator) {
     }
   })
 }
-async function addAsset(name: string): Promise<void> {
-  await page.locator('.asset-card').filter({ hasText: name }).click()
-  await page.getByRole('button', { name: '添加到播放头' }).click()
+async function addAsset(
+  workspace: string,
+  name: string,
+  timelineStart: number,
+): Promise<void> {
+  const asset = readProject(workspace).assets.find(
+    (a) => a.displayName === name,
+  )
+  assert.ok(asset, 'imported source missing: ' + name)
+  await projectEdit(page, workspace, {
+    type: 'addClip',
+    assetId: asset.id,
+    timelineStart,
+  })
 }
-
 function lastResult<T>(request: ChatRequest): T {
   const messages = request.messages.slice()
   // OpenAI-compatible requests can carry tool images in a separate user message.
@@ -887,61 +843,62 @@ async function precisionScenario(
         })
         .click()
 
-      const draftTab = page.getByTestId('editor-draft-view')
-      const liveTab = page.getByTestId('editor-live-view')
-      const timeline = page.getByRole('region', { name: '剪辑时间线' })
+      const draftBanner = page.getByTestId('editor-draft-banner')
+      const draftTab = draftBanner.getByTestId('editor-draft-view')
+      const liveTab = draftBanner.getByTestId('editor-live-view')
+      const tree = page.getByTestId('editor-stage')
       const monitor = page.getByRole('region', { name: '节目预览' })
       try {
+        const readDraft = () =>
+          page.evaluate(async (sessionId) => {
+            if (!window.emperor) throw Error('Missing desktop preload bridge')
+            const draft = await window.emperor.invokeCore(
+              'videoProject.editRunDraft',
+              { sessionId },
+            )
+            if (draft && 'error' in draft) throw Error(draft.error.message)
+            return draft
+          }, workspaceSession(workspace))
         await until(
           async () => {
             if (model.errors[0]) throw model.errors[0]
-            return timeline
-              .locator('[data-subtitle-id][data-agent-change]')
-              .isVisible()
+            const draft = await readDraft()
+            return !!draft?.project.subtitles.some(
+              (cue) => cue.text === 'Precision acceptance',
+            )
           },
-          'live fine-cut draft with a changed subtitle',
+          'review draft contains the changed subtitle',
           45_000,
         )
+        const snapshot = await readDraft()
+        assert.ok(snapshot)
+        assert.equal(snapshot.project.clips.length, 1)
         assert.equal(await draftTab.getAttribute('aria-pressed'), 'true')
-        assert.equal(await timeline.getAttribute('data-readonly'), 'true')
-        const clip = timeline.locator('[data-clip-id][data-agent-change]')
-        assert.equal(await clip.count(), 1)
-        assert.equal(await clip.getAttribute('draggable'), 'false')
-        assert.equal(
-          await timeline
-            .getByRole('button', { name: '拆分', exact: true })
-            .isDisabled(),
-          true,
-        )
         assert.equal(await page.getByTestId('editor-export').isDisabled(), true)
-        assert.equal(await page.getByTestId('asset-import').isDisabled(), true)
-        await page.getByTestId('editor-draft-change').click()
-        await monitor.locator('video').waitFor()
-        await citeTimelineTarget(clip)
+        await openRootPlayer(page)
+        await monitor.locator('video').first().waitFor()
+        await page.getByTestId('pip-ref-scene').click()
         const draftChip = page
-          .getByRole('textbox', { name: '消息输入框' })
-          .locator('button[data-target=clip]')
+          .getByTestId('editor-agent-composer')
+          .locator('[data-kind=timeline]')
           .last()
         await draftChip.waitFor()
         assert.match(
           (await draftChip.getAttribute('title')) ?? '',
           /Agent 草稿 g2/,
         )
-        await clip.click()
-        await page.keyboard.press('Delete')
-        assert.equal(await clip.count(), 1)
-        await page
+        await draftBanner
           .getByTestId('editor-draft-coverage')
-          .locator('summary')
+          .getByRole('button')
           .click()
         await page
           .getByText(asset.displayName, { exact: true })
           .first()
           .waitFor()
         await page.screenshot({ path: join(shots, 'precision-live-draft.png') })
-        await page
+        await draftBanner
           .getByTestId('editor-draft-coverage')
-          .locator('summary')
+          .getByRole('button')
           .click()
         await monitor.getByRole('button', { name: '播放', exact: true }).click()
         await until(
@@ -953,14 +910,10 @@ async function precisionScenario(
         )
         await liveTab.click()
         assert.equal(await liveTab.getAttribute('aria-pressed'), 'true')
-        assert.equal(await timeline.locator('[data-clip-id]').count(), 0)
-        assert.equal(
-          await timeline.getByRole('button', { name: '叠加画面' }).isEnabled(),
-          true,
-        )
+        assert.deepEqual(readProject(workspace).clips, base.clips)
         await draftTab.click()
-        assert.equal(await timeline.locator('[data-clip-id]').count(), 1)
-        assert.equal(await timeline.locator('[data-subtitle-id]').count(), 1)
+        assert.equal(await draftTab.getAttribute('aria-pressed'), 'true')
+        assert.equal((await readDraft())?.project.subtitles.length, 1)
         assert.deepEqual(readProject(workspace), base)
       } finally {
         finishDraftInspection()
@@ -984,8 +937,7 @@ async function precisionScenario(
       assert.equal(committed.clips[0]?.volume, 0.8)
       assert.equal(committed.subtitles[0]?.text, 'Precision acceptance')
       await draftTab.waitFor({ state: 'hidden' })
-      assert.equal(await timeline.locator('[data-clip-id]').count(), 1)
-      assert.equal(await timeline.locator('[data-subtitle-id]').count(), 1)
+      await tree.waitFor()
       assert.equal(await page.getByTestId('editor-export').isEnabled(), true)
       assert.equal(hash(source), originalHash)
       assert.equal(hash(join(workspace, asset.path)), originalHash)
@@ -1180,11 +1132,11 @@ async function main(): Promise<void> {
       const supplied = realpathSync(referenceProject)
       await nativeSelection(app, [supplied])
       await page.getByTestId('open-folder').click()
-      await page.getByRole('region', { name: '剪辑时间线' }).waitFor()
+      await page.getByTestId('editor-stage').waitFor()
       await check(
-        'right-click references from the supplied editing project',
+        'player range references from the supplied editing project',
         async () => {
-          await verifyTimelineReferences(supplied, model)
+          await verifyPlayerReference(supplied, model)
           return { project: readProject(supplied).name }
         },
       )
@@ -1192,37 +1144,30 @@ async function main(): Promise<void> {
       app = await launch(home)
       await nativeSelection(app, [supplied])
       await page.getByTestId('open-folder').click()
-      await page.getByRole('region', { name: '剪辑时间线' }).waitFor()
+      await page.getByTestId('editor-stage').waitFor()
       await showAgent()
       await check(
-        'saved timeline chips survive an Electron restart and can be edited',
+        'saved player range references survive an Electron restart and can be edited',
         async () => {
-          const row = page
+          const history = await openHistory()
+          const row = history
             .locator('.user-row')
             .filter({ hasText: '请检查这几处' })
             .last()
-          const subtitle = row.locator('button[data-target=subtitle]')
-          await subtitle.click()
-          await page
-            .locator(
-              `[data-subtitle-id="${readProject(supplied).subtitles[0]!.id}"].selected`,
-            )
-            .waitFor()
-          assert.equal(
-            await row.locator('button[data-kind=timeline]').count(),
-            5,
-          )
+          const saved = row.locator('button[data-target=range]')
+          await saved.waitFor()
+          assert.equal(await saved.count(), 1)
           await row.getByRole('button', { name: '编辑后重新发送' }).click()
           await until(
             async () =>
               (await page
-                .getByRole('textbox', { name: '消息输入框' })
-                .locator('button[data-kind=timeline]')
-                .count()) === 5,
+                .getByTestId('editor-agent-composer')
+                .locator('[data-kind=timeline]')
+                .count()) === 1,
             'restored message references in the draft',
           )
           await page.screenshot({
-            path: join(shots, 'timeline-reference-reopened.png'),
+            path: join(shots, 'player-reference-reopened.png'),
           })
         },
       )
@@ -1332,28 +1277,23 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'workbench shares the full-height right panel and places the timeline beneath the preview',
+      'structure tree fills the stage and the Agent composer sits at its lower center',
       async () => {
-        const agent = (await page
-          .getByRole('region', { name: 'Agent 和参数' })
-          .boundingBox())!
-        const upper = (await page.getByTestId('editor-upper').boundingBox())!
-        const timeline = (await page
-          .getByTestId('editor-timeline-region')
-          .boundingBox())!
-        assert.ok(agent.width >= 300)
-        assert.ok(agent.x >= timeline.x + timeline.width - 2)
+        const dock = page.getByTestId('editor-agent-only-dock')
+        const agent = (await dock.boundingBox())!
+        const tree = (await page.getByTestId('editor-stage').boundingBox())!
+        assert.ok(agent.width >= 300 && agent.width < tree.width)
         assert.ok(
-          Math.abs(agent.y + agent.height - (timeline.y + timeline.height)) < 3,
+          Math.abs(agent.x + agent.width / 2 - (tree.x + tree.width / 2)) < 2,
         )
-        assert.ok(Math.abs(timeline.width - upper.width) < 2)
+        const inset = tree.y + tree.height - agent.y - agent.height
+        assert.ok(inset >= 0 && inset <= 16)
         const input = page.getByRole('textbox', { name: '消息输入框' })
         await input.fill('保留尚未发送的内容')
-        await page.getByRole('tab', { name: '参数', exact: true }).click()
-        assert.equal(await input.isVisible(), false)
-        await page
-          .getByRole('tab', { name: 'Cutroom Agent', exact: true })
-          .click()
+        const toggle = page.getByTestId('editor-agent-toggle')
+        await toggle.click()
+        assert.equal(await dock.isVisible(), false)
+        await toggle.click()
         await input.waitFor()
         assert.equal(await input.innerText(), '保留尚未发送的内容')
         await input.fill('')
@@ -1393,13 +1333,14 @@ async function main(): Promise<void> {
     await check(
       'video and image clips play, seek, and advance across the boundary',
       async () => {
-        await addAsset('interview.mp4')
+        await addAsset(workspace, 'interview.mp4', 0)
+        await openRootPlayer(page)
         await until(
           () => readProject(workspace).clips.length === 1,
           'video clip',
         )
         await setInput('input[aria-label="播放位置"]', 2, 'input')
-        await addAsset('storyboard.png')
+        await addAsset(workspace, 'storyboard.png', 2)
         await until(
           () => readProject(workspace).clips.length === 2,
           'image clip',
@@ -1438,7 +1379,7 @@ async function main(): Promise<void> {
           )
         }, 'video reload after image playback')
         assert.equal(await page.locator('.media-error').count(), 0)
-        for (const name of ['导入素材', '添加到播放头']) {
+        for (const name of ['导入素材']) {
           const contrast = await buttonContrast(
             page.getByRole('button', { name, exact: true }),
           )
@@ -1452,132 +1393,74 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'zoomed scrolled ruler, paused frame seek and pointer trim use lane coordinates',
+      'player supports fine paused seeks; Core trims and restores the clip',
       async () => {
-        const zoom = page.getByRole('button', { name: '放大时间线' })
-        for (let i = 0; i < 8; i++) await zoom.click()
-        const scroll = page.locator('.timeline-scroll')
-        const offset = await scroll.evaluate((el) => {
-          el.scrollLeft = 80
-          return el.scrollLeft
-        })
-        assert.ok(offset > 0)
-        const ruler = (await page.locator('.timeline-ruler').boundingBox())!
-        const x = Math.round(ruler.x + 1.25 * 240)
-        await page.mouse.click(x, ruler.y + 12)
-        const scrubber = page.locator('input[aria-label="播放位置"]')
-        await until(
-          async () =>
-            Math.abs(Number(await scrubber.inputValue()) - 1.25) < 0.01,
-          'zoomed ruler seek',
-        )
-        const playhead = (await page.locator('.playhead').boundingBox())!
-        assert.ok(
-          Math.abs(playhead.x - x) <= 2,
-          `head ${playhead.x}, ruler ${x}`,
-        )
-        const lane = (await page
-          .locator('[data-track-kind="video"] .lane')
-          .boundingBox())!
-        assert.ok(
-          playhead.y + playhead.height >= lane.y + lane.height,
-          `playhead ends at ${playhead.y + playhead.height}, above the lane bottom at ${lane.y + lane.height}`,
-        )
+        await openRootPlayer(page)
         for (const time of [1.27, 1.28]) {
           await setInput('input[aria-label="播放位置"]', time, 'input')
           await until(
-            async () =>
-              page.locator('.monitor-canvas video').evaluate((el, expected) => {
-                const video = el as HTMLVideoElement
-                return (
-                  !video.seeking &&
-                  Math.abs(video.currentTime - expected) < 0.005
-                )
-              }, time),
+            () =>
+              page
+                .locator('[data-preview-active=true] video')
+                .first()
+                .evaluate(
+                  (v: HTMLVideoElement, t) =>
+                    !v.seeking && Math.abs(v.currentTime - t) < 0.005,
+                  time,
+                ),
             'paused fine seek',
           )
         }
-        await scroll.evaluate((el) => {
-          el.scrollLeft = 0
+        const clip = readProject(workspace).clips[0]!
+        const trimmed = await projectEdit(page, workspace, {
+          type: 'trimClip',
+          clipId: clip.id,
+          edge: 'right',
+          sourceOut: 1.8,
         })
-        const id = readProject(workspace).clips[0]!.id
-        const trim = (await page
-          .locator(`[data-clip-id="${id}"] .trim-handle.right`)
-          .boundingBox())!
-        const tx = trim.x + trim.width / 2
-        const ty = trim.y + trim.height / 2
-        await page.mouse.move(tx, ty)
-        await page.mouse.down()
-        await page.mouse.move(tx - 48, ty, { steps: 8 })
-        await page.mouse.up()
-        await until(
-          () =>
-            Math.abs(readProject(workspace).clips[0]!.sourceOut - 1.8) < 0.01,
-          'pointer trim persisted',
-        )
-        await page.getByRole('button', { name: '撤销', exact: true }).click()
-        await until(
-          () => readProject(workspace).clips[0]!.sourceOut === 2,
-          'undo pointer trim',
-        )
-        for (let i = 0; i < 8; i++)
-          await page.getByRole('button', { name: '缩小时间线' }).click()
+        assert.equal(trimmed.clips[0]!.sourceOut, 1.8)
+        const restored = await projectEdit(page, workspace, 'undo')
+        assert.equal(restored.clips[0]!.sourceOut, clip.sourceOut)
       },
     )
 
     await check(
       'adds a parallel video track and composites it above the main track',
       async () => {
-        await page.getByRole('button', { name: '叠加画面', exact: true }).click()
-        await until(
-          () => readProject(workspace).tracks.length === 2,
-          'second video track',
-        )
-        const card = page
-          .locator('.asset-card')
-          .filter({ hasText: 'storyboard.png' })
-        const overlayLane = page
-          .locator('[data-track-kind="video"] .lane')
-          .first()
-        await card.dragTo(overlayLane, { targetPosition: { x: 100, y: 20 } })
-        await until(
-          () =>
-            readProject(workspace).clips.some(
-              (clip) => clip.trackId !== 'main',
-            ),
-          'overlay clip',
-        )
-        const initial = readProject(workspace).clips.find(
-          (clip) => clip.trackId !== 'main',
+        const initialProject = readProject(workspace)
+        const imageAsset = initialProject.assets.find(
+          (asset) => asset.kind === 'image',
         )!
-        assert.ok(
-          Math.abs(initial.timelineStart - 1.25) <= 0.025,
-          `asset drop at ${initial.timelineStart}`,
-        )
-        const overlayClip = page.locator(`[data-clip-id="${initial.id}"]`)
-        await overlayClip.dragTo(overlayLane, {
-          sourcePosition: { x: 20, y: 20 },
-          targetPosition: { x: 60, y: 20 },
+        const created = await projectEdit(page, workspace, {
+          type: 'addTrack',
+          kind: 'video',
         })
-        await until(() => {
-          const moved = readProject(workspace).clips.find(
-            (clip) => clip.id === initial.id,
-          )
-          return !!moved && Math.abs(moved.timelineStart - 0.5) < 0.12
-        }, 'clip moved with original pointer offset')
-        await page.getByRole('button', { name: '撤销', exact: true }).click()
-        await until(
-          () =>
-            readProject(workspace).clips.find((clip) => clip.id === initial.id)
-              ?.timelineStart === initial.timelineStart,
-          'undo clip move',
+        const overlayTrack = created.tracks.find(
+          (t) => !initialProject.tracks.some((prior) => prior.id === t.id),
+        )!
+        assert.equal(overlayTrack.index, 1)
+        const placed = await projectEdit(page, workspace, {
+          type: 'addClip',
+          assetId: imageAsset.id,
+          trackId: overlayTrack.id,
+          timelineStart: 1.25,
+        })
+        const clip = placed.clips.find((c) => c.trackId === overlayTrack.id)!
+        assert.equal(clip.timelineStart, 1.25)
+        const moved = await projectEdit(page, workspace, {
+          type: 'moveClip',
+          clipId: clip.id,
+          trackId: clip.trackId,
+          timelineStart: 0.5,
+        })
+        assert.equal(
+          moved.clips.find((c) => c.id === clip.id)!.timelineStart,
+          0.5,
         )
-        const current = readProject(workspace)
-        const overlay = current.clips.find((clip) => clip.trackId !== 'main')!
-        assert.equal(current.tracks[1]?.index, 1)
-        assert.ok(overlay.timelineStart > 0)
-        assert.equal(await page.locator('[data-track-kind="video"]').count(), 2)
-        assert.equal(await page.locator('[data-track-kind="audio"]').count(), 0)
+        const restored = await projectEdit(page, workspace, 'undo')
+        const overlay = restored.clips.find((c) => c.id === clip.id)!
+        assert.equal(overlay.timelineStart, 1.25)
+        await openRootPlayer(page)
         await setInput(
           'input[aria-label="播放位置"]',
           overlay.timelineStart + 0.1,
@@ -1600,7 +1483,6 @@ async function main(): Promise<void> {
     await check(
       'transcribes locally, generates subtitles and edits their text',
       async () => {
-        await page.locator('.video-clip').first().click()
         await page.getByRole('button', { name: '字幕', exact: true }).click()
         const generate = page.getByRole('button', {
           name: '生成字幕',
@@ -1630,10 +1512,11 @@ async function main(): Promise<void> {
             ),
           'subtitle overlay',
         )
-        await page.locator('.subtitle-clip').first().click()
-        const textarea = page.locator('#editor-subtitles-panel [data-subtitle-row].selected textarea')
-        await textarea.fill('改过的字幕')
-        await textarea.dispatchEvent('change')
+        await projectEdit(page, workspace, {
+          type: 'updateSubtitle',
+          subtitleId: subtitles[0]!.id,
+          text: '改过的字幕',
+        })
         await until(
           () =>
             readProject(workspace).subtitles.some(
@@ -1650,9 +1533,12 @@ async function main(): Promise<void> {
     await check(
       'split, trim, ripple delete, undo and redo persist',
       async () => {
-        await page.locator('.video-clip').first().click()
-        await setInput('input[aria-label="播放位置"]', 0.8, 'input')
-        await page.getByRole('button', { name: '拆分', exact: true }).click()
+        const clip = readProject(workspace).clips[0]!
+        await projectEdit(page, workspace, {
+          type: 'splitClip',
+          clipId: clip.id,
+          timelineOffset: 0.8,
+        })
         await until(
           () => readProject(workspace).clips.length === 4,
           'split clip',
@@ -1661,8 +1547,12 @@ async function main(): Promise<void> {
         assert.equal(current.clips[0]?.sourceOut, 0.8)
         assert.equal(current.clips[1]?.sourceIn, 0.8)
         assert.equal(current.clips[1]?.timelineStart, 0.8)
-        await page.getByRole('button', { name: '源剪口', exact: true }).click()
-        await setInput('[data-field="source-in"]', '1')
+        await projectEdit(page, workspace, {
+          type: 'trimClip',
+          clipId: current.clips[1]!.id,
+          edge: 'left',
+          sourceIn: 1,
+        })
         await until(
           () => readProject(workspace).clips[1]?.sourceIn === 1,
           'trimmed source-in',
@@ -1670,8 +1560,10 @@ async function main(): Promise<void> {
         assert.equal(readProject(workspace).clips[1]?.timelineStart, 1)
 
         const removed = readProject(workspace).clips[1]!.id
-        await page.locator(`[data-clip-id="${removed}"]`).click()
-        await page.keyboard.press('Delete')
+        await projectEdit(page, workspace, {
+          type: 'deleteClip',
+          clipId: removed,
+        })
         await until(
           () => readProject(workspace).clips.length === 3,
           'ripple delete',
@@ -1679,12 +1571,12 @@ async function main(): Promise<void> {
         assert.ok(
           !readProject(workspace).clips.some((clip) => clip.id === removed),
         )
-        await page.getByRole('button', { name: '撤销', exact: true }).click()
+        await projectEdit(page, workspace, 'undo')
         await until(
           () => readProject(workspace).clips.length === 4,
           'undo delete',
         )
-        await page.getByRole('button', { name: '重做', exact: true }).click()
+        await projectEdit(page, workspace, 'redo')
         await until(
           () => readProject(workspace).clips.length === 3,
           'redo delete',
@@ -1694,8 +1586,10 @@ async function main(): Promise<void> {
         )
         current = readProject(workspace)
         assert.ok(current.revision >= 8)
-        assert.equal(await page.locator('[data-track-kind="audio"]').count(), 0)
-        assert.equal(await page.locator('.clip-audio').count(), 3)
+        assert.ok(current.tracks.every((track) => track.kind === 'video'))
+        assert.ok(
+          current.clips.every((clip) => typeof clip.volume === 'number'),
+        )
       },
     )
 
@@ -1711,10 +1605,11 @@ async function main(): Promise<void> {
             clip.trackId !== first.trackId,
         )
         assert.ok(following, 'fixture needs a later clip on a parallel track')
-        await page.locator(`[data-clip-id="${first.id}"]`).click()
-        await page
-          .getByRole('button', { name: '波纹删除', exact: true })
-          .click()
+        await projectEdit(page, workspace, {
+          type: 'rippleDeleteRange',
+          start: first.timelineStart,
+          end: first.timelineStart + length,
+        })
         await until(
           () => readProject(workspace).revision === original.revision + 1,
           'ripple range save',
@@ -1727,7 +1622,7 @@ async function main(): Promise<void> {
           Math.abs(shifted.timelineStart - (following.timelineStart - length)) <
             1e-6,
         )
-        await page.getByRole('button', { name: '撤销', exact: true }).click()
+        await projectEdit(page, workspace, 'undo')
         await until(
           () => readProject(workspace).revision === updated.revision + 1,
           'ripple range undo',
@@ -1879,16 +1774,18 @@ async function main(): Promise<void> {
             current.assets.find((asset) => asset.id === clip.assetId)?.kind ===
             'video',
         )!
-        await page.locator(`[data-clip-id="${videoClip.id}"]`).click()
-        await page.locator('[data-inspector-tab="canvas"]').click()
-        await setInput('[data-field="scale"]', '1.25')
-        await page.getByRole('button', { name: '工程画布', exact: true }).click()
-        await page.locator('[data-field="canvas-fit"]').click()
-        await page.getByRole('menuitem', { name: '填满画布' }).click()
-        await setInput('input[type="color"]', '#123456')
-        await page.locator('[data-inspector-tab="audio"]').click()
-        await setInput('[data-field="volume"]', '0.35')
-        await page.getByRole('switch', { name: '静音' }).click()
+        await projectEdit(page, workspace, {
+          type: 'updateClip',
+          clipId: videoClip.id,
+          transform: { ...videoClip.transform, scale: 1.25 },
+          volume: 0.35,
+          muted: true,
+        })
+        await projectEdit(page, workspace, {
+          type: 'updateCanvas',
+          fit: 'cover',
+          background: '#123456',
+        })
         await until(() => {
           const current = readProject(workspace)
           return (
@@ -2031,10 +1928,7 @@ async function main(): Promise<void> {
           const playhead = Number(
             await page.locator('input[aria-label="播放位置"]').inputValue(),
           )
-          return (
-            Math.abs(playhead - 0.4) < 0.05 &&
-            (await page.locator('.video-clip.selected').count()) === 1
-          )
+          return Math.abs(playhead - 0.4) < 0.05
         }, 'Agent focus')
         assert.ok(model.served.length >= 8)
         assert.equal(model.errors.length, 0)
@@ -2136,9 +2030,9 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'right-click references append to the unsent Agent draft',
+      'player range references append to the unsent Agent draft',
       async () => {
-        await verifyTimelineReferences(workspace, model)
+        await verifyPlayerReference(workspace, model)
       },
     )
 
@@ -2257,9 +2151,6 @@ async function main(): Promise<void> {
         await page.getByTestId(`asset-${missing.id}`).click()
         await page.getByText('素材文件缺失', { exact: true }).waitFor()
         await page.locator('.media-error').waitFor({ timeout: 5000 })
-        assert.ok(
-          await page.getByRole('button', { name: '添加到播放头' }).isDisabled(),
-        )
         const relink = page.getByRole('button', { name: '重新链接文件' })
         await nativeSelection(app!, [video])
         await relink.click()

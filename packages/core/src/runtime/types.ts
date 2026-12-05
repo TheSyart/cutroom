@@ -370,8 +370,40 @@ export type RuntimeEvent = RuntimeEventEnvelope &
         totalDuration: number
       }
     | {
+        /** An Agent export started, progressed or settled in this project. */
+        event: 'video_export_job'
+        session_id: string
+        job_id: string
+        status:
+          | 'queued'
+          | 'running'
+          | 'succeeded'
+          | 'failed'
+          | 'cancelled'
+          | 'interrupted'
+        progress: number
+        output_path?: string
+        error?: string
+      }
+    | {
+        /** An external MCP client selected this project; show it in the desktop. */
+        event: 'video_project_activated'
+        session_id: string
+        project_id: string
+        project_path: string
+        name: string
+        source: 'external_mcp'
+      }
+    | {
         /** A Video Edit Agent tool asked the editor to select a clip / seek. */
         event: 'video_project_focus'
+        useId?: string
+        assetId?: string
+        projectId?: string
+        revision?: number
+        end?: number
+        motionSceneId?: string
+        objectId?: string
         runId?: string
         generation?: number
         cameraId?: string

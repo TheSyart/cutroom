@@ -1,7 +1,14 @@
+import { resolvePictureBoundaries } from './picture-boundaries'
 import { motionIntensityLabels } from './motion-intensity'
-import { narrativeAnswerer, narrativePageSchema, narrativePreviewFields, narrativeWriteFields, requireReviewedSplices, type NarrativeReview } from './narrative-review'
+import {
+  narrativeAnswerer,
+  narrativePageSchema,
+  narrativePreviewFields,
+  narrativeWriteFields,
+  requireReviewedSplices,
+  type NarrativeReview,
+} from './narrative-review'
 import { masterAudioReceipt } from './master-audio-receipt'
-import type { EditingExecution } from './approved-plan'
 import { z } from 'zod'
 import { imageDimensions } from '../attachments/image-dimensions'
 import type { AttachmentStore } from '../attachments/store'
@@ -42,7 +49,11 @@ import { clipTimelineDuration, resolveCaptionStyle } from './timeline'
 import { queryTimeline, timelineQueryFields } from './timeline-query'
 
 export interface PrecisionToolOptions {
-  narrativeQuestions?: Pick<import('../harness/questions/service').UserQuestionService, 'ask'>
+  onMediaStage?: import('./project-tool-types').VideoProjectToolDeps['onMediaStage']
+  narrativeQuestions?: Pick<
+    import('../harness/questions/service').UserQuestionService,
+    'ask'
+  >
   runs: EditRunService
   analysis: VideoAnalysisService
   start(
@@ -50,7 +61,6 @@ export interface PrecisionToolOptions {
     brief: string,
     mode: 'new' | 'revise_treatment',
   ): ReturnType<EditRunService['create']>
-  carryPlan?(agent: Agent, proposal: EditingExecution): Promise<boolean>
   reviewPlan(
     agent: Agent,
     context: ToolRunContext,
@@ -179,6 +189,14 @@ function approvalReason(
   scopeLabel: string,
   projectBrief?: SavedEditingBrief,
 ): string {
+  const labels = {
+    camera: '运镜',
+    captions: '字幕',
+    pacing: '节奏',
+    motion: '动效',
+    palette: '色板',
+    audio: '声音',
+  } as const
   return [
     '执行这次自主精剪。精剪稿经本机试渲染与回看后，一次性交付到编辑器。',
     `思路：${treatment.summary}`,
@@ -190,6 +208,12 @@ function approvalReason(
       : []),
     `节奏：${treatment.pacing}`,
     `画面：${treatment.picture}`,
+    ...(treatment.referencePlan
+      ? [
+          `参考片 ${treatment.referencePlan.referencePath}，${treatment.referencePlan.timeRange.start}–${treatment.referencePlan.timeRange.end} 秒。`,
+          `借鉴 ${treatment.referencePlan.dimensions.map((key) => labels[key]).join('、')}；目标 ${treatment.referencePlan.targetScope.start}–${treatment.referencePlan.targetScope.end} 秒；保持 ${treatment.referencePlan.preservedElements.map((key) => labels[key]).join('、') || '其余内容'}。`,
+        ]
+      : []),
     treatment.captionPolicy === 'locked'
       ? '字幕：保持现有样式，复检字号、对比度、安全区和遮挡。'
       : '字幕：自动选择和复检字号、文字颜色、位置、背景和描边，遵守指定的样式要求。',
@@ -201,8 +225,15 @@ function approvalReason(
     ...(treatment.excludedAssetIds?.length
       ? [`本轮排除素材：${treatment.excludedAssetIds.length} 项`]
       : []),
-    ...(treatment.motionIntensity ? ['动效强度：' + motionIntensityLabels[treatment.motionIntensity]] : []),
-    ...(treatment.motionCoverage ? ['覆盖范围：' + (treatment.motionCoverage === 'full' ? '全片' : '指定重点段')] : []),
+    ...(treatment.motionIntensity
+      ? ['动效强度：' + motionIntensityLabels[treatment.motionIntensity]]
+      : []),
+    ...(treatment.motionCoverage
+      ? [
+          '覆盖范围：' +
+            (treatment.motionCoverage === 'full' ? '全片' : '指定重点段'),
+        ]
+      : []),
     ...(treatment.motionPlan?.length
       ? [
           `动效编排：\n${treatment.motionPlan.map((item, i) => `  ${i + 1}. ${item}`).join('\n')}`,
@@ -297,15 +328,98 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
         ...timelineQueryFields,
         measureMasterAudio: z.boolean().optional(),
         includeTokens: z.boolean().default(false),
-        narrativePage:narrativePageSchema.optional(),
+        narrativePage: narrativePageSchema.optional(),
         referencePath: z.string().min(1).max(1024).optional(),
+        compareReference: z
+          .boolean()
+          .optional()
+          .describe(
+            'Return three source/draft frame pairs from the active referencePlan after rendering this generation.',
+          ),
       })
       .strict(),
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const { sessionId, scope, signal } = setup(deps, context)
-      if (args.narrativePage) return JSON.stringify(await deps.runs.narrativePage(sessionId,scope,args.narrativePage))
+      if (args.narrativePage)
+        return JSON.stringify(
+          await deps.runs.narrativePage(sessionId, scope, args.narrativePage),
+        )
       const snapshot = await deps.runs.source(sessionId, scope)
+      if (args.compareReference) {
+        const plan = snapshot.project.referencePlan
+        const asset =
+          plan &&
+          snapshot.project.assets.find(
+            (a) => a.kind === 'video' && a.path === plan.referencePath,
+          )
+        if (!plan || !asset)
+          throw new ToolError(
+            '当前草稿没有可读取的参考片计划。',
+            'edit_reference_missing',
+          )
+        const reviewed = await deps.runs.reviewedPath(sessionId, scope)
+        if (
+          reviewed.generation !== snapshot.generation ||
+          reviewed.runId !== snapshot.runId
+        )
+          throw new ToolError(
+            '草稿已变化，请重新读取参考计划。',
+            'draft_generation_changed',
+          )
+        if (plan.targetScope.end > reviewed.duration + 0.001)
+          throw new ToolError(
+            '目标时段超出本版审片时长。',
+            'evidence_range_invalid',
+          )
+        const sample = ({ start, end }: { start: number; end: number }) =>
+          [0, 0.5, 0.9].map((f) => start + (end - start) * f)
+        const [source, target] = await Promise.all([
+          deps.analysis.frames(
+            snapshot.projectPath,
+            asset,
+            sample(plan.timeRange),
+            signal,
+          ),
+          readDraftFrames(
+            reviewed.path,
+            reviewed.ffmpegPath,
+            sample(plan.targetScope),
+            signal,
+          ),
+        ])
+        if (source.length !== 3 || target.length !== 3)
+          throw new ToolError(
+            '无法取得完整的参考片与目标画面对照。',
+            'frames_unavailable',
+          )
+        const latest = await deps.runs.reviewedPath(sessionId, scope)
+        if (
+          latest.runId !== reviewed.runId ||
+          latest.generation !== reviewed.generation ||
+          latest.fingerprint !== reviewed.fingerprint
+        )
+          throw new ToolError(
+            '草稿已变化，请重新读取参考计划。',
+            'draft_generation_changed',
+          )
+        return imageResult(
+          deps.attachments,
+          scope,
+          '参考对照',
+          source.flatMap((frame, i) => [frame, target[i]!]),
+          {
+            runId: reviewed.runId,
+            generation: reviewed.generation,
+            referencePlan: plan,
+            pairs: source.map((frame, i) => ({
+              reference: frame.time,
+              target: target[i]!.time,
+            })),
+            imageOrder: '每组先参考片、后当前审片。',
+          },
+        )
+      }
       if (args.referencePath) {
         return JSON.stringify(
           await deps.runs.reference(sessionId, scope, args.referencePath),
@@ -321,6 +435,7 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
           coverage: snapshot.coverage,
           notesSummary: snapshot.notesSummary,
           editingBrief: snapshot.editingBrief,
+          proposedReferencePlan: snapshot.proposedReferencePlan,
           inventory: snapshot.inventory && {
             sourceAssetIds:
               snapshot.sourceAssetIds ??
@@ -793,43 +908,59 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
   const propose = defineTool({
     name: 'video_propose_treatment',
     description:
-      'After examining source evidence, present one editorial treatment for the user to approve. For large multi-asset projects, you may pass excludedAssetIds for unused/rejected takes and propose after sampling representative assets with saved notes (any footage staged later still requires video_read_video coverage first). captionPolicy defaults to auto. Use locked when asked to keep the existing caption style. Record any specific new style requirements in mustKeep. Supply projectBrief for initial reusable project guidance or if the user asks to change long-term guidance. Omit projectBrief for temporary changes to an already documented project. Approval covers the proposed Markdown and all compatible draft work.' + ' Use captionPolicy=auto for requested global or individual cue style changes. locked preserves the existing effective style on every cue. fixedCaptionStyle applies to every cue; keep properties that vary between cues out of it.',
+      'After examining source evidence, present one editorial treatment for the user to approve. For large multi-asset projects, you may pass excludedAssetIds for unused/rejected takes and propose after sampling representative assets with saved notes (any footage staged later still requires video_read_video coverage first). captionPolicy defaults to auto. Use locked when asked to keep the existing caption style. Record any specific new style requirements in mustKeep. Supply projectBrief for initial reusable project guidance or if the user asks to change long-term guidance. Omit projectBrief for temporary changes to an already documented project. Approval covers the proposed Markdown and all compatible draft work.' +
+      ' Use captionPolicy=auto for requested global or individual cue style changes. locked preserves the existing effective style on every cue. fixedCaptionStyle applies to every cue; keep properties that vary between cues out of it.',
     category: 'editing',
-    input: editTreatmentSchema.extend({narrativeReviewId:narrativeWriteFields.narrativeReviewId}),
+    input: editTreatmentSchema.extend({
+      generation: generation.optional(),
+      narrativeReviewId: narrativeWriteFields.narrativeReviewId,
+    }),
     isConcurrencySafe: () => false,
-    execute: async ({narrativeReviewId, ...treatment}, context) => {
+    execute: async (
+      { narrativeReviewId, generation, ...treatment },
+      context,
+    ) => {
       const { agent, sessionId, scope, recipient, signal } = setup(
         deps,
         context,
       )
-      const narrativeReview = treatment.beats?.length ? await deps.runs.treatmentNarrative(sessionId, scope, treatment) : undefined
-      if ((narrativeReview || narrativeReviewId) && narrativeReview?.proposalId !== narrativeReviewId)
-        return JSON.stringify({approved:false, narrativeReview, instruction:'请通读源稿和候选稿，修复叙事后重新预演。确认无误时携带本次 narrativeReviewId 和同一版方案提交，宿主将统一询问一次。'})
+      const narrativeReview = treatment.beats?.length
+        ? await deps.runs.treatmentNarrative(sessionId, scope, treatment)
+        : undefined
+      if (
+        (narrativeReview || narrativeReviewId) &&
+        narrativeReview?.proposalId !== narrativeReviewId
+      )
+        return JSON.stringify({
+          approved: false,
+          narrativeReview,
+          instruction:
+            '请通读源稿和候选稿，修复叙事后重新预演。确认无误时携带本次 narrativeReviewId 和同一版方案提交，宿主将统一询问一次。',
+        })
       if (narrativeReview) requireReviewedSplices(narrativeReview)
-      const proposal = await deps.runs.propose(sessionId, scope, {
-        ...treatment,
-        captionPolicy: treatment.captionPolicy ?? 'auto',
-      })
+      const proposal = await deps.runs.propose(
+        sessionId,
+        scope,
+        {
+          ...treatment,
+          captionPolicy: treatment.captionPolicy ?? 'auto',
+        },
+        generation,
+      )
       const reason = approvalReason(
         proposal.treatment ?? treatment,
         recipient.label,
         proposal.editingBriefChange,
       )
-      const carried = !narrativeReview && await deps.carryPlan?.(agent, {
-        tool: 'video_propose_treatment',
-        arguments: treatment,
-      })
       signal.throwIfAborted()
-      const result = carried
-        ? { kind: 'approved' as const }
-        : await deps.reviewPlan(
-            agent,
-            context,
-            `# 精剪方案
+      const result = await deps.reviewPlan(
+        agent,
+        context,
+        `# 精剪方案
 
 ${reason}`,
-            narrativeReview,
-          )
+        narrativeReview,
+      )
       if (result.kind === 'keep-planning') {
         await deps.runs.reviseProposal(
           sessionId,
@@ -853,7 +984,6 @@ ${reason}`,
       )
       return JSON.stringify({
         approved: status.state === 'rough_cut',
-        ...(carried ? { approvalSource: 'exit_plan_mode' } : {}),
         status,
       })
     },
@@ -912,7 +1042,7 @@ ${reason}`,
   const stage = defineTool({
     name: 'video_stage_edit',
     description:
-      'Apply a validated batch to the approved draft generation from video_analyze_workspace, video_preview_edit or the preceding stage. Prefer cutSourceRanges (immutable source seconds + automatic breath guard & anti-pop fades) to remove stutters, misspoken retakes, repeated sentences, fillers, and dead-air silences in one clean step without shifting-coordinate arithmetic. For exact-time overlays use addClip with placement=available, timelineStart and optional trackId; an occupied lane resolves to a compatible upper track. Use addCameraClip, updateCameraClip and deleteCameraClip for timed reframing of the main picture, a clip instance (including screen recordings or imported presenter videos) or a stage_pip presenter. Set from.window and to.window in normalized canvas coordinates to move a clip or presenter independently of source framing. Read sampled frame state and windowPixels with video_analyze_workspace cameraIds and cameraTime. Animated scene contents use video_motion tools. Also supports real clip IDs, source in/out, split, move, transforms, fades and rippleDeleteRange for linked timeline cuts. Rebuild affected captions where retimeSubtitles reports ranges. In a separate call with commands:[] and captionAssetIds, generate editable captions from retained speech. updateSubtitle with style merges partial per-cue overrides; style:null restores inheritance. Read effectiveStyle using video_analyze_workspace. setCaptionStyle controls fontFamily, bold, align, fontSize (1080p pixels), color, position, backgroundColor, backgroundOpacity (0–1), outlineColor, and outlineWidth (1080p pixels). Read the current style before changing only selected fields.',
+      'Apply a validated batch to the approved draft generation from video_analyze_workspace, video_preview_edit or the preceding stage. Prefer cutSourceRanges (immutable source seconds + automatic breath guard & anti-pop fades) to remove stutters, misspoken retakes, repeated sentences, fillers, and dead-air silences in one clean step without shifting-coordinate arithmetic. For exact-time overlays use addClip with placement=available, timelineStart and optional trackId; an occupied lane resolves to a compatible upper track. Use addCameraClip, updateCameraClip and deleteCameraClip for timed reframing of the main picture, a clip instance (including screen recordings or imported presenter videos) or a stage_pip presenter. Set from.window and to.window in normalized canvas coordinates to move a clip or presenter independently of source framing. Read sampled frame state and windowPixels with video_analyze_workspace cameraIds and cameraTime. Animated scene contents use video_motion tools. Use {type:"updateClip", clipId, audioUsage:{role:"narration",speaker:"小单"}}; role can be narration, dialogue, music, soundEffect, ambience. Null clears a field. Use this for the draft, and video_tree_read(includeBranchItems:true) to verify the current draft. Use setPictureTransition with boundaryId and cutFrame from video_tree_read(includeBranchItems:true), kind=dissolve and durationFrames at 30 fps, or kind=cut. Also supports real clip IDs, source in/out, split, move, transforms, fades and rippleDeleteRange for linked timeline cuts. Rebuild affected captions where retimeSubtitles reports ranges. In a separate call with commands:[] and captionAssetIds, generate editable captions from retained speech. updateSubtitle with style merges partial per-cue overrides; style:null restores inheritance. Read effectiveStyle using video_analyze_workspace. setCaptionStyle controls fontFamily, bold, align, fontSize (1080p pixels), color, position, backgroundColor, backgroundOpacity (0–1), outlineColor, and outlineWidth (1080p pixels). Read the current style before changing only selected fields. updateSubtitle.highlight uses color and words [{from,to,start,end}] (UTF-16 offsets into final text, measured seconds relative to cue start). updateClip.gainKeyframes use sourceTime and gain. ducking accepts roles (narration or dialogue), gain (0–1), attack and release seconds. Bind synthesized narration with setNarrationBinding and move its explicit linked captions, silent picture and motion using retimeNarrationSegment. Read current values in video_analyze_workspace.',
     category: 'editing',
     input: z
       .object({
@@ -930,7 +1060,14 @@ ${reason}`,
       ),
     isConcurrencySafe: () => false,
     execute: async (
-      { phase, generation, commands, captionAssetIds, protectedSections, narrativeReviewId },
+      {
+        phase,
+        generation,
+        commands,
+        captionAssetIds,
+        protectedSections,
+        narrativeReviewId,
+      },
       context,
     ) => {
       const { sessionId, scope, signal } = setup(deps, context)
@@ -1002,12 +1139,41 @@ ${reason}`,
           captionTermChecks: glossary,
         })
       }
-      const staged = await deps.runs.stage(sessionId, scope, phase, commands, signal, generation, {
-        id: narrativeReviewId, protectedSections, confirm: narrativeAnswerer(deps.narrativeQuestions, context),
-      })
-      if (!commands.some(command => command.type === 'setMasterLoudness')) return JSON.stringify(staged)
+      if (commands.some((c) => c.type === 'addClip'))
+        deps.onMediaStage?.(context, 'placing')
+      const staged = await deps.runs.stage(
+        sessionId,
+        scope,
+        phase,
+        commands,
+        signal,
+        generation,
+        {
+          id: narrativeReviewId,
+          protectedSections,
+          confirm: narrativeAnswerer(deps.narrativeQuestions, context),
+        },
+      )
+      const transitionEdited = commands.some(
+        (c) => c.type === 'setPictureTransition',
+      )
+      const loudnessEdited = commands.some(
+        (c) => c.type === 'setMasterLoudness',
+      )
+      if (!transitionEdited && !loudnessEdited) return JSON.stringify(staged)
       const saved = await deps.runs.source(sessionId, scope)
-      return JSON.stringify({ ...staged, ...await masterAudioReceipt(saved, signal, (await deps.analysis.status()).ffmpegPath) })
+      return JSON.stringify({
+        ...staged,
+        ...(transitionEdited && {
+          pictureBoundaries: resolvePictureBoundaries(saved.project),
+        }),
+        ...(loudnessEdited &&
+          (await masterAudioReceipt(
+            saved,
+            signal,
+            (await deps.analysis.status()).ffmpegPath,
+          ))),
+      })
     },
   })
 
@@ -1088,7 +1254,13 @@ ${reason}`,
     category: 'editing',
     input: z
       .object({
-        notes: z.array(sourceNoteInputSchema, { error: '请用 notes 数组提交 1–24 条素材笔记，每条填写 assetId、start、end、provenance、observation。' }).min(1).max(24),
+        notes: z
+          .array(sourceNoteInputSchema, {
+            error:
+              '请用 notes 数组提交 1–24 条素材笔记，每条填写 assetId、start、end、provenance、observation。',
+          })
+          .min(1)
+          .max(24),
       })
       .strict(),
     isConcurrencySafe: () => false,

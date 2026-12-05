@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict'
+import {
+  citePlayerRange,
+  openRootPlayer,
+  projectEdit,
+} from '../editing/project-actions'
 import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -293,14 +298,12 @@ async function addSpokenClip(
   await pick(app, path)
   await page.getByRole('button', { name: '导入素材', exact: true }).click()
   await wait(() => timeline().assets[0]?.duration >= 7.99)
-  const asset = page.getByTestId('asset-' + timeline().assets[0].id)
-  if (!(await asset.isVisible()))
-    await page.getByTestId('editor-assets-toggle').click()
-  await asset.click()
-  await page.getByRole('button', { name: '添加到时间线', exact: true }).click()
+  await projectEdit(page, project, {
+    type: 'addClip',
+    assetId: timeline().assets[0].id,
+  })
   await wait(() => timeline().clips.length === 1)
-  const close = page.getByRole('button', { name: '关闭素材库', exact: true })
-  if (await close.isVisible()) await close.click()
+  await openRootPlayer(page)
   await activeVideo(page)
 }
 async function verifySpokenClipMove(page: Page) {
@@ -308,11 +311,11 @@ async function verifySpokenClipMove(page: Page) {
   const before = initial.motionScenes[0]
   const clip = initial.clips[0]
   assert.equal(before.anchor?.clipId, clip.id)
-  const field = page.locator(`[data-clip-id="${clip.id}"]`)
-  const lane = page.locator('.video-row .lane').first()
-  await field.dragTo(lane, {
-    sourcePosition: { x: 20, y: 20 },
-    targetPosition: { x: 60, y: 20 },
+  await projectEdit(page, project, {
+    type: 'moveClip',
+    clipId: clip.id,
+    trackId: clip.trackId,
+    timelineStart: clip.timelineStart + 0.5,
   })
   await wait(() => timeline().clips[0].timelineStart > clip.timelineStart + 0.1)
   const moved = timeline()
@@ -321,7 +324,7 @@ async function verifySpokenClipMove(page: Page) {
   assert.equal(after.anchor.clipId, clip.id)
   assert.equal(after.anchor.sourceTime, before.anchor.sourceTime)
   assert.equal(after.startFrame, before.startFrame + Math.round(delta * 30))
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await projectEdit(page, project, 'undo')
   await wait(
     () =>
       timeline().clips[0].timelineStart === clip.timelineStart &&
@@ -347,7 +350,9 @@ async function mediumMotionLevel(page: Page) {
   ) {
     await page.getByTestId('editor-agent-toggle').click()
   }
-  return page.getByTestId('motion-intensity').getByRole('radio', { name: '中', exact: true })
+  return page
+    .getByTestId('motion-intensity')
+    .getByRole('radio', { name: '中', exact: true })
 }
 
 async function main() {
@@ -466,9 +471,14 @@ async function main() {
           )
         }
         if (i === 4 && !spoken) {
+          await openRootPlayer(page)
           await page
-            .locator('.timeline-ruler')
-            .click({ position: { x: 400, y: 12 } })
+            .getByRole('slider', { name: '播放位置' })
+            .evaluate((el) => {
+              const input = el as HTMLInputElement
+              input.value = '5'
+              input.dispatchEvent(new Event('input', { bubbles: true }))
+            })
           await wait(
             async () =>
               (await page
@@ -478,7 +488,7 @@ async function main() {
           const head = await readScrubber()
           assert.ok(
             Math.abs(head - 5) < 0.04,
-            'Ruler seek did not take the playhead to 5 s: ' + head,
+            'Player seek did not take the playhead to 5 s: ' + head,
           )
           takeovers.push({ seq: input.expectedSeq, head })
         }
@@ -597,15 +607,12 @@ async function main() {
     await wait(() => timeline().motionScenes?.length === 1)
     await page.screenshot({ path: join(output, tag + '-workspace.png') })
     if (!spoken && !real) {
-      const scene = page.locator('[data-motion-scene="round-trip"]')
-      await scene.click()
-      assert.equal(await scene.getAttribute('aria-pressed'), 'true')
-      assert.equal(await page.locator('[data-motion-object], [data-motion-marker]').count(), 0)
-      await scene.click({ button: 'right' })
-      await page.getByTestId('timeline-add-reference').click()
-      const name = timeline().motionScenes![0]!.name
-      await wait(() => field.evaluate((el, sceneName) =>
-        (el instanceof HTMLTextAreaElement ? el.value : (el.textContent ?? '')).includes(sceneName), name))
+      await citePlayerRange(page)
+      const reference = page
+        .getByTestId('editor-agent-composer')
+        .locator('[data-target=range]')
+      await reference.waitFor()
+      assert.equal(await reference.count(), 1)
     }
     const clipMove = spoken ? await verifySpokenClipMove(page) : undefined
     await page.screencast.stop()

@@ -232,10 +232,13 @@ export function useEditMediaSource(
     },
     { immediate: true },
   )
-  watch(() => target()?.height, () => {
-    forced = false
-    void load(false, Boolean(path.value))
-  })
+  watch(
+    () => target()?.height,
+    () => {
+      forced = false
+      void load(false, Boolean(path.value))
+    },
+  )
   watch(preserveCurrentPlayback, (preserve) => {
     if (preserve || !preparedPath) return
     isProxy.value = true

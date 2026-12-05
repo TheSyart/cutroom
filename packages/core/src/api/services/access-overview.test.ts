@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { CodexSubscriptionAuth } from '../../auth/codex-subscription-auth'
+import { loadModelConfig } from '../../config/model-config'
 import { ensureCutroomConfig } from '../../config/cutroom-config'
 import { createSpillMiddleware } from '../../harness/tools/spill'
 import { CoreModelService } from './model-service'
@@ -66,6 +67,65 @@ describe('CoreModelService access overview caching, fast mode & Codex 1M sync', 
       forceRefresh: false,
       mode: 'full',
     })
+  })
+
+  it('retains CLI aliases on restart and reports a selected model removed on refresh', async () => {
+    const root = tmpDir()
+    await ensureCutroomConfig(root)
+    let models = [
+      {
+        slug: 'sonnet',
+        name: 'Custom',
+        resolvedModel: 'backing-model',
+        efforts: ['low'],
+        defaultEffort: null,
+      },
+    ]
+    const status = () => ({
+      id: 'claude_code',
+      title: 'Claude',
+      installed: true,
+      accountState: 'signed_in',
+      models,
+      error: null,
+    })
+    const deps = {
+      cliBridge: {
+        detectStatus: async () => status(),
+        detectAllStatuses: async () => [status()],
+      } as never,
+    }
+    const first = await new CoreModelService(root, deps).saveCliModels({
+      cli: 'claude_code',
+      models: [{ slug: 'sonnet' }, { slug: 'sonnet' }],
+      activateSlug: 'sonnet',
+    })
+    expect(first.savedEntryIds).toHaveLength(1)
+    const [entryId] = first.savedEntryIds
+    const saved = (await loadModelConfig(root)).raw.models.find(
+      (m) => m.entryId === entryId,
+    )
+    expect(saved).toMatchObject({
+      modelId: 'sonnet',
+      cliBridge: { slug: 'sonnet', resolvedModel: 'backing-model' },
+    })
+    const restarted = new CoreModelService(root, deps)
+    expect(await restarted.test({ entryId })).toMatchObject({
+      ok: true,
+      model: 'sonnet',
+    })
+    models = []
+    expect(await restarted.test({ entryId })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('sonnet'),
+    })
+    await expect(
+      restarted.saveCliModels({
+        cli: 'claude_code',
+        models: [{ slug: 'sonnet' }],
+      }),
+    ).rejects.toThrow('sonnet')
+    expect((await loadModelConfig(root)).raw.activeModelId).toBe(entryId)
   })
 
   it('defaults synced Codex models to 1M context and preserves userLocked overrides', async () => {

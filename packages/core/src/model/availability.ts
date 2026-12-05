@@ -20,7 +20,9 @@ export interface ExternalAccessAvailability {
   /** Whether GPT Codex subscription OAuth credentials are currently usable. */
   codexSignedIn?: boolean
   /** Whether a given CLI bridge (`antigravity_cli` / `gemini_cli`) is ready. */
-  cliBridgeReady?: Readonly<Record<string, { installed: boolean; signedIn: boolean }>>
+  cliBridgeReady?: Readonly<
+    Record<string, { installed: boolean; signedIn: boolean }>
+  >
 }
 
 export function modelAvailability(

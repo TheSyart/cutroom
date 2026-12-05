@@ -1,8 +1,8 @@
 /**
- * Syncs Cutroom's domain editing skills (`precision-editing`, `motion-director`,
- * `video-cover`) into an external CLI session workspace so Antigravity (`agy`),
- * Codex (`codex`), and Claude Code (`claude`) inherit the exact same editing
- * craft and quality gates as Cutroom's native agent.
+ * Syncs Cutroom's production skills into an external CLI session workspace
+ * so Antigravity (`agy`), Codex (`codex`), and Claude Code (`claude`) inherit
+ * the exact same editing craft, publishing boundaries and quality gates as
+ * Cutroom's native agent.
  */
 import { cpSync, existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -10,9 +10,12 @@ import { fileURLToPath } from 'node:url'
 import type { CliBridgeId } from './types'
 
 export const CUTROOM_BRIDGE_SKILLS = [
+  'editorial-director',
   'precision-editing',
   'motion-director',
+  'audio-designer',
   'video-cover',
+  'platform-publish',
 ] as const
 
 export function defaultCutroomSkillsSourceDir(): string | null {

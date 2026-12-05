@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const mainSource = readFileSync(resolve(__dirname, 'index.ts'), 'utf8')
+const entry = readFileSync(resolve(__dirname, 'index.ts'), 'utf8')
+const mainSource = ['desktop-windows.ts', 'desktop-recovery.ts']
+  .map((file) => readFileSync(resolve(__dirname, file), 'utf8'))
+  .join('\n')
 
-/** Bodies of every `.on('closed', () => { … })` handler in index.ts. */
+/** Bodies of every `.on('closed', () => { … })` handler in the main and recovery windows. */
 function closedHandlerBodies(source: string): string[] {
   const bodies: string[] = []
   const opener = /\.on\('closed',\s*\(\)\s*=>\s*\{/g
@@ -27,6 +30,8 @@ describe('window closed handlers', () => {
     // By 'closed' the BrowserWindow is destroyed: `win.webContents` throws
     // "Object has been destroyed", which surfaced as an Uncaught Exception
     // dialog every time the app was closed. Capture the reference earlier.
+    expect(entry).toContain('const windows = createDesktopWindows(')
+    expect(entry).toContain('const recovery = createDesktopRecovery(')
     const bodies = closedHandlerBodies(mainSource)
     expect(mainSource).toMatch(/mainWindow\.on\('closed'/)
     expect(mainSource).toMatch(/win\.on\('closed'/)

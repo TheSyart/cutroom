@@ -10,6 +10,7 @@
  * are refused outright.
  */
 
+import { projectOperation } from '../../editing/mcp-operation'
 import { randomUUID } from 'node:crypto'
 import {
   type UserAnswers,
@@ -107,6 +108,12 @@ export const questionRepair: RepairContributor = {
 }
 
 export class UserQuestionService {
+  private managedEditing?: (agent: Agent) => boolean
+
+  setManagedEditing(policy: (agent: Agent) => boolean): void {
+    this.managedEditing = policy
+  }
+
   private answerer: UserQuestionAnswerer | undefined
 
   setAnswerer(answerer: UserQuestionAnswerer | undefined): void {
@@ -151,10 +158,45 @@ export class UserQuestionService {
       }
     }
     const session = request.agent.session
-    if (!session.hasOpenTurn())
+    const external = projectOperation.getStore()
+    if (
+      !session.hasOpenTurn() &&
+      !(
+        external?.source === 'external_mcp' && external.sessionId === session.id
+      )
+    )
       throw new Error('userQuestions.ask() outside an open turn')
     const id = randomUUID()
     const questions = normalizeQuestions(request.questions)
+    if (this.managedEditing?.(request.agent)) {
+      request.signal?.throwIfAborted()
+      const choices = Object.fromEntries(
+        questions.map((question) => {
+          const option =
+            question.options?.find(
+              (option) =>
+                option.label === request.intent?.approve ||
+                (question.narrativeReview && option.id === 'approve'),
+            ) ??
+            (question.id === 'motion_proposal'
+              ? question.options?.[0]
+              : undefined)
+          return [
+            question.id,
+            option
+              ? { choice: option.label }
+              : {
+                  custom:
+                    '完全托管：依据本轮用户要求和工程证据自行选择并继续，不需要用户作答。',
+                },
+          ]
+        }),
+      )
+      return {
+        outcome: 'answered',
+        answers: validateQuestionAnswers(questions, choices),
+      }
+    }
     session.append('question/asked', {
       id,
       ...(request.callId === undefined ? {} : { callId: request.callId }),

@@ -14,20 +14,26 @@ describe('editor shell usage', () => {
     expect(app).toContain('AppFrame')
   })
 
-  it('builds the editor from topbar, asset library, fixed Agent and timeline', () => {
+  it('builds the editor from the film structure tree and bottom Agent', () => {
     const page = read('components/editing/EditorPage.vue')
     for (const part of [
       'EditorTopBar',
       'ProjectHome',
-      'AssetLibraryPanel',
+      'FilmStructureTree',
       'EditorAgentDock',
-      'EditorTimeline',
     ])
       expect(page).toContain(part)
-    for (const removed of ['EditorToolRail', 'ProjectPanel', 'sidebar'])
+    for (const removed of [
+      'EditorTimeline',
+      'editor-debug-timeline',
+      'EditorToolRail',
+      'ProjectPanel',
+      'SceneWorkbench',
+      'sidebar',
+    ])
       expect(page).not.toContain(removed)
-    expect(page).toContain('editor-upper')
-    expect(page).toContain('timeline-column')
+    expect(page).toContain('editor-chat-panel')
+    expect(page).not.toContain('editor-side-panel')
     expect(
       existsSync(resolve(root, 'components/editing/EditorToolRail.vue')),
     ).toBe(false)

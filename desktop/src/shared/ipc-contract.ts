@@ -1,3 +1,4 @@
+import type { WireSessionEvent } from '@emperor/core/runtime-contract'
 import type { CoreOperationKey } from '@emperor/core/api'
 
 export const CORE_IPC_PREFIX = 'emperor:core:'
@@ -101,7 +102,7 @@ export function splitCoreCallEnvelope(args: readonly unknown[]): {
 export interface SessionEventBatch {
   sessionId: string
   /** Wire-sanitized `SessionEvent`s in seq order. */
-  events: unknown[]
+  events: WireSessionEvent[]
 }
 
 /**
@@ -300,6 +301,8 @@ export interface VideoExportRequest extends VideoExportOwner {
 export type VideoExportResponse =
   | {
       kind: 'done'
+      runId: string
+      jobId: string
       path: string
       duration: number
       bodyDuration?: number

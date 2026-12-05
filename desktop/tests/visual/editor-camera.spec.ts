@@ -294,9 +294,9 @@ for (const variant of ['solid', 'blur', 'imported-presenter'] as const)
     await page.evaluate(
       ({ project, projectPath, stage }) => {
         const bridge = window.emperor!
-        const old = bridge.invokeCore.bind(bridge)
+        const old = window.__visualCoreResponse
         Object.assign(bridge, { renderMotionFrame: async () => stage })
-        bridge.invokeCore = async (key, ...args) => {
+        window.__visualCoreResponse = async (key, ...args) => {
           if (key === 'videoProject.open')
             return {
               project,

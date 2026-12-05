@@ -49,10 +49,7 @@ const EXTERNAL_LOCK_TIMEOUT_MS = 8_000
 export type CodexLoginMethod = 'browser' | 'device_code'
 export type CodexAuthSource = 'cutroom_oauth' | 'codex_cli' | null
 export type CodexSubscriptionState =
-  | 'signed_in'
-  | 'signing_in'
-  | 'expired'
-  | 'signed_out'
+  'signed_in' | 'signing_in' | 'expired' | 'signed_out'
 
 export interface CodexDeviceCodePrompt {
   userCode: string
@@ -203,7 +200,9 @@ export function bundledCodexModels(): CodexCatalogModel[] {
           DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
         ),
         maxTokens: model.maxTokens || 65_536,
-        vision: Array.isArray(model.input) ? model.input.includes('image') : true,
+        vision: Array.isArray(model.input)
+          ? model.input.includes('image')
+          : true,
         reasoning: Boolean(model.reasoning),
         efforts,
         defaultEffort: model.id.includes('luna') ? 'medium' : 'high',
@@ -242,7 +241,8 @@ export function parseCodexDebugModelsOutput(
           typeof entry.default_reasoning_level === 'string' &&
           entry.default_reasoning_level
             ? entry.default_reasoning_level
-            : (known?.defaultEffort ?? (levels.includes('high') ? 'high' : levels[0] ?? null))
+            : (known?.defaultEffort ??
+              (levels.includes('high') ? 'high' : (levels[0] ?? null)))
         const rawCtx =
           typeof entry.context_window === 'number' &&
           Number.isFinite(entry.context_window) &&
@@ -269,11 +269,16 @@ export function parseCodexDebugModelsOutput(
                 ? entry.description
                 : (known?.description ?? 'OpenAI Codex 订阅模型'),
             contextWindow:
-              rawCtx ?? known?.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
+              rawCtx ??
+              known?.contextWindow ??
+              DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
             maxTokens: known?.maxTokens ?? 65_536,
             vision: supportsVision,
             reasoning: levels.length > 0 || (known?.reasoning ?? true),
-            efforts: levels.length > 0 ? levels : (known?.efforts ?? ['low', 'medium', 'high']),
+            efforts:
+              levels.length > 0
+                ? levels
+                : (known?.efforts ?? ['low', 'medium', 'high']),
             defaultEffort,
           },
         ]
@@ -303,7 +308,9 @@ function readExternalCodexAuth(filePath: string): ExternalCodexAuthFile | null {
     if (!access || !refresh) return null
     const jwt = decodeCodexJwt(access)
     const idToken =
-      typeof tokens?.id_token === 'string' ? decodeCodexJwt(tokens.id_token) : null
+      typeof tokens?.id_token === 'string'
+        ? decodeCodexJwt(tokens.id_token)
+        : null
     const accountId =
       (typeof tokens?.account_id === 'string' && tokens.account_id) ||
       jwt.accountId ||
@@ -371,7 +378,10 @@ async function defaultFetchCodexModels(input: {
   accountId: string | null
 }): Promise<string | null> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), CODEX_MODELS_FETCH_TIMEOUT_MS)
+  const timer = setTimeout(
+    () => controller.abort(),
+    CODEX_MODELS_FETCH_TIMEOUT_MS,
+  )
   try {
     const res = await fetch(
       `https://chatgpt.com/backend-api/codex/models?client_version=${CODEX_MODELS_CLIENT_VERSION}`,
@@ -424,11 +434,7 @@ async function defaultRunCodexModels(): Promise<string | null> {
         maxBuffer: 20 * 1024 * 1024,
         env: {
           ...process.env,
-          PATH: [
-            '/opt/homebrew/bin',
-            '/usr/local/bin',
-            process.env.PATH ?? '',
-          ]
+          PATH: ['/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? '']
             .filter(Boolean)
             .join(':'),
         },
@@ -466,8 +472,9 @@ async function defaultRefreshCodexToken(refreshToken: string): Promise<{
     refresh: refreshed.refresh,
     expires: refreshed.expires,
     accountId:
-      (typeof rawAccountId === 'string' && rawAccountId ? rawAccountId : null) ??
-      jwt.accountId,
+      (typeof rawAccountId === 'string' && rawAccountId
+        ? rawAccountId
+        : null) ?? jwt.accountId,
   }
 }
 
@@ -618,10 +625,7 @@ export class CodexSubscriptionAuth {
     if (!stored.ignoreExternalCodex) {
       const external = readExternalCodexAuth(this.externalAuthPath)
       if (external) {
-        if (
-          !force &&
-          external.expires > this.now() + TOKEN_REFRESH_MARGIN_MS
-        ) {
+        if (!force && external.expires > this.now() + TOKEN_REFRESH_MARGIN_MS) {
           return external.access
         }
         return this.singleFlightRefresh('codex_cli', {
@@ -707,8 +711,7 @@ export class CodexSubscriptionAuth {
         this.lastError = null
         return refreshed.access
       } catch (error) {
-        this.lastError =
-          error instanceof Error ? error.message : String(error)
+        this.lastError = error instanceof Error ? error.message : String(error)
         throw error
       } finally {
         this.refreshInFlight = null
@@ -907,7 +910,11 @@ export class CodexSubscriptionAuth {
     // unless they explicitly ask for a forced refresh.
     if (status.state !== 'signed_in' && !opts.forceRefresh) {
       const bundled = bundledCodexModels()
-      this.liveModelsCache = { fetchedAt: now, source: 'bundled', models: bundled }
+      this.liveModelsCache = {
+        fetchedAt: now,
+        source: 'bundled',
+        models: bundled,
+      }
       return { source: 'bundled', models: bundled }
     }
 

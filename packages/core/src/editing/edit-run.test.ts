@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import {
   cp,
   lstat,
@@ -11,9 +11,10 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as atomic from '../store/atomic-json'
+import { GeneratedResourceLibrary } from '../media/resource-library'
 import { EditRunService, type EditRunOptions } from './edit-run'
 import { applyDraftCommands, unreadSourceEdits } from './draft-observation'
 import { VideoProjectService } from './project-store'
@@ -36,11 +37,17 @@ const treatment = {
   picture: '展示实际录屏',
 }
 
-async function fixture(withVideo: boolean | ((source: string) => void) = false) {
+async function fixture(
+  withVideo: boolean | 'empty' | ((source: string) => void) = false,
+) {
   const root = await mkdtemp(join(tmpdir(), 'precision-edit-test-'))
   folders.push(root)
   const sessions = new Map<string, VideoProjectSession>()
+  const resourceLibrary = new GeneratedResourceLibrary(
+    join(root, 'private-state', 'resource-library'),
+  )
   const projects = new VideoProjectService({
+    resourceLibrary,
     stateRoot: join(root, 'private-state'),
     getSession: (id) => sessions.get(id) ?? null,
     createBuildSession: (path, title) => {
@@ -56,12 +63,15 @@ async function fixture(withVideo: boolean | ((source: string) => void) = false) 
   })
   const opened = await projects.open({ projectPath: root, initialize: true })
   const source = join(root, withVideo ? 'screen.mp4' : 'screen.png')
-  if (typeof withVideo === 'function') withVideo(source)
-  else await writeFile(source, 'fixture image')
-  let { project } = await projects.importAssets({
-    sessionId: opened.sessionId,
-    sourcePaths: [source],
-  })
+  let { project } = opened
+  if (withVideo !== 'empty') {
+    if (typeof withVideo === 'function') withVideo(source)
+    else await writeFile(source, 'fixture image')
+    ;({ project } = await projects.importAssets({
+      sessionId: opened.sessionId,
+      sourcePaths: [source],
+    }))
+  }
   if (withVideo === true)
     ({ project } = await projects.updateAssetMetadata({
       sessionId: opened.sessionId,
@@ -90,8 +100,10 @@ async function fixture(withVideo: boolean | ((source: string) => void) = false) 
     emit: () => undefined,
   }
   return {
+    root,
     options,
     projects,
+    resourceLibrary,
     sessionId: opened.sessionId,
     project,
     service: new EditRunService(options),
@@ -139,6 +151,128 @@ async function importTestMotionProp(
   })
   return id
 }
+
+it('registers the first generated sound in an approved non-managed draft with the same asset id and source receipt', async () => {
+  const { root, service, projects, sessionId, project } = await fixture('empty')
+  const run = await service.create(sessionId, '从主题制作一条有声短片')
+  expect(run.state).toBe('analyzing')
+  expect(run.permission).toBeUndefined()
+  await service.propose(sessionId, recipient.scope, treatment)
+  await expect(
+    service.generationTarget(sessionId, recipient.scope, true),
+  ).rejects.toMatchObject({ code: 'treatment_not_approved' })
+  await service.decide(sessionId, run.runId, 'allowed-once')
+  const target = await service.generationTarget(
+    sessionId,
+    recipient.scope,
+    true,
+  )
+  const { projectPath } = await projects.inspect(sessionId)
+  const wav = join(root, 'source.wav')
+  const samples = Buffer.alloc(46)
+  samples.write('RIFF')
+  samples.writeUInt32LE(38, 4)
+  samples.write('WAVEfmt ', 8)
+  samples.writeUInt32LE(16, 16)
+  samples.writeUInt16LE(1, 20)
+  samples.writeUInt16LE(1, 22)
+  samples.writeUInt32LE(48000, 24)
+  samples.writeUInt32LE(96000, 28)
+  samples.writeUInt16LE(2, 32)
+  samples.writeUInt16LE(16, 34)
+  samples.write('data', 36)
+  samples.writeUInt32LE(2, 40)
+  await writeFile(wav, samples)
+  const id = randomUUID()
+  const result = await service.commitGeneratedAsset(
+    sessionId,
+    target!,
+    (expectedRevision) =>
+      projects.importAssets({
+        source: 'agent-edit',
+        sessionId,
+        expectedRevision,
+        sourcePaths: [wav],
+        generatedSound: {
+          id,
+          projectId: project.projectId,
+          projectPath,
+          displayName: '提示音',
+          duration: 1 / 48000,
+          origin: {
+            kind: 'generated',
+            provider: 'volcengine_seed_audio',
+            operation: 'generateSound',
+            receiptId: 'from-provider',
+          },
+        },
+      }),
+  )
+  expect(result.project.lastMutation?.generatedAssetId).toBe(id)
+  const draft = await service.source(sessionId, recipient.scope)
+  expect(draft.project.assets.find((asset) => asset.id === id)).toMatchObject({
+    kind: 'audio',
+    displayName: '提示音',
+    origin: {
+      kind: 'generated',
+      receiptId: 'from-provider',
+      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    },
+  })
+})
+
+it('does not treat a project with only unavailable sources as a new topic', async () => {
+  const { root, service, sessionId, project } = await fixture()
+  await rm(resolve(root, project.assets[0]!.path))
+  await expect(service.create(sessionId, '重新剪录屏')).rejects.toMatchObject({
+    code: 'edit_run_no_media',
+  })
+})
+
+it('preserves an explicit source requirement in an empty precision project', async () => {
+  const { service, sessionId } = await fixture('empty')
+  await expect(
+    service.create(sessionId, '使用素材：missing.mov'),
+  ).rejects.toMatchObject({
+    code: 'workspace_source_unavailable',
+  })
+})
+
+it('refuses stale and paused draft media requests before writing, while a live request on a paused project can append', async () => {
+  const { service, projects, sessionId } = await fixture()
+  const run = await service.create(sessionId, '生成宇宙素材', 'new', true)
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, run.runId, 'allowed-once')
+  const target = await service.generationTarget(
+    sessionId,
+    recipient.scope,
+    true,
+  )
+  expect(target?.generation).toBe(0)
+  await expect(
+    service.generationTarget(sessionId, recipient.scope, true, {
+      runId: run.runId,
+      generation: 3,
+    }),
+  ).rejects.toMatchObject({ code: 'draft_generation_conflict' })
+  await service.pauseForTranscription(sessionId, '恢复后请重新读取草稿')
+  const register = vi.fn(() => projects.inspect(sessionId))
+  await expect(
+    service.generationTarget(sessionId, recipient.scope, true),
+  ).rejects.toMatchObject({ code: 'edit_run_inactive' })
+  await expect(
+    service.generationTarget(sessionId, recipient.scope, false, target!),
+  ).rejects.toMatchObject({ code: 'edit_run_inactive' })
+  await expect(
+    service.commitGeneratedAsset(sessionId, target!, register),
+  ).rejects.toMatchObject({ code: 'draft_generation_conflict' })
+  expect(register).not.toHaveBeenCalled()
+  expect(
+    await service.generationTarget(sessionId, recipient.scope, false),
+  ).toBeNull()
+  await service.commitGeneratedAsset(sessionId, undefined, register)
+  expect(register).toHaveBeenCalledTimes(1)
+})
 
 it('binds multiple generated images to an approved draft, including recovery before the image tool returned', async () => {
   const { service, projects, sessionId, project, options } = await fixture()
@@ -358,10 +492,17 @@ it('retains fixed caption styles and requires fresh rendered evidence after repa
       },
     ]),
   ).rejects.toMatchObject({ code: 'caption_style_locked' })
-  const cueId = (await service.draftSnapshot(sessionId, runId))!.project.subtitles[0]!.id
-  await expect(service.preview(sessionId, scope, [
-    { type: 'updateSubtitle', subtitleId: cueId, style: { color: '#ff0000' } },
-  ])).rejects.toMatchObject({ code: 'caption_style_locked' })
+  const cueId = (await service.draftSnapshot(sessionId, runId))!.project
+    .subtitles[0]!.id
+  await expect(
+    service.preview(sessionId, scope, [
+      {
+        type: 'updateSubtitle',
+        subtitleId: cueId,
+        style: { color: '#ff0000' },
+      },
+    ]),
+  ).rejects.toMatchObject({ code: 'caption_style_locked' })
   const report = await service.review(sessionId, scope)
   await service.recordReviewFrames(sessionId, scope, report.targets)
   const delivery = {
@@ -570,6 +711,96 @@ it('requests the exact unviewed source removed by a scoped repair', async () => 
       },
     }),
   ).toEqual([{ assetId, name: 'screen.mp4', start: 0.5, end: 1 }])
+})
+
+it('publishes only the reviewed managed revision, retries a failed export and preserves the adopted film during a later task', async () => {
+  const { projects, sessionId, project, service, root, options } =
+    await fixture()
+  const run = await service.create(sessionId, '全托管短片', 'new', true)
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, run.runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  const render = vi.spyOn(options, 'review')
+  const [review, retryReview] = await Promise.all([
+    service.review(sessionId, recipient.scope),
+    service.review(sessionId, recipient.scope),
+  ])
+  expect(render).toHaveBeenCalledTimes(1)
+  expect(retryReview).toEqual(review)
+  await service.recordReviewFrames(sessionId, recipient.scope, review.targets)
+  const delivery = {
+    summary: '已审片',
+    bookmarks: [],
+    checkedTimes: review.targets,
+  }
+  const exports = join(root, 'exports')
+  await rm(exports, { recursive: true, force: true })
+  await writeFile(exports, 'unrelated user file')
+  await expect(
+    service.finish(sessionId, recipient.scope, delivery),
+  ).rejects.toThrow()
+  expect((await projects.inspect(sessionId)).project).toEqual(project)
+  await rm(exports)
+  const published = await service.finish(sessionId, recipient.scope, delivery)
+  expect(published).toMatchObject({
+    state: 'delivered',
+    revision: project.revision + 1,
+    permission: 'managed',
+  })
+  expect(await readFile(join(root, published.exportPath!), 'utf8')).toEqual(
+    'test review',
+  )
+  expect(await service.finish(sessionId, recipient.scope, delivery)).toEqual(
+    published,
+  )
+  const reopened = new EditRunService(options)
+  expect((await reopened.status(sessionId))?.adoptedFilm).toEqual({
+    runId: run.runId,
+    revision: published.revision,
+    path: published.exportPath,
+  })
+  const next = await reopened.create(sessionId, '新的草稿', 'new', true)
+  await reopened.action(sessionId, 'cancel', next.runId)
+  expect((await reopened.status(sessionId))?.adoptedFilm?.runId).toBe(run.runId)
+  await reopened.restore(sessionId, run.runId)
+  expect((await projects.inspect(sessionId)).project.clips).toEqual(
+    project.clips,
+  )
+  expect((await reopened.status(sessionId))?.adoptedFilm).toBeUndefined()
+})
+
+it('keeps concurrent user edits when managed adoption conflicts and restores the user version after explicit resolution', async () => {
+  const { projects, sessionId, project, service } = await fixture()
+  const run = await service.create(sessionId, '托管', 'new', true)
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, run.runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'rough_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const review = await service.review(sessionId, recipient.scope)
+  await service.recordReviewFrames(sessionId, recipient.scope, review.targets)
+  const { project: userVersion } = await projects.mutate({
+    sessionId,
+    expectedRevision: project.revision,
+    command: { type: 'addSubtitle', start: 0, end: 1, text: '手动字幕' },
+  })
+  const status = await service.finish(sessionId, recipient.scope, {
+    summary: '托管成片',
+    bookmarks: [],
+    checkedTimes: review.targets,
+  })
+  expect(status).toMatchObject({ state: 'conflict', canAdopt: true })
+  expect((await projects.inspect(sessionId)).project).toEqual(userVersion)
+  expect((await service.status(sessionId))?.adoptedFilm).toBeUndefined()
+  await service.adopt(sessionId, run.runId, userVersion.revision)
+  expect((await service.status(sessionId))?.adoptedFilm?.runId).toBe(run.runId)
+  await service.restore(sessionId, run.runId)
+  expect((await projects.inspect(sessionId)).project.subtitles).toEqual(
+    userVersion.subtitles,
+  )
 })
 
 it('requires one treatment approval and commits a reviewed batch as one undo step', async () => {
@@ -1165,7 +1396,8 @@ it('reloads the project brief, and updates only confirmed durable guidance', asy
 })
 
 it('selects an already imported source by path and blocks expanding the approved source scope', async () => {
-  const { options, projects, sessionId, project } = await fixture()
+  const { options, projects, sessionId, project, resourceLibrary } =
+    await fixture()
   const scope = recipient.scope
   const root = (await projects.inspect(sessionId)).projectPath
   const another = join(root, 'b.png')
@@ -1210,6 +1442,49 @@ it('selects an already imported source by path and blocks expanding the approved
   await expect(
     service.stage(sessionId, scope, 'rough_cut', [command], undefined, 0),
   ).rejects.toMatchObject({ code: 'source_outside_edit_scope' })
+  // An opted-in library original is an ingredient of this approved run, even with a limited initial source scope.
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/6X8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  const origin = join(root, 'ingredient.png')
+  await writeFile(origin, image)
+  const resource = await resourceLibrary.importOriginal({
+    kind: 'image',
+    name: '纹理部件',
+    purpose: '叠加纹理',
+    originalPath: origin,
+    expectedSha256: createHash('sha256').update(image).digest('hex'),
+    source: {
+      assetId: 'generated-image',
+      projectId: 'origin',
+      projectName: '上一个工程',
+    },
+  })
+  const target = await service.generationTarget(sessionId, scope, true)
+  const registered = await service.commitGeneratedAsset(
+    sessionId,
+    target!,
+    (revision) =>
+      projects.addLibraryAsset({
+        sessionId,
+        expectedRevision: revision!,
+        resourceId: resource.id,
+        source: 'agent-edit',
+      }),
+  )
+  const asset = registered.project.assets.find(
+    (item) => item.libraryResourceId === resource.id,
+  )!
+  const staged = await service.stage(
+    sessionId,
+    scope,
+    'rough_cut',
+    [{ type: 'addClip', assetId: asset.id, duration: 1 }],
+    undefined,
+    0,
+  )
+  expect(staged.clips.some((item) => item.assetId === asset.id)).toBe(true)
 })
 
 it('recovers an authorized brief after interruption before final run state is written', async () => {
@@ -1706,32 +1981,74 @@ it('places an overlay through the precision preview, stage and workspace-read to
   const { VideoAnalysisService } = await import('./analysis/service')
   const { options, projects, service, sessionId, project } = await fixture()
   const assetId = project.assets[0]!.id
-  await projects.mutate({ sessionId, expectedRevision: project.revision, command: { type: 'addClip', assetId } })
-  const { runId } = await service.create(sessionId, '在主画面第 1.5 秒叠加同一张图片，保留主轨原片。')
+  await projects.mutate({
+    sessionId,
+    expectedRevision: project.revision,
+    command: { type: 'addClip', assetId },
+  })
+  const { runId } = await service.create(
+    sessionId,
+    '在主画面第 1.5 秒叠加同一张图片，保留主轨原片。',
+  )
   await service.propose(sessionId, recipient.scope, treatment)
   await service.decide(sessionId, runId, 'allowed-once')
-  const tools = createPrecisionTools({ runs: service, start: vi.fn(), reviewPlan: vi.fn(),
-    attachments: new AttachmentStore(options.stateRoot), analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
-    recipient: () => recipient })
+  const tools = createPrecisionTools({
+    runs: service,
+    start: vi.fn(),
+    reviewPlan: vi.fn(),
+    attachments: new AttachmentStore(options.stateRoot),
+    analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
+    recipient: () => recipient,
+  })
   async function call(name: string, args: unknown) {
-    const tool: import('../harness/tools/definition').ToolDefinition = tools.find(t => t.name === name)!
+    const tool: import('../harness/tools/definition').ToolDefinition =
+      tools.find((t) => t.name === name)!
     const input = tool.parse(args)
-    return JSON.parse(String(await tool.execute(input, { callId: 'place', name, arguments: input,
-      signal: new AbortController().signal, agent: { id: sessionId } as import('../harness/agent/agent').Agent,
-      deferContext: vi.fn(), concludeTurn: vi.fn() })))
+    return JSON.parse(
+      String(
+        await tool.execute(input, {
+          callId: 'place',
+          name,
+          arguments: input,
+          signal: new AbortController().signal,
+          agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+          deferContext: vi.fn(),
+          concludeTurn: vi.fn(),
+        }),
+      ),
+    )
   }
   const before = await call('video_analyze_workspace', {})
-  const command = { type: 'addClip', placement: 'available', timelineStart: 1.5, duration: 1,
-    assetId, trackId: before.clips[0].trackId }
+  const command = {
+    type: 'addClip',
+    placement: 'available',
+    timelineStart: 1.5,
+    duration: 1,
+    assetId,
+    trackId: before.clips[0].trackId,
+  }
   const batch = { generation: before.generation, commands: [command] }
   const preview = await call('video_preview_edit', batch)
-  expect(preview.tracks).toEqual(expect.arrayContaining([expect.objectContaining({index: 1, kind: 'video'})]))
+  expect(preview.tracks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ index: 1, kind: 'video' }),
+    ]),
+  )
   expect((await projects.inspect(sessionId)).project.tracks).toHaveLength(1)
-  const staged = await call('video_stage_edit', { ...batch, phase: 'rough_cut' })
-  const read = await call('video_analyze_workspace', { trackIds: [staged.tracks[1].id] })
-  expect(read).toMatchObject({ generation: before.generation + 1,
-    clips: [{ trackName: '叠加 1', timelineRange: { start: 1.5, end: 2.5 } }] })
-  expect((await projects.inspect(sessionId)).project.clips.at(-1)?.id).toBe(read.clips[0].id)
+  const staged = await call('video_stage_edit', {
+    ...batch,
+    phase: 'rough_cut',
+  })
+  const read = await call('video_analyze_workspace', {
+    trackIds: [staged.tracks[1].id],
+  })
+  expect(read).toMatchObject({
+    generation: before.generation + 1,
+    clips: [{ trackName: '叠加 1', timelineRange: { start: 1.5, end: 2.5 } }],
+  })
+  expect((await projects.inspect(sessionId)).project.clips.at(-1)?.id).toBe(
+    read.clips[0].id,
+  )
 })
 
 it('coerces numeric strings in precision tool arguments while keeping pure number JSON Schema', async () => {
@@ -1894,19 +2211,21 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     const { VideoAnalysisService } = await import('./analysis/service')
     const { normalizeToolReturn } = await import('../harness/tools/definition')
     const { createPrecisionTools } = await import('./precision-tools')
-    const { options, projects, sessionId, project } = await fixture((source) => {
-      execFileSync('ffmpeg', [
-        '-v',
-        'error',
-        '-f',
-        'lavfi',
-        '-i',
-        'color=black:s=160x90:r=12:d=36,drawbox=c=white:t=fill:enable=between(t\\,13.9\\,14.1)',
-        '-c:v',
-        'libx264',
-        source,
-      ])
-    })
+    const { options, projects, sessionId, project } = await fixture(
+      (source) => {
+        execFileSync('ffmpeg', [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=black:s=160x90:r=12:d=36,drawbox=c=white:t=fill:enable=between(t\\,13.9\\,14.1)',
+          '-c:v',
+          'libx264',
+          source,
+        ])
+      },
+    )
     const asset = project.assets[0]!
     const { project: current } = await projects.updateAssetMetadata({
       sessionId,
@@ -2020,98 +2339,285 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
   30_000,
 )
 
-it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('stages master loudness in a precision run and reads the encoded loudness of its current mix', async () => {
-  const { createPrecisionTools } = await import('./precision-tools')
-  const { AttachmentStore } = await import('../attachments/store')
-  const { VideoAnalysisService } = await import('./analysis/service')
-  const { options, projects, service, sessionId, project } = await fixture((source) => {
-    execFileSync('ffmpeg', [
-      '-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:duration=2',
-      '-f', 'lavfi', '-i', 'sine=f=500:d=2', '-c:v', 'libx264', '-c:a', 'aac',
-      source,
-    ])
-  })
-  const asset = project.assets[0]!
-  await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId:asset.id}})
-  const {runId} = await service.create(sessionId,'请把整个工程设为 -21 LUFS、真峰值上限 -2 dBTP，回读成片测量。')
-  await service.propose(sessionId,recipient.scope,treatment)
-  await service.decide(sessionId,runId,'allowed-once')
-  const tools = createPrecisionTools({runs:service,start:vi.fn(),reviewPlan:vi.fn(),attachments:new AttachmentStore(options.stateRoot),analysis:new VideoAnalysisService({stateRoot:options.stateRoot}),recipient:()=>recipient})
-  async function call(name: string, args: unknown) {
-    const tool: import('../harness/tools/definition').ToolDefinition = tools.find(t=>t.name===name)!
-    const input = tool.parse(args)
-    return JSON.parse(String(await tool.execute(input,{callId:'audio',name,arguments:input,signal:new AbortController().signal,agent:{id:sessionId} as import('../harness/agent/agent').Agent,deferContext:vi.fn(),concludeTurn:vi.fn()})))
-  }
-  const before = await call('video_analyze_workspace',{})
-  expect(before.masterLoudness.targetLufs).toBe(-18.1)
-  const settings = {targetLufs:-21,truePeakDbtp:-2}
-  const batch = {generation:before.generation,commands:[{type:'setMasterLoudness',settings}]}
-  expect((await call('video_preview_edit',batch)).masterLoudness).toEqual(settings)
-  const staged = await call('video_stage_edit',{...batch,phase:'rough_cut'})
-  expect(staged.masterLoudness).toEqual(settings)
-  expect(Math.abs(staged.masterAudio.encoded.integratedLufs+21)).toBeLessThan(0.5)
-  expect(staged.masterAudio.encoded.truePeakDbtp).toBeLessThanOrEqual(-2)
-  const read = await call('video_analyze_workspace',{measureMasterAudio:true})
-  expect(read.masterAudio).toEqual(staged.masterAudio)
-  expect(read.masterLoudness).toEqual(settings)
-})
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+  'stages master loudness in a precision run and reads the encoded loudness of its current mix',
+  async () => {
+    const { createPrecisionTools } = await import('./precision-tools')
+    const { AttachmentStore } = await import('../attachments/store')
+    const { VideoAnalysisService } = await import('./analysis/service')
+    const { options, projects, service, sessionId, project } = await fixture(
+      (source) => {
+        execFileSync('ffmpeg', [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=size=160x90:duration=2',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=f=500:d=2',
+          '-c:v',
+          'libx264',
+          '-c:a',
+          'aac',
+          source,
+        ])
+      },
+    )
+    const asset = project.assets[0]!
+    await projects.mutate({
+      sessionId,
+      expectedRevision: project.revision,
+      command: { type: 'addClip', assetId: asset.id },
+    })
+    const { runId } = await service.create(
+      sessionId,
+      '请把整个工程设为 -21 LUFS、真峰值上限 -2 dBTP，回读成片测量。',
+    )
+    await service.propose(sessionId, recipient.scope, treatment)
+    await service.decide(sessionId, runId, 'allowed-once')
+    const tools = createPrecisionTools({
+      runs: service,
+      start: vi.fn(),
+      reviewPlan: vi.fn(),
+      attachments: new AttachmentStore(options.stateRoot),
+      analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
+      recipient: () => recipient,
+    })
+    async function call(name: string, args: unknown) {
+      const tool: import('../harness/tools/definition').ToolDefinition =
+        tools.find((t) => t.name === name)!
+      const input = tool.parse(args)
+      return JSON.parse(
+        String(
+          await tool.execute(input, {
+            callId: 'audio',
+            name,
+            arguments: input,
+            signal: new AbortController().signal,
+            agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+            deferContext: vi.fn(),
+            concludeTurn: vi.fn(),
+          }),
+        ),
+      )
+    }
+    const before = await call('video_analyze_workspace', {})
+    expect(before.masterLoudness.targetLufs).toBe(-18.1)
+    const settings = { targetLufs: -21, truePeakDbtp: -2 }
+    const batch = {
+      generation: before.generation,
+      commands: [{ type: 'setMasterLoudness', settings }],
+    }
+    expect((await call('video_preview_edit', batch)).masterLoudness).toEqual(
+      settings,
+    )
+    const staged = await call('video_stage_edit', {
+      ...batch,
+      phase: 'rough_cut',
+    })
+    expect(staged.masterLoudness).toEqual(settings)
+    expect(
+      Math.abs(staged.masterAudio.encoded.integratedLufs + 21),
+    ).toBeLessThan(0.5)
+    expect(staged.masterAudio.encoded.truePeakDbtp).toBeLessThanOrEqual(-2)
+    const read = await call('video_analyze_workspace', {
+      measureMasterAudio: true,
+    })
+    expect(read.masterAudio).toEqual(staged.masterAudio)
+    expect(read.masterLoudness).toEqual(settings)
+  },
+)
 
 it('reuses the exact host-reviewed structural treatment after reopening a signed run and rejects a different draft', async () => {
-  const {service, projects, options, project, sessionId} = await fixture(true)
+  const { service, projects, options, project, sessionId } = await fixture(true)
   const assetId = project.assets[0]!.id
-  const full = await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId}})
-  const {runId} = await service.create(sessionId,'保留开场、步骤与结语，预演倒叙剪法')
-  const beats = [{assetId,sourceIn:1,sourceOut:2,summary:'结语前置'}, {assetId,sourceIn:0,sourceOut:1,summary:'开场'}]
-  const proposed = {...treatment, allowNonLinear:true, beats}
-  const command = {type:'assembleRoughCut' as const,allowNonLinear:true,beats:beats.map(({assetId,sourceIn,sourceOut})=>({assetId,sourceIn,sourceOut}))}
-  const report = await service.treatmentNarrative(sessionId,recipient.scope,proposed)
+  const full = await projects.mutate({
+    sessionId,
+    expectedRevision: project.revision,
+    command: { type: 'addClip', assetId },
+  })
+  const { runId } = await service.create(
+    sessionId,
+    '保留开场、步骤与结语，预演倒叙剪法',
+  )
+  const beats = [
+    { assetId, sourceIn: 1, sourceOut: 2, summary: '结语前置' },
+    { assetId, sourceIn: 0, sourceOut: 1, summary: '开场' },
+  ]
+  const proposed = { ...treatment, allowNonLinear: true, beats }
+  const command = {
+    type: 'assembleRoughCut' as const,
+    allowNonLinear: true,
+    beats: beats.map(({ assetId, sourceIn, sourceOut }) => ({
+      assetId,
+      sourceIn,
+      sourceOut,
+    })),
+  }
+  const report = await service.treatmentNarrative(
+    sessionId,
+    recipient.scope,
+    proposed,
+  )
   expect(report?.reasons).toContain('开场倒叙或段落调序')
-  expect(report?.source).toMatchObject([{text:null,sourceStart:0,sourceEnd:2,audition:'#ve-source/'+assetId+'/0/2'}])
-  await service.propose(sessionId,recipient.scope,proposed)
-  await service.decide(sessionId,runId,'allowed-once',report!.proposalId)
-  expect((await projects.inspect(sessionId)).project.revision).toBe(full.project.revision)
+  expect(report?.source).toMatchObject([
+    {
+      text: null,
+      sourceStart: 0,
+      sourceEnd: 2,
+      audition: '#ve-source/' + assetId + '/0/2',
+    },
+  ])
+  await service.propose(sessionId, recipient.scope, proposed)
+  await service.decide(sessionId, runId, 'allowed-once', report!.proposalId)
+  expect((await projects.inspect(sessionId)).project.revision).toBe(
+    full.project.revision,
+  )
   const reopened = new EditRunService(options)
-  await expect(reopened.stage(sessionId,'another-recipient','rough_cut',[command],undefined,0)).rejects.toMatchObject({code:'edit_run_route_changed'})
-  const altered={...command,beats:[{...command.beats[0]!,sourceIn:1.15},command.beats[1]!]}
-  await expect(reopened.stage(sessionId,recipient.scope,'rough_cut',[altered],undefined,0)).rejects.toMatchObject({code:'narrative_preview_required'})
-  expect(await reopened.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0)).toMatchObject({generation:1})
-  await expect(reopened.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0)).rejects.toMatchObject({code:'draft_generation_conflict'})
-  expect((await projects.inspect(sessionId)).project.clips.map(c=>c.sourceIn)).toEqual([1,0])
+  await expect(
+    reopened.stage(
+      sessionId,
+      'another-recipient',
+      'rough_cut',
+      [command],
+      undefined,
+      0,
+    ),
+  ).rejects.toMatchObject({ code: 'edit_run_route_changed' })
+  const altered = {
+    ...command,
+    beats: [{ ...command.beats[0]!, sourceIn: 1.15 }, command.beats[1]!],
+  }
+  await expect(
+    reopened.stage(
+      sessionId,
+      recipient.scope,
+      'rough_cut',
+      [altered],
+      undefined,
+      0,
+    ),
+  ).rejects.toMatchObject({ code: 'narrative_preview_required' })
+  expect(
+    await reopened.stage(
+      sessionId,
+      recipient.scope,
+      'rough_cut',
+      [command],
+      undefined,
+      0,
+    ),
+  ).toMatchObject({ generation: 1 })
+  await expect(
+    reopened.stage(
+      sessionId,
+      recipient.scope,
+      'rough_cut',
+      [command],
+      undefined,
+      0,
+    ),
+  ).rejects.toMatchObject({ code: 'draft_generation_conflict' })
+  expect(
+    (await projects.inspect(sessionId)).project.clips.map((c) => c.sourceIn),
+  ).toEqual([1, 0])
 })
 
 it('requires an actual precision preview and releases its session lock while the structural choice is pending', async () => {
-  const {service,projects,project,sessionId} = await fixture(true)
-  const assetId=project.assets[0]!.id
-  await projects.mutate({sessionId,expectedRevision:project.revision,command:{type:'addClip',assetId}})
-  const {runId}=await service.create(sessionId,'重新编排实录')
-  await service.propose(sessionId,recipient.scope,treatment)
-  await service.decide(sessionId,runId,'allowed-once')
-  const command={type:'assembleRoughCut' as const,allowNonLinear:true,beats:[{assetId,sourceIn:1,sourceOut:2},{assetId,sourceIn:0,sourceOut:1}]}
-  const preview=await service.preview(sessionId,recipient.scope,[command],0)
-  const id=preview.narrativeReview!.proposalId
-  await expect(service.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0,{id})).rejects.toMatchObject({code:'narrative_confirmation_required'})
-  const confirm=vi.fn(async()=>{
-    await service.stage(sessionId,recipient.scope,'fine_cut',[{type:'updateCanvas',background:'#123456'}],undefined,0)
+  const { service, projects, project, sessionId } = await fixture(true)
+  const assetId = project.assets[0]!.id
+  await projects.mutate({
+    sessionId,
+    expectedRevision: project.revision,
+    command: { type: 'addClip', assetId },
   })
-  await expect(service.stage(sessionId,recipient.scope,'rough_cut',[command],undefined,0,{id,confirm})).rejects.toMatchObject({code:'narrative_preview_required'})
+  const { runId } = await service.create(sessionId, '重新编排实录')
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, runId, 'allowed-once')
+  const command = {
+    type: 'assembleRoughCut' as const,
+    allowNonLinear: true,
+    beats: [
+      { assetId, sourceIn: 1, sourceOut: 2 },
+      { assetId, sourceIn: 0, sourceOut: 1 },
+    ],
+  }
+  const preview = await service.preview(
+    sessionId,
+    recipient.scope,
+    [command],
+    0,
+  )
+  const id = preview.narrativeReview!.proposalId
+  await expect(
+    service.stage(
+      sessionId,
+      recipient.scope,
+      'rough_cut',
+      [command],
+      undefined,
+      0,
+      { id },
+    ),
+  ).rejects.toMatchObject({ code: 'narrative_confirmation_required' })
+  const confirm = vi.fn(async () => {
+    await service.stage(
+      sessionId,
+      recipient.scope,
+      'fine_cut',
+      [{ type: 'updateCanvas', background: '#123456' }],
+      undefined,
+      0,
+    )
+  })
+  await expect(
+    service.stage(
+      sessionId,
+      recipient.scope,
+      'rough_cut',
+      [command],
+      undefined,
+      0,
+      { id, confirm },
+    ),
+  ).rejects.toMatchObject({ code: 'narrative_preview_required' })
   expect(confirm).toHaveBeenCalledTimes(1)
-  expect((await projects.inspect(sessionId)).project.clips).toMatchObject([{sourceIn:0,sourceOut:2}])
+  expect((await projects.inspect(sessionId)).project.clips).toMatchObject([
+    { sourceIn: 0, sourceOut: 2 },
+  ])
 })
 
 it('records one-second coverage warnings for native footage in a high motion draft without claiming the film was static', async () => {
   const { projects, service, sessionId, project } = await fixture()
   await projects.setMotionIntensity({ sessionId, motionIntensity: 'high' })
   const { runId } = await service.create(sessionId, '解释流程，全片动效')
-  await service.propose(sessionId, recipient.scope, { ...treatment, motionCoverage: 'full', motionPlan: ['从输入到结果'] })
+  await service.propose(sessionId, recipient.scope, {
+    ...treatment,
+    motionCoverage: 'full',
+    motionPlan: ['从输入到结果'],
+  })
   await service.decide(sessionId, runId, 'allowed-once')
   await service.stage(sessionId, recipient.scope, 'rough_cut', [
     { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
   ])
   const report = await service.review(sessionId, recipient.scope)
-  expect(report.motionContinuity).toMatchObject({ checkedSeconds: 2, passed: false, failedSeconds: [0, 1], frameCounts: { uncovered: 60 } })
-  expect(report.issues).toContainEqual(expect.objectContaining({
-    code: 'high_motion_continuity', start: 0, end: 2, severity: 'warning',
-  }))
+  expect(report.motionContinuity).toMatchObject({
+    checkedSeconds: 2,
+    passed: false,
+    failedSeconds: [0, 1],
+    frameCounts: { uncovered: 60 },
+  })
+  expect(report.issues).toContainEqual(
+    expect.objectContaining({
+      code: 'high_motion_continuity',
+      start: 0,
+      end: 2,
+      severity: 'warning',
+    }),
+  )
 })
 
 it('uses scoped scene inspection for highlight motion at high intensity', async () => {
@@ -2136,3 +2642,191 @@ it('uses scoped scene inspection for highlight motion at high intensity', async 
     report.issues.some((issue) => issue.code === 'high_motion_continuity'),
   ).toBe(false)
 })
+
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+  'keeps a proposed reference draft-scoped, verifies camera-only staging and rereads its ranges after reopen',
+  async () => {
+    const { createPrecisionTools } = await import('./precision-tools')
+    const { AttachmentStore } = await import('../attachments/store')
+    const { VideoAnalysisService } = await import('./analysis/service')
+    const { options, projects, sessionId, project } = await fixture((file) =>
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=s=160x90:r=10:d=3',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        file,
+      ]),
+    )
+    const { reviewEditDraft } = await import('./draft-review')
+    const service = new EditRunService({
+      ...options,
+      ready: async () => ({ ffmpegPath: 'ffmpeg' }),
+      review: reviewEditDraft,
+    })
+    const asset = project.assets[0]!
+    const data = await projects.updateAssetMetadata({
+      sessionId,
+      assetId: asset.id,
+      expectedRevision: project.revision,
+      duration: 3,
+      width: 160,
+      height: 90,
+    })
+    await projects.mutate({
+      sessionId,
+      expectedRevision: data.project.revision,
+      command: { type: 'addClip', assetId: asset.id },
+    })
+    const { runId } = await service.create(
+      sessionId,
+      '只借鉴参考片前半秒的推镜，保留字幕和原配色。',
+      'new',
+      true,
+    )
+    const plan = {
+      referencePath: asset.path,
+      timeRange: { start: 0, end: 0.5 },
+      dimensions: ['camera'],
+      targetScope: { start: 1, end: 2 },
+      preservedElements: ['captions', 'palette'],
+    }
+    let approved = false
+    const tools = createPrecisionTools({
+      runs: service,
+      start: vi.fn(),
+      reviewPlan: async () => {
+        const pending = await call('video_analyze_workspace', {})
+        expect(pending.proposedReferencePlan).toEqual(plan)
+        expect(pending.referencePlan).toBeNull()
+        approved = true
+        return { kind: 'approved' }
+      },
+      attachments: new AttachmentStore(options.stateRoot),
+      analysis: new VideoAnalysisService({ stateRoot: options.stateRoot }),
+      recipient: () => recipient,
+    })
+    async function call(name: string, args: unknown) {
+      const tool: import('../harness/tools/definition').ToolDefinition =
+        tools.find((t) => t.name === name)!
+      const input = tool.parse(args)
+      return JSON.parse(
+        String(
+          await tool.execute(input, {
+            callId: 'reference',
+            name,
+            arguments: input,
+            signal: new AbortController().signal,
+            agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+            deferContext: vi.fn(),
+            concludeTurn: vi.fn(),
+          }),
+        ),
+      )
+    }
+    const base = await call('video_analyze_workspace', {})
+    expect(base.referenceVideos).toEqual([
+      { assetId: asset.id, referencePath: asset.path, duration: 3 },
+    ])
+    await call('video_propose_treatment', { ...treatment, referencePlan: plan })
+    expect(approved).toBe(true)
+    const active = await call('video_analyze_workspace', {})
+    expect(active.referencePlan).toEqual(plan)
+    expect(active.generation).toBeGreaterThan(base.generation)
+    const pose = {
+      zoom: 1,
+      focusX: 0.5,
+      focusY: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      rotation: 0,
+    }
+    const command = {
+      type: 'addCameraClip',
+      clip: {
+        id: 'reference-push',
+        target: { kind: 'main' },
+        start: 1,
+        end: 2,
+        from: pose,
+        to: { ...pose, zoom: 1.4 },
+        enter: 1,
+        exit: 0,
+        easing: 'ease-in',
+      },
+    }
+    const batch = {
+      phase: 'fine_cut',
+      generation: active.generation,
+      commands: [command],
+    }
+    await expect(
+      call('video_stage_edit', { ...batch, generation: base.generation }),
+    ).rejects.toThrow()
+    await expect(
+      call('video_stage_edit', {
+        ...batch,
+        commands: [command, { type: 'updateCanvas', background: '#ffffff' }],
+      }),
+    ).rejects.toMatchObject({ code: 'edit_reference_scope' })
+    await call('video_stage_edit', batch)
+    const after = await call('video_analyze_workspace', {
+      cameraIds: ['reference-push'],
+      cameraTime: 1.5,
+    })
+    expect(after.referenceComparison).toEqual({
+      reference: { assetId: asset.id, start: 0, end: 0.5 },
+      target: { start: 1, end: 2 },
+    })
+    expect(after.captionStyle).toEqual(base.captionStyle)
+    expect(after.canvas).toEqual(base.canvas)
+    await expect(
+      call('video_analyze_workspace', { compareReference: true }),
+    ).rejects.toMatchObject({ code: 'draft_not_reviewed' })
+    await service.review(sessionId, recipient.scope)
+    const compare = tools.find((t) => t.name === 'video_analyze_workspace')!
+    const args = compare.parse({ compareReference: true })
+    const result = await compare.execute(args as never, {
+      callId: 'compare',
+      name: compare.name,
+      arguments: args,
+      signal: new AbortController().signal,
+      agent: { id: sessionId } as import('../harness/agent/agent').Agent,
+      deferContext: vi.fn(),
+      concludeTurn: vi.fn(),
+    })
+    expect(result).toMatchObject({
+      content: [
+        { type: 'text' },
+        ...Array.from({ length: 6 }, () => ({ type: 'image' })),
+      ],
+    })
+    const meta = JSON.parse(
+      (result as { content: { text: string }[] }).content[0]!.text,
+    )
+    expect(meta.pairs).toEqual([
+      { reference: 0, target: 1 },
+      { reference: 0.25, target: 1.5 },
+      { reference: 0.45, target: 1.9 },
+    ])
+    const restarted = await new EditRunService(options).source(
+      sessionId,
+      recipient.scope,
+    )
+    expect(restarted).toMatchObject({
+      runId,
+      generation: after.generation,
+      project: { referencePlan: plan, cameraClips: [{ id: 'reference-push' }] },
+    })
+    const live = (await projects.inspect(sessionId)).project
+    expect(live.referencePlan).toBeUndefined()
+    expect(live.cameraClips ?? []).toEqual([])
+  },
+)

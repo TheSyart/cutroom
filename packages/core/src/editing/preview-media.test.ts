@@ -169,13 +169,29 @@ it.skipIf(!ffmpeg)(
         Math.max(proxyProbe.video?.width ?? 0, proxyProbe.video?.height ?? 0),
       ).toBeLessThanOrEqual(960)
       const atQuality = (height: 540 | 720 | 1080) =>
-        cache.prepare(root, asset, ffmpeg, 'playback', false, 0, undefined, 'foreground', height)
+        cache.prepare(
+          root,
+          asset,
+          ffmpeg,
+          'playback',
+          false,
+          0,
+          undefined,
+          'foreground',
+          height,
+        )
       expect((await atQuality(540)).path).toBe(proxy.path)
       const higher = await atQuality(720)
       expect(higher.path).not.toBe(proxy.path)
-      expect((await probeMedia(ffmpeg!, higher.path)).video).toMatchObject({ width: 720, height: 1280 })
+      expect((await probeMedia(ffmpeg!, higher.path)).video).toMatchObject({
+        width: 720,
+        height: 1280,
+      })
       const highest = await atQuality(1080)
-      expect((await probeMedia(ffmpeg!, highest.path)).video).toMatchObject({ width: 720, height: 1280 })
+      expect((await probeMedia(ffmpeg!, highest.path)).video).toMatchObject({
+        width: 720,
+        height: 1280,
+      })
       expect((await atQuality(720)).path).toBe(higher.path)
       const [num, den] = (proxyProbe.video?.avg_frame_rate ?? '0/1')
         .split('/')

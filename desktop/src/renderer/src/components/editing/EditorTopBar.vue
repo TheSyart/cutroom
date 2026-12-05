@@ -3,10 +3,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import {
+  Archive,
   ChevronLeft,
   Download,
   Import,
-  Layers,
   Loader2,
   MessageSquareText,
   Moon,
@@ -20,10 +20,7 @@ import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import TextField from '../ui/TextField.vue'
 import SidebarBell from '../sidebar/SidebarBell.vue'
-import {
-  editorExport,
-  cancelEditorExport,
-} from './editorExport'
+import { editorExport, cancelEditorExport } from './exportState'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { useTheme } from '../../composables/useTheme'
 import EditorExportModal from './EditorExportModal.vue'
@@ -40,14 +37,13 @@ const props = defineProps<{
   agentOpen?: boolean
   assetsToggleVisible?: boolean
   assetsOpen?: boolean
-  debugTimelineOpen?: boolean
 }>()
 const emit = defineEmits<{
   undo: []
   redo: []
   'toggle-inspector': []
   'toggle-agent': []
-  'toggle-debug-timeline': []
+  'open-library': []
   'cover-chat': []
   'toggle-assets': []
   home: []
@@ -261,17 +257,8 @@ async function cancelExport(): Promise<void> {
         </IconButton>
         <span class="separator" />
         <IconButton
-          label="只读时间线调试"
-          :active="debugTimelineOpen"
-          :aria-pressed="debugTimelineOpen"
-          data-testid="editor-debug-timeline-toggle"
-          @click="emit('toggle-debug-timeline')"
-        >
-          <Layers :size="16" />
-        </IconButton>
-        <IconButton
           :label="agentLabel"
-          aria-controls="editor-side-panel"
+          aria-controls="editor-chat-panel"
           :active="agentOpen"
           :aria-pressed="agentOpen"
           data-testid="editor-agent-toggle"
@@ -314,9 +301,7 @@ async function cancelExport(): Promise<void> {
           size="sm"
           data-testid="editor-export"
           :aria-label="
-            currentExport?.result?.kind === 'failed'
-              ? '重新导出'
-              : '导出视频'
+            currentExport?.result?.kind === 'failed' ? '重新导出' : '导出视频'
           "
           :title="exportBlock || exportDetail"
           :disabled="Boolean(exportBlock)"
@@ -328,6 +313,17 @@ async function cancelExport(): Promise<void> {
         </Button>
         <span class="separator" />
       </template>
+      <Button
+        class="library-entry"
+        size="sm"
+        variant="ghost"
+        aria-label="全局资源库"
+        title="全局资源库"
+        aria-haspopup="dialog"
+        @click="emit('open-library')"
+      >
+        <Archive :size="16" /><span>全局资源库</span>
+      </Button>
       <IconButton
         :label="themeLabel"
         data-testid="editor-theme-toggle"
@@ -545,11 +541,13 @@ async function cancelExport(): Promise<void> {
   .topbar-actions {
     gap: var(--space-0-5);
   }
+  .editor-topbar[data-project-open] .library-entry span,
   .back-home span,
   .import-button span,
   .export-button span {
     display: none;
   }
+  .editor-topbar[data-project-open] .library-entry,
   .import-button,
   .export-button {
     width: 30px;

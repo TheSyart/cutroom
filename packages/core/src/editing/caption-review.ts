@@ -125,6 +125,7 @@ export async function reviewCaptionFrames(
   file: string,
   ffmpeg: string,
   signal?: AbortSignal,
+  fps = CAPTION_FPS,
 ): Promise<CaptionReview> {
   const rawCues = [...project.subtitles].sort((a, b) => a.start - b.start)
   const hiddenIntervals = (project.motionScenes ?? [])
@@ -141,6 +142,8 @@ export async function reviewCaptionFrames(
     issues: [],
   }
   if (!cues.length) return result
+  if (!Number.isFinite(fps) || fps <= 0)
+    throw new Error('无法读取成片视频帧率。')
   const canvas = resolveCanvasSize(project.canvas)
   const { width: sampleW, height: sampleH } = sampleDimensions(canvas)
   const frameBytes = sampleW * 6 * sampleH
@@ -164,8 +167,8 @@ export async function reviewCaptionFrames(
   const ranked: { frame: number; risk: number }[] = []
   let previous = undefined as (typeof cues)[number] | undefined
   for (const cue of cues) {
-    const first = captionFrame(cue.start)
-    const last = captionFrame(cue.end) - 1
+    const first = captionFrame(cue.start, fps)
+    const last = captionFrame(cue.end, fps) - 1
     const style = resolveCaptionStyle(project.captionStyle, cue.style)
     const layout = captionLayout(cue.text, style, canvas)
     if (style.fontSize < 48)
@@ -198,9 +201,7 @@ export async function reviewCaptionFrames(
       ),
     ]),
   ].filter((frame): frame is number => frame !== undefined)
-  result.targets = featured
-    .map((frame) => frame / CAPTION_FPS)
-    .sort((a, b) => a - b)
+  result.targets = featured.map((frame) => frame / fps).sort((a, b) => a - b)
   if (!frames.length) return result
   const staging = await createEditingStaging(tmpdir())
   const work = staging.path
@@ -210,7 +211,7 @@ export async function reviewCaptionFrames(
   try {
     await writeFile(
       join(work, 'mask.ass'),
-      captionAss(rawCues, style, true, canvas, hiddenIntervals),
+      captionAss(rawCues, style, true, canvas, hiddenIntervals, fps),
     )
     const graph = [
       `[0:v]select='${sampleFilter(frames)}',split[rendered][blank]`,
@@ -267,8 +268,13 @@ export async function reviewCaptionFrames(
               if (filled !== frameBytes) continue
               const matched = samples.get(frames[index++]!) ?? []
               for (const cue of matched) {
-                const { color } = resolveCaptionStyle(project.captionStyle, cue.style)
-                const inkColor = [1, 3, 5].map(start => Number.parseInt(color.slice(start, start + 2), 16))
+                const { color } = resolveCaptionStyle(
+                  project.captionStyle,
+                  cue.style,
+                )
+                const inkColor = [1, 3, 5].map((start) =>
+                  Number.parseInt(color.slice(start, start + 2), 16),
+                )
                 const pixels = inspectFrame(frame, inkColor, sampleW, sampleH)
                 result.checked++
                 if (

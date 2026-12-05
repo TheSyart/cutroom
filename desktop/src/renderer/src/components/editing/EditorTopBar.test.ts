@@ -5,7 +5,9 @@ import EditorTopBar from './EditorTopBar.vue'
 
 const mock = vi.hoisted(() => ({
   state: null as any,
-  layout: { value: { clips: [], tracks: [], subtitles: [], totalDuration: 120 } },
+  layout: {
+    value: { clips: [], tracks: [], subtitles: [], totalDuration: 120 },
+  },
   createProject: vi.fn(),
   openFolder: vi.fn(),
   pickWorkspace: vi.fn(),
@@ -96,7 +98,6 @@ async function mount(props: Record<string, unknown> = {}) {
   const emitted = {
     undo: vi.fn(),
     redo: vi.fn(),
-    toggleDebugTimeline: vi.fn(),
     toggleAgent: vi.fn(),
     home: vi.fn(),
     import: vi.fn(),
@@ -108,11 +109,9 @@ async function mount(props: Record<string, unknown> = {}) {
     saveLabel: '已保存 · r3',
     canUndo: true,
     canRedo: false,
-    debugTimelineOpen: false,
     ...props,
     onUndo: emitted.undo,
     onRedo: emitted.redo,
-    onToggleDebugTimeline: emitted.toggleDebugTimeline,
     onToggleAgent: emitted.toggleAgent,
     onHome: emitted.home,
     onImport: emitted.import,
@@ -136,13 +135,19 @@ describe('editor top bar', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('keeps back-home, static project title, undo/redo, debug timeline, Agent, import, theme, settings and notifications without Cinema or Theater buttons', async () => {
+  it('keeps back-home, static project title, undo/redo, Agent, import, theme, settings and notifications without Cinema or Theater buttons', async () => {
     const emitted = await mount()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-inspector-toggle"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-cinema-toggle"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-theater-toggle"]')).toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-inspector-toggle"]'),
+    ).toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-cinema-toggle"]'),
+    ).toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-theater-toggle"]'),
+    ).toBeNull()
     expect(
       root.querySelector('[data-testid="editor-back-home"]'),
     ).not.toBeNull()
@@ -158,7 +163,7 @@ describe('editor top bar', () => {
     ).not.toBeNull()
     expect(
       root.querySelector('[data-testid="editor-debug-timeline-toggle"]'),
-    ).not.toBeNull()
+    ).toBeNull()
     expect(root.querySelector('[data-testid="bell"]')).not.toBeNull()
     root
       .querySelector<HTMLButtonElement>('[data-testid="editor-back-home"]')!
@@ -166,15 +171,9 @@ describe('editor top bar', () => {
     root
       .querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')!
       .click()
-    root
-      .querySelector<HTMLButtonElement>(
-        '[data-testid="editor-debug-timeline-toggle"]',
-      )!
-      .click()
     await nextTick()
     expect(emitted.home).toHaveBeenCalledOnce()
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
-    expect(emitted.toggleDebugTimeline).toHaveBeenCalledOnce()
   })
 
   it('keeps the export, progress and cancellation attached to the originating project and run', async () => {

@@ -46,6 +46,37 @@ describe('ClaudeCodeAdapter', () => {
   it('detects signed-in status cleanly from `claude auth status` without touching ~/.claude tokens', async () => {
     const adapter = new ClaudeCodeAdapter({
       resolveExecutable: () => '/usr/local/bin/claude',
+      spawnProcess: (() => {
+        const child = createMockChild()
+        child.stdin.on('data', (chunk) => {
+          const { request_id } = JSON.parse(chunk.toString())
+          child.stdout.write(
+            JSON.stringify({
+              type: 'control_response',
+              response: {
+                subtype: 'success',
+                request_id,
+                response: {
+                  models: [
+                    {
+                      value: 'default',
+                      displayName: 'Default',
+                      resolvedModel: 'backend-model',
+                    },
+                    {
+                      value: 'custom',
+                      displayName: 'Custom model',
+                      resolvedModel: 'backend-model',
+                      supportedEffortLevels: ['low'],
+                    },
+                  ],
+                },
+              },
+            }) + '\n',
+          )
+        })
+        return child
+      }) as never,
       runCommand: async (_file, args) => {
         if (args[0] === 'auth') {
           return {
@@ -63,6 +94,11 @@ describe('ClaudeCodeAdapter', () => {
     })
 
     const status = await adapter.detectStatus({ mode: 'full' })
+    expect(status.models.map((row) => row.slug)).toEqual(['', 'custom'])
+    expect(status.models[1]).toMatchObject({
+      resolvedModel: 'backend-model',
+      efforts: ['low'],
+    })
     expect(status).toMatchObject({
       id: 'claude_code',
       protocol: 'stream-json',
@@ -145,6 +181,12 @@ describe('ClaudeCodeAdapter', () => {
                 })}\n`,
               )
               child.stdout.write(
+                JSON.stringify({
+                  type: 'assistant',
+                  message: { model: 'backend-model', content: [] },
+                }) + '\n',
+              )
+              child.stdout.write(
                 `${JSON.stringify({
                   type: 'result',
                   session_id: 'claude-sess-1',
@@ -196,6 +238,12 @@ describe('ClaudeCodeAdapter', () => {
     expect(outcome).toMatchObject({
       reply: '已完成剪辑微调',
       conversationId: 'claude-sess-1',
+      modelSelection: {
+        selected: 'sonnet',
+        sent: 'sonnet',
+        confirmed: 'backend-model',
+        source: 'assistant.message.model',
+      },
       aborted: false,
     })
     const statusAfter = await adapter.detectStatus({ mode: 'fast' })

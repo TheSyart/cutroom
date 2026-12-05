@@ -125,11 +125,16 @@ const STATE_OPEN = '<cutroom-state>\n'
 const STATE_CLOSE = '\n</cutroom-state>\n\n'
 
 export function frameSummary(
-  summary: readonly ContentBlock[], pinnedState?: string,
+  summary: readonly ContentBlock[],
+  pinnedState?: string,
 ): ContentBlock[] {
-  const header = pinnedState === undefined ? '' : STATE_OPEN + pinnedState + STATE_CLOSE
+  const header =
+    pinnedState === undefined ? '' : STATE_OPEN + pinnedState + STATE_CLOSE
   return [
-    { type: 'text', text: `${header}${CHECKPOINT_PREAMBLE}\n\n${SUMMARY_OPEN_TAG}` },
+    {
+      type: 'text',
+      text: `${header}${CHECKPOINT_PREAMBLE}\n\n${SUMMARY_OPEN_TAG}`,
+    },
     ...summary,
     { type: 'text', text: SUMMARY_CLOSE_TAG },
   ]
@@ -138,11 +143,22 @@ export function frameSummary(
 /** Rebuild the host state after summarization. Only strip the native checkpoint prefix. */
 function omitPriorState(message: Message): Message {
   const first = message.content[0]
-  if (message.source.kind !== 'context' || message.source.producer !== COMPACTION_PRODUCER ||
-    first?.type !== 'text' || !first.text.startsWith(STATE_OPEN)) return message
+  if (
+    message.source.kind !== 'context' ||
+    message.source.producer !== COMPACTION_PRODUCER ||
+    first?.type !== 'text' ||
+    !first.text.startsWith(STATE_OPEN)
+  )
+    return message
   const end = first.text.indexOf(STATE_CLOSE)
   if (end < 0) return message
-  return { ...message, content: [{ type: 'text', text: first.text.slice(end + STATE_CLOSE.length) }, ...message.content.slice(1)] }
+  return {
+    ...message,
+    content: [
+      { type: 'text', text: first.text.slice(end + STATE_CLOSE.length) },
+      ...message.content.slice(1),
+    ],
+  }
 }
 
 export class CompactionError extends HarnessError {
@@ -338,7 +354,10 @@ export class CompactionEngine {
     config: Partial<CompactionConfig> = {},
     private readonly pinnedState?: (agent: Agent) => Promise<string>,
   ) {
-    this.config = this.validateConfig({ ...DEFAULT_COMPACTION_CONFIG, ...config })
+    this.config = this.validateConfig({
+      ...DEFAULT_COMPACTION_CONFIG,
+      ...config,
+    })
   }
 
   private validateConfig(next: CompactionConfig): CompactionConfig {
@@ -915,7 +934,10 @@ export class CompactionEngine {
         signal,
       )
       const checkpoint: UserMessage = createUserMessage({
-        content: frameSummary(summarized.summary, await this.pinnedState?.(agent)),
+        content: frameSummary(
+          summarized.summary,
+          await this.pinnedState?.(agent),
+        ),
         source: {
           kind: 'context',
           producer: COMPACTION_PRODUCER,

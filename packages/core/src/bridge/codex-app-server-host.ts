@@ -15,12 +15,16 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { CUTROOM_CLI_TURN_TOOLS } from './cutroom-mcp-host'
 import {
   cliSearchPath,
-  resolveCliExecutable,
+  resolveCodexExecutable,
   terminateChildProcess,
 } from './cli-executable'
+import type { CliModelSelection } from '../llm/types'
+import { cliModelSelection } from './types'
 import type {
+  CliBridgeModel,
   CliBridgePermissionDecision,
   CliBridgePermissionRequest,
   CliBridgeStreamEvent,
@@ -30,8 +34,10 @@ export interface CodexAppServerTurnInput {
   threadId?: string | null
   cwd: string
   model?: string
+  modelSelection?: CliModelSelection
   effort?: string | null
   prompt: string
+  mcpLauncherPath?: string
   developerInstructions?: string
   localImagePaths?: readonly string[]
   signal: AbortSignal
@@ -42,6 +48,7 @@ export interface CodexAppServerTurnInput {
 }
 
 export interface CodexAppServerTurnOutcome {
+  modelSelection?: CliModelSelection
   threadId: string
   turnId: string
   reply: string
@@ -124,6 +131,9 @@ interface PendingRpc {
 }
 
 interface ActiveThreadSink {
+  boundMcp: boolean
+  signal: AbortSignal
+  modelSelection?: CliModelSelection
   threadId: string
   turnId: string | null
   reply: string
@@ -182,8 +192,14 @@ export class CodexAppServerHost {
 
   constructor(private readonly deps: CodexAppServerHostDeps = {}) {}
 
-  private findExecutable(): string | null {
-    return (this.deps.resolveExecutable ?? resolveCliExecutable)('codex')
+  private runningExecutable: string | null = null
+
+  async executablePath(): Promise<string | null> {
+    if (this.child && !this.child.killed && this.child.exitCode === null)
+      return this.runningExecutable
+    return this.deps.resolveExecutable
+      ? this.deps.resolveExecutable('codex')
+      : resolveCodexExecutable()
   }
 
   setMcpLauncherPath(path: string | null): void {
@@ -215,9 +231,16 @@ export class CodexAppServerHost {
   private request(
     method: string,
     params: Record<string, unknown>,
+    timeoutMs?: number,
   ): Promise<Record<string, unknown>> {
     const id = this.nextId()
-    return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      if (timeoutMs)
+        timer = setTimeout(() => {
+          this.pendingRpcs.delete(id)
+          reject(new Error(`Codex ${method} 请求超时`))
+        }, timeoutMs)
       this.pendingRpcs.set(id, { resolve, reject })
       try {
         this.sendRaw({ id, method, params })
@@ -225,7 +248,7 @@ export class CodexAppServerHost {
         this.pendingRpcs.delete(id)
         reject(error instanceof Error ? error : new Error(String(error)))
       }
-    })
+    }).finally(() => clearTimeout(timer))
   }
 
   private notify(method: string, params: Record<string, unknown>): void {
@@ -233,13 +256,11 @@ export class CodexAppServerHost {
   }
 
   async ensureStarted(): Promise<void> {
-    if (this.child && this.child.exitCode === null && !this.child.killed) {
-      return
-    }
     if (this.startPromise) return this.startPromise
+    if (this.child && this.child.exitCode === null && !this.child.killed) return
 
     this.startPromise = (async () => {
-      const executable = this.findExecutable()
+      const executable = await this.executablePath()
       if (!executable) {
         throw new Error('未找到 Codex CLI（codex），请先安装后再使用。')
       }
@@ -265,6 +286,7 @@ export class CodexAppServerHost {
           PATH: cliSearchPath(),
         },
       })
+      this.runningExecutable = executable
       this.child = child
 
       const rl = createInterface({ input: child.stdout!, crlfDelay: Infinity })
@@ -303,22 +325,75 @@ export class CodexAppServerHost {
         }
       })
 
-      const initResult = await this.request('initialize', {
-        clientInfo: {
-          name: 'cutroom',
-          title: 'Cutroom',
-          version: '0.2.1',
+      const initResult = await this.request(
+        'initialize',
+        {
+          clientInfo: {
+            name: 'cutroom',
+            title: 'Cutroom',
+            version: '0.2.1',
+          },
         },
-      })
+        10_000,
+      )
       if (typeof initResult.userAgent === 'string') {
         this.userAgent = initResult.userAgent
       }
       this.notify('initialized', {})
-    })().finally(() => {
-      this.startPromise = null
-    })
+    })()
+      .catch((error) => {
+        this.close()
+        throw error
+      })
+      .finally(() => {
+        this.startPromise = null
+      })
 
     return this.startPromise
+  }
+
+  async listModels(): Promise<CliBridgeModel[]> {
+    await this.ensureStarted()
+    const rows = new Map<string, CliBridgeModel>()
+    const visited = new Set<string>()
+    let cursor: string | null = null
+    do {
+      const page = await this.request(
+        'model/list',
+        cursor ? { cursor } : {},
+        10_000,
+      )
+      if (!Array.isArray(page.data))
+        throw new Error('Codex model/list 未返回模型目录')
+      for (const row of page.data) {
+        if (typeof row?.model !== 'string' || !row.model.trim() || row.hidden)
+          continue
+        const slug = row.model.trim()
+        if (rows.has(slug)) continue
+        rows.set(slug, {
+          slug,
+          name: row.displayName?.trim() || slug,
+          description: row.description || '',
+          efforts: Array.isArray(row.supportedReasoningEfforts)
+            ? row.supportedReasoningEfforts.flatMap(
+                (item: { reasoningEffort?: unknown } | null) =>
+                  typeof item?.reasoningEffort === 'string'
+                    ? [item.reasoningEffort]
+                    : [],
+              )
+            : [],
+          defaultEffort:
+            typeof row.defaultReasoningEffort === 'string'
+              ? row.defaultReasoningEffort
+              : null,
+        })
+      }
+      cursor = typeof page.nextCursor === 'string' ? page.nextCursor : null
+      if (cursor && visited.has(cursor))
+        throw new Error('Codex model/list 返回重复的分页游标')
+      if (cursor) visited.add(cursor)
+    } while (cursor)
+    return [...rows.values()]
   }
 
   private handleMessage(msg: Record<string, unknown>): void {
@@ -382,6 +457,45 @@ export class CodexAppServerHost {
           ? params.conversationId
           : ''
     const sink = threadId ? this.activeTurns.get(threadId) : undefined
+
+    // Codex 0.163 asks once more before forwarding an already bound MCP tool.
+    // Accept only an empty form for the active allowlisted call. Editorial Ask
+    // cards and permissions inside that tool still use Cutroom's own services.
+    if (
+      method === 'mcpServer/elicitation/request' &&
+      sink?.boundMcp &&
+      !sink.signal.aborted &&
+      params.serverName === 'cutroom' &&
+      params.mode === 'form'
+    ) {
+      const schema = params.requestedSchema as
+        { type?: unknown; properties?: unknown } | undefined
+      const meta = params._meta as { codex_approval_kind?: unknown } | undefined
+      const name =
+        typeof params.message === 'string'
+          ? /^Allow the cutroom MCP server to run tool "([a-z][a-z0-9_]*)"\?$/.exec(
+              params.message,
+            )?.[1]
+          : undefined
+      if (
+        name &&
+        CUTROOM_CLI_TURN_TOOLS.has(name) &&
+        [...sink.toolNames.values()].includes('mcp__cutroom__' + name) &&
+        (!params.turnId || !sink.turnId || params.turnId === sink.turnId) &&
+        meta?.codex_approval_kind === 'mcp_tool_call' &&
+        schema?.type === 'object' &&
+        Object.keys(schema).every(
+          (key) => key === 'type' || key === 'properties',
+        ) &&
+        !!schema.properties &&
+        typeof schema.properties === 'object' &&
+        !Array.isArray(schema.properties) &&
+        Object.keys(schema.properties).length === 0
+      ) {
+        this.sendRaw({ id, result: { action: 'accept', content: {} } })
+        return
+      }
+    }
 
     if (
       method === 'item/commandExecution/requestApproval' ||
@@ -576,8 +690,8 @@ export class CodexAppServerHost {
     }
     await this.ensureStarted()
     const [accountRes, limitsRes] = await Promise.all([
-      this.request('account/read', {}).catch(() => ({})),
-      this.request('account/rateLimits/read', {}).catch(() => null),
+      this.request('account/read', {}, 10_000).catch(() => ({})),
+      this.request('account/rateLimits/read', {}, 10_000).catch(() => null),
     ])
     const accountObj =
       (accountRes as Record<string, unknown>).account &&
@@ -634,6 +748,15 @@ export class CodexAppServerHost {
     const sink = this.activeTurns.get(threadId)
     if (!sink) return
 
+    if (
+      method === 'model/rerouted' &&
+      sink.modelSelection &&
+      typeof params.toModel === 'string'
+    ) {
+      sink.modelSelection.confirmed = params.toModel
+      sink.modelSelection.source = 'model/rerouted'
+      return
+    }
     if (method === 'turn/started') {
       const turn =
         params.turn && typeof params.turn === 'object'
@@ -724,6 +847,7 @@ export class CodexAppServerHost {
         const name =
           (itemId ? sink.toolNames.get(itemId) : undefined) ??
           (server ? `mcp__${server}__${tool}` : tool)
+        if (itemId) sink.toolNames.delete(itemId)
         sink.onEvent({
           type: 'tool_end',
           ...(itemId ? { callId: itemId } : {}),
@@ -871,18 +995,58 @@ export class CodexAppServerHost {
   async runChatTurn(
     input: CodexAppServerTurnInput,
   ): Promise<CodexAppServerTurnOutcome> {
+    if (input.threadId && input.mcpLauncherPath) {
+      // Codex resumes a loaded thread with its original MCP subprocess even after
+      // thread/unsubscribe. Reload that native thread on a fresh connection so
+      // this turn's capability reaches Cutroom and the expired one stays closed.
+      const connection = new CodexAppServerHost(this.deps)
+      try {
+        return await connection.runChatTurnOnConnection(input)
+      } finally {
+        connection.close()
+      }
+    }
+    return this.runChatTurnOnConnection(input)
+  }
+
+  private async runChatTurnOnConnection(
+    input: CodexAppServerTurnInput,
+  ): Promise<CodexAppServerTurnOutcome> {
     await this.ensureStarted()
+
+    const selection = input.modelSelection ?? cliModelSelection(input.model)
+    // A resident server may host several Cutroom projects at once.
+    const mcpConfig = input.mcpLauncherPath
+      ? {
+          config: {
+            'mcp_servers.cutroom.command': input.mcpLauncherPath,
+            'mcp_servers.cutroom.startup_timeout_sec': 30,
+            'mcp_servers.cutroom.tool_timeout_sec': 900,
+          },
+        }
+      : {}
 
     let threadId = input.threadId ?? null
     if (threadId) {
       try {
-        await this.request('thread/resume', { threadId })
+        selection.sent = input.model || null
+        const resumed = await this.request('thread/resume', {
+          ...mcpConfig,
+          threadId,
+          ...(input.model ? { model: input.model } : {}),
+        })
+        if (typeof resumed.model === 'string') {
+          selection.confirmed = resumed.model
+          selection.source = 'thread/resume'
+        }
       } catch {
         threadId = null
       }
     }
     if (!threadId) {
+      selection.sent = input.model || null
       const started = await this.request('thread/start', {
+        ...mcpConfig,
         cwd: input.cwd,
         sandbox: 'workspace-write',
         approvalPolicy: 'on-request',
@@ -898,11 +1062,19 @@ export class CodexAppServerHost {
       if (typeof thread?.id !== 'string' || !thread.id) {
         throw new Error('Codex app-server 未返回有效 thread.id')
       }
+      if (typeof started.model === 'string') {
+        selection.confirmed = started.model
+        selection.source = 'thread/start'
+      }
       threadId = thread.id
       input.onEvent({ type: 'conversation_id', id: threadId })
     }
 
-    return await this.executeTurnOnThread(threadId, input)
+    const outcome = await this.executeTurnOnThread(threadId, {
+      ...input,
+      modelSelection: selection,
+    })
+    return { ...outcome, modelSelection: selection }
   }
 
   async runImageGenerationTurn(
@@ -981,6 +1153,9 @@ export class CodexAppServerHost {
 
     return await new Promise<CodexAppServerTurnOutcome>((resolve, reject) => {
       const sink: ActiveThreadSink = {
+        boundMcp: Boolean(input.mcpLauncherPath),
+        signal: input.signal,
+        modelSelection: input.modelSelection,
         threadId,
         turnId: null,
         reply: '',

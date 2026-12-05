@@ -113,7 +113,7 @@ async function removeDirectory(target: Target): Promise<void> {
       )
     })
     needsRestore = false
-  } finally {
+  } catch (cause) {
     if (needsRestore) {
       try {
         const existing = await lstat(target.path).catch(
@@ -124,11 +124,14 @@ async function removeDirectory(target: Target): Promise<void> {
         )
         if (existing) throw new Error('project path already exists')
         await rename(moved, target.path)
+        needsRestore = false
       } catch {
         throw new ProjectDeleteError(`工程删除未完成，剩余文件位于 ${moved}。`)
       }
     }
-    await rmdir(staging).catch(() => undefined)
+    throw cause
+  } finally {
+    if (!needsRestore) await rmdir(staging).catch(() => undefined)
   }
 }
 

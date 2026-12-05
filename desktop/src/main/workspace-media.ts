@@ -86,8 +86,15 @@ async function sizeAt(path: string, identity?: string): Promise<number | null> {
     const metadata = await stat(path)
     if (
       identity &&
-      [metadata.dev, metadata.ino, metadata.size, metadata.mtimeMs, metadata.ctimeMs].join(':') !== identity
-    ) return null
+      [
+        metadata.dev,
+        metadata.ino,
+        metadata.size,
+        metadata.mtimeMs,
+        metadata.ctimeMs,
+      ].join(':') !== identity
+    )
+      return null
     return metadata.isFile() ? metadata.size : null
   } catch {
     return null
@@ -106,7 +113,9 @@ export async function workspaceMediaResponse(
   allowOrigin: string | null = null,
 ): Promise<Response> {
   const grant = grantOf(new URL(request.url), lookup)
-  const size = grant?.streamable ? await sizeAt(grant.absPath, grant.identity) : null
+  const size = grant?.streamable
+    ? await sizeAt(grant.absPath, grant.identity)
+    : null
   if (!grant || size === null)
     return new Response('media not found', { status: 404 })
   const file = { absPath: grant.absPath, mimeType: grant.mimeType, size }

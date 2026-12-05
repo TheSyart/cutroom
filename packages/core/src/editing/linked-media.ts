@@ -2,12 +2,17 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises'
 import type { BigIntStats } from 'node:fs'
-import { dirname, extname, isAbsolute, join } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { EmperorError } from '../errors'
 import type { VideoAsset, VideoProjectReconnectInput } from './types'
 
 const formats = new Set(['.mp4', '.mov', '.m4v', '.webm'])
 const managedVideo = /^assets\/[a-f0-9-]+\.(?:mp4|mov|m4v|webm)$/i
+const libraryExtensions = {
+  audio: new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg']),
+  image: new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']),
+  video: formats,
+}
 const digests = new Map<string, Promise<string>>()
 
 export function isLinkedVideoSource(path: string): boolean {
@@ -16,6 +21,25 @@ export function isLinkedVideoSource(path: string): boolean {
 
 export function isManagedVideoPath(path: string): boolean {
   return managedVideo.test(path)
+}
+
+export function isLibraryAssetPath(path: string): boolean {
+  return /^assets\/library-[a-f0-9]{64}\.[a-z0-9]{1,12}$/.test(path)
+}
+
+export function validLibraryAssetLink(asset: VideoAsset): boolean {
+  const id = asset.libraryResourceId
+  const source = asset.linkedSource
+  if (!id || !source || source.sha256 !== id) return false
+  const extension = extname(asset.path)
+  return (
+    libraryExtensions[asset.kind].has(extension) &&
+    asset.path === 'assets/library-' + id + extension &&
+    isAbsolute(source.path) &&
+    basename(source.path) === id + extension &&
+    basename(dirname(source.path)) === id.slice(0, 2) &&
+    basename(dirname(dirname(source.path))) === 'originals'
+  )
 }
 
 function identity(info: BigIntStats): string {
@@ -203,7 +227,7 @@ export async function matchLinkedVideoSources(
   return matches
 }
 
-/** Only the registered link for this video may resolve to an external file. */
+/** Only a registered video or content-addressed library link may leave the project. */
 export async function resolveLinkedVideo(
   root: string,
   asset: VideoAsset,
@@ -211,10 +235,12 @@ export async function resolveLinkedVideo(
   const source = asset.linkedSource
   if (
     !source ||
-    asset.kind !== 'video' ||
-    !isManagedVideoPath(asset.path) ||
-    !isAbsolute(source.path) ||
-    !isLinkedVideoSource(source.path)
+    (asset.libraryResourceId
+      ? !validLibraryAssetLink(asset)
+      : asset.kind !== 'video' ||
+        !isManagedVideoPath(asset.path) ||
+        !isAbsolute(source.path) ||
+        !isLinkedVideoSource(source.path))
   )
     throw new EmperorError('工程视频链接无效。', 'workspace_path_escape')
 
@@ -230,13 +256,20 @@ export async function resolveLinkedVideo(
     if (!(await lstat(link)).isSymbolicLink())
       throw new EmperorError('工程视频链接已被替换。', 'workspace_path_escape')
     const linkedPath = await readlink(link)
-    if (!isAbsolute(linkedPath) || !isLinkedVideoSource(linkedPath)) return null
+    if (
+      asset.libraryResourceId
+        ? linkedPath !== source.path
+        : !isAbsolute(linkedPath) || !isLinkedVideoSource(linkedPath)
+    )
+      return null
     const target = await lstat(linkedPath, { bigint: true })
     if (!target.isFile() || (await realpath(linkedPath)) !== linkedPath)
       return null
     const signature = identity(target)
     if (
-      (linkedPath !== source.path || signature !== source.identity) &&
+      (asset.libraryResourceId ||
+        linkedPath !== source.path ||
+        signature !== source.identity) &&
       (await sourceHash(linkedPath, signature)) !== source.sha256
     )
       return null

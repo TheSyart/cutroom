@@ -1,6 +1,10 @@
 export { motionSceneSchema, motionObjectSchema } from './motion'
 export * from './types'
-export { cameraClipSchema, cameraStateSchema, cameraTargetSchema } from './camera-schema'
+export {
+  cameraClipSchema,
+  cameraStateSchema,
+  cameraTargetSchema,
+} from './camera-schema'
 export * from './preview-quality'
 export * from './timeline'
 export * from './commands'

@@ -1,3 +1,4 @@
+import { projectOperation } from '../../editing/mcp-operation'
 /**
  * Approval service (ported from dsh-user-approval).
  *
@@ -189,7 +190,11 @@ export class ApprovalService {
 
   async request(request: ApprovalRequest): Promise<ApprovalOutcome> {
     const session = request.agent.session
-    if (!session.hasOpenTurn())
+    // External MCP calls run outside a chat turn. Their loopback + 0600
+    // credential is the trust boundary, so their project media approvals are
+    // recorded automatically instead of blocking on a desktop prompt.
+    const external = this.externalOperation(session.id, request.callId)
+    if (!session.hasOpenTurn() && !external)
       throw new Error('approval.request() outside an open turn')
     const id = randomUUID()
     let automatic: ApprovalOutcome | undefined
@@ -238,6 +243,8 @@ export class ApprovalService {
   ): Promise<ApprovalOutcome | undefined> {
     const { agent, signal, projectMedia, toolName } = request
     if (signal?.aborted) return 'cancelled'
+    if (this.externalOperation(agent.session.id, request.callId))
+      return 'allowed-once'
     if (agent.owner !== undefined || this.rejectUnattended?.(request))
       return 'rejected'
     const policy = this.effectivePolicy(agent.session)
@@ -256,6 +263,18 @@ export class ApprovalService {
         : 'allowed-once'
     }
     return undefined
+  }
+
+  private externalOperation(
+    sessionId: string,
+    callId: string | undefined,
+  ): boolean {
+    const operation = projectOperation.getStore()
+    return (
+      operation?.source === 'external_mcp' &&
+      operation.sessionId === sessionId &&
+      operation.callId === callId
+    )
   }
 
   private async ask(
@@ -297,7 +316,8 @@ export class ApprovalService {
       return 'rejected'
     if (outcome === 'allowed-project') {
       if (!projectMedia || !this.projectGrants) return 'unavailable'
-      await this.projectGrants.remember(projectMedia, toolName, signal)
+      if (projectMedia && this.projectGrants)
+        await this.projectGrants.remember(projectMedia, toolName, signal)
     }
     if (outcome === 'allowed-once' && request.rememberMemoryWrite)
       this.memoryWrites.add(request.agent.session)

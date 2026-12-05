@@ -1,18 +1,8 @@
-/**
- * Standalone Video Generation capability plumbing (MiniMax H3 & VolcEngine Ark
- * Seedance).
- *
- * IMPORTANT SCOPE BOUNDARY:
- * Intentionally isolated from Cutroom Agent / EditRun / MCP tool registries.
- * Used strictly for independent configuration and invocation verification in
- * Settings › 生视频 until explicitly integrated in a future milestone.
- */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { dirname, join } from 'node:path'
-import {
-  isSealedSecret,
-  type SecretSealer,
-} from '../security/secret-sealer'
+import { persistGeneratedVideo } from './video-receipts'
+import { isSealedSecret, type SecretSealer } from '../security/secret-sealer'
 import { durableReplaceSync } from '../store/persistence'
 
 export type VideoGenProviderId = 'minimax_h3' | 'volcengine_seedance'
@@ -68,6 +58,7 @@ export interface VideoGenTestOutcome {
   status: string | null
   videoUrl: string | null
   savedPath: string | null
+  receiptId?: string
   message: string
 }
 
@@ -118,15 +109,13 @@ function defaultStored(): StoredVideoGenConfig {
 
 export class VideoGenService {
   private readonly configPath: string
-  private readonly outputDir: string
 
   constructor(
-    stateRoot: string,
+    private readonly stateRoot: string,
     private readonly sealer: SecretSealer | null = null,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
     this.configPath = join(stateRoot, VIDEO_GEN_CONFIG_FILE)
-    this.outputDir = join(stateRoot, 'media-gen', 'video')
   }
 
   private openSecret(value: string, ctx: string): string {
@@ -150,7 +139,9 @@ export class VideoGenService {
     const base = defaultStored()
     if (!existsSync(this.configPath)) return base
     try {
-      const parsed = JSON.parse(readFileSync(this.configPath, 'utf8')) as Partial<StoredVideoGenConfig>
+      const parsed = JSON.parse(
+        readFileSync(this.configPath, 'utf8'),
+      ) as Partial<StoredVideoGenConfig>
       return {
         schemaVersion: 1,
         minimax: {
@@ -235,206 +226,208 @@ export class VideoGenService {
       },
     }
     mkdirSync(dirname(this.configPath), { recursive: true })
-    durableReplaceSync(this.configPath, `${JSON.stringify(persisted, null, 2)}\n`)
+    durableReplaceSync(
+      this.configPath,
+      `${JSON.stringify(persisted, null, 2)}\n`,
+    )
     return this.getPublicConfig()
   }
 
   async testInvoke(req: VideoGenTestRequest): Promise<VideoGenTestOutcome> {
     const cfg = this.loadRaw()
+    const minimax = req.provider === 'minimax_h3'
+    const settings = minimax ? cfg.minimax : cfg.seedance
     const prompt =
       req.prompt?.trim() ||
       'A calm golden sunset over ocean waves, cinematic 24fps shot.'
-
-    if (req.provider === 'minimax_h3') {
-      if (!cfg.minimax.apiKey) {
-        return {
-          ok: false,
-          provider: req.provider,
-          taskId: null,
-          status: null,
-          videoUrl: null,
-          savedPath: null,
-          message: '请先填入 MiniMax API Key。',
-        }
-      }
-      try {
-        const res = await this.fetchImpl(
-          'https://api.minimaxi.com/v1/video_generation',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${cfg.minimax.apiKey}`,
-            },
-            body: JSON.stringify({
-              model: cfg.minimax.model,
-              prompt,
-              resolution: cfg.minimax.resolution,
-              duration: cfg.minimax.duration,
-              ratio: '16:9',
-              generate_audio: cfg.minimax.generateAudio,
-            }),
-          },
-        )
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-        const baseResp =
-          data.base_resp && typeof data.base_resp === 'object'
-            ? (data.base_resp as Record<string, unknown>)
-            : null
-        const taskId = typeof data.task_id === 'string' ? data.task_id : null
-        if (!res.ok || (baseResp && Number(baseResp.status_code) !== 0) || !taskId) {
-          return {
-            ok: false,
-            provider: req.provider,
-            taskId,
-            status: 'failed',
-            videoUrl: null,
-            savedPath: null,
-            message:
-              String(baseResp?.status_msg ?? '') ||
-              `MiniMax H3 请求失败 (HTTP ${res.status})`,
-          }
-        }
-        let status = typeof data.status === 'string' ? data.status : 'queued'
-        let videoUrl: string | null = null
-        let savedPath: string | null = null
-        if (req.pollOnce !== false) {
-          const qRes = await this.fetchImpl(
-            `https://api.minimaxi.com/v1/query/video_generation?task_id=${encodeURIComponent(taskId)}`,
-            {
-              method: 'GET',
-              headers: { Authorization: `Bearer ${cfg.minimax.apiKey}` },
-            },
-          ).catch(() => null)
-          if (qRes?.ok) {
-            const qData = (await qRes.json().catch(() => ({}))) as Record<string, unknown>
-            if (typeof qData.status === 'string') status = qData.status
-            const content = qData.content as Record<string, unknown> | undefined
-            if (typeof content?.url === 'string') videoUrl = content.url
-          }
-        }
-        if (videoUrl) {
-          savedPath = await this.downloadVideo(videoUrl, `minimax-${taskId}.mp4`)
-        }
-        return {
-          ok: true,
-          provider: req.provider,
-          taskId,
-          status,
-          videoUrl,
-          savedPath,
-          message: `MiniMax H3 任务已提交（task_id: ${taskId}，状态: ${status}）`,
-        }
-      } catch (err) {
-        return {
-          ok: false,
-          provider: req.provider,
-          taskId: null,
-          status: 'error',
-          videoUrl: null,
-          savedPath: null,
-          message: err instanceof Error ? err.message : String(err),
-        }
-      }
+    const content = [{ type: 'text', text: prompt }]
+    const outcome: VideoGenTestOutcome = {
+      ok: false,
+      provider: req.provider,
+      taskId: null,
+      status: null,
+      videoUrl: null,
+      savedPath: null,
+      message: '',
     }
-
-    // VolcEngine Ark Seedance
-    if (!cfg.seedance.apiKey) {
-      return {
-        ok: false,
-        provider: req.provider,
-        taskId: null,
-        status: null,
-        videoUrl: null,
-        savedPath: null,
-        message: '请先填入火山方舟 ARK API Key。',
-      }
+    if (!settings.apiKey) {
+      outcome.message = minimax
+        ? '请先填入 MiniMax API Key。'
+        : '请先填入火山方舟 ARK API Key。'
+      return outcome
     }
     try {
-      const res = await this.fetchImpl(
-        'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.seedance.apiKey}`,
-          },
-          body: JSON.stringify({
-            model: cfg.seedance.model,
-            content: [{ type: 'text', text: prompt }],
-          }),
+      const endpoint = minimax
+        ? 'https://api.minimaxi.com/v2/video_generation'
+        : 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks'
+      const response = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + settings.apiKey,
         },
+        body: JSON.stringify({
+          model: settings.model,
+          content,
+          duration: settings.duration,
+          ...(minimax
+            ? {
+                resolution: cfg.minimax.resolution,
+                ratio: '16:9',
+                generate_audio: cfg.minimax.generateAudio,
+              }
+            : { ratio: cfg.seedance.ratio }),
+        }),
+      })
+      const body = await response.json()
+      const taskId = minimax ? body.task_id : body.id
+      if (
+        !response.ok ||
+        !taskId ||
+        Number(body.base_resp?.status_code ?? 0) !== 0
       )
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-      const taskId = typeof data.id === 'string' ? data.id : null
-      if (!res.ok || !taskId) {
-        const errObj = data.error as Record<string, unknown> | undefined
-        return {
-          ok: false,
-          provider: req.provider,
-          taskId,
-          status: 'failed',
-          videoUrl: null,
-          savedPath: null,
-          message:
-            String(errObj?.message ?? '') ||
-            `Seedance 请求失败 (HTTP ${res.status})`,
-        }
-      }
-      let status = typeof data.status === 'string' ? data.status : 'queued'
-      let videoUrl: string | null = null
-      let savedPath: string | null = null
-      if (req.pollOnce !== false) {
-        const qRes = await this.fetchImpl(
-          `https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/${encodeURIComponent(taskId)}`,
-          {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${cfg.seedance.apiKey}` },
-          },
-        ).catch(() => null)
-        if (qRes?.ok) {
-          const qData = (await qRes.json().catch(() => ({}))) as Record<string, unknown>
-          if (typeof qData.status === 'string') status = qData.status
-          const content = qData.content as Record<string, unknown> | undefined
-          if (typeof content?.video_url === 'string') videoUrl = content.video_url
-        }
-      }
-      if (videoUrl) {
-        savedPath = await this.downloadVideo(videoUrl, `seedance-${taskId}.mp4`)
-      }
-      return {
+        throw new Error(
+          body.error?.message ||
+            body.base_resp?.status_msg ||
+            '提交视频任务失败 (HTTP ' + response.status + ')',
+        )
+      Object.assign(outcome, {
         ok: true,
-        provider: req.provider,
-        taskId,
-        status,
-        videoUrl,
-        savedPath,
-        message: `火山方舟 Seedance 任务已提交（id: ${taskId}，状态: ${status}）`,
-      }
-    } catch (err) {
+        taskId: String(taskId),
+        status: body.status || 'queued',
+        message: '视频生成任务已提交',
+      })
+      if (req.pollOnce === false) return outcome
+      return await this.queryTask(
+        req.provider,
+        String(taskId),
+        prompt,
+        settings.model,
+        settings.apiKey,
+      )
+    } catch (error) {
       return {
+        ...outcome,
         ok: false,
-        provider: req.provider,
-        taskId: null,
-        status: 'error',
-        videoUrl: null,
-        savedPath: null,
-        message: err instanceof Error ? err.message : String(err),
+        message: error instanceof Error ? error.message : String(error),
       }
     }
   }
 
-  private async downloadVideo(url: string, filename: string): Promise<string | null> {
-    try {
-      const res = await this.fetchImpl(url)
-      if (!res.ok) return null
-      const buf = Buffer.from(await res.arrayBuffer())
-      mkdirSync(this.outputDir, { recursive: true })
-      const outPath = join(this.outputDir, filename)
-      writeFileSync(outPath, buf)
-      return outPath
-    } catch {
-      return null
+  /** Resume the provider job by ID. A retry only polls the same submitted task. */
+  async awaitResult(input: {
+    provider: VideoGenProviderId
+    taskId: string
+    prompt: string
+    model?: string
+    signal?: AbortSignal
+  }): Promise<VideoGenTestOutcome> {
+    const cfg = this.loadRaw()
+    const settings =
+      input.provider === 'minimax_h3' ? cfg.minimax : cfg.seedance
+    if (!settings.apiKey) throw new Error('视频生成平台未配置密钥。')
+    const deadline = AbortSignal.timeout(15 * 60_000)
+    const signal = input.signal
+      ? AbortSignal.any([input.signal, deadline])
+      : deadline
+    while (true) {
+      signal.throwIfAborted()
+      const result = await this.queryTask(
+        input.provider,
+        input.taskId,
+        input.prompt,
+        input.model ?? settings.model,
+        settings.apiKey,
+        signal,
+      )
+      if (!result.ok || result.savedPath) return result
+      await delay(3000, undefined, { signal })
+    }
+  }
+
+  private async queryTask(
+    provider: VideoGenProviderId,
+    taskId: string,
+    prompt: string,
+    model: string,
+    apiKey: string,
+    signal?: AbortSignal,
+  ): Promise<VideoGenTestOutcome> {
+    const minimax = provider === 'minimax_h3'
+    const endpoint = minimax
+      ? 'https://api.minimaxi.com/v2/query/video_generation/'
+      : 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/'
+    const response = await this.fetchImpl(
+      endpoint + encodeURIComponent(taskId),
+      {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + apiKey },
+        signal,
+      },
+    )
+    const body = await response.json()
+    const task = minimax ? (body.task ?? body) : body
+    const status = String(task.status ?? 'unknown')
+    const failed =
+      !response.ok ||
+      Number(body.base_resp?.status_code ?? 0) !== 0 ||
+      /^(failed|expired|cancelled|canceled|error)$/i.test(status)
+    const videoUrl = minimax ? task.content?.url : task.content?.video_url
+    const outcome: VideoGenTestOutcome = {
+      ok: !failed,
+      provider,
+      taskId,
+      status,
+      videoUrl: null,
+      savedPath: null,
+      message: failed
+        ? String(
+            task.error?.message ||
+              body.base_resp?.status_msg ||
+              '视频任务失败 (' + status + ')',
+          )
+        : '视频任务状态 ' + status,
+    }
+    if (failed) return outcome
+    if (!videoUrl) {
+      if (/^(success|succeeded|completed)$/i.test(status))
+        return {
+          ...outcome,
+          ok: false,
+          message: '视频任务已结束，但平台未返回生成原文件。',
+        }
+      return outcome
+    }
+    if (typeof videoUrl !== 'string' || new URL(videoUrl).protocol !== 'https:')
+      throw new Error('视频平台返回了无效的下载地址。')
+    const media = await this.fetchImpl(videoUrl, { signal })
+    if (!media.ok)
+      throw new Error('下载生成视频失败 (HTTP ' + media.status + ')')
+    const bytes = Buffer.from(await media.arrayBuffer())
+    signal?.throwIfAborted()
+    if (bytes.length < 12 || bytes.toString('ascii', 4, 8) !== 'ftyp')
+      throw new Error('视频平台返回的文件不是有效的 MP4。')
+    const fileName =
+      (minimax ? 'minimax-' : 'seedance-') +
+      taskId.replace(/[^A-Za-z0-9._-]/g, '_') +
+      '.mp4'
+    const artifact = await persistGeneratedVideo(
+      this.stateRoot,
+      fileName,
+      bytes,
+      {
+        provider,
+        taskId,
+        model,
+        operation: 'generateVideo',
+        prompt,
+      },
+    )
+    return {
+      ...outcome,
+      videoUrl,
+      savedPath: artifact.path,
+      receiptId: artifact.receipt.receiptId,
     }
   }
 }

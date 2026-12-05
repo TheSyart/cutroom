@@ -60,6 +60,11 @@ export type GenerateImageInput = z.infer<typeof imageGenerationInputSchema> & {
   sessionId?: string
 }
 export interface ImageGenerationContext {
+  /** Capture the generator bytes before any canvas fitting for a reusable resource candidate. */
+  candidateOriginal?: (bytes: Buffer, metadata: GeneratedImageMetadata) => void
+  register?: (
+    write: (revision?: number) => Promise<VideoProjectResult>,
+  ) => Promise<VideoProjectResult>
   signal?: AbortSignal
   mutationSource?: 'agent-edit' | 'user-ui'
   chatCall?: GeneratedImageMetadata['chatCall']
@@ -108,7 +113,7 @@ function checkBinding(
     fail('生图工程已切换，请重新确认。', 'revision_conflict')
 }
 const maxImageBytes = 32 * 1024 * 1024
-function fitGeneratedCanvas(
+export function fitGeneratedCanvas(
   original: ImageSize,
   ratio: string,
   transparent: boolean,
@@ -400,7 +405,11 @@ export class ImageGenerationService {
         // Approval errors and project-media errors never initiate a second outbound disclosure.
         await context.authorizeProvider?.(provider)
         signal?.throwIfAborted()
-        if (snapshot && expected) checkBinding(await this.options.projects.inspect(snapshot.sessionId), expected)
+        if (snapshot && expected)
+          checkBinding(
+            await this.options.projects.inspect(snapshot.sessionId),
+            expected,
+          )
         const references = []
         for (const ref of args.referenceImages ?? [])
           references.push(
@@ -469,12 +478,20 @@ export class ImageGenerationService {
           revisedPrompt: metadata.revisedPrompt,
           thumbnail: image.thumbnail,
         }
-        if (!snapshot || !expected)
-          return { ...output, assetId: undefined, path: undefined }
+        if (context.candidateOriginal)
+          context.candidateOriginal(result.bytes, metadata)
+        if (!snapshot || !expected || context.candidateOriginal)
+          return {
+            ...output,
+            assetId: undefined,
+            path: undefined,
+            revision: undefined,
+          }
         const id = randomUUID()
-        const register = () =>
+        const register = (expectedRevision?: number) =>
           this.options.projects.importAssets({
             sessionId: snapshot.sessionId,
+            expectedRevision,
             sourcePaths: [image.png],
             source: context.mutationSource ?? 'agent-edit',
             generated: { ...expected, id, metadata, signal },
@@ -485,13 +502,16 @@ export class ImageGenerationService {
           signal?.throwIfAborted()
           let saved: VideoProjectResult
           try {
-            saved = await register()
+            saved = await (context.register
+              ? context.register(register)
+              : register())
           } catch (cause) {
             if (
               !(
                 cause instanceof EmperorError &&
                 cause.code === 'revision_conflict'
               ) ||
+              context.register ||
               attempt >= 7
             )
               throw cause
@@ -503,7 +523,12 @@ export class ImageGenerationService {
           }
           const asset = saved.project.assets.find((a) => a.id === id)!
           this.options.onProjectChanged?.(snapshot.sessionId, saved.project)
-          return { ...output, assetId: id, path: asset.path }
+          return {
+            ...output,
+            assetId: id,
+            path: asset.path,
+            revision: saved.project.revision,
+          }
         }
       }
       return fail('订阅未生成图片。', 'image_generation_failed')

@@ -34,6 +34,7 @@ import type {
   ModelConfigPayload,
   ModelEntry,
 } from '../../../types'
+import CliModelReceipt from '../../editing/CliModelReceipt.vue'
 import Avatar from '../../ui/Avatar.vue'
 import Badge from '../../ui/Badge.vue'
 import Button from '../../ui/Button.vue'
@@ -295,8 +296,7 @@ function quotaHeadline(quota: CliBridgeQuota): string {
   const win =
     quota.windowLabel || (quota.mode === 'exact' ? 'week 限额' : '5h 限额')
   if (quota.limited) return `${win}已达上限`
-  if (quota.usedPercent !== null)
-    return `${win} · 已用 ${quota.usedPercent}%`
+  if (quota.usedPercent !== null) return `${win} · 已用 ${quota.usedPercent}%`
   return `${win} · 对话后自动同步限额`
 }
 
@@ -423,8 +423,7 @@ async function handleSaveCliModels(
           .map((model) => ({
             slug: model.slug,
             name: model.name,
-            reasoningEffort: model.defaultEffort,
-            reasoningEfforts: model.efforts,
+            reasoningEfforts: [...model.efforts],
           }))
       : [{ slug: '', name: `${bridge.title} 默认` }]
   if (!picked.length) {
@@ -552,6 +551,13 @@ onMounted(() => {
 
         <div v-if="isExpanded(bridge.id)" class="card-drawer">
           <template v-if="bridge.installed">
+            <CliModelReceipt
+              :providers="
+                entries
+                  .filter((e) => e.cliBridge?.cli === bridge.id)
+                  .map((e) => e.entryId)
+              "
+            />
             <div
               v-if="bridge.quota"
               class="quota-section"
@@ -595,9 +601,7 @@ onMounted(() => {
                     class="pool-win-row"
                   >
                     <div class="pool-win-line">
-                      <span>
-                        week · 已用 {{ pool.weeklyUsedPercent }}%
-                      </span>
+                      <span> week · 已用 {{ pool.weeklyUsedPercent }}% </span>
                       <span class="pool-win-reset">
                         {{
                           formatResetCountdown(pool.weeklyResetsAt) ||
@@ -686,7 +690,8 @@ onMounted(() => {
                     "
                     :label="model.name"
                     @update:model-value="
-                      (checked) => toggleCliModel(bridge.id, model.slug, checked)
+                      (checked) =>
+                        toggleCliModel(bridge.id, model.slug, checked)
                     "
                   />
                   <code v-if="model.slug" class="model-slug">{{
@@ -739,7 +744,9 @@ onMounted(() => {
                   同步并启用
                 </Button>
               </div>
-              <span class="mcp-default-hint">已默认通过 cutroom-mcp 操控工程</span>
+              <span class="mcp-default-hint"
+                >已默认通过 cutroom-mcp 操控工程</span
+              >
             </div>
           </template>
 

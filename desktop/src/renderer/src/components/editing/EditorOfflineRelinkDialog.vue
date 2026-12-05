@@ -117,7 +117,8 @@ async function reconnect(kind: 'file' | 'folder'): Promise<void> {
         <tbody>
           <tr v-for="row in rows" :key="row.id" :data-asset-id="row.id">
             <td>
-              <button
+              <Button
+                size="sm"
                 v-if="row.missing"
                 type="button"
                 class="row-select"
@@ -127,7 +128,7 @@ async function reconnect(kind: 'file' | 'folder'): Promise<void> {
                 @click="selected = row.id"
               >
                 {{ row.name }}
-              </button>
+              </Button>
               <span v-else :title="row.name" class="row-name">{{
                 row.name
               }}</span>
@@ -142,8 +143,8 @@ async function reconnect(kind: 'file' | 'folder'): Promise<void> {
             </td>
             <td>
               <span class="row-status" :class="{ ready: !row.missing }">
-                <Unlink v-if="row.missing" :size="13" aria-hidden="true" />
-                <Check v-else :size="13" aria-hidden="true" />
+                <Unlink v-if="row.missing" :size="14" aria-hidden="true" />
+                <Check v-else :size="14" aria-hidden="true" />
                 {{ row.missing ? '待链接' : '已链接' }}
               </span>
             </td>
@@ -207,7 +208,7 @@ async function reconnect(kind: 'file' | 'folder'): Promise<void> {
 .relink-table {
   max-height: min(30vh, 252px);
   overflow: auto;
-  border: 1px solid rgb(var(--editor-line));
+  border: 0.5px solid rgb(var(--editor-line));
   border-radius: var(--r-md);
   background: rgb(var(--surface-base));
 }
@@ -227,7 +228,7 @@ td {
 
 th {
   position: sticky;
-  z-index: 1;
+  z-index: var(--z-raised);
   top: 0;
   color: rgb(var(--editor-muted));
   background: rgb(var(--surface-raised));
@@ -248,7 +249,7 @@ th:nth-child(4) {
 }
 
 td {
-  border-top: 1px solid rgb(var(--editor-line));
+  border-top: 0.5px solid rgb(var(--editor-line));
 }
 
 .row-select,

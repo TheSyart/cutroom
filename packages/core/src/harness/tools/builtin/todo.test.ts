@@ -72,5 +72,13 @@ describe('todo_write builtin tool', () => {
         { content: '时间线字幕对齐', status: 'in_progress', stage: 'captions' },
       ],
     })
+    session.append('turn/start', { turn: 2 })
+    await tool.execute(
+      { todos: [{ content: '检查新场景', status: 'pending' }] },
+      runCtx('c3', session),
+    )
+    expect(session.lastOf('todo/write')?.data).toEqual({
+      todos: [{ content: '检查新场景', status: 'pending' }],
+    })
   })
 })

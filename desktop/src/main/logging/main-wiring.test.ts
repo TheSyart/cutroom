@@ -46,9 +46,14 @@ describe('main process logging wiring (REL-01)', () => {
   })
 
   it('writes the full cause of a startup failure, then shows the recovery page', () => {
-    const recovery = source.slice(
-      indexOf('async function showBootstrapRecovery('),
+    expect(source).toContain(
+      'showBootstrapRecovery: recovery.showBootstrapRecovery',
     )
+    const recovery = readFileSync(
+      resolve(__dirname, '..', 'desktop-recovery.ts'),
+      'utf8',
+    )
+
     expect(recovery).toMatch(
       /mainLog\.error\(`\$\{APP_NAME\} startup failed`, \{ error \}\)/,
     )
@@ -58,7 +63,14 @@ describe('main process logging wiring (REL-01)', () => {
   })
 
   it('offers the bundle to the trusted main window only', () => {
-    expect(source).toMatch(
+    expect(source).toContain(
+      'const diagnosticsBundles = registerDesktopDiagnostics(',
+    )
+    const diagnostic = readFileSync(
+      resolve(__dirname, '..', 'desktop-diagnostics.ts'),
+      'utf8',
+    )
+    expect(diagnostic).toMatch(
       /registerDiagnosticsBundleIpc\(\{\s*ipcMain,\s*authorize: \(event\) => trustedRendererPolicy\.authorizeIpc\(event\)/,
     )
   })

@@ -782,6 +782,34 @@ describe('messages and notices', () => {
     expectConverges(log)
   })
 
+  it('shows only the latest task board after replay and incremental updates', () => {
+    const log = new LogBuilder()
+    const board = {
+      title: '银河系',
+      todos: [{ content: '制作旋臂', status: 'completed' as const }],
+    }
+    function check(expected: typeof board | null) {
+      expect(stream(log.events).snapshot.todoBoard).toEqual(expected)
+      expect(replay(log.events).snapshot.todoBoard).toEqual(expected)
+    }
+    log.add('turn/start', { turn: 1 })
+    log.user('g1', '制作银河系')
+    log.add('todo/write', board)
+    log.add('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    check(board)
+    log.add('turn/start', { turn: 2 })
+    check(null)
+    log.user('g2', '检查太阳标注')
+    const next = {
+      title: '标注',
+      todos: [{ content: '检查标注', status: 'completed' as const }],
+    }
+    log.add('todo/write', next)
+    check(next)
+    log.add('todo/write', { todos: [] })
+    check(null)
+  })
+
   it('renders turn-level notices, goal rows, hooks and facts', () => {
     const log = new LogBuilder()
     log.add('turn/start', { turn: 1 })

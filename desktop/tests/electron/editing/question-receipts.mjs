@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { projectEdit } from './project-actions.ts'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -16,7 +17,9 @@ assert.ok(
   'Pass the 11-24 project directory and its read-only session log',
 )
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-const evidence = join(desktop, 'out-e2e/cutroom-11-24/questions-electron')
+const evidence =
+  process.env.CUTROOM_ACCEPTANCE_OUTPUT ||
+  join(desktop, 'out-e2e/cutroom-11-24/questions-electron')
 const timeline = (folder) => join(folder, 'timeline.json')
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const sourceHash = digest(await readFile(timeline(sourcePath)))
@@ -92,6 +95,7 @@ await writeFile(
 )
 const env = {
   ...process.env,
+  CUTROOM_DATA_DIR: state,
   VIDEO_EDIT_AGENT_DATA_DIR: state,
   EMPEROR_CONFIG_DIR: state,
   VIDEO_EDIT_AGENT_LEGACY_MODEL_HOME: '',
@@ -148,10 +152,7 @@ try {
       throw Error('missing project IPC observer')
   }, project)
   await page.getByTestId('open-folder').click()
-  await expect(page.locator('.editor-workspace')).toBeVisible()
-  const clip = page.locator('[data-clip-id="' + clipId + '"]')
-  await clip.click()
-  await expect(clip).toHaveClass(/selected/)
+  await expect(page.getByTestId('tree-node-root')).toBeVisible()
   await page.screencast.start({
     path: join(evidence, 'question-flow.webm'),
     size: page.viewportSize(),
@@ -262,17 +263,12 @@ try {
       answer: response.data.answers[q.id],
     })
   }
-  await clip.click()
-  await expect(clip).toHaveClass(/selected/)
   const controlsOffset = (await ipc()).length
-  await page.keyboard.press('Delete')
-  await expect(clip).toHaveCount(0)
+  await projectEdit(page, project, { type: 'deleteClip', clipId })
   const deleted = await snapshot()
   assert.ok(!deleted.clips.some((c) => c.id === clipId))
   assert.equal(deleted.clips.length, before.clips.length - 1)
-  await page.getByTestId('editor-timeline-region').focus()
-  await page.keyboard.press('Meta+z')
-  await expect(clip).toHaveCount(1)
+  await projectEdit(page, project, 'undo')
   const restored = await snapshot()
   for (const key of ['clips', 'subtitles', 'motionScenes'])
     assert.deepEqual(restored[key], before[key])
@@ -287,7 +283,7 @@ try {
       ].includes(n),
     )
   assert.deepEqual(controls, ['videoProject.mutate', 'videoProject.undo'])
-  await page.screenshot({ path: join(evidence, 'timeline-restored.png') })
+  await page.screenshot({ path: join(evidence, 'project-restored.png') })
   await page.getByRole('button', { name: '返回首页', exact: true }).click()
   await page.getByTestId('open-folder').click()
   const history = page.locator('.tool-row[data-tool="ask_user_question"]')
@@ -338,7 +334,7 @@ try {
   )
   await rm(join(evidence, 'failure.png'), { force: true })
   console.log(
-    'PASS two historical caption questions, real IPC receipts, session log, model responses and timeline delete/undo',
+    'PASS two historical caption questions, real IPC receipts, session log, model responses and revision-checked clip delete/undo',
   )
 } catch (error) {
   console.error(error)

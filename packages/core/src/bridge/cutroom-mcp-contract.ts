@@ -1,0 +1,82 @@
+import type { ToolExecutionResult } from '../harness/tools/definition'
+import type { ToolSchema } from '../llm/types'
+
+export interface ProjectBinding {
+  sessionId: string
+  projectId: string
+  name: string
+  path: string
+  identity: string
+}
+export interface McpConsent {
+  client: { name: string; version: string }
+  credential: string
+  connection: string
+  sessionId: string | null
+  project: string
+  /** Stable project id for the current binding; null before create/open. */
+  projectId?: string | null
+  /** Changes on every successful project selection so old trust cannot return. */
+  selection?: string
+  operation: string
+  kind: 'write' | 'export' | 'generation'
+  detail: string
+}
+export interface ExternalMcpProjects {
+  list(): Promise<
+    {
+      key: string
+      name: string
+      path: string
+      sessionId?: string
+      identity: string
+    }[]
+  >
+  inspect(sessionId: string): Promise<ProjectBinding>
+  open(path: string): Promise<ProjectBinding>
+  create(name: string): Promise<ProjectBinding>
+  createRoot(): Promise<string>
+  transcripts(project: ProjectBinding): Promise<unknown>
+}
+export interface McpTurn {
+  sessionId: string
+  turn: number
+  turnId: string
+  source: string
+  model: string
+}
+export type McpExecution = McpTurn & {
+  callId: string
+  retryOf?: string
+  clientInfo?: { name: string; version: string }
+  externalBinding?: ProjectBinding
+  externalScope?: string
+}
+
+export interface CutroomMcpHostDelegate {
+  externalProjects?: ExternalMcpProjects
+  resolveSessionId(): string | null
+  listVideoToolCatalog?(allowed: ReadonlySet<string>): ToolSchema[]
+  listToolSchemas(
+    sessionId: string,
+    allowlist: ReadonlySet<string>,
+  ): ToolSchema[]
+  executeTool(
+    sessionId: string,
+    name: string,
+    args: unknown,
+    signal: AbortSignal,
+    execution?: McpExecution,
+  ): Promise<ToolExecutionResult>
+  /** Select the project in the desktop workspace (create/open). */
+  activateProject?: (binding: ProjectBinding) => void
+  readImageAttachment?: (
+    attachmentId: string,
+  ) => { bytes: Buffer; mime: string } | null
+  onToolEvent?: (event: {
+    sessionId: string
+    phase: 'start' | 'end'
+    name: string
+    detail?: string
+  }) => void
+}

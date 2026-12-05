@@ -30,6 +30,9 @@ function createMockChild() {
 describe('CodexAppServerHost', () => {
   it('multiplexes concurrent chat and ephemeral image_generation threads on a single resident process', async () => {
     let threadSeq = 0
+    const elicitationReplies: Record<string, unknown>[] = []
+    const cursors: unknown[] = []
+    const resumed: Record<string, unknown>[] = []
     const spawnProcess = vi.fn((_file: string, args: string[]) => {
       expect(args).toContain('app-server')
       expect(args).toContain('--stdio')
@@ -47,15 +50,48 @@ describe('CodexAppServerHost', () => {
           idx = buffer.indexOf('\n')
           if (!line) continue
           const msg = JSON.parse(line) as Record<string, unknown>
-          if (msg.method === 'initialize') {
+          if (msg.id === 'permit' || msg.id === 'other') {
+            elicitationReplies.push(msg)
+          } else if (msg.method === 'initialize') {
             child.stdout.write(
               `${JSON.stringify({ id: msg.id, result: { userAgent: 'codex/0.163.0' } })}\n`,
+            )
+          } else if (msg.method === 'model/list') {
+            const cursor = (msg.params as { cursor?: string }).cursor
+            cursors.push(cursor)
+            const row = (model: string) => ({
+              id: model,
+              model,
+              displayName: model,
+              supportedReasoningEfforts: [{ reasoningEffort: 'high' }],
+            })
+            const result = cursor
+              ? { data: [row('model-a'), row('model-b')], nextCursor: null }
+              : {
+                  data: [row('model-a'), { ...row('hidden'), hidden: true }],
+                  nextCursor: 'page-2',
+                }
+            child.stdout.write(JSON.stringify({ id: msg.id, result }) + '\n')
+          } else if (msg.method === 'thread/resume') {
+            const params = msg.params as {
+              threadId: string
+              config: Record<string, unknown>
+            }
+            resumed.push(params)
+            child.stdout.write(
+              JSON.stringify({
+                id: msg.id,
+                result: {
+                  thread: { id: params.threadId },
+                  model: 'actual-model',
+                },
+              }) + '\n',
             )
           } else if (msg.method === 'thread/start') {
             threadSeq += 1
             const threadId = `thread-${threadSeq}`
             child.stdout.write(
-              `${JSON.stringify({ id: msg.id, result: { thread: { id: threadId } } })}\n`,
+              `${JSON.stringify({ id: msg.id, result: { thread: { id: threadId }, model: 'actual-model' } })}\n`,
             )
           } else if (msg.method === 'turn/start') {
             const params = msg.params as {
@@ -70,6 +106,38 @@ describe('CodexAppServerHost', () => {
               `${JSON.stringify({ id: msg.id, result: { turn: { id: turnId } } })}\n`,
             )
             if (!isImgTurn) {
+              const notify = (value: object) =>
+                child.stdout.write(JSON.stringify(value) + '\n')
+              notify({
+                method: 'item/started',
+                params: {
+                  threadId: params.threadId,
+                  item: {
+                    type: 'mcpToolCall',
+                    id: 'tool-read',
+                    server: 'cutroom',
+                    tool: 'video_scene3d_read',
+                  },
+                },
+              })
+              for (const [id, serverName] of [
+                ['permit', 'cutroom'],
+                ['other', 'other-server'],
+              ]) {
+                notify({
+                  id,
+                  method: 'mcpServer/elicitation/request',
+                  params: {
+                    threadId: params.threadId,
+                    serverName,
+                    mode: 'form',
+                    message:
+                      'Allow the cutroom MCP server to run tool "video_scene3d_read"?',
+                    requestedSchema: { type: 'object', properties: {} },
+                    _meta: { codex_approval_kind: 'mcp_tool_call' },
+                  },
+                })
+              }
               // Chat thread streams reply slightly slower than the concurrent image_generation thread.
               setTimeout(() => {
                 child.stdout.write(
@@ -184,6 +252,7 @@ describe('CodexAppServerHost', () => {
 
     const chatPromise = host.runChatTurn({
       cwd: '/tmp/ws',
+      mcpLauncherPath: '/tmp/project-turn-launcher',
       prompt: '帮我生成一张封面并插入片头',
       signal: controller.signal,
       onEvent: (ev) => chatEvents.push(ev),
@@ -203,7 +272,17 @@ describe('CodexAppServerHost', () => {
       imgPromise,
     ])
 
+    expect(elicitationReplies).toMatchObject([
+      { id: 'permit', result: { action: 'accept', content: {} } },
+      { id: 'other', error: { code: -32601 } },
+    ])
     expect(spawnProcess).toHaveBeenCalledTimes(1)
+    expect((await host.listModels()).map((m) => m.slug)).toEqual([
+      'model-a',
+      'model-b',
+    ])
+    expect(cursors).toEqual([undefined, 'page-2'])
+    expect(chatOutcome.modelSelection?.confirmed).toBe('actual-model')
     expect(chatOutcome.reply).toBe('封面生成已启动并完成')
     expect(imgOutcome).toEqual({
       savedPath: '/tmp/generated-cover.png',
@@ -227,8 +306,29 @@ describe('CodexAppServerHost', () => {
       limited: false,
       creditsBalance: '$0.00',
     })
-    // Still only 1 resident child process reused for quota reads.
+    // The next bound turn must retain its conversation but start a fresh MCP client.
     expect(spawnProcess).toHaveBeenCalledTimes(1)
+    const resumedOutcome = await host.runChatTurn({
+      threadId: chatOutcome.threadId,
+      cwd: '/tmp/ws',
+      mcpLauncherPath: '/tmp/second-turn-launcher',
+      prompt: '继续第三幕',
+      signal: controller.signal,
+      onEvent: () => {},
+    })
+    expect(resumedOutcome.threadId).toBe(chatOutcome.threadId)
+    expect(resumed).toEqual([
+      expect.objectContaining({
+        threadId: chatOutcome.threadId,
+        config: expect.objectContaining({
+          'mcp_servers.cutroom.command': '/tmp/second-turn-launcher',
+        }),
+      }),
+    ])
+    expect(spawnProcess).toHaveBeenCalledTimes(2)
+    // The original process is still available for unrelated threads and status.
+    await host.readAccountQuota()
+    expect(spawnProcess).toHaveBeenCalledTimes(2)
     host.close()
   })
 })

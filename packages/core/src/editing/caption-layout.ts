@@ -1,4 +1,7 @@
 import type { CaptionStyle, SubtitleCue } from './types'
+import { firstOutputFrame } from './timebase'
+import { captionLineRuns, clipCaptionHighlight } from './caption-highlight'
+export { captionLineRuns } from './caption-highlight'
 
 export const CAPTION_WIDTH = 1920
 export const CAPTION_HEIGHT = 1080
@@ -122,12 +125,12 @@ export function captionLayout(
   }
 }
 
-export function captionFrame(seconds: number): number {
-  return Math.ceil(seconds * CAPTION_FPS - 1e-7)
+export function captionFrame(seconds: number, fps = CAPTION_FPS): number {
+  return firstOutputFrame(seconds, fps)
 }
 
-function assTime(seconds: number): string {
-  const centis = Math.floor((captionFrame(seconds) * 100) / CAPTION_FPS)
+function assTime(seconds: number, fps: number): string {
+  const centis = Math.floor((captionFrame(seconds, fps) * 100) / fps)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${Math.floor(centis / 360000)}:${pad(Math.floor(centis / 6000) % 60)}:${pad(Math.floor(centis / 100) % 60)}.${pad(centis % 100)}`
 }
@@ -174,12 +177,15 @@ export function visibleCaptionCues(
       })
     }
     for (const [index, slice] of slices.entries()) {
+      const { highlight, ...rest } = cue
+      const clipped =
+        highlight && clipCaptionHighlight(cue, slice.start, slice.end)
       out.push({
-        ...cue,
+        ...rest,
         id: slices.length === 1 ? cue.id : `${cue.id}-${index}`,
         start: slice.start,
         end: slice.end,
-        text: cue.text,
+        ...(clipped ? { highlight: clipped } : {}),
       })
     }
   }
@@ -193,6 +199,7 @@ export function captionAss(
   mask = false,
   canvas: CaptionCanvasSize = { width: CAPTION_WIDTH, height: CAPTION_HEIGHT },
   hidden: readonly CaptionHiddenInterval[] = [],
+  fps = CAPTION_FPS,
 ): string {
   const { safeX, safeY } = resolveCaptionMargins(canvas)
   const cuesToDraw = visibleCaptionCues(cues, hidden)
@@ -251,7 +258,7 @@ export function captionAss(
   ]
   for (const { cue, style, name } of entries) {
     const { start, end, text } = cue
-    const timing = `${assTime(start)},${assTime(end)}`
+    const timing = `${assTime(start, fps)},${assTime(end, fps)}`
     const layout = captionLayout(text, style, canvas)
     if (!mask && style.backgroundOpacity > 0) {
       const { x, y, width, height } = layout
@@ -271,9 +278,43 @@ export function captionAss(
       style.position === 'top'
         ? safeY + padding
         : canvas.height - safeY - padding
-    header.push(
-      `Dialogue: 1,${timing},Caption${name},,0,0,0,,{\\pos(${x},${y})}${layout.lines.map(literal).join('\\N')}`,
-    )
+    const highlight = mask ? undefined : cue.highlight
+    const edges = [start, end]
+    for (const word of highlight?.words ?? [])
+      edges.push(start + word.start, start + word.end)
+    edges.sort((a, b) => a - b)
+    const words = highlight?.words ?? []
+    const colour = (hex: string) => `{\\1c&H${assColour(hex).slice(4)}&}`
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const from = edges[i]!
+      const to = edges[i + 1]!
+      const rowStart = assTime(from, fps)
+      const rowEnd = assTime(to, fps)
+      if (rowStart === rowEnd) continue
+      const midpoint = (from + to) / 2 - start
+      const active = words.find(
+        (word) => word.start <= midpoint && midpoint < word.end,
+      )
+      const content =
+        active && highlight
+          ? captionLineRuns(text, layout.lines, active)
+              .map((line) =>
+                line
+                  .map((part) =>
+                    part.highlighted
+                      ? colour(highlight.color) +
+                        literal(part.text) +
+                        colour(style.color)
+                      : literal(part.text),
+                  )
+                  .join(''),
+              )
+              .join('\\N')
+          : layout.lines.map(literal).join('\\N')
+      header.push(
+        `Dialogue: 1,${rowStart},${rowEnd},Caption${name},,0,0,0,,{\\pos(${x},${y})}${content}`,
+      )
+    }
   }
   return header.join('\n')
 }

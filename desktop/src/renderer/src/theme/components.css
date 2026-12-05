@@ -4,6 +4,8 @@
    per-theme literals are target values with no L2 equivalent (syntax and
    avatar colours, inverted toast, scrollbars). */
 :root {
+  --process-outline-width: 1px;
+
   /* Sidebar and lists */
   --sidebar-fill: var(--surface-canvas);
   --sidebar-item-active: var(--surface-selected);

@@ -1,5 +1,6 @@
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it } from 'vitest'
+import EditorPage from './components/editing/EditorPage.vue'
 import { installRouteGuards, routeRecords, sessionLocation } from './router'
 
 describe('Cutroom routes', () => {
@@ -31,6 +32,9 @@ describe('Cutroom routes', () => {
     installRouteGuards(router)
     await router.push(url)
     expect(router.currentRoute.value.path).toBe(path)
+    expect(router.currentRoute.value.matched.at(-1)?.components?.default).toBe(
+      EditorPage,
+    )
     expect({ ...router.currentRoute.value.query }).toEqual(query)
   })
   it('opens an editing session by identity', () => {

@@ -29,7 +29,13 @@ function stripComments(css: string): string {
 function declarations(css: string): Map<string, string> {
   const out = new Map<string, string>()
   for (const m of stripComments(css).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
-    out.set(m[1]!, m[2]!.replace(/\s+/g, ' ').trim())
+    out.set(
+      m[1]!,
+      m[2]!
+        .replace(/var\(\s*(--[\w-]+)\s*\)/g, 'var($1)')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
   return out
 }
 
@@ -277,7 +283,7 @@ describe('colour primitives stay out of component CSS (DS-01 test 6)', () => {
     const offenders = files(root)
       .filter((path) => !relative(root, path).startsWith('theme/'))
       .filter((path) =>
-        /var\(--(?:ink|paper|gold)-\d+/.test(readFileSync(path, 'utf8')),
+        /var\(\s*--(?:ink|paper|gold)-\d+/.test(readFileSync(path, 'utf8')),
       )
       .map((path) => relative(root, path))
     expect(offenders).toEqual([])

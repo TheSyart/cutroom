@@ -7,6 +7,7 @@ import type { Agent } from '../harness/agent/agent'
 import type { ApprovalService } from '../harness/approval/service'
 import type { ToolRunContext } from '../harness/tools/definition'
 import { createVideoProjectTools } from './tools'
+import type { FilmStructureFacts } from './structure-facts'
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { VideoProjectService, type VideoProjectSession } from './index'
 
@@ -98,7 +99,8 @@ function toolsFor(
   roots.push(attachmentRoot)
   const tools = createVideoProjectTools({
     service,
-    focusDraft, narrativeQuestions,
+    focusDraft,
+    narrativeQuestions,
     approval: approval as unknown as ApprovalService,
     attachments: new AttachmentStore(attachmentRoot),
     visionRecipient: () => ({ label: '测试模型', scope: 'test-scope' }),
@@ -131,6 +133,7 @@ describe('video project agent tools', () => {
       'video_edit_history',
       'video_edit_preview',
       'video_export_settings',
+      'video_handoff_read',
       'video_import_assets',
       'video_inspect_frames',
       'video_project_focus',
@@ -207,7 +210,8 @@ describe('video project agent tools', () => {
   it('supports batch commands in preview/apply, assembleRoughCut, and video_export_settings readback', async () => {
     const { service, sessionId, assetId } = await seeded()
     const { byName } = toolsFor(service)
-    const call = (name: string, args: unknown) => run(byName.get(name)!, args, sessionId)
+    const call = (name: string, args: unknown) =>
+      run(byName.get(name)!, args, sessionId)
     const rough = await call('video_edit_apply', {
       commands: [
         {
@@ -230,7 +234,9 @@ describe('video project agent tools', () => {
     expect(afterRough.project.clips).toHaveLength(2)
     expect(afterRough.project.subtitles).toHaveLength(1)
 
-    expect(await call('video_export_settings', {})).toMatchObject({ defaultExport: { brandOutro: true } })
+    expect(await call('video_export_settings', {})).toMatchObject({
+      defaultExport: { brandOutro: true },
+    })
     const updatedExport = await call('video_export_settings', {
       brandOutro: false,
       action: 'update',
@@ -257,25 +263,43 @@ describe('video project agent tools', () => {
       fps: 60,
       defaultExport: { format: 'mov', codec: 'hevc', brandOutro: false },
     })
-    expect(await call('video_edit_history', { action: 'undo' })).toMatchObject({ applied: true })
-    expect(await call('video_export_settings', {})).toMatchObject({
-      fps: 30, defaultExport: { format: 'mp4', brandOutro: true },
+    expect(await call('video_edit_history', { action: 'undo' })).toMatchObject({
+      applied: true,
     })
-    expect((await service.inspect(sessionId)).project).toEqual(afterRough.project)
+    expect(await call('video_export_settings', {})).toMatchObject({
+      fps: 30,
+      defaultExport: { format: 'mp4', brandOutro: true },
+    })
+    expect((await service.inspect(sessionId)).project).toEqual(
+      afterRough.project,
+    )
   })
 
   it('previews an occupied drop, reads the actual committed overlay, and undoes both writes together', async () => {
     const { service, sessionId, assetId } = await seeded()
     const { byName } = toolsFor(service)
-    const call = (name: string, args: unknown) => run(byName.get(name)!, args, sessionId)
-    const command = { type: 'addClip', placement: 'available', timelineStart: 2.5, assetId, sourceOut: 1 }
+    const call = (name: string, args: unknown) =>
+      run(byName.get(name)!, args, sessionId)
+    const command = {
+      type: 'addClip',
+      placement: 'available',
+      timelineStart: 2.5,
+      assetId,
+      sourceOut: 1,
+    }
     expect(await call('video_edit_preview', { command })).toMatchObject({
-      valid: true, placement: { timelineStart: 2.5, timelineEnd: 3.5, trackName: '叠加 1' },
+      valid: true,
+      placement: { timelineStart: 2.5, timelineEnd: 3.5, trackName: '叠加 1' },
     })
     expect((await service.inspect(sessionId)).project.tracks).toHaveLength(1)
     const result = await call('video_edit_apply', { command })
-    expect(result).toMatchObject({ applied: true, placement: { clipId: result.selectedClipId, timelineStart: 2.5 } })
-    expect(await call('video_project_read', { clipIds: [result.selectedClipId] })).toMatchObject({
+    expect(result).toMatchObject({
+      applied: true,
+      placement: { clipId: result.selectedClipId, timelineStart: 2.5 },
+    })
+    expect(
+      await call('video_project_read', { clipIds: [result.selectedClipId] }),
+    ).toMatchObject({
       clips: [{ timelineRange: { start: 2.5, end: 3.5 }, trackName: '叠加 1' }],
     })
     await call('video_edit_history', { action: 'undo' })
@@ -283,7 +307,9 @@ describe('video project agent tools', () => {
     expect(undone.project.tracks).toHaveLength(1)
     expect(undone.project.clips).toHaveLength(1)
     await call('video_edit_history', { action: 'redo' })
-    expect((await service.inspect(sessionId)).project.clips.at(-1)?.id).toBe(result.selectedClipId)
+    expect((await service.inspect(sessionId)).project.clips.at(-1)?.id).toBe(
+      result.selectedClipId,
+    )
   })
 
   it('reads a compact project view with computed timeline positions', async () => {
@@ -901,6 +927,62 @@ describe('video project agent tools', () => {
     ).rejects.toMatchObject({ code: 'vision_unavailable' })
   })
 
+  it('rejects a missing media generation target before approving or creating an asset', async () => {
+    const { service, sessionId } = await seeded()
+    const { byName, approval } = toolsFor(service)
+    const speech = byName.get('video_synthesize_speech')!
+    await expect(
+      run(
+        speech,
+        {
+          text: '宇宙',
+          engine: 'macos-say',
+          location: { sceneId: 'deleted-scene' },
+        },
+        sessionId,
+      ),
+    ).rejects.toMatchObject({
+      code: 'generation_target_missing',
+    })
+    expect(approval.request).not.toHaveBeenCalled()
+  })
+
+  it.skipIf(process.platform !== 'darwin')(
+    'registers real offline system speech as a library-only generation',
+    async () => {
+      const { service, sessionId, result } = await seeded()
+      const speech = toolsFor(service).byName.get('video_synthesize_speech')!
+      const [receipt, second] = await Promise.all(
+        ['宇宙在膨胀。', '看见遥远的微光。'].map((text) =>
+          run(
+            speech,
+            { text, engine: 'macos-say', voice: 'Tingting' },
+            sessionId,
+          ),
+        ),
+      )
+      expect(receipt!.assetId).not.toBe(second!.assetId)
+      const saved = (await service.inspect(sessionId)).project
+      const asset = saved.assets.find((item) => item.id === receipt!.assetId)
+      expect(asset?.origin).toMatchObject({
+        kind: 'generated',
+        provider: 'macos-say',
+        operation: 'synthesizeSpeech',
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+      expect(asset?.duration).toBeGreaterThan(0)
+      expect(saved.clips).toEqual(result.project.clips)
+      expect(saved.assets.map((asset) => asset.id)).toEqual(
+        expect.arrayContaining([receipt!.assetId, second!.assetId]),
+      )
+      expect(saved.revision).toBe(result.project.revision + 2)
+      expect(receipt).toMatchObject({
+        projectId: saved.projectId,
+        clipId: null,
+      })
+    },
+  )
+
   it('requests the bound project and actual TTS provider before generating voiceover', async () => {
     const { service, sessionId, result } = await seeded()
     const status = { ttsProvider: 'aliyun-qwen-tts' } as Awaited<
@@ -951,12 +1033,10 @@ describe('video project agent tools', () => {
       sourcePaths: [path],
     })
     const asset = project.assets.at(-1)!
-    const extraction = vi
-      .spyOn(service, 'inspectFrames')
-      .mockResolvedValue({
-        asset,
-        frames: [{ time: 0, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }],
-      })
+    const extraction = vi.spyOn(service, 'inspectFrames').mockResolvedValue({
+      asset,
+      frames: [{ time: 0, bytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }],
+    })
     const { byName, approval } = toolsFor(service)
     const tool = byName.get('video_inspect_frames')!
     await expect(
@@ -1016,6 +1096,51 @@ describe('video project agent tools', () => {
     expect((await service.inspect(sessionId)).project.revision).toBe(
       result.project.revision,
     )
+  })
+
+  it('focuses a stable asset use in the current draft and rejects stale use IDs', async () => {
+    const { service, sessionId, clipId, result } = await seeded()
+    const project = structuredClone(result.project)
+    const clip = project.clips.find((c) => c.id === clipId)!
+    clip.timelineStart = 2
+    const { byName, emit } = toolsFor(service, 'allowed-once', async () => ({
+      project,
+      runId: 'asset-draft',
+      generation: 0,
+    }))
+    const tree = await run(
+      byName.get('video_tree_read')!,
+      { includeBranchItems: true },
+      sessionId,
+    )
+    const facts = tree.facts as FilmStructureFacts
+    const use = facts.uses.find(
+      (item) => item.kind === 'clip' && item.clipId === clipId,
+    )
+    if (!use) throw new Error('Expected the clip use in the draft tree')
+    const focus = byName.get('video_project_focus')!
+    const resolved = await run(focus, { useId: use.id }, sessionId)
+    expect(resolved).toMatchObject({
+      useId: use.id,
+      clipId,
+      time: 2,
+      start: 2,
+      end: use.end,
+      generation: 0,
+      runId: 'asset-draft',
+    })
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'video_project_focus',
+        useId: use.id,
+        clipId,
+        time: 2,
+      }),
+    )
+    await expect(
+      focus.execute(focus.parse({ useId: 'missing' }), context(sessionId)),
+    ).rejects.toThrow(/已不存在/)
+    expect(emit).toHaveBeenCalledTimes(1)
   })
 
   it('focuses a camera in the live program or the owning draft without writing either revision', async () => {
@@ -1078,11 +1203,21 @@ describe('video project agent tools', () => {
     const { service, sessionId, result } = await seeded()
     const { byName, emit } = toolsFor(service)
     const tool = byName.get('video_project_focus')!
-    expect(await run(tool, { previewQuality: 'read' }, sessionId)).toMatchObject({ previewQuality: 'auto' })
+    expect(
+      await run(tool, { previewQuality: 'read' }, sessionId),
+    ).toMatchObject({ previewQuality: 'auto' })
     expect(emit).not.toHaveBeenCalled()
-    expect(await run(tool, { previewQuality: 720 }, sessionId)).toMatchObject({ previewQuality: 720 })
-    expect(emit).toHaveBeenCalledWith({ event: 'video_project_focus', session_id: sessionId, previewQuality: 720 })
-    expect(await run(tool, { previewQuality: 'read' }, sessionId)).toMatchObject({ previewQuality: 720 })
+    expect(await run(tool, { previewQuality: 720 }, sessionId)).toMatchObject({
+      previewQuality: 720,
+    })
+    expect(emit).toHaveBeenCalledWith({
+      event: 'video_project_focus',
+      session_id: sessionId,
+      previewQuality: 720,
+    })
+    expect(
+      await run(tool, { previewQuality: 'read' }, sessionId),
+    ).toMatchObject({ previewQuality: 720 })
     expect(emit).toHaveBeenCalledTimes(1)
     expect((await service.inspect(sessionId)).project).toEqual(result.project)
   })
@@ -1090,24 +1225,45 @@ describe('video project agent tools', () => {
   it('navigates and auditions the selected cue in the live project or the owning precision draft', async () => {
     const { service, sessionId, result } = await seeded()
     const live = await service.mutate({
-      sessionId, expectedRevision: result.project.revision,
+      sessionId,
+      expectedRevision: result.project.revision,
       command: { type: 'addSubtitle', start: 1, end: 2, text: '试听' },
     })
     const cue = live.project.subtitles[0]!
-    const draft = { ...live.project, subtitles: [{ ...cue, id: 'draft-cue', start: 3, end: 4 }] }
+    const draft = {
+      ...live.project,
+      subtitles: [{ ...cue, id: 'draft-cue', start: 3, end: 4 }],
+    }
     for (const inDraft of [false, true]) {
       const source = inDraft ? draft : live.project
       const selected = source.subtitles[0]!
       const { byName, emit } = toolsFor(service, 'allowed-once', async () =>
-        inDraft ? { project: draft, runId: 'test-run', generation: 2 } : undefined,
+        inDraft
+          ? { project: draft, runId: 'test-run', generation: 2 }
+          : undefined,
       )
-      const focused = await run(byName.get('video_project_focus')!, { subtitleId: selected.id, audition: true }, sessionId)
+      const focused = await run(
+        byName.get('video_project_focus')!,
+        { subtitleId: selected.id, audition: true },
+        sessionId,
+      )
       const view = {
-        subtitleId: selected.id, time: selected.start, auditionEnd: selected.end, panel: 'subtitles',
+        subtitleId: selected.id,
+        time: selected.start,
+        auditionEnd: selected.end,
+        panel: 'subtitles',
         ...(inDraft ? { runId: 'test-run', generation: 2 } : {}),
       }
-      expect(focused).toEqual({ focused: true, revision: live.project.revision, ...view })
-      expect(emit).toHaveBeenCalledWith({ event: 'video_project_focus', session_id: sessionId, ...view })
+      expect(focused).toEqual({
+        focused: true,
+        revision: live.project.revision,
+        ...view,
+      })
+      expect(emit).toHaveBeenCalledWith({
+        event: 'video_project_focus',
+        session_id: sessionId,
+        ...view,
+      })
     }
     expect((await service.inspect(sessionId)).project).toEqual(live.project)
   })
@@ -1127,70 +1283,310 @@ it('reads the new-project loudness target, applies it to real media and undoes t
   const { execFileSync, spawnSync } = await import('node:child_process')
   if (spawnSync('ffmpeg', ['-version']).status !== 0) return
   const { service, result, sessionId } = await seeded((file) => {
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=10', '-c:a', 'aac', file])
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=300:d=10',
+      '-c:a',
+      'aac',
+      file,
+    ])
   })
   const { byName } = toolsFor(service)
   const initial = { targetLufs: -18.1, truePeakDbtp: -1 }
   const settings = { targetLufs: -21, truePeakDbtp: -2 }
   const command = { type: 'setMasterLoudness', settings }
   expect(result.project.masterLoudness).toEqual(initial)
-  expect(await run(byName.get('video_edit_preview')!, { command }, sessionId))
-    .toMatchObject({ beforeMasterLoudness: initial, afterMasterLoudness: settings })
-  const applied = await run(byName.get('video_edit_apply')!, { command }, sessionId)
-  expect(applied).toMatchObject({ applied: true, masterLoudness: settings, masterAudio: { encoded: { integratedLufs: expect.any(Number) } } })
-  expect(await run(byName.get('video_project_read')!, { measureMasterAudio: true }, sessionId))
-    .toMatchObject({ project: { masterLoudness: settings }, masterAudio: applied.masterAudio })
+  expect(
+    await run(byName.get('video_edit_preview')!, { command }, sessionId),
+  ).toMatchObject({
+    beforeMasterLoudness: initial,
+    afterMasterLoudness: settings,
+  })
+  const applied = await run(
+    byName.get('video_edit_apply')!,
+    { command },
+    sessionId,
+  )
+  expect(applied).toMatchObject({
+    applied: true,
+    masterLoudness: settings,
+    masterAudio: { encoded: { integratedLufs: expect.any(Number) } },
+  })
+  expect(
+    await run(
+      byName.get('video_project_read')!,
+      { measureMasterAudio: true },
+      sessionId,
+    ),
+  ).toMatchObject({
+    project: { masterLoudness: settings },
+    masterAudio: applied.masterAudio,
+  })
   await run(byName.get('video_edit_history')!, { action: 'undo' }, sessionId)
-  expect((await service.inspect(sessionId)).project.masterLoudness).toEqual(initial)
+  expect((await service.inspect(sessionId)).project.masterLoudness).toEqual(
+    initial,
+  )
 })
 
 it('derives one ordinary structure card from source audio, rejects feedback and stale approval, and skips a routine breath cut', async () => {
-  const {service, sessionId, assetId, result} = await seeded()
+  const { service, sessionId, assetId, result } = await seeded()
   const source = [
-    {start:0,end:1,text:'今天看我用 Cutroom Agent 剪一条视频。'},
-    ...['一','二','三','四','五'].map((n,i) => ({start:i+2,end:i+2.8,text:'第'+n+'步，完成这一项。'})),
-    {start:8,end:9,text:'这就是我这次实录的完整过程。'},
+    { start: 0, end: 1, text: '今天看我用 Cutroom Agent 剪一条视频。' },
+    ...['一', '二', '三', '四', '五'].map((n, i) => ({
+      start: i + 2,
+      end: i + 2.8,
+      text: '第' + n + '步，完成这一项。',
+    })),
+    { start: 8, end: 9, text: '这就是我这次实录的完整过程。' },
   ]
-  vi.spyOn(service,'transcripts').mockResolvedValue(new Map([[assetId, {
-    version:1, assetId, signature:'fixture',createdAt:new Date().toISOString(),segments:source, language:'zh', model:'fixture', peaks:[],
-  }]]))
+  vi.spyOn(service, 'transcripts').mockResolvedValue(
+    new Map([
+      [
+        assetId,
+        {
+          version: 1,
+          assetId,
+          signature: 'fixture',
+          createdAt: new Date().toISOString(),
+          segments: source,
+          language: 'zh',
+          model: 'fixture',
+          peaks: [],
+        },
+      ],
+    ]),
+  )
   let decision: 'approve' | 'revise' = 'revise'
   let intervene = false
-  const ask = vi.fn<NonNullable<VideoProjectToolDeps['narrativeQuestions']>['ask']>(async request => {
+  const ask = vi.fn<
+    NonNullable<VideoProjectToolDeps['narrativeQuestions']>['ask']
+  >(async (request) => {
     const review = request.questions[0]!.narrativeReview!
-    expect(request.questions[0]).toMatchObject({id:'narrative-structure', options:[{id:'approve'},{id:'revise'}]})
-    expect(review.removed.some(row => row.text === source[0]!.text)).toBe(true)
-    expect(review.candidate.some(row => row.text === source.at(-1)!.text)).toBe(true)
-    expect(request.questions[0]!.detail).toContain('#ve-source/'+assetId+'/0/1')
+    expect(request.questions[0]).toMatchObject({
+      id: 'narrative-structure',
+      options: [{ id: 'approve' }, { id: 'revise' }],
+    })
+    expect(review.removed.some((row) => row.text === source[0]!.text)).toBe(
+      true,
+    )
+    expect(
+      review.candidate.some((row) => row.text === source.at(-1)!.text),
+    ).toBe(true)
+    expect(request.questions[0]!.detail).toContain(
+      '#ve-source/' + assetId + '/0/1',
+    )
     if (intervene) {
-      await service.mutate({sessionId, expectedRevision:(await service.inspect(sessionId)).project.revision,
-        command:{type:'updateCanvas',background:'#112233'}})
+      await service.mutate({
+        sessionId,
+        expectedRevision: (await service.inspect(sessionId)).project.revision,
+        command: { type: 'updateCanvas', background: '#112233' },
+      })
     }
-    return {outcome:'answered', answers:{'narrative-structure':{selectedOptionIds:[decision],selected:[decision === 'approve' ? '采用这个剪法' : '退回修改']}}}
+    return {
+      outcome: 'answered',
+      answers: {
+        'narrative-structure': {
+          selectedOptionIds: [decision],
+          selected: [decision === 'approve' ? '采用这个剪法' : '退回修改'],
+        },
+      },
+    }
   })
-  const {byName} = toolsFor(service, 'allowed-once', undefined, {ask})
-  const call = (name:string,args:unknown) => run(byName.get(name)!,args,sessionId)
-  const ordinary = {command:{type:'cutSourceRanges',assetId,ranges:[{start:1.05,end:1.9}]}}
-  expect(await call('video_edit_preview',ordinary)).not.toHaveProperty('narrativeReview')
-  expect(await call('video_edit_apply',ordinary)).toMatchObject({applied:true})
+  const { byName } = toolsFor(service, 'allowed-once', undefined, { ask })
+  const call = (name: string, args: unknown) =>
+    run(byName.get(name)!, args, sessionId)
+  const ordinary = {
+    command: {
+      type: 'cutSourceRanges',
+      assetId,
+      ranges: [{ start: 1.05, end: 1.9 }],
+    },
+  }
+  expect(await call('video_edit_preview', ordinary)).not.toHaveProperty(
+    'narrativeReview',
+  )
+  expect(await call('video_edit_apply', ordinary)).toMatchObject({
+    applied: true,
+  })
   expect(ask).not.toHaveBeenCalled()
-  const batch={command:{type:'assembleRoughCut',beats:[{assetId,sourceIn:2,sourceOut:9}]}}
-  await expect(call('video_edit_apply',batch)).rejects.toMatchObject({code:'narrative_preview_required'})
-  const preview = await call('video_edit_preview',batch)
-  const id=(preview.narrativeReview as {proposalId:string}).proposalId
-  await expect(call('video_edit_apply',{...batch,narrativeReviewId:id})).rejects.toMatchObject({code:'narrative_review_declined'})
-  expect((await service.inspect(sessionId)).project.revision).toBe(result.project.revision+1)
-  decision='approve'
+  const batch = {
+    command: {
+      type: 'assembleRoughCut',
+      beats: [{ assetId, sourceIn: 2, sourceOut: 9 }],
+    },
+  }
+  await expect(call('video_edit_apply', batch)).rejects.toMatchObject({
+    code: 'narrative_preview_required',
+  })
+  const preview = await call('video_edit_preview', batch)
+  const id = (preview.narrativeReview as { proposalId: string }).proposalId
+  await expect(
+    call('video_edit_apply', { ...batch, narrativeReviewId: id }),
+  ).rejects.toMatchObject({ code: 'narrative_review_declined' })
+  expect((await service.inspect(sessionId)).project.revision).toBe(
+    result.project.revision + 1,
+  )
+  decision = 'approve'
   await call('video_edit_preview', batch)
-  intervene=true
-  await expect(call('video_edit_apply',{...batch,narrativeReviewId:id})).rejects.toMatchObject({code:'revision_conflict'})
-  intervene=false
-  await expect(call('video_edit_apply',{...batch,narrativeReviewId:id})).rejects.toMatchObject({code:'narrative_preview_required'})
-  const fresh=await call('video_edit_preview',batch)
-  const nextId=(fresh.narrativeReview as {proposalId:string}).proposalId
+  intervene = true
+  await expect(
+    call('video_edit_apply', { ...batch, narrativeReviewId: id }),
+  ).rejects.toMatchObject({ code: 'revision_conflict' })
+  intervene = false
+  await expect(
+    call('video_edit_apply', { ...batch, narrativeReviewId: id }),
+  ).rejects.toMatchObject({ code: 'narrative_preview_required' })
+  const fresh = await call('video_edit_preview', batch)
+  const nextId = (fresh.narrativeReview as { proposalId: string }).proposalId
   expect(nextId).not.toBe(id)
-  expect(await call('video_edit_apply',{...batch,narrativeReviewId:nextId})).toMatchObject({applied:true})
+  expect(
+    await call('video_edit_apply', { ...batch, narrativeReviewId: nextId }),
+  ).toMatchObject({ applied: true })
   expect(ask).toHaveBeenCalledTimes(3)
-  expect((await service.inspect(sessionId)).project.clips).toMatchObject([{assetId,sourceIn:2,sourceOut:9}])
-  await expect(call('video_edit_apply',{...batch,narrativeReviewId:nextId})).rejects.toMatchObject({code:'narrative_preview_required'})
+  expect((await service.inspect(sessionId)).project.clips).toMatchObject([
+    { assetId, sourceIn: 2, sourceOut: 9 },
+  ])
+  await expect(
+    call('video_edit_apply', { ...batch, narrativeReviewId: nextId }),
+  ).rejects.toMatchObject({ code: 'narrative_preview_required' })
+})
+
+it('records the reference plan and camera together on real local media and undoes both at one revision', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process')
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return
+  const video = (file: string, color: string, duration: number) =>
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=${color}:s=160x90:r=10:d=${duration}`,
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      file,
+    ])
+  const { service, sessionId, root } = await seeded((file) =>
+    video(file, 'blue', 10),
+  )
+  const path = join(root, 'camera-reference.mp4')
+  video(path, 'gold', 3)
+  const imported = await service.importAssets({
+    sessionId,
+    sourcePaths: [path],
+  })
+  const ref = imported.project.assets.find(
+    (a) => a.displayName === 'camera-reference.mp4',
+  )!
+  const old = await service.updateAssetMetadata({
+    sessionId,
+    assetId: ref.id,
+    expectedRevision: imported.project.revision,
+    duration: 3,
+    width: 160,
+    height: 90,
+  })
+  const { byName } = toolsFor(service)
+  const call = (name: string, args: unknown) =>
+    run(byName.get(name)!, args, sessionId)
+  const plan = {
+    referencePath: ref.path,
+    timeRange: { start: 0.2, end: 1.2 },
+    dimensions: ['camera'],
+    targetScope: { start: 1, end: 3 },
+    preservedElements: ['captions', 'palette'],
+  }
+  const pose = {
+    zoom: 1,
+    focusX: 0.5,
+    focusY: 0.5,
+    tiltX: 0,
+    tiltY: 0,
+    rotation: 0,
+  }
+  const camera = {
+    type: 'addCameraClip',
+    clip: {
+      id: 'push-in',
+      target: { kind: 'main' },
+      start: 1,
+      end: 3,
+      from: pose,
+      to: { ...pose, zoom: 1.5 },
+      enter: 2,
+      exit: 0,
+      easing: 'linear',
+    },
+  }
+  const record = { type: 'setReferencePlan', plan }
+  await expect(
+    call('video_edit_apply', {
+      commands: [
+        record,
+        {
+          type: 'setCaptionStyle',
+          style: { fontSize: 48, color: '#ff0000', position: 'top' },
+        },
+      ],
+    }),
+  ).rejects.toMatchObject({ code: 'edit_reference_scope' })
+  await expect(
+    call('video_edit_apply', {
+      command: {
+        ...record,
+        plan: { ...plan, referencePath: 'assets/unregistered.mp4' },
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'edit_reference_invalid' })
+  expect((await service.inspect(sessionId)).project).toEqual(old.project)
+  await expect(
+    call('video_edit_apply', {
+      expectedRevision: old.project.revision - 1,
+      commands: [record, camera],
+    }),
+  ).rejects.toMatchObject({ code: 'revision_conflict' })
+  expect(
+    await call('video_edit_apply', {
+      expectedRevision: old.project.revision,
+      commands: [record, camera],
+    }),
+  ).toMatchObject({
+    applied: true,
+    revision: old.project.revision + 1,
+    referencePlan: plan,
+  })
+  const read = await call('video_project_read', {})
+  expect(read).toMatchObject({
+    referencePlan: plan,
+    referenceComparison: {
+      reference: { assetId: ref.id, start: 0.2, end: 1.2 },
+      target: { start: 1, end: 3 },
+    },
+    cameraClips: [{ id: 'push-in' }],
+  })
+  const now = (await service.inspect(sessionId)).project
+  expect(now.captionStyle).toEqual(old.project.captionStyle)
+  expect(now.subtitles).toEqual(old.project.subtitles)
+  expect(now.canvas).toEqual(old.project.canvas)
+  await expect(
+    call('video_edit_apply', {
+      command: {
+        type: 'updateCameraClip',
+        cameraId: 'push-in',
+        patch: { end: 4 },
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'edit_reference_scope' })
+  await call('video_edit_history', { action: 'undo' })
+  const undone = (await service.inspect(sessionId)).project
+  expect(undone.referencePlan).toBeUndefined()
+  expect(undone.cameraClips).toEqual(old.project.cameraClips)
 })

@@ -24,12 +24,12 @@ function makeEntry(overrides: Partial<ModelEntry>): ModelEntry {
 
 describe('provider-quota routing and queries', () => {
   it('routes all supported coding plans and balance APIs and silently ignores unsupported hosts', () => {
-    expect(detectProviderQuotaRoute('https://api.kimi.com/coding/v1')?.kind).toBe(
-      'coding_plan',
-    )
-    expect(detectProviderQuotaRoute('https://open.bigmodel.cn/api/paas/v4')?.kind).toBe(
-      'coding_plan',
-    )
+    expect(
+      detectProviderQuotaRoute('https://api.kimi.com/coding/v1')?.kind,
+    ).toBe('coding_plan')
+    expect(
+      detectProviderQuotaRoute('https://open.bigmodel.cn/api/paas/v4')?.kind,
+    ).toBe('coding_plan')
     expect(detectProviderQuotaRoute('https://api.minimaxi.com/v1')?.kind).toBe(
       'coding_plan',
     )
@@ -37,27 +37,39 @@ describe('provider-quota routing and queries', () => {
       detectProviderQuotaRoute('https://token-plan-cn.xiaomimimo.com/v1')?.kind,
     ).toBe('coding_plan')
 
-    expect(detectProviderQuotaRoute('https://api.deepseek.com/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://api.deepseek.com/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'deepseek',
     })
-    expect(detectProviderQuotaRoute('https://api.siliconflow.cn/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://api.siliconflow.cn/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'siliconflow',
     })
-    expect(detectProviderQuotaRoute('https://openrouter.ai/api/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://openrouter.ai/api/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'openrouter',
     })
-    expect(detectProviderQuotaRoute('https://api.moonshot.cn/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://api.moonshot.cn/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'moonshot',
     })
-    expect(detectProviderQuotaRoute('https://api.stepfun.com/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://api.stepfun.com/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'stepfun',
     })
-    expect(detectProviderQuotaRoute('https://api.xiaomimimo.com/v1')).toMatchObject({
+    expect(
+      detectProviderQuotaRoute('https://api.xiaomimimo.com/v1'),
+    ).toMatchObject({
       kind: 'balance',
       id: 'mimo',
     })
@@ -65,7 +77,9 @@ describe('provider-quota routing and queries', () => {
     // Unsupported endpoints return null silently
     expect(detectProviderQuotaRoute('https://api.openai.com/v1')).toBeNull()
     expect(detectProviderQuotaRoute('http://localhost:11434/v1')).toBeNull()
-    expect(detectProviderQuotaRoute('https://custom.internal.corp/v1')).toBeNull()
+    expect(
+      detectProviderQuotaRoute('https://custom.internal.corp/v1'),
+    ).toBeNull()
   })
 
   it('queries DeepSeek balance and Kimi Coding Plan dual windows with TTL cache', async () => {
@@ -90,11 +104,19 @@ describe('provider-quota routing and queries', () => {
       if (s.includes('api.kimi.com/coding/v1/usages')) {
         return new Response(
           JSON.stringify({
-            usage: { limit: 1000, used: 330, resetTime: '2026-12-10T00:00:00Z' },
+            usage: {
+              limit: 1000,
+              used: 330,
+              resetTime: '2026-12-10T00:00:00Z',
+            },
             limits: [
               {
                 window: { duration: 5, timeUnit: 'TIME_UNIT_HOUR' },
-                detail: { limit: 100, used: 27, resetTime: '2026-12-03T12:00:00Z' },
+                detail: {
+                  limit: 100,
+                  used: 27,
+                  resetTime: '2026-12-03T12:00:00Z',
+                },
               },
             ],
           }),
@@ -135,8 +157,16 @@ describe('provider-quota routing and queries', () => {
     if (first.kimi_coding_plan?.kind === 'coding_plan') {
       expect(first.kimi_coding_plan.windows).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: 'weekly', shortLabel: 'week', usedPercent: 33 }),
-          expect.objectContaining({ id: 'fiveHour', shortLabel: '5h', usedPercent: 27 }),
+          expect.objectContaining({
+            id: 'weekly',
+            shortLabel: 'week',
+            usedPercent: 33,
+          }),
+          expect.objectContaining({
+            id: 'fiveHour',
+            shortLabel: '5h',
+            usedPercent: 27,
+          }),
         ]),
       )
     }

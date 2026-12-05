@@ -1,3 +1,4 @@
+import { agyVariant, agyFamilyName } from '../model/antigravity-model-id'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
@@ -47,6 +48,8 @@ export interface ModelCliBridgeConfig {
   cli: CliBridgeProviderId
   /** Native CLI model slug (empty string = CLI account default). */
   slug?: string
+  /** Last CLI catalog alias resolution. Actual turn evidence is recorded separately. */
+  resolvedModel?: string
 }
 
 /**
@@ -833,7 +836,12 @@ function normalizeEntry(
         : modelId === 'default'
           ? ''
           : modelId
-    result.cliBridge = { cli, ...(slug !== undefined ? { slug } : {}) }
+    const resolvedModel = optionalString(rawBridgeInput?.resolvedModel)
+    result.cliBridge = {
+      cli,
+      ...(slug !== undefined ? { slug } : {}),
+      ...(resolvedModel ? { resolvedModel } : {}),
+    }
   }
   if (transport) result.transport = transport
   if (displayName) result.displayName = displayName
@@ -1048,12 +1056,75 @@ function compatibilityEntry(entry: ModelEntryV2): ModelEntry {
 /** Tests: the runtime view of one entry, as routes and profiles read it. */
 export const compatibilityEntryForTest = compatibilityEntry
 
+/** Project old per-effort entries as a single model without changing the selected route. */
+function mergeSavedAgyVariants(config: ModelConfigV2): void {
+  const groups = new Map<string, ModelEntryV2[]>()
+  for (const entry of config.models) {
+    if (entry.cliBridge?.cli !== 'antigravity_cli') continue
+    const { family } = agyVariant(entry.cliBridge.slug ?? entry.modelId)
+    if (!family) continue
+    const group = groups.get(family) ?? []
+    group.push(entry)
+    groups.set(family, group)
+  }
+  const aliases = new Map<string, string>()
+  const fallback = config.policy?.fallback
+  for (const [family, group] of groups) {
+    const slug = (entry: ModelEntryV2) => entry.cliBridge?.slug ?? entry.modelId
+    if (!group.some((entry) => agyVariant(slug(entry)).effort)) continue
+    const saved =
+      group.find((e) => e.entryId === config.activeModelId) ??
+      group.find((e) => e.entryId === fallback?.entryId) ??
+      group.find((e) => slug(e) === family) ??
+      group[0]!
+    const original = agyVariant(slug(saved))
+    const levels = new Set(
+      group
+        .flatMap((entry) => [
+          ...(entry.detected?.reasoningEfforts ?? []),
+          agyVariant(slug(entry)).effort,
+        ])
+        .filter((level): level is string => Boolean(level)),
+    )
+    saved.reasoningEffort ??= original.effort
+    if (saved.reasoningEffort) levels.add(saved.reasoningEffort)
+    saved.detected = {
+      ...saved.detected,
+      reasoning: levels.size > 0,
+      reasoningEfforts: [...levels],
+    }
+    saved.modelId = family
+    saved.cliBridge = { ...saved.cliBridge!, slug: family }
+    if (!saved.metadata?.userLocked?.includes('displayName')) {
+      if (saved.displayName)
+        saved.displayName = agyFamilyName(saved.displayName, original.effort)
+      if (saved.metadata?.name)
+        saved.metadata.name = agyFamilyName(
+          saved.metadata.name,
+          original.effort,
+        )
+    }
+    for (const entry of group)
+      if (entry !== saved) aliases.set(entry.entryId, saved.entryId)
+  }
+  if (!aliases.size) return
+  config.models = config.models.filter((entry) => !aliases.has(entry.entryId))
+  if (fallback?.entryId && aliases.has(fallback.entryId)) {
+    fallback.entryId = aliases.get(fallback.entryId)!
+    if (fallback.entryId === config.activeModelId) {
+      fallback.enabled = false
+      fallback.entryId = null
+    }
+  }
+}
+
 function runtimeConfig(
   raw: ModelConfigV2,
   unreadable: ReadonlyMap<string, string> = new Map(),
   rejected: readonly RejectedModelEntry[] = [],
 ): ModelConfig {
   const clean = structuredClone(raw)
+  mergeSavedAgyVariants(clean)
   const needingReentry = new Set(unreadable.keys())
   // A sealed value that was not opened is never a usable key.
   for (const entry of clean.models)

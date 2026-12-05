@@ -104,8 +104,12 @@ describe('asset library panel', () => {
     }
     mock.state.missingAssetIds = ['a1', 'a2']
     await mount()
-    const linked = root.querySelector<HTMLButtonElement>('[data-testid="asset-a1"]')!
-    const legacy = root.querySelector<HTMLButtonElement>('[data-testid="asset-a2"]')!
+    const linked = root.querySelector<HTMLButtonElement>(
+      '[data-testid="asset-a1"]',
+    )!
+    const legacy = root.querySelector<HTMLButtonElement>(
+      '[data-testid="asset-a2"]',
+    )!
     expect(linked.textContent).toContain('原片离线')
     expect(linked.querySelector('[data-thumb]')).toBeNull()
     expect(legacy.textContent).toContain('素材缺失')
@@ -161,7 +165,9 @@ describe('asset library panel', () => {
     expect(root.querySelector('.selected-asset')).toBeNull()
     expect(root.querySelector('[aria-label="生成记录"]')).toBeNull()
 
-    root.querySelector<HTMLButtonElement>('[data-testid="asset-menu-a2"]')!.click()
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="asset-menu-a2"]')!
+      .click()
     await nextTick()
     const redrawItem = document.body.querySelector<HTMLButtonElement>(
       '[data-testid="redraw-image"]',
@@ -199,8 +205,12 @@ describe('asset library panel', () => {
 
   it('selects on click, opens source monitor on double-click, and adds via action menu', async () => {
     await mount()
-    const video = root.querySelector<HTMLButtonElement>('[data-testid="asset-a1"]')!
-    const image = root.querySelector<HTMLButtonElement>('[data-testid="asset-a2"]')!
+    const video = root.querySelector<HTMLButtonElement>(
+      '[data-testid="asset-a1"]',
+    )!
+    const image = root.querySelector<HTMLButtonElement>(
+      '[data-testid="asset-a2"]',
+    )!
     video.click()
     expect(mock.selectAsset).toHaveBeenCalledWith('a1')
     expect(mock.mutate).not.toHaveBeenCalled()
@@ -212,7 +222,9 @@ describe('asset library panel', () => {
     image.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     expect(mock.openSourcePreview).toHaveBeenCalledWith('a2', false)
 
-    root.querySelector<HTMLButtonElement>('[data-testid="asset-menu-a1"]')!.click()
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="asset-menu-a1"]')!
+      .click()
     await nextTick()
     const addItem = document.body.querySelector<HTMLButtonElement>(
       '[data-testid="asset-menu-add"]',

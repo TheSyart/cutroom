@@ -121,6 +121,11 @@ export function createVideoImportTool(
                     ? 'reconnected'
                     : 'already_linked',
                 missing: missing.has(asset.id),
+                ...(asset.origin?.kind === 'generated' &&
+                  asset.origin.receiptId &&
+                  asset.origin.sha256 === asset.linkedSource?.sha256 && {
+                    receiptId: asset.origin.receiptId,
+                  }),
               },
             ]
           : [],

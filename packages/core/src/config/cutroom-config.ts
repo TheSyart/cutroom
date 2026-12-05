@@ -100,12 +100,7 @@ export const cutroomConfigUpdateSchema = z
               .min(4_096)
               .max(2_000_000)
               .optional(),
-            localMaxTokens: z
-              .number()
-              .int()
-              .min(512)
-              .max(256_000)
-              .optional(),
+            localMaxTokens: z.number().int().min(512).max(256_000).optional(),
           })
           .strict()
           .optional(),
@@ -124,7 +119,13 @@ export const cutroomConfigUpdateSchema = z
       .optional(),
     editing: z
       .object({
-        defaultProjectsDir: z.string().trim().min(1).max(4096).nullable().optional(),
+        defaultProjectsDir: z
+          .string()
+          .trim()
+          .min(1)
+          .max(4096)
+          .nullable()
+          .optional(),
       })
       .strict()
       .optional(),
@@ -158,7 +159,9 @@ function shouldAutoUpgradeContextWindow(
   targetContextWindow: number,
 ): boolean {
   const provider =
-    typeof entry.provider === 'string' ? entry.provider.trim().toLowerCase() : ''
+    typeof entry.provider === 'string'
+      ? entry.provider.trim().toLowerCase()
+      : ''
   if (LOCAL_MODEL_PROVIDERS.has(provider)) return false
   const current = entry.contextWindowTokens
   if (
@@ -226,7 +229,11 @@ export async function ensureCutroomConfig(
     runtimeRoot?: string
     sealer?: SecretSealer | null
   } = {},
-): Promise<{ path: string; migrated: boolean; upgradedModelEntries: string[] }> {
+): Promise<{
+  path: string
+  migrated: boolean
+  upgradedModelEntries: string[]
+}> {
   const defaults = loadRepoCutroomDefaults(opts.runtimeRoot)
   const targetPath = cutroomConfigPath(stateRoot)
   return withCutroomConfigLock(stateRoot, async () => {
@@ -443,11 +450,13 @@ export async function describeCutroomConfig(
     !Array.isArray(migratedRaw) &&
     typeof (migratedRaw as Record<string, unknown>).migratedAt === 'string'
       ? {
-          migratedAt: String((migratedRaw as Record<string, unknown>).migratedAt),
+          migratedAt: String(
+            (migratedRaw as Record<string, unknown>).migratedAt,
+          ),
           files: Array.isArray((migratedRaw as Record<string, unknown>).files)
-            ? ((migratedRaw as Record<string, unknown>).files as unknown[]).filter(
-                (item): item is string => typeof item === 'string',
-              )
+            ? (
+                (migratedRaw as Record<string, unknown>).files as unknown[]
+              ).filter((item): item is string => typeof item === 'string')
             : [],
           upgradedModelEntries: Array.isArray(
             (migratedRaw as Record<string, unknown>).upgradedModelEntries,
@@ -497,7 +506,10 @@ export async function updateCutroomConfig(
   if (patch.editing?.defaultProjectsDir !== undefined) {
     const dir = patch.editing.defaultProjectsDir
     if (dir !== null && !isAbsolute(dir)) {
-      throw new EmperorError('默认工作区路径必须是绝对路径。', 'invalid_project_path')
+      throw new EmperorError(
+        '默认工作区路径必须是绝对路径。',
+        'invalid_project_path',
+      )
     }
   }
 

@@ -140,14 +140,22 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
       ratios: ['16:9', '3:4'],
     })
     let release!: () => void
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    generate.mockResolvedValueOnce({ bytes: png('160x90'), source: 'cutroom_oauth' })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    generate.mockResolvedValueOnce({
+      bytes: png('160x90'),
+      source: 'cutroom_oauth',
+    })
     generate.mockImplementationOnce(async () => {
       await gate
       return { bytes: png('120x160'), source: 'cutroom_oauth' }
     })
     api.host.setPermissionPreset(binding.sessionId, 'danger-full-access')
-    const turn = api.chat.submit({ sessionId: binding.sessionId, content: '制作两张封面。' })
+    const turn = api.chat.submit({
+      sessionId: binding.sessionId,
+      content: '制作两张封面。',
+    })
     try {
       await waitFor(() => generate.mock.calls.length === 2)
       const log = api.host.agentFor(binding.sessionId).session.events
@@ -156,7 +164,8 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
       const { project } = await api.videoProject.inspect(binding.sessionId)
       expect(project.assets).toHaveLength(1)
       expect(project.assets[0]?.generation?.chatCall).toEqual({
-        sessionId: binding.sessionId, callId: call?.data.callId,
+        sessionId: binding.sessionId,
+        callId: call?.data.callId,
       })
     } finally {
       release()
@@ -164,8 +173,12 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
     }
     const { project } = await api.videoProject.inspect(binding.sessionId)
     expect(project.assets).toHaveLength(2)
-    const receipt = api.host.agentFor(binding.sessionId).session.events.find((e) => e.type === 'tool/result')
-    expect(receipt?.data.meta).toMatchObject({ generatedAssetIds: project.assets.map((a) => a.id) })
+    const receipt = api.host
+      .agentFor(binding.sessionId)
+      .session.events.find((e) => e.type === 'tool/result')
+    expect(receipt?.data.meta).toMatchObject({
+      generatedAssetIds: project.assets.map((a) => a.id),
+    })
   })
 
   it('keeps originals across independent requests, partial failure and reopen; exports selected immutable versions and only explicitly sets a JPEG thumbnail', async () => {
@@ -376,8 +389,13 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
       content: '从第一版重做。',
     })
     const third = (await api.videoCover.get(binding)).sets[0]!.variants[2]!
-    const receipt = api.host.agentFor(binding.sessionId).session.events.find((e) => e.type === 'tool/result')
-    expect(receipt?.data.meta).toMatchObject({ generatedAssetIds: [third.assetId], failedRatios: [] })
+    const receipt = api.host
+      .agentFor(binding.sessionId)
+      .session.events.find((e) => e.type === 'tool/result')
+    expect(receipt?.data.meta).toMatchObject({
+      generatedAssetIds: [third.assetId],
+      failedRatios: [],
+    })
     expect(third).toMatchObject({
       version: 3,
       baseVariantId: first.id,
@@ -464,31 +482,33 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
     )
     expect(api.host.tools.get('video_cover', chat)).toBeUndefined()
     api.host.setPlanMode(binding.sessionId, true)
-    const blocked = await api.host.tools.execute({
-      name: 'video_cover',
-      agent,
-      callId: 'plan-cover',
-      arguments: { action: 'generate', brief: { title: 'blocked' } },
-      signal: new AbortController().signal,
-    })
-    expect(blocked.isError).toBe(true)
-    expect(generate).not.toHaveBeenCalled()
-    api.host.setPlanMode(binding.sessionId, false)
+    expect(api.host.controlPayload(binding.sessionId).plan).toBe(false)
     api.host.setPermissionPreset(binding.sessionId, 'danger-full-access')
     await api.chat.submit({
       sessionId: binding.sessionId,
       content: '做一张横版封面。',
     })
     const set = (await api.videoCover.get(binding)).sets[0]!
-    expect(events).toContainEqual(expect.objectContaining({
-      event: 'video_cover_changed', session_id: binding.sessionId, project_id: binding.projectId,
-    }))
-    expect(agent.session.events).toContainEqual(expect.objectContaining({
-      type: 'tool/result', data: expect.objectContaining({ meta: {
-        coverSetId: set.id, projectId: binding.projectId,
-        generatedAssetIds: [set.variants[0]?.assetId], failedRatios: [],
-      } }),
-    }))
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        event: 'video_cover_changed',
+        session_id: binding.sessionId,
+        project_id: binding.projectId,
+      }),
+    )
+    expect(agent.session.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tool/result',
+        data: expect.objectContaining({
+          meta: {
+            coverSetId: set.id,
+            projectId: binding.projectId,
+            generatedAssetIds: [set.variants[0]?.assetId],
+            failedRatios: [],
+          },
+        }),
+      }),
+    )
     expect(set.variants).toHaveLength(1)
     expect(set.variants[0]).toMatchObject({ ratio: '16:9', status: 'ready' })
     await expect(

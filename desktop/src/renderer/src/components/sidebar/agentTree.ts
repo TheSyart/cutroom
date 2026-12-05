@@ -2,7 +2,6 @@
 import { reactive } from 'vue'
 import type { AgentView } from '@emperor/core/api'
 import type { RouteLocationRaw } from 'vue-router'
-import { core } from '../../api/http'
 
 export const AGENT_TREE_STORAGE_KEY = 'emperor.sidebar.agents.v1'
 export interface AgentTree {
@@ -99,7 +98,7 @@ function booleanMap(value: unknown): Record<string, boolean> {
   return out
 }
 export function createAgentTreeStore(
-  fetchAgents: FetchAgents = (input) => core('agents.list', input),
+  fetchAgents: FetchAgents,
   options: { debounceMs?: number; storage?: StorageLike } = {},
 ) {
   const trees = reactive(record<AgentTree>())
@@ -263,7 +262,3 @@ export function createAgentTreeStore(
   }
 }
 export type AgentTreeStore = ReturnType<typeof createAgentTreeStore>
-let shared: AgentTreeStore | undefined
-export function useAgentTree(): AgentTreeStore {
-  return (shared ??= createAgentTreeStore())
-}

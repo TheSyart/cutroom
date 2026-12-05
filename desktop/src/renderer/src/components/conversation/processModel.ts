@@ -249,7 +249,10 @@ function continuedTurns(
 /** Rows of one snapshot (see {@link timelineRows}). */
 export function timelineRowsOf(
   snapshot: Pick<ChatSnapshot, 'order' | 'nodes' | 'timeline' | 'turnStatus'>,
-  options: { readonly showSystemSteps: boolean; readonly inlineImages?: boolean },
+  options: {
+    readonly showSystemSteps: boolean
+    readonly inlineImages?: boolean
+  },
   previous?: readonly TimelineRow[],
 ): readonly TimelineRow[] {
   return timelineRows(
@@ -403,10 +406,16 @@ export function timelineRows(
   // Calls written after the turn's last visible row (a steering prompt...).
   if (preparing.length > 0) flush(true, true)
 
-  return stabilize(finish(input.inlineImages ? groupImages(rows, nodes) : rows, input), previous)
+  return stabilize(
+    finish(input.inlineImages ? groupImages(rows, nodes) : rows, input),
+    previous,
+  )
 }
 
-function groupImages(rows: TimelineRow[], nodes: ReadonlyMap<string, ChatNode>): TimelineRow[] {
+function groupImages(
+  rows: TimelineRow[],
+  nodes: ReadonlyMap<string, ChatNode>,
+): TimelineRow[] {
   const byTurn = new Map<number, string[]>()
   return rows.flatMap((row): TimelineRow[] => {
     const node = row.kind === 'node' ? nodes.get(row.id) : undefined
@@ -639,7 +648,8 @@ export function rowIndexOf(rows: readonly TimelineRow[]): Map<string, number> {
 /** The chat node a row stands for in `order` (the scrubber's first-visible). */
 export function rowNodeKey(row: TimelineRow): string {
   if (row.kind === 'node') return row.id
-  if (row.kind === 'agents' || row.kind === 'images') return row.members[0] ?? row.id
+  if (row.kind === 'agents' || row.kind === 'images')
+    return row.members[0] ?? row.id
   return row.members[0]?.key ?? row.id
 }
 

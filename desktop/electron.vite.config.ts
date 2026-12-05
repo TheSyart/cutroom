@@ -1,3 +1,4 @@
+import { scene3dBundlePlugin } from './src/main/scene3d-bundle-plugin'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
@@ -15,12 +16,34 @@ const csp = rendererCspPlugin({
 
 export default defineConfig({
   main: {
+    plugins: [scene3dBundlePlugin(__dirname)],
     build: {
       outDir: 'out/main',
       rollupOptions: {
         output: {
           manualChunks(id) {
             if (id.includes('/node_modules/zod/')) return 'validation'
+            // Heavy parser/watch libraries stay in cacheable vendor chunks so
+            // the main entry is not one multi-megabyte file.
+            if (id.includes('/node_modules/yaml/')) return 'yaml'
+            if (
+              id.includes('/node_modules/parse5/') ||
+              id.includes('/node_modules/entities/')
+            )
+              return 'html'
+            if (id.includes('/node_modules/acorn/')) return 'acorn'
+            if (
+              id.includes('/node_modules/chokidar/') ||
+              id.includes('/node_modules/readdirp/')
+            )
+              return 'watch'
+            if (id.includes('/node_modules/eventsource-parser/')) return 'sse'
+            if (id.includes('/node_modules/@earendil-works/')) return 'pi-ai'
+            if (
+              id.includes('/packages/core/src/editing/motion-') ||
+              id.includes('/packages/core/src/editing/errors.ts')
+            )
+              return 'motion'
           },
         },
       },
@@ -65,8 +88,12 @@ export default defineConfig({
           manualChunks(id) {
             if (
               id.includes('/node_modules/zod/') ||
-              /\/editing\/(motion-schema|camera-schema|motion-intensity|types)\.ts$/.test(id)
-            ) return 'edit-validation'
+              id.endsWith('/renderer/src/csp-zod.ts') ||
+              /\/editing\/(motion-schema|motion-constants|motion-event-clock|motion-part-animation|motion-3d-schema|canvas-size|reference-plan|narration-binding(?:s|-schema)|audio-gain(?:-schema)?|caption-highlight|camera-schema|motion-intensity|types)\.ts$/.test(
+                id,
+              )
+            )
+              return 'edit-validation'
           },
           onlyExplicitManualChunks: true,
         },

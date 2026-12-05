@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { openRootPlayer } from './project-actions.ts'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -11,7 +12,9 @@ assert.ok(
   ['before', 'after'].includes(phase) && input,
   'Supply before|after and a spoken-word Cutroom project',
 )
-const output = join(desktop, 'out-e2e/agent-workbench', phase)
+const output =
+  process.env.CUTROOM_ACCEPTANCE_OUTPUT ||
+  join(desktop, 'out-e2e/agent-workbench', phase)
 await mkdir(output, { recursive: true })
 const temp = await mkdtemp(join(tmpdir(), 'cutroom-workbench-check-'))
 const data = join(temp, 'state')
@@ -46,6 +49,7 @@ await writeFile(
 )
 const env = {
   ...process.env,
+  CUTROOM_DATA_DIR: data,
   VIDEO_EDIT_AGENT_DATA_DIR: data,
   EMPEROR_CONFIG_DIR: data,
   VIDEO_EDIT_AGENT_LEGACY_MODEL_HOME: '',
@@ -80,20 +84,24 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
   }, fixture)
   await page.getByTestId('open-folder').click()
-  await page.locator('.editor-workspace').waitFor()
+  await page.getByTestId('editor-stage').waitFor()
+  await openRootPlayer(page)
   await page.waitForFunction(
     () =>
       !!document.querySelector('[data-preview-active="true"] video')
         ?.videoWidth,
   )
-  await page.locator('.playback-scrubber').evaluate((el) => {
-    el.value = '4.90'
+  const scrubber = page.getByRole('slider', { name: '播放位置' })
+  await scrubber.evaluate((el) => {
+    el.value = String(Math.min(4.9, Number(el.max)))
     el.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.monitor-canvas [data-motion-frame]')?.complete,
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[data-preview-active=true] video')].some(
+      (v) => v.readyState >= 2 && !v.seeking,
+    ),
   )
+  await page.getByTestId('pip-close').click()
   for (const [w, h, name] of [
     [1440, 900, 'wide'],
     [1100, 700, 'compact'],
@@ -101,7 +109,10 @@ try {
   ]) {
     await page.setViewportSize({ width: w, height: h })
     await frame()
-    if (w < 900 && !(await page.locator('.editor-side').isVisible())) {
+    if (
+      w < 900 &&
+      !(await page.locator('[data-testid=editor-agent-only-dock]').isVisible())
+    ) {
       await page.getByTestId('editor-agent-toggle').click()
       await frame()
     }
@@ -110,64 +121,65 @@ try {
         await page.getByTestId('editor-theme-toggle').click()
       await snap(name + '-' + theme)
       const box = async (selector) => await page.locator(selector).boundingBox()
-      const side = await box('.editor-side'),
-        timeline = await box('[data-testid="editor-timeline-region"]'),
-        monitor = await box('.monitor-panel')
+      const side = await box('[data-testid=editor-agent-only-dock]'),
+        tree = await box('[data-testid="editor-stage"]'),
+        player = await box('[data-testid=tree-node-root]')
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth,
       )
-      measurements.push({ w, h, theme, side, timeline, monitor, overflow })
+      measurements.push({ w, h, theme, side, tree, player, overflow })
       if (phase === 'after') {
         assert.equal(overflow, false, 'horizontal page overflow')
-        assert.ok(side && timeline && monitor)
-        if (w >= 900) {
-          assert.ok(
-            Math.abs(side.y + side.height - timeline.y - timeline.height) < 4,
-            'dock should extend to bottom',
-          )
-          assert.ok(
-            timeline.x + timeline.width <= side.x + 1,
-            'timeline overlaps dock',
-          )
-        }
+        assert.ok(side && tree && player)
+        const bottomInset = tree.y + tree.height - side.y - side.height
+        assert.ok(
+          bottomInset >= 0 && bottomInset <= 16,
+          'composer sits near the stage bottom',
+        )
+        assert.ok(
+          Math.abs(side.x + side.width / 2 - (tree.x + tree.width / 2)) < 2,
+          'composer is centered on the tree',
+        )
+        assert.ok(
+          side.width <= tree.width && tree.width >= w - 24,
+          'tree uses available stage width',
+        )
       }
       if (theme === 'light')
         await page.getByTestId('editor-theme-toggle').click()
     }
   }
   if (phase === 'after') {
-    await page.keyboard.press('Escape')
-    assert.equal(await page.locator('.editor-side').isVisible(), false)
     await page.setViewportSize({ width: 1440, height: 900 })
-    await frame()
     const toggle = page.getByTestId('editor-agent-toggle')
-    if (!(await page.locator('.editor-side').isVisible())) await toggle.click()
     await toggle.click()
-    assert.equal(await page.locator('.editor-side').isVisible(), false)
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
     await toggle.click()
-    const levels = page.getByTestId('motion-intensity')
-    const current = levels.locator('[aria-checked="true"]')
-    await current.focus()
-    const before = await current.getAttribute('data-tab-id')
-    await page.keyboard.press('ArrowRight')
-    await page.waitForFunction(
-      old => document.querySelector('[data-testid="motion-intensity"] [aria-checked="true"]')?.getAttribute('data-tab-id') !== old,
-      before,
-    )
+    await frame()
+    const picker = page.getByTestId('model-trigger')
+    await picker.click()
+    const choice = page
+      .getByTestId('motion-pane')
+      .locator('[data-motion-option]:not(.is-active)')
+      .first()
+    const value = await choice.getAttribute('data-motion-option')
+    assert.ok(value)
+    await choice.focus()
+    await page.keyboard.press('Enter')
+    const selected = page
+      .getByTestId('motion-pane')
+      .locator(`[data-motion-option="${value}"].is-active`)
+    await selected.waitFor()
+    await page.keyboard.press('Escape')
+    const tree = page.getByTestId('tree-canvas-viewport')
+    const width = (await tree.boundingBox()).width
+    await toggle.click()
+    await frame()
     assert.equal(
-      await page.getByRole('button', { name: '暂停', exact: true }).count(),
-      0,
+      (await tree.boundingBox()).width,
+      width,
+      'closing the overlay retains the tree viewport',
     )
-    const sep = page.locator('.left-resizer')
-    await sep.focus()
-    await page.keyboard.press('ArrowRight')
-    await frame()
-    const width = async () =>
-      Math.round((await page.locator('.left-panel').boundingBox()).width)
-    const chosen = await width()
-    await page.setViewportSize({ width: 1441, height: 900 })
-    await frame()
-    assert.equal(await width(), chosen)
   }
   await writeFile(
     join(output, 'layout.json'),

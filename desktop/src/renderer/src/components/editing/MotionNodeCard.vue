@@ -1,90 +1,31 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import { AtSign, Sparkles } from 'lucide-vue-next'
-import type { ResolvedStructureMotionNode } from '@emperor/core/editing'
-import { desktopMotionFrame } from '../../api/backend'
+import { ref } from 'vue'
+import LinkButton from '../ui/LinkButton.vue'
+import { AtSign, ChevronRight, Sparkles } from 'lucide-vue-next'
+import type {
+  EditingProcessNode,
+  MotionCanvasSize,
+  ResolvedStructureMotionNode,
+} from '@emperor/core/editing'
 import { formatTimecode } from './editingViewModel'
 import Button from '../ui/Button.vue'
+import MotionScopePreview from './MotionScopePreview.vue'
 
-const props = defineProps<{
+defineProps<{
   motion: ResolvedStructureMotionNode
+  process?: EditingProcessNode
   sessionId: string
+  revision: number
+  canvas: MotionCanvasSize
+  draft?: boolean
+  expanded: boolean
   agentTarget?: boolean
 }>()
-
+const showHistory = ref(false)
 const emit = defineEmits<{
-  play: [motion: ResolvedStructureMotionNode]
+  inspect: [motion: ResolvedStructureMotionNode]
   reference: [motion: ResolvedStructureMotionNode]
 }>()
-
-const frameCache = new Map<string, string>()
-const previewUrl = ref<string | null>(null)
-const activeSlot = ref<'start' | 'mid' | 'end'>('mid')
-
-function frameIndexFor(slot: 'start' | 'mid' | 'end'): number {
-  const total = Math.max(1, props.motion.durationFrames)
-  if (slot === 'start') return Math.min(total - 1, Math.floor(total * 0.12))
-  if (slot === 'end') return Math.min(total - 1, Math.floor(total * 0.85))
-  return Math.min(total - 1, Math.floor(total * 0.45))
-}
-
-async function loadFrame(slot: 'start' | 'mid' | 'end'): Promise<void> {
-  const frame = frameIndexFor(slot)
-  const key = `${props.sessionId}:${props.motion.id}:${props.motion.durationFrames}:${frame}`
-  const cached = frameCache.get(key)
-  if (cached) {
-    previewUrl.value = cached
-    return
-  }
-  try {
-    const dataUrl = await desktopMotionFrame(props.motion.scene, frame, 280, {
-      sessionId: props.sessionId,
-    })
-    if (dataUrl) {
-      if (frameCache.size > 48) {
-        const oldest = frameCache.keys().next().value
-        if (oldest) frameCache.delete(oldest)
-      }
-      frameCache.set(key, dataUrl)
-      if (activeSlot.value === slot) previewUrl.value = dataUrl
-    }
-  } catch {
-    /* Graceful fallback to badge placeholder when renderer bridge is absent (e.g. unit tests) */
-  }
-}
-
-function onStagePointerMove(event: PointerEvent): void {
-  const el = event.currentTarget as HTMLElement | null
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  if (rect.width <= 0) return
-  const ratio = (event.clientX - rect.left) / rect.width
-  const next: 'start' | 'mid' | 'end' =
-    ratio < 0.33 ? 'start' : ratio > 0.67 ? 'end' : 'mid'
-  if (next !== activeSlot.value) {
-    activeSlot.value = next
-    void loadFrame(next)
-  }
-}
-
-function onStagePointerLeave(): void {
-  if (activeSlot.value !== 'mid') {
-    activeSlot.value = 'mid'
-    void loadFrame('mid')
-  }
-}
-
-onMounted(() => {
-  void loadFrame('mid')
-})
-
-watch(
-  () => [props.sessionId, props.motion.id, props.motion.durationFrames],
-  () => {
-    activeSlot.value = 'mid'
-    void loadFrame('mid')
-  },
-)
 </script>
 
 <template>
@@ -92,50 +33,70 @@ watch(
     class="motion-node-card"
     :data-agent-target="agentTarget || undefined"
     :data-testid="`tree-motion-${motion.id}`"
-    role="button"
-    tabindex="0"
-    :aria-label="`跳播动效 ${motion.name}`"
-    @click="emit('play', motion)"
-    @keydown.enter.prevent="emit('play', motion)"
   >
-    <div
-      class="motion-stage"
-      @pointermove="onStagePointerMove"
-      @pointerleave="onStagePointerLeave"
-    >
-      <img
-        v-if="previewUrl"
-        class="motion-artwork"
-        :src="previewUrl"
-        :alt="motion.name"
+    <div class="motion-stage">
+      <MotionScopePreview
+        :scene="motion.scene"
+        :session-id="sessionId"
+        :revision="revision"
+        :canvas="canvas"
+        :draft="draft"
       />
-      <div v-else class="motion-fallback">
-        <Sparkles :size="16" aria-hidden="true" />
-        <span>{{ motion.name }}</span>
-      </div>
-      <span class="motion-chip">
-        <Sparkles :size="12" aria-hidden="true" />
-        绘制成品
-      </span>
+      <LinkButton
+        type="button"
+        class="motion-open"
+        :aria-label="'展开动效 ' + motion.name"
+        @click="emit('inspect', motion)"
+      />
+      <span class="motion-chip"
+        ><Sparkles :size="12" aria-hidden="true" />绘制成品</span
+      >
       <Button
         size="sm"
         variant="secondary"
         class="motion-ref-btn"
         :data-testid="`tree-motion-ref-${motion.id}`"
         @click.stop="emit('reference', motion)"
+        ><AtSign :size="12" aria-hidden="true" />改动效</Button
       >
-        <AtSign :size="12" aria-hidden="true" />
-        改动效
-      </Button>
     </div>
-    <div class="motion-foot">
+    <LinkButton
+      type="button"
+      class="motion-foot"
+      :aria-expanded="expanded"
+      :aria-label="'查看动效构成 ' + motion.name"
+      @click="emit('inspect', motion)"
+    >
       <span class="motion-name">{{ motion.name }}</span>
-      <span class="motion-time">{{ formatTimecode(motion.start) }}</span>
+      <span class="motion-time"
+        >{{ formatTimecode(motion.start) }}
+        <ChevronRight :size="12" :class="{ open: expanded }"
+      /></span>
+    </LinkButton>
+    <div v-if="process?.check || process?.history.length" class="motion-check">
+      <span v-if="process.check">✓ {{ process.check }}</span>
+      <LinkButton
+        v-if="process.history.length"
+        :aria-expanded="showHistory"
+        @click="showHistory = !showHistory"
+        >制作记录</LinkButton
+      >
+      <p v-if="showHistory">{{ process.history.join(' · ') }}</p>
     </div>
   </article>
 </template>
 
 <style scoped>
+.motion-check {
+  padding: 0 var(--space-2-5) var(--space-2);
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-2));
+}
+.motion-check button {
+  color: rgb(var(--editor-accent));
+  margin-left: var(--space-1);
+}
+
 .motion-node-card {
   border-radius: var(--r-md);
   background: rgb(var(--surface-base));
@@ -158,42 +119,28 @@ watch(
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background-color: rgb(var(--editor-stage));
-  background-image:
-    linear-gradient(45deg, rgb(var(--surface-raised) / 0.35) 25%, transparent 25%),
-    linear-gradient(-45deg, rgb(var(--surface-raised) / 0.35) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgb(var(--surface-raised) / 0.35) 75%),
-    linear-gradient(-45deg, transparent 75%, rgb(var(--surface-raised) / 0.35) 75%);
-  background-size: 14px 14px;
-  background-position:
-    0 0,
-    0 7px,
-    7px -7px,
-    -7px 0;
-  overflow: hidden;
+  background: rgb(var(--editor-stage));
 }
-
-.motion-artwork {
+.motion-stage :deep(.scope-preview) {
+  border-radius: 0;
+  isolation: auto;
+}
+.motion-stage :deep(button.preview-status),
+.motion-stage :deep(.expand) {
+  z-index: var(--z-raised);
+}
+.motion-stage :deep(.expand) {
+  top: auto;
+  bottom: var(--space-1);
+}
+.motion-open {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
 }
-
-.motion-fallback {
+.motion-foot {
   width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  color: rgb(var(--editor-motion));
-  font-size: var(--fs-xxs);
-  text-align: center;
 }
-
 .motion-chip {
   position: absolute;
   top: var(--space-1-5);
@@ -211,6 +158,7 @@ watch(
 }
 
 .motion-ref-btn {
+  z-index: var(--z-raised);
   position: absolute;
   top: var(--space-1-5);
   right: var(--space-1-5);
@@ -245,5 +193,17 @@ watch(
   font-size: var(--fs-xxxs);
   color: rgb(var(--text-3));
   flex: none;
+}
+.ds-link-button:hover:not(:disabled) {
+  text-decoration: none;
+}
+.motion-time {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.motion-time .open {
+  transform: rotate(90deg);
+  color: rgb(var(--editor-motion));
 }
 </style>

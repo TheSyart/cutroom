@@ -40,7 +40,10 @@ export interface ChatContext {
   readonly sessionId: () => string
   readonly rootSessionId?: () => string
   /** The turn under the pointer (its turn tail shows copy and 用时). */
-  readonly editorTask?: () => { enabled: boolean; summaries: ReadonlyMap<number, number> }
+  readonly editorTask?: () => {
+    enabled: boolean
+    summaries: ReadonlyMap<number, number>
+  }
   readonly hoverTurn?: () => number | null
   /**
    * Subagent rows (UI-S14): each reports when it is on screen (the status

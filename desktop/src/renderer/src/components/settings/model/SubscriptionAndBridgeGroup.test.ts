@@ -298,6 +298,29 @@ describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior',
     expect(api.getModelAccessOverview.mock.calls.length).toBe(callsAfterFirst)
   })
 
+  it.each(['antigravity_cli', 'codex_cli'])(
+    'submits a cloneable catalog selection for %s without resetting an existing effort',
+    async (cli) => {
+      api.getModelAccessOverview.mockResolvedValue(makeOverview())
+      api.saveCliModels.mockImplementation(async (input) => {
+        structuredClone(input)
+        return { savedEntryIds: ['saved'] }
+      })
+      const root = mountGroup(false)
+      await flush()
+      root
+        .querySelector<HTMLButtonElement>(`[data-testid="save-cli-${cli}"]`)!
+        .click()
+      await flush()
+      expect(root.querySelector('.access-feedback')?.textContent).toContain(
+        '已同步',
+      )
+      const model = api.saveCliModels.mock.lastCall?.[0].models[0]
+      expect(model.reasoningEfforts).toBeInstanceOf(Array)
+      expect(model).not.toHaveProperty('reasoningEffort')
+    },
+  )
+
   it('renders compliant exact, passive and managed/limited quota panels inside expanded official cards', async () => {
     const overview = makeOverview()
     // Mark Antigravity as 429 limited to verify warning styling

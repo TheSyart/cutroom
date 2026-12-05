@@ -138,10 +138,10 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function mount() {
+function mount(props: { loopRange?: { start: number; end: number } } = {}) {
   root = document.createElement('div')
   document.body.append(root)
-  app = createApp(EditorPreview)
+  app = createApp(EditorPreview, props)
   app.mount(root)
 }
 
@@ -154,19 +154,29 @@ describe('EditorPreview studio monitor & playback stability', () => {
     mock.state.missingAssetIds = ['a1']
     mount()
     await nextTick()
-    const placeholder = root.querySelector('[data-testid="preview-offline-original"]')!
+    const placeholder = root.querySelector(
+      '[data-testid="preview-offline-original"]',
+    )!
     expect(placeholder.textContent).toContain('原片离线')
     expect(placeholder.textContent).toContain('clip.mp4')
     expect(mock.invokeCore).not.toHaveBeenCalledWith(
-      'videoProject.previewMedia', expect.objectContaining({ assetId: 'a1' }),
+      'videoProject.previewMedia',
+      expect.objectContaining({ assetId: 'a1' }),
     )
-    root.querySelector<HTMLButtonElement>('[data-testid="preview-relink-original"]')!.click()
+    root
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="preview-relink-original"]',
+      )!
+      .click()
     expect(mock.openOfflineRelink).toHaveBeenCalledWith('a1')
     mock.state.missingAssetIds = []
     await nextTick()
-    expect(root.querySelector('[data-testid="preview-offline-original"]')).toBeNull()
+    expect(
+      root.querySelector('[data-testid="preview-offline-original"]'),
+    ).toBeNull()
     expect(mock.invokeCore).toHaveBeenCalledWith(
-      'videoProject.previewMedia', expect.objectContaining({ assetId: 'a1' }),
+      'videoProject.previewMedia',
+      expect.objectContaining({ assetId: 'a1' }),
     )
   })
 
@@ -183,7 +193,9 @@ describe('EditorPreview studio monitor & playback stability', () => {
     })
     mount()
     await vi.waitFor(() => {
-      expect(root.querySelector('[data-testid="preview-offline-original"]')).not.toBeNull()
+      expect(
+        root.querySelector('[data-testid="preview-offline-original"]'),
+      ).not.toBeNull()
     })
     expect(mock.refreshFromDisk).toHaveBeenCalledTimes(1)
     expect(mock.refreshFromDisk).toHaveBeenCalledWith('session-preview')
@@ -193,46 +205,126 @@ describe('EditorPreview studio monitor & playback stability', () => {
     mock.state.previewQuality = 720
     mount()
     await nextTick()
-    expect(mock.invokeCore).toHaveBeenCalledWith('videoProject.previewMedia', expect.objectContaining({ kind: 'playback', height: 720 }))
-    root.querySelector<HTMLButtonElement>('[data-testid="preview-quality"]')!.click()
+    expect(mock.invokeCore).toHaveBeenCalledWith(
+      'videoProject.previewMedia',
+      expect.objectContaining({ kind: 'playback', height: 720 }),
+    )
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="preview-quality"]')!
+      .click()
     await nextTick()
-    expect(Array.from(document.querySelectorAll('[data-quality-option]'), (el) => el.getAttribute('data-quality-option'))).toEqual(['auto', '540', '720', '1080'])
-    document.querySelector<HTMLButtonElement>('[data-quality-option="1080"]')!.click()
+    expect(
+      Array.from(document.querySelectorAll('[data-quality-option]'), (el) =>
+        el.getAttribute('data-quality-option'),
+      ),
+    ).toEqual(['auto', '540', '720', '1080'])
+    document
+      .querySelector<HTMLButtonElement>('[data-quality-option="1080"]')!
+      .click()
     expect(mock.setPreviewQuality).toHaveBeenCalledWith(1080)
   })
 
-  it('requests only matching master audio for the visible project revision and never takes over when a receipt is stale', async () => {
-    mock.state.project.masterLoudness = { targetLufs: -14, truePeakDbtp: -1 }
-    mock.invokeCore.mockImplementation(async (op) => op === 'videoProject.masterAudio'
-      ? { revision: 2, url: 'app://workspace-media/' + 'b'.repeat(32), handle: 'stale' }
-      : { path: 'assets/clip.mp4', proxy: false })
+  it.each(['master loudness', 'agent gain envelope'])(
+    'requests the visible revision with %s and never takes over on a stale receipt',
+    async (mode) => {
+      if (mode === 'master loudness')
+        mock.state.project.masterLoudness = {
+          targetLufs: -14,
+          truePeakDbtp: -1,
+        }
+      else
+        mock.state.project.clips[0].gainKeyframes = [
+          { sourceTime: 0, gain: 0.5 },
+        ]
+      mock.invokeCore.mockImplementation(async (op) =>
+        op === 'videoProject.masterAudio'
+          ? {
+              revision: 2,
+              url: 'app://workspace-media/' + 'b'.repeat(32),
+              handle: 'stale',
+            }
+          : { path: 'assets/clip.mp4', proxy: false },
+      )
+      mount()
+      await nextTick()
+      await nextTick()
+      expect(mock.invokeCore).toHaveBeenCalledWith('videoProject.masterAudio', {
+        sessionId: 'session-preview',
+      })
+      expect(
+        root.querySelector('[data-testid="master-preview-audio"]'),
+      ).toBeNull()
+    },
+  )
+
+  it('displays an Agent-authored word highlight only at its aligned time', async () => {
+    mock.state.project.subtitles = [
+      {
+        id: 's1',
+        start: 0.5,
+        end: 3,
+        text: '打开 Cutroom。',
+        highlight: {
+          color: '#e8b667',
+          words: [{ from: 3, to: 10, start: 1, end: 1.4 }],
+        },
+      },
+    ]
+    mock.state.playhead = 1.2
     mount()
+    const highlight = () =>
+      root.querySelector<HTMLElement>('.subtitle-word-highlight')
+    expect(highlight()).toBeNull()
+    mock.state.playhead = 1.7
     await nextTick()
+    expect(root.querySelector('.subtitle-overlay')?.textContent?.trim()).toBe(
+      '打开 Cutroom。',
+    )
+    expect(highlight()?.textContent).toBe('Cutroom')
+    expect(highlight()?.style.color).toBe('rgb(232, 182, 103)')
+    mock.state.playhead = 2.1
     await nextTick()
-    expect(mock.invokeCore).toHaveBeenCalledWith('videoProject.masterAudio', { sessionId: 'session-preview' })
-    expect(root.querySelector('[data-testid="master-preview-audio"]')).toBeNull()
+    expect(highlight()).toBeNull()
   })
 
   it('keeps the master muted until decoded, then hands off exclusively and invalidates it on revision change', async () => {
     mock.state.project.masterLoudness = { targetLufs: -14, truePeakDbtp: -1 }
     const running = new WeakSet<HTMLMediaElement>()
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(
-      async function (this: HTMLMediaElement) { running.add(this) },
-    )
-    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(
-      function (this: HTMLMediaElement) { running.delete(this) },
-    )
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(async function (this: HTMLMediaElement) {
+        running.add(this)
+      })
+    const pause = vi
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(function (this: HTMLMediaElement) {
+        running.delete(this)
+      })
     try {
-      mock.invokeCore.mockImplementation(async (op) => op === 'videoProject.masterAudio'
-        ? { revision: 3, url: 'app://workspace-media/' + 'b'.repeat(32), handle: 'master-handle' }
-        : { path: 'assets/clip.mp4', proxy: false })
+      mock.invokeCore.mockImplementation(async (op) =>
+        op === 'videoProject.masterAudio'
+          ? {
+              revision: 3,
+              url: 'app://workspace-media/' + 'b'.repeat(32),
+              handle: 'master-handle',
+            }
+          : { path: 'assets/clip.mp4', proxy: false },
+      )
       mount()
       await requestMasterPreview({ sessionId: 'session-preview', revision: 3 })
-      expect(mock.invokeCore.mock.calls.filter(([op]) => op === 'videoProject.masterAudio')).toHaveLength(1)
+      expect(
+        mock.invokeCore.mock.calls.filter(
+          ([op]) => op === 'videoProject.masterAudio',
+        ),
+      ).toHaveLength(1)
       await nextTick()
       await nextTick()
-      const audio = root.querySelector<HTMLAudioElement>('[data-testid="master-preview-audio"]')!
-      const activeVideo = root.querySelector<HTMLVideoElement>('[data-preview-active="true"] video')!
+      const audio = root.querySelector<HTMLAudioElement>(
+        '[data-testid="master-preview-audio"]',
+      )!
+      const activeVideo = root.querySelector<HTMLVideoElement>(
+        '[data-preview-active="true"] video',
+      )!
       expect(audio.muted).toBe(true)
       expect(activeVideo.muted).toBe(false)
       expect(play).not.toHaveBeenCalled()
@@ -249,7 +341,9 @@ describe('EditorPreview studio monitor & playback stability', () => {
       expect(play).toHaveBeenCalled()
       expect(activeVideo.muted).toBe(true)
       expect(audio.muted).toBe(false)
-      const monitor = root.querySelector<HTMLButtonElement>('[data-testid="preview-monitor-mute"]')!
+      const monitor = root.querySelector<HTMLButtonElement>(
+        '[data-testid="preview-monitor-mute"]',
+      )!
       monitor.click()
       await nextTick()
       expect(audio.muted).toBe(true)
@@ -262,7 +356,9 @@ describe('EditorPreview studio monitor & playback stability', () => {
       expect(audio.muted).toBe(true)
       await nextTick()
       await nextTick()
-      expect(root.querySelector('[data-testid="master-preview-audio"]')).toBeNull()
+      expect(
+        root.querySelector('[data-testid="master-preview-audio"]'),
+      ).toBeNull()
       expect(activeVideo.muted).toBe(false)
       monitor.click()
       await nextTick()
@@ -276,7 +372,9 @@ describe('EditorPreview studio monitor & playback stability', () => {
   it('holds the final output frame at EOS, including a sub-frame source tail, but preserves a real picture gap', async () => {
     const duration = 301 / 30
     mock.state.project.clips[1].sourceOut = 15.03
-    mock.state.project.subtitles = [{ id: 'last', text: '末帧', start: 10, end: duration }]
+    mock.state.project.subtitles = [
+      { id: 'last', text: '末帧', start: 10, end: duration },
+    ]
     mock.state.playhead = duration
     mount()
     await nextTick()
@@ -341,6 +439,109 @@ describe('EditorPreview studio monitor & playback stability', () => {
     expect(layersAfter[0]!.getAttribute('data-preview-active')).toBe('true')
   })
 
+  it('holds the original media clock before a cut until the standby video has its first frame', async () => {
+    vi.useFakeTimers()
+    const pause = vi
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => {})
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue(undefined)
+    mock.reportPlayhead.mockImplementation((time: number) => {
+      mock.state.playhead = time
+    })
+    try {
+      mock.state.playhead = 4.96
+      mount()
+      await vi.advanceTimersByTimeAsync(10)
+      const activeVideo = () =>
+        root.querySelector<HTMLVideoElement>(
+          '[data-preview-active="true"] video',
+        )
+      const outgoing = activeVideo()!
+      const incoming = root.querySelector<HTMLVideoElement>(
+        '[data-preview-active="false"] video',
+      )!
+      function decode(video: HTMLVideoElement) {
+        Object.defineProperties(video, {
+          readyState: { value: 4 },
+          paused: { value: false },
+        })
+        video.dispatchEvent(new Event('loadedmetadata'))
+        video.dispatchEvent(new Event('seeked'))
+      }
+      decode(outgoing)
+      outgoing.currentTime = 5
+      mock.state.playing = true
+      await vi.advanceTimersByTimeAsync(100)
+      expect(mock.state.playhead).toBeCloseTo(5 - 0.00001, 8)
+      expect(activeVideo()).toBe(outgoing)
+      expect(mock.state.playing).toBe(true)
+
+      decode(incoming)
+      await vi.advanceTimersByTimeAsync(20)
+      expect(mock.state.playhead).toBe(5)
+      expect(activeVideo()).toBe(incoming)
+    } finally {
+      app?.unmount()
+      app = undefined
+      mock.reportPlayhead.mockReset()
+      pause.mockRestore()
+      play.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('loops a card across captions using its own clock and cancels the pending frame on unmount', async () => {
+    let pending: FrameRequestCallback | undefined
+    const request = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((frame) => {
+        pending = frame
+        return 1
+      })
+    const cancel = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => {
+        pending = undefined
+      })
+    async function drawFrame(time: number) {
+      const frame = pending
+      pending = undefined
+      expect(frame).toBeDefined()
+      frame!(time)
+      await nextTick()
+    }
+    try {
+      mock.state.project.clips = []
+      mock.state.project.subtitles = [
+        { id: 'first', text: '开头', start: 2, end: 2.1 },
+        { id: 'second', text: '后半段', start: 2.1, end: 2.25 },
+      ]
+      mount({ loopRange: { start: 2, end: 2.25 } })
+      await nextTick()
+      const caption = () => root.querySelector('.subtitle-overlay')?.textContent
+      expect(caption()).toBe('开头')
+      for (const t of [0, 80, 160]) await drawFrame(t)
+      expect(caption()).toBe('后半段')
+      for (const t of [240, 320]) await drawFrame(t)
+      expect(caption()).toBe('开头')
+      expect(mock.state.playhead).toBe(1.5)
+      expect(mock.state.playing).toBe(false)
+      expect(mock.reportPlayhead).not.toHaveBeenCalled()
+      expect(mock.setPlayhead).not.toHaveBeenCalled()
+      expect(pending).toBeDefined()
+      app!.unmount()
+      app = undefined
+      expect(pending).toBeUndefined()
+    } finally {
+      app?.unmount()
+      app = undefined
+      request.mockRestore()
+      cancel.mockRestore()
+    }
+  })
+
   it('toggles cinema fullscreen without remounting PreviewLayer and syncs native window fullscreen IPC', async () => {
     mount()
     await nextTick()
@@ -379,15 +580,24 @@ describe('EditorPreview studio monitor & playback stability', () => {
     mock.paint.mockImplementation(() => new Promise(() => undefined))
     try {
       mock.state.project.clips = []
-      mock.state.project.motionScenes = [{
-        id: 'slow-motion', name: 'slow motion', version: 1,
-        mode: 'stage', startFrame: 0, durationFrames: 120,
-        sourceInFrame: 0, objects: [],
-      }]
+      mock.state.project.motionScenes = [
+        {
+          id: 'slow-motion',
+          name: 'slow motion',
+          version: 1,
+          mode: 'stage',
+          startFrame: 0,
+          durationFrames: 120,
+          sourceInFrame: 0,
+          objects: [],
+        },
+      ]
       mount()
       mock.state.playing = true
       await vi.waitFor(() =>
-        expect(mock.reportPlayhead.mock.calls.some(([seconds]) => seconds > 1.5)).toBe(true),
+        expect(
+          mock.reportPlayhead.mock.calls.some(([seconds]) => seconds > 1.5),
+        ).toBe(true),
       )
       expect(mock.state.playing).toBe(true)
     } finally {

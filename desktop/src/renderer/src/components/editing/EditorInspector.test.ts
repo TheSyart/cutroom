@@ -85,7 +85,9 @@ function mount() {
 }
 
 async function expand(title: string) {
-  const row = [...root.querySelectorAll<HTMLElement>('.ds-disclosure [role=button]')].find(el => el.textContent?.includes(title))
+  const row = [
+    ...root.querySelectorAll<HTMLElement>('.ds-disclosure [role=button]'),
+  ].find((el) => el.textContent?.includes(title))
   expect(row).toBeDefined()
   row!.click()
   await nextTick()
@@ -166,7 +168,7 @@ describe('editing inspector', () => {
     expect(root.querySelector('[data-field="volume"]')).toBeNull()
   })
 
-  it('edits the selected subtitle text and timing', async () => {
+  it('shows the Agent subtitle without manual subtitle settings', async () => {
     mock.state.project.subtitles = [
       { id: 's1', start: 0.5, end: 2, text: '旧字幕' },
     ]
@@ -176,29 +178,12 @@ describe('editing inspector', () => {
     mount()
     await nextTick()
     expect(root.querySelector('[data-inspector-tab="subtitle"]')).not.toBeNull()
-    const textarea = root.querySelector<HTMLTextAreaElement>(
-      '[data-field="subtitle-text"]',
-    )!
-    expect(textarea.value).toBe('旧字幕')
-    textarea.value = '新字幕'
-    textarea.dispatchEvent(new Event('change', { bubbles: true }))
-    await Promise.resolve()
-    expect(mock.mutate).toHaveBeenCalledWith({
-      type: 'updateSubtitle',
-      subtitleId: 's1',
-      text: '新字幕',
-    })
-    const start = root.querySelector<HTMLInputElement>(
-      '[data-field="subtitle-start"]',
-    )!
-    start.value = '1'
-    start.dispatchEvent(new Event('change', { bubbles: true }))
-    await Promise.resolve()
-    expect(mock.mutate).toHaveBeenCalledWith({
-      type: 'updateSubtitle',
-      subtitleId: 's1',
-      start: 1,
-    })
+    expect(root.textContent).toContain('旧字幕')
+    expect(root.textContent).toContain('00:00.50')
+    expect(root.textContent).toContain('00:02.00')
+    expect(root.querySelector('input, textarea, select')).toBeNull()
+    expect(root.textContent).not.toContain('删除字幕')
+    expect(mock.mutate).not.toHaveBeenCalled()
   })
 
   it('keeps the clip controls without the old selection handoff button', async () => {

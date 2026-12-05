@@ -95,7 +95,7 @@ it('saves image preferences, preserves concurrent updates, and restores the swit
     ]),
   ).rejects.toThrow()
 })
-it('only exposes generation in a ready editing project and blocks calls in plan mode', async () => {
+it('only exposes generation in a ready editing project and requires an active turn to request approval', async () => {
   const { api, root, backends } = await fixture()
   const folder = join(root, 'edit')
   mkdirSync(folder)
@@ -120,7 +120,8 @@ it('only exposes generation in a ready editing project and blocks calls in plan 
     signal: new AbortController().signal,
   })
   expect(call.isError).toBe(true)
-  expect(JSON.stringify(call.content)).toContain('计划模式')
+  expect(api.host.controlPayload(project.sessionId).plan).toBe(false)
+  expect(JSON.stringify(call.content)).toContain('outside an open turn')
   expect(backends.gpt_subscription.generate).not.toHaveBeenCalled()
   await api.imageGeneration.setConfig({ enabled: false })
   expect(imageTool()).toBeUndefined()
@@ -207,10 +208,14 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     const result = log.find((e) => e.type === 'tool/result')
     const call = log.find((e) => e.type === 'tool/call')
     expect(loaded.project.assets[0]?.generation?.chatCall).toEqual({
-      sessionId, callId: call?.data.callId,
+      sessionId,
+      callId: call?.data.callId,
     })
     expect(result?.data).toMatchObject({
-      meta: { projectId: loaded.project.projectId, generatedAssetIds: [loaded.project.assets[0]!.id] },
+      meta: {
+        projectId: loaded.project.projectId,
+        generatedAssetIds: [loaded.project.assets[0]!.id],
+      },
       message: {
         content: expect.arrayContaining([
           expect.objectContaining({

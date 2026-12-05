@@ -1,6 +1,13 @@
 <script setup lang="ts">
 /** A prepared playback slot. The next slot stays hidden and muted until promoted. */
-import { computed, nextTick, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  watch,
+  type CSSProperties,
+} from 'vue'
 import type {
   MotionPipCrop,
   MotionPipFocus,
@@ -13,8 +20,9 @@ import {
 } from '../workspace/useFileAddress'
 import { invokeCore } from '../../api/backend'
 import CameraBlurBackdrop from './CameraBlurBackdrop.vue'
-import { sourceTimeAt } from './editingViewModel'
+import { clipPlaybackGain, sourceTimeAt } from './editingViewModel'
 import { useEditMediaSource } from './useEditMediaSource'
+import type { PreviewPlayer } from './usePreviewClock'
 
 const props = defineProps<{
   clip: VideoClip
@@ -34,7 +42,11 @@ const props = defineProps<{
   seekRevision: number
   retryRevision?: number
   zIndex: number
-  camera?: { transform?: CSSProperties; window?: CSSProperties; source?: CSSProperties }
+  camera?: {
+    transform?: CSSProperties
+    window?: CSSProperties
+    source?: CSSProperties
+  }
   cameraBlur?: { width: number; height: number; sigma: number }
   pipCrop?: {
     sourceCrop: Required<MotionPipCrop>
@@ -50,7 +62,11 @@ const still = ref<HTMLImageElement | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
 const source = useEditMediaSource(
-  () => ({ sessionId: props.sessionId, asset: props.asset, height: props.previewHeight }),
+  () => ({
+    sessionId: props.sessionId,
+    asset: props.asset,
+    height: props.previewHeight,
+  }),
   'playback',
   // Only preserve a source that already has a decoded frame.
   () => props.playbackInProgress && !loading.value,
@@ -225,19 +241,18 @@ function failLoad(reason: string) {
 }
 
 function applyGain(mediaElement: HTMLMediaElement): void {
-  const duration = props.end - props.start
-  const fadeIn = Math.min(duration, props.clip.fadeIn ?? 0)
-  const fadeOut = Math.min(duration, props.clip.fadeOut ?? 0)
-  mediaElement.volume =
-    props.clip.volume *
-    (fadeIn ? Math.min(1, localTime.value / fadeIn) : 1) *
-    (fadeOut ? Math.min(1, (duration - localTime.value) / fadeOut) : 1)
-  mediaElement.muted = !props.active || props.clip.muted || Boolean(props.muteAudio)
+  mediaElement.volume = clipPlaybackGain(props.clip, localTime.value)
+  mediaElement.muted =
+    !props.active || props.clip.muted || Boolean(props.muteAudio)
 }
 
-watch(() => props.muteAudio, () => {
-  if (element.value) applyGain(element.value)
-}, { flush: 'sync' })
+watch(
+  () => props.muteAudio,
+  () => {
+    if (element.value) applyGain(element.value)
+  },
+  { flush: 'sync' },
+)
 
 function settlePosition(): void {
   const mediaElement = element.value
@@ -423,7 +438,10 @@ function applyDrift(
   const difference = currentPlayhead - clock
   const seekThreshold = calibrated ? 0.075 : 0.25
   const seekInterval = calibrated ? 225 : 500
-  if (Math.abs(difference) > seekThreshold && performance.now() - lastNudge > seekInterval) {
+  if (
+    Math.abs(difference) > seekThreshold &&
+    performance.now() - lastNudge > seekInterval
+  ) {
     lastNudge = performance.now()
     realign(currentPlayhead)
   } else {
@@ -640,7 +658,7 @@ defineExpose({
   alignForCut,
   ensurePlaying,
   realign,
-})
+} satisfies PreviewPlayer)
 </script>
 
 <template>
@@ -761,7 +779,10 @@ defineExpose({
   justify-content: center;
   pointer-events: none;
 }
-.clip-picture { position: absolute; inset: 0; }
+.clip-picture {
+  position: absolute;
+  inset: 0;
+}
 .preview-layer[data-preview-active='false'] {
   opacity: 0;
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Settings › 生视频 — Standalone capability plumbing for MiniMax H3 and
- * VolcEngine Ark Seedance. Intentionally NOT integrated into Cutroom Agent.
+ * VolcEngine Ark Seedance.
  */
 import { onMounted, ref } from 'vue'
 import {
@@ -142,10 +142,10 @@ onMounted(load)
 
 <template>
   <SettingsSection
-    intro="独立打通生视频接口调用验证（MiniMax H3 与火山方舟 Seedance）。此通道当前不接入 Cutroom Agent。"
+    intro="配置并测试 MiniMax H3 和火山方舟 Seedance 视频生成服务。"
   >
-    <Notice tone="info" title="独立能力通道 · 暂不融入 Agent">
-      用于提前配置凭据并验证生视频异步提交与状态轮询链路，后续版本再按需接入剪辑 Agent。
+    <Notice tone="info" title="工程视频素材">
+      Agent 会先查资源库，需要新视频时使用已配置的平台。
     </Notice>
     <p v-if="notice" class="status-ok" role="status">{{ notice }}</p>
     <Notice v-if="errorText" tone="error" :title="errorText" />
@@ -154,7 +154,7 @@ onMounted(load)
       <SettingsCard
         variant="default"
         title="MiniMax H3"
-        description="异步提交与查询接口：api.minimaxi.com/v1/video_generation"
+        description="异步提交与查询接口：api.minimaxi.com/v2/video_generation"
       >
         <template #leading>
           <Avatar kind="logo" icon-id="minimax" label="MiniMax" :size="28" />
@@ -190,7 +190,8 @@ onMounted(load)
                 :options="MINIMAX_MODELS"
                 :model-value="config.minimax.model"
                 @update:model-value="
-                  (v) => (config!.minimax.model = v as typeof config.minimax.model)
+                  (v) =>
+                    (config!.minimax.model = v as typeof config.minimax.model)
                 "
               />
             </Field>

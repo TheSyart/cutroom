@@ -136,7 +136,7 @@ export type WorkingDirectoryChangeReason =
 
 /** Core event payloads; domains merge more entries in. */
 export interface SessionEventMap {
-  'turn/start': { turn: number }
+  'turn/start': { turn: number; source?: string }
   'turn/end': { turn: number; reason: TurnEndReason }
   'step/start': { turn: number; step: number }
   'step/end': { turn: number; step: number }
@@ -150,6 +150,8 @@ export interface SessionEventMap {
     interrupted?: true
   }
   'tool/call': {
+    source?: string
+    projectId?: string
     turn: number
     step: number
     callId: string

@@ -70,6 +70,16 @@ const compare = (before: VideoProject, after: VideoProject) =>
   })
 
 describe('source-evidenced structure comparison', () => {
+  it('keeps background music mute out of speech review while retaining the same check for unmarked speech', async () => {
+    const before = make([['V', 0, 20, 'voice']])
+    const after = structuredClone(before)
+    after.clips[0]!.muted = true
+    expect(await compare(before, after)).toBeDefined()
+    before.clips[0]!.audioUsage = { role: 'music' }
+    after.clips[0]!.audioUsage = { role: 'music' }
+    expect(await compare(before, after)).toBeUndefined()
+  })
+
   it('finds a different A to B join even if the previous timeline had A to B, with actual revised and placeholder captions', async () => {
     const before = make([
       ['A', 0, 20],

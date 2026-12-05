@@ -23,24 +23,31 @@ const PRECISION_EDITING_PROMPT = [
   'Reuse current video_read_source_notes. As you watch, save specific observed scenes, actions, raw speech and compared takes with video_record_source_notes and the returned sourceEvidence IDs from this run. Log user corrections as user-provided with their exact words. Inspect still images at 0 with video_read_evidence and independent audio with video_analyze_workspace (which returns deterministic speechIssues covering stutters, misspoken self-corrections, repeated sentences, fillers, and long dead-air pauses). Inventory identifies renders and unresolved files. If the user wants an unregistered original, ask them to start the task with a line 使用素材：relative/path. Do not treat exports as new originals.',
   'Apply the confirmed editingBrief supplied by video_analyze_workspace to the task. For the first brief, or an explicit request to change lasting project rules, propose projectBrief with goal, mustKeep, cutRules, pacing, picture, audio and captions. Keep temporary requests in the normal treatment. Summarize concrete observations and important uncertainty in the single treatment confirmation.',
   'Default to the existing delivery order and preserve complete takes, meaningful pauses, and required actions. Compare alternative takes using raw timed words (speechIssues / includeTokens) and observed movement. Propose the editing scope, keep/remove criteria, pacing, picture handling and optional motionPlan (after confirming form and highlight-vs-full coverage with the user) once with video_propose_treatment when approval is needed. Content sections are optional. Use speechAnchors for important speech: one short continuous clean phrase per measured interval. Split neighboring phrases into separate anchors when a pause, restart, or alternate take lies between them. A change in whole-film direction requires a new treatment.',
-  'Read project motionIntensity from video_motion_read before planning. Its levels change only authored motion objects. Keep captions (including timing, text, styling, visibility), original audio and clips intact unless independently requested. Caption changes do not count as foreground motion. none creates no automatic motion. For an explicit one-time request use the existing approval. Include the level and agreed motionCoverage in a motion treatment. Respect its composition and range. Low uses restrained local emphasis, medium makes a change or relationship legible through a developing action, and high choreographs subjects, composition and timing with accents and deliberate rests. Intensity is independent of coverage. Inspect the authored scenes for a highlight request. Only for explicitly agreed full-film coverage review video_motion_inspect_film from zero through nextSecond=null.',
-  'For motion, inventory actual project media and source frames before the treatment. Plan reuse or a missing illustration, transparent prop or texture for each scene in motionPlan with its purpose and a local fallback. Do this proactively even for an ordinary motion brief. Use editable labels, UI and data. When video_generate_image is available, generate approved missing assets before scene authoring, through the existing subscription disclosure. Inspect the thumbnail, refresh video_motion_read and bind the returned assetId with video_motion_begin.assets, then draw cm.asset(key). Reuse existing media where sufficient. If generation is unavailable or declined, continue with the local fallback without repeating the request. Choreograph a visible subject change at each semantic beat and leave an intentional reading hold.',
-  'Only after treatment approval (and after exiting plan mode if active), trial candidate operations using video_preview_edit, then submit versioned video_stage_edit batches for rough and fine cuts. Prefer cutSourceRanges (immutable source seconds with automatic breath guard and micro-fades) to cleanly remove stutters, misspoken retakes, repeated sentences, fillers, and dead-air silences (>=0.55s) in one atomic step instead of dozens of shifting ripple deletes. Carry the returned generation and real IDs forward. Use rippleDeleteRange when multiple tracks must move together. NEVER wash/clean subtitle text to hide uncut dirty audio: ALWAYS cut the audio cleanly first, verify zero high-confidence residuals, and ONLY THEN generate/align subtitles on a separate layer.',
-  'Run video_review_draft (and use video_speech_audit whenever auditing retained clips). When it flags any sound error, repeat, stutter, long pause, or subtitle_audio_mismatch, repair the actual timeline audio with cutSourceRanges and update captions before rendering again. Check all reported picture targets with video_read_evidence and watch the final rendered timeline in detail mode with video_read_video. Then call video_finish_draft with checked times and useful bookmarks. Continue repairs on the approved scope without more approvals. Leave user MP4 export to the editor.',
+  'Only after treatment approval , trial candidate operations using video_preview_edit, then submit versioned video_stage_edit batches for rough and fine cuts. Prefer cutSourceRanges (immutable source seconds with automatic breath guard and micro-fades) to cleanly remove stutters, misspoken retakes, repeated sentences, fillers, and dead-air silences (>=0.55s) in one atomic step instead of dozens of shifting ripple deletes. Carry the returned generation and real IDs forward. Use rippleDeleteRange when multiple tracks must move together. NEVER wash/clean subtitle text to hide uncut dirty audio: ALWAYS cut the audio cleanly first, verify zero high-confidence residuals, and ONLY THEN generate/align subtitles on a separate layer.',
+  'Run video_review_draft (and use video_speech_audit whenever auditing retained clips). When it flags any sound error, repeat, stutter, long pause, or subtitle_audio_mismatch, repair the actual timeline audio with cutSourceRanges and update captions before rendering again. Check all reported picture targets with video_read_evidence and watch the final rendered timeline in detail mode with video_read_video. Then call video_finish_draft with checked times and useful bookmarks. Continue repairs on the approved scope without more approvals. In fully managed mode video_finish_draft publishes and adopts the reviewed MP4.',
 ].join('\n')
 
 export function installPrecisionEditing({
   host,
   projects,
   analysis,
+  exportJobs,
   stateRoot,
   renderMotionFrame,
   renderPipAssets,
+  externalTurn,
 }: {
   host: HarnessHost
   projects: VideoProjectService
   analysis: VideoAnalysisService
+  exportJobs?: import('./export-jobs').ExportJobService
   stateRoot: string
+  externalTurn?(
+    sessionId: string,
+    content: string,
+    signal: AbortSignal,
+    displayContent?: string,
+  ): Promise<import('../harness/host/scope').TurnResult | undefined>
   renderMotionFrame?: import('./motion-export').RenderMotionFrame
   renderPipAssets?: import('./motion-export').RenderPipAssets
 }): EditRunService {
@@ -48,6 +55,22 @@ export function installPrecisionEditing({
     projects,
     stateRoot,
     requireVisualCoverage: true,
+    recordReviewedExport:
+      exportJobs &&
+      (async (snapshot, runId, file, sha256, deliveredAt, historical) => {
+        const { ffmpegPath } = await analysis.status()
+        if (!ffmpegPath && historical) return
+        if (!ffmpegPath)
+          throw new EmperorError('请先配置 FFmpeg。', 'ffmpeg_missing')
+        await exportJobs.recordReviewed(
+          snapshot,
+          runId,
+          file,
+          sha256,
+          ffmpegPath,
+          deliveredAt,
+        )
+      }),
     recipient: (sessionId) => host.precisionRecipient(sessionId),
     ready: async ({ project, missingAssetIds }) => {
       const status = await analysis.status()
@@ -59,7 +82,9 @@ export function installPrecisionEditing({
           '自主精剪需要本机 FFmpeg 和 ffprobe。',
           'edit_run_ffmpeg_required',
         )
+      const needsSpeech = project.assets.some((asset) => asset.kind !== 'image')
       if (
+        needsSpeech &&
         status.transcriptionProvider === 'fun-asr' &&
         !status.funAsrConfigured
       )
@@ -68,6 +93,7 @@ export function installPrecisionEditing({
           'edit_run_fun_asr_required',
         )
       if (
+        needsSpeech &&
         status.transcriptionProvider === 'qwen-local' &&
         !status.localRuntime.asrReady
       )
@@ -76,6 +102,7 @@ export function installPrecisionEditing({
           'edit_run_local_speech_required',
         )
       if (
+        needsSpeech &&
         status.transcriptionProvider === 'whisper' &&
         (!status.whisperPath || !status.modelPath)
       )
@@ -221,6 +248,7 @@ export function installPrecisionEditing({
     },
     inventory: discoverWorkspaceMedia,
     turn: async (sessionId, prompt, signal, displayContent) =>
+      (await externalTurn?.(sessionId, prompt, signal, displayContent)) ??
       (
         await host.runBackgroundTurn(host.scopeFor(sessionId), prompt, {
           source: 'video-precision-edit',

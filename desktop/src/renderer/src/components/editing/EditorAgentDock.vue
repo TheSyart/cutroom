@@ -14,14 +14,7 @@ import {
   watch,
 } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
-import {
-  Captions,
-  FolderPlus,
-  MessageSquarePlus,
-  Scissors,
-  Sparkles,
-  Spline,
-} from 'lucide-vue-next'
+import { History, FolderPlus, MessageSquarePlus } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import ChatTimeline from '../conversation/ChatTimeline.vue'
@@ -48,7 +41,10 @@ import ComposerCard from '../composer/ComposerCard.vue'
 import { activateModelEntry, setModelReasoningEffort } from '../../api/model'
 import { applyModelConfig } from '../../model/applyModelConfig'
 import EditorPrecisionRun from './EditorPrecisionRun.vue'
-import EditorTodoBoard from './EditorTodoBoard.vue'
+import EditorTurnConversation from './EditorTurnConversation.vue'
+import EditingPermissionPicker from './EditingPermissionPicker.vue'
+import Modal from '../ui/Modal.vue'
+import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import {
   isEditing,
   type EditRunAction,
@@ -65,16 +61,20 @@ import type {
   ChatSendPayload,
   ControlInteraction,
   ControlPayload,
-  PermissionPreset,
   SessionContextBreakdown,
 } from '../../types'
 
 const emit = defineEmits<{
-  inspectTimeline: []
+  delivery: [
+    film: { runId: string; exportPath: string; revision?: number } | null,
+  ]
+  todo: [sessionId: string, board: TodoBoardPayload | null]
+  askPending: []
   viewCover: [setId: string]
   importMedia: []
 }>()
 const props = defineProps<{
+  selectedTarget?: TimelineReferenceTarget | null
   captureFrame?: () => Promise<File>
   sessionId: string
 }>()
@@ -128,6 +128,7 @@ const imageGenerating = ref(false)
 const stopping = ref(false)
 const error = ref('')
 const editRun = ref<EditRunStatus | null>(null)
+const reviewedConflictPair = ref<string | null>(null)
 const editAction = ref<EditRunAction | null>(null)
 const actionFailure = ref<{
   runId: string
@@ -161,8 +162,10 @@ watch(running, (busy, wasBusy) => {
 const todoBoard = computed(
   () => conversation.value?.snapshot?.value?.todoBoard ?? null,
 )
-const hasSubtitles = computed(
-  () => (workspace.displayProject?.value?.subtitles?.length ?? 0) > 0,
+watch(
+  [() => props.sessionId, todoBoard],
+  ([sessionId, board]) => emit('todo', sessionId, board),
+  { immediate: true },
 )
 const pending = computed(
   () =>
@@ -173,6 +176,28 @@ const pending = computed(
 const takeover = computed(() => activeTakeover(pending.value))
 const folded = computed(
   () => pending.value && isTakeoverMinimized(pending.value.id),
+)
+const composerSeat = ref<HTMLElement | null>(null)
+watch(
+  () =>
+    !folded.value && takeover.value?.kind === 'question'
+      ? takeover.value.interaction.id
+      : null,
+  async (id) => {
+    if (!id) return
+    emit('askPending')
+    await nextTick()
+    const card = composerSeat.value?.querySelector<HTMLElement>(
+      '[data-takeover="question"] .card[tabindex], [data-takeover="question"] [role="radio"]',
+    )
+    if (
+      card &&
+      !document.querySelector('[aria-modal="true"]') &&
+      !card.contains(document.activeElement)
+    )
+      card.focus({ preventScroll: true })
+  },
+  { immediate: true, flush: 'post' },
 )
 const model = computed(() => ctx.boot.value?.modelConfig?.current ?? null)
 const activeCliBridge = computed(() => {
@@ -350,14 +375,17 @@ async function refreshEditRun(): Promise<void> {
 async function changeEditRun(
   action: EditRunAction,
   expectedRevision?: number,
+  restoreRunId?: string,
 ): Promise<void> {
   if (action === 'adopt' && expectedRevision === undefined) return
-  const runId = editRun.value?.runId
+  const runId =
+    action === 'restore' && restoreRunId ? restoreRunId : editRun.value?.runId
   if (!runId || editAction.value || sending.value) return
   const sessionId = props.sessionId
   const generation = ++statusGeneration
   error.value = ''
   actionFailure.value = null
+  if (action === 'adopt') reviewedConflictPair.value = null
   editAction.value = action
   try {
     if (action === 'restore') {
@@ -402,6 +430,7 @@ async function changeEditRun(
 }
 
 const selectedReferenceTarget = computed<TimelineReferenceTarget | null>(() => {
+  if (props.selectedTarget) return props.selectedTarget
   const selection = workspace.state
   if (selection.selectedEffect) return selection.selectedEffect
   if (selection.selectedMotionSceneId) {
@@ -421,13 +450,6 @@ const selectedReferenceTarget = computed<TimelineReferenceTarget | null>(() => {
   if (selection.selectedClipId)
     return { kind: 'clip', id: selection.selectedClipId }
   return null
-})
-
-const selectedEffectChip = computed(() => {
-  const target = selectedReferenceTarget.value
-  if (!target || !['motion', 'camera', 'annotation'].includes(target.kind))
-    return null
-  return workspace.timelineReference(target)
 })
 
 function attachSelectedReference(): void {
@@ -693,6 +715,10 @@ function handleCoreEvent(event: unknown): void {
 
 async function send(payload: ChatSendPayload): Promise<boolean> {
   const trimmed = payload.content.trim()
+  if (/^\/plan(?:\s|$)/i.test(trimmed)) {
+    error.value = '请在剪辑权限菜单中选择完全权限或完全托管。'
+    return false
+  }
   const hasTimeline = payload.references?.some((ref) => ref.kind === 'timeline')
   if (!hasTimeline && /^\/compact(?:\s|$)/i.test(trimmed)) {
     await triggerCompact(trimmed)
@@ -704,7 +730,7 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
     typeof ctx.submitFromComposer === 'function'
   ) {
     const commandName = trimmed.slice(1).split(/\s+/, 1)[0]?.toLowerCase()
-    const known = (ctx.commands?.value ?? []).some(
+    const known = editingCommands.value.some(
       (item) =>
         item.kind === 'command' &&
         (item.name.replace(/^\//, '').toLowerCase() === commandName ||
@@ -732,10 +758,12 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
   error.value = ''
   try {
     awaitingMessage = receipt
+    const references = payload.references ?? []
+    const displayContent = payload.displayContent || payload.content
     await invokeCore('chat.submit', {
       sessionId,
       content: payload.content,
-      displayContent: payload.displayContent || payload.content,
+      displayContent,
       clientMessageId: receipt.clientMessageId,
       ...(attachments.length
         ? { attachments: attachments.map((file) => file.id) }
@@ -743,8 +771,8 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
       ...(payload.requestedSkills?.length
         ? { requestedSkills: payload.requestedSkills }
         : {}),
-      ...(payload.references?.length
-        ? { references: writableReferences(payload.references) }
+      ...(references.length
+        ? { references: writableReferences(references) }
         : {}),
     })
     return true
@@ -791,6 +819,7 @@ function editMessage(
   references?: readonly MessageReference[],
   attachments?: readonly AttachmentRef[],
 ): void {
+  historyOpen.value = false
   composer.value?.restoreDraft({
     content: text,
     references: [...(references ?? [])],
@@ -798,77 +827,59 @@ function editMessage(
   })
 }
 
-const showWelcome = computed(
-  () =>
-    !conversation.value?.order.value.length &&
-    !running.value &&
-    !sending.value &&
-    !editRun.value &&
-    !takeover.value &&
-    !disabledReason.value,
-)
-
-const quickPrompts = [
-  {
-    icon: Scissors,
-    title: '口播自动去气口 + 加字幕',
-    desc: '在独立草稿中剪除停顿与重复试讲，审片后交付',
-    prompt:
-      '把这段口播里的重复试讲和长停顿剪掉，保留最后一次完整演示，并给保留下来的台词加上中文字幕。',
-  },
-  {
-    icon: Spline,
-    title: '规划并制作精致动效',
-    desc: '支持浮层叠加、换幅主动画或主动画＋口播人像小窗，经你同意后直接制作',
-    prompt:
-      '看看当前这段口播和画面，给我建议一段精致的动效方案（浮层、换幅主动画或主动画＋右侧人像小窗都可以），我同意后直接制作。',
-  },
-  {
-    icon: Captions,
-    title: '检查字幕排版与安全区',
-    desc: '校对字号、折行、对比度并避让画面主体',
-    prompt:
-      '检查当前时间线所有字幕的字号、对比度和安全区，确保清晰易读且不遮挡画面重点。',
-  },
-] as const
-
-function applyQuickPrompt(prompt: string): void {
-  composer.value?.setDraft(prompt)
-  void nextTick(() => composer.value?.focusInput())
-}
-
-async function setPlanMode(enabled: boolean): Promise<void> {
+const historyOpen = ref(false)
+const permission = ref<'full' | 'managed'>('full')
+const changingPermission = ref(false)
+let permissionSequence = 0
+async function editingPermission(mode?: 'full' | 'managed') {
   const sessionId = props.sessionId
-  if (busy.value || sending.value) return
+  const sequence = ++permissionSequence
+  if (!sessionId) return
+  changingPermission.value = true
   try {
-    const result = await core(
-      'control.setMode',
-      enabled ? 'plan' : 'default',
+    const result = await invokeCore('videoProject.editingPermission', {
       sessionId,
+      ...(mode ? { mode } : {}),
+    })
+    if (
+      sequence === permissionSequence &&
+      (result?.mode === 'full' || result?.mode === 'managed')
     )
-    if (sessionId === props.sessionId)
-      control.value = result.control as unknown as ControlPayload
+      permission.value = result.mode
   } catch (cause) {
-    if (sessionId === props.sessionId)
+    if (sequence === permissionSequence && mode)
       error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    if (sequence === permissionSequence) changingPermission.value = false
   }
 }
-
-async function changePermission(preset: PermissionPreset): Promise<void> {
-  const sessionId = props.sessionId
-  try {
-    const result = (await core(
-      'control.setPermissionMode',
-      preset,
-      sessionId,
-    )) as unknown as ControlPayload
-    if (sessionId === props.sessionId) control.value = result
-  } catch (cause: unknown) {
-    if (sessionId === props.sessionId)
-      error.value = cause instanceof Error ? cause.message : String(cause)
+watch(
+  () => props.sessionId,
+  () => {
+    historyOpen.value = false
+    permission.value = 'full'
+    void editingPermission()
+  },
+  { immediate: true },
+)
+watch(editRun, (run) => {
+  if (run?.adoptedFilm) {
+    const { runId, revision, path } = run.adoptedFilm
+    emit('delivery', { runId, revision, exportPath: path })
+    return
   }
-}
-
+  emit(
+    'delivery',
+    run?.permission === 'managed' && run.exportPath
+      ? { runId: run.runId, exportPath: run.exportPath, revision: run.revision }
+      : null,
+  )
+})
+const editingCommands = computed(() =>
+  (ctx.commands?.value ?? []).filter(
+    (item) => item.name.replace(/^\//, '') !== 'plan',
+  ),
+)
 function switchModel(entryId: string): void {
   if (model.value?.entryId === entryId) return
   void ctx.runSafely(async () => {
@@ -936,7 +947,10 @@ function focusComposer(): void {
       if (isEmptyDraft(composer.value.takeSnapshot())) {
         composer.value.setDraft(request.prompt)
       }
-    } else if (request.coverSessionId && isEmptyDraft(composer.value.takeSnapshot())) {
+    } else if (
+      request.coverSessionId &&
+      isEmptyDraft(composer.value.takeSnapshot())
+    ) {
       composer.value.setDraft('为当前视频生成封面')
     }
     composer.value.focusInput()
@@ -956,6 +970,7 @@ watch(
     error.value = ''
     sending.value = false
     editRun.value = null
+    reviewedConflictPair.value = null
     editAction.value = null
     stopGeneration++
     stopping.value = false
@@ -1013,106 +1028,86 @@ onBeforeUnmount(() => {
   window.clearInterval(poll)
   poll = undefined
 })
+defineExpose({
+  restoreFilm: (runId: string) => changeEditRun('restore', undefined, runId),
+})
 </script>
 
 <template>
   <section class="agent-dock" :aria-label="EDITING_AGENT_NAME">
-    <div
-      v-if="
-        editRun &&
-        !takeover &&
-        (editRun.state !== 'cancelled' || editRun.canRestore)
-      "
-      class="dock-tasks"
-      data-testid="editor-current-tasks"
-    >
-      <EditorPrecisionRun
-        :key="editRun.runId"
-        :status="editRun"
-        :session-id="sessionId"
-        :current-revision="workspace.state.project?.revision"
-        :busy="Boolean(editAction) || sending"
-        :failure="actionFailure?.runId === editRun.runId ? actionFailure : null"
-        @action="changeEditRun"
-        @inspect-timeline="emit('inspectTimeline')"
-        @seek="workspace.applyAgentFocus({ time: $event })"
-      />
-    </div>
-    <div
-      v-else-if="todoBoard && todoBoard.todos.length > 0"
-      class="dock-tasks"
-      data-testid="editor-todo-tasks"
-    >
-      <EditorTodoBoard
-        :board="todoBoard"
-        :has-subtitles="hasSubtitles"
-        compact-by-default
-        @open-subtitles="workspace.openSubtitleModal()"
-      />
-    </div>
-    <div class="dock-body" @click.capture="seekConversationLink">
-      <div v-if="showWelcome" class="agent-welcome">
-        <div class="welcome-head">
-          <span class="welcome-icon" aria-hidden="true"
-            ><Sparkles :size="20"
-          /></span>
-          <strong>告诉 {{ EDITING_AGENT_NAME }} 怎么剪</strong>
-          <p>右键时间线片段可将选中的时段带入对话，或直接点下方场景开始。</p>
+    <Modal v-model:open="historyOpen" title="剪辑对话历史" :width="700">
+      <div v-if="historyOpen" class="editing-history">
+        <div
+          v-if="motionStatus"
+          class="motion-status"
+          data-testid="motion-work-status"
+          :data-status="motionStatus.status"
+          role="status"
+        >
+          {{ motionStatus.message }}
         </div>
-        <div class="welcome-prompts">
-          <Button
-            v-for="item in quickPrompts"
-            :key="item.title"
-            type="button"
-            variant="ghost"
-            class="welcome-card"
-            @click="applyQuickPrompt(item.prompt)"
-          >
-            <span class="welcome-card-icon" aria-hidden="true">
-              <component :is="item.icon" :size="14" />
-            </span>
-            <span class="welcome-card-copy">
-              <strong>{{ item.title }}</strong>
-              <small>{{ item.desc }}</small>
-            </span>
-          </Button>
+        <div
+          v-if="
+            editRun &&
+            !takeover &&
+            (editRun.state !== 'cancelled' || editRun.canRestore)
+          "
+          class="dock-tasks"
+          data-testid="editor-current-tasks"
+        >
+          <EditorPrecisionRun
+            v-model:reviewed-pair="reviewedConflictPair"
+            :key="editRun.runId"
+            :status="editRun"
+            :session-id="sessionId"
+            :current-revision="workspace.state.project?.revision"
+            :busy="Boolean(editAction) || sending"
+            :failure="
+              actionFailure?.runId === editRun.runId ? actionFailure : null
+            "
+            @action="changeEditRun"
+            @inspect-structure="historyOpen = false"
+            @seek="workspace.applyAgentFocus({ time: $event })"
+          />
+        </div>
+        <div class="dock-body" @click.capture="seekConversationLink">
+          <ChatTimeline
+            v-if="historyOpen"
+            :key="sessionId"
+            ref="timeline"
+            :session-id="sessionId"
+            :root-session-id="sessionId"
+            :image-project="
+              workspace.state.sessionId === sessionId
+                ? workspace.state.project
+                : null
+            "
+            :missing-image-ids="workspace.state.missingAssetIds"
+            :edit-run="editRun"
+            :edit-task-busy="busy || sending || Boolean(takeover)"
+            :image-retry-disabled="busy || sending || !!disabledReason"
+            @image-generating="imageGenerating = $event"
+            @retry-images="send"
+            @inspect="timeline?.revealCall($event)"
+            @edit-message="editMessage"
+          />
         </div>
       </div>
-      <ChatTimeline
-        v-show="!showWelcome"
-        :key="sessionId"
-        ref="timeline"
-        :session-id="sessionId"
-        :root-session-id="sessionId"
-        :image-project="
-          workspace.state.sessionId === sessionId
-            ? workspace.state.project
-            : null
-        "
-        :missing-image-ids="workspace.state.missingAssetIds"
-        :edit-run="editRun"
-        :edit-task-busy="busy || sending || Boolean(takeover)"
-        :image-retry-disabled="busy || sending || !!disabledReason"
-        @image-generating="imageGenerating = $event"
-        @retry-images="send"
-        @inspect="timeline?.revealCall($event)"
-        @edit-message="editMessage"
-      />
-    </div>
+    </Modal>
+    <EditorTurnConversation
+      :key="sessionId"
+      :session-id="sessionId"
+      :conversation="conversation"
+      :asking="!!takeover && !folded"
+      @locate="workspace.revealTimelineReference"
+      @click.capture="seekConversationLink"
+    />
     <div
+      ref="composerSeat"
       class="dock-composer"
       :data-open-card="(takeover && !folded) || undefined"
       data-testid="editor-agent-composer"
     >
-      <div
-        v-if="motionStatus"
-        class="motion-status"
-        data-testid="motion-work-status"
-        :data-status="motionStatus.status"
-        role="status"
-      >
-        {{ motionStatus.message }}
-      </div>
       <div v-if="disabledReason && !takeover" class="composer-notice">
         <span>{{ disabledReason }}</span>
         <Button
@@ -1131,17 +1126,6 @@ onBeforeUnmount(() => {
         :interaction="takeover.interaction"
         @settled="clearConfirmedQuestion"
       />
-      <Button
-        v-if="selectedEffectChip"
-        class="selected-effect-reference"
-        type="button"
-        data-testid="ask-agent-about-effect"
-        :title="'添加到对话 · ' + selectedEffectChip.label"
-        @click="attachSelectedReference"
-      >
-        <span>{{ selectedEffectChip.label }}</span
-        ><b>让 Agent 修改</b>
-      </Button>
       <ComposerCard
         v-show="!takeover || (takeover.kind !== 'question' && folded)"
         :key="sessionId"
@@ -1154,13 +1138,13 @@ onBeforeUnmount(() => {
         :send-blocked-reason="
           disabledReason || (busy || sending ? '等当前任务结束后再发送。' : '')
         "
-        :commands="ctx.commands?.value ?? []"
+        editing
+        :commands="editingCommands"
         :context-used="contextUsed"
         :context-max="contextMax"
         :context-breakdown="contextBreakdown"
         :compacting="contextCompacting"
         :control="control"
-        :lifecycle-mode="control?.plan ? 'plan' : null"
         :current-model="model"
         :model-entries="modelEntries"
         :provider-options="providerOptions"
@@ -1179,16 +1163,25 @@ onBeforeUnmount(() => {
         @send="send"
         @stop="stop"
         @error="error = $event"
-        @set-permission="changePermission"
-        @activate-plan="setPlanMode(true)"
-        @dismiss-lifecycle="setPlanMode(false)"
         @switch-model="switchModel"
         @set-reasoning-effort="changeReasoning"
         @set-motion-intensity="workspace.setMotionIntensity"
         @compact="triggerCompact()"
         @refresh-context="refreshContextBreakdown()"
       >
+        <template #editing-permission
+          ><EditingPermissionPicker
+            :mode="permission"
+            :disabled="busy || sending || changingPermission"
+            @change="editingPermission"
+        /></template>
         <template v-slot:add-menu-items>
+          <MenuItem
+            data-testid="open-editing-history"
+            @select="historyOpen = true"
+            ><template #icon><History :size="16" /></template
+            >剪辑对话历史</MenuItem
+          >
           <MenuItem
             data-testid="import-media-from-composer"
             @select="emit('importMedia')"
@@ -1283,94 +1276,6 @@ onBeforeUnmount(() => {
   min-height: 0;
   min-width: 0;
 }
-.agent-welcome {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-3-5);
-  overflow-y: auto;
-}
-.welcome-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1-5);
-  text-align: center;
-}
-.welcome-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  margin-bottom: var(--space-1);
-  border: 0.5px solid rgb(var(--editor-accent) / 0.3);
-  border-radius: var(--r-md);
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-accent));
-}
-.welcome-head strong {
-  color: rgb(var(--editor-text));
-  font-size: var(--fs-s);
-  font-weight: var(--weight-semibold);
-}
-.welcome-head p {
-  max-width: 280px;
-  margin: 0;
-  color: rgb(var(--editor-muted));
-  font-size: var(--fs-xxs);
-  line-height: 1.5;
-}
-.welcome-prompts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.welcome-card {
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: var(--space-2-5);
-  width: 100%;
-  height: auto;
-  padding: var(--space-2-5) var(--space-3);
-  border: 0.5px solid rgb(var(--editor-line));
-  border-radius: var(--r-sm);
-  background: rgb(var(--editor-panel-raised));
-  text-align: left;
-  white-space: normal;
-}
-.welcome-card:hover {
-  border-color: rgb(var(--editor-accent) / 0.45);
-  background: rgb(var(--editor-accent-soft) / 0.55);
-}
-.welcome-card-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-xs);
-  background: rgb(var(--editor-accent-soft));
-  color: rgb(var(--editor-accent));
-}
-.welcome-card-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.welcome-card-copy strong {
-  color: rgb(var(--editor-text));
-  font-size: var(--fs-xxs);
-  font-weight: var(--weight-medium);
-}
-.welcome-card-copy small {
-  color: rgb(var(--editor-muted));
-  font-size: var(--fs-xxxs);
-  line-height: 1.4;
-}
 .dock-body :deep(.scroller) {
   padding-inline: clamp(11px, 4%, var(--space-5));
   padding-bottom: var(--space-3);
@@ -1426,5 +1331,53 @@ onBeforeUnmount(() => {
   margin: 0 0 var(--space-1);
   color: rgb(var(--error));
   font: var(--font-xxs);
+}
+.agent-dock {
+  background: transparent;
+  max-height: inherit;
+  gap: var(--space-2-5);
+}
+.dock-body {
+  position: relative;
+  display: block;
+  flex: 0 1 auto;
+  padding-inline-start: var(--space-6);
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: rgb(var(--editor-panel) / 0.9);
+}
+.editing-history .dock-tasks {
+  max-height: 55%;
+  background: rgb(var(--editor-panel) / 0.95);
+  border-radius: var(--r-sm);
+}
+.dock-composer {
+  min-height: 0;
+  margin: 0;
+}
+.dock-composer[data-open-card] {
+  background: rgb(var(--editor-panel));
+  max-height: min(38dvh, 320px);
+  border-radius: var(--r-md);
+  overflow: auto;
+}
+.dock-composer :deep(.composer-root) {
+  padding: 0;
+}
+.dock-composer :deep(.composer-editor) {
+  max-height: 12dvh;
+}
+.editing-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: min(64dvh, 640px);
+  min-height: 0;
+}
+.editing-history .dock-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
 }
 </style>

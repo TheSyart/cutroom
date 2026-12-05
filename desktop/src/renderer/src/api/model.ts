@@ -221,9 +221,9 @@ export async function setExternalCliMcp(
   return invokeCore('model.setExternalCliMcp', input)
 }
 
-export async function getProviderQuotas(
-  options?: { forceRefresh?: boolean },
-): Promise<CoreOperationResult<'model.getProviderQuotas'>> {
+export async function getProviderQuotas(options?: {
+  forceRefresh?: boolean
+}): Promise<CoreOperationResult<'model.getProviderQuotas'>> {
   return options
     ? invokeCore('model.getProviderQuotas', options)
     : invokeCore('model.getProviderQuotas')

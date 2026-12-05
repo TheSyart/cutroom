@@ -1,7 +1,5 @@
 export type SubscriptionImageProvider =
-  | 'gpt_subscription'
-  | 'gemini_subscription'
-  | 'grok_subscription'
+  'gpt_subscription' | 'gemini_subscription' | 'grok_subscription'
 export type ImageGenerationPreference = 'auto' | SubscriptionImageProvider
 export type ImageGenerationQuality = 'standard' | 'high'
 

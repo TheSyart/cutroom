@@ -2,8 +2,7 @@
 import { effectScope, nextTick, ref, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { core } = vi.hoisted(() => ({ core: vi.fn() }))
-vi.mock('../../api/http', () => ({ core }))
+const readSnapshot = vi.fn()
 
 import {
   bindWorkspaceSnapshotSource,
@@ -38,7 +37,7 @@ function consumer(active?: () => boolean) {
 }
 
 function snapshotCalls(): number {
-  return core.mock.calls.filter(([op]) => op === 'workspace.snapshot').length
+  return readSnapshot.mock.calls.length
 }
 
 async function settle(): Promise<void> {
@@ -55,10 +54,11 @@ beforeEach(() => {
   sessionId.value = 's1'
   projectPath.value = '/tmp/demo'
   refreshKey.value = 0
-  core.mockImplementation((_op: string, payload: { sessionId: string }) =>
-    Promise.resolve(snapshotOf(payload.sessionId)),
+  readSnapshot.mockImplementation((id: string) =>
+    Promise.resolve(snapshotOf(id)),
   )
   bindWorkspaceSnapshotSource({
+    readSnapshot,
     sessionId: () => sessionId.value,
     projectPath: () => projectPath.value,
     refreshKey: () => refreshKey.value,
@@ -68,7 +68,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const scope of scopes.splice(0)) scope.stop()
   resetWorkspaceSnapshotForTest()
-  core.mockReset()
+  readSnapshot.mockReset()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
@@ -139,7 +139,7 @@ describe('useWorkspaceSnapshot', () => {
     // A Git write in the 审查 pane must not be undone by a poll that read
     // the repository before the write landed.
     let release: (value: unknown) => void = () => undefined
-    core.mockImplementationOnce(
+    readSnapshot.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           release = resolve
@@ -152,7 +152,7 @@ describe('useWorkspaceSnapshot', () => {
     await view.refresh()
     expect(snapshotCalls()).toBe(1)
     // …a forced one does not.
-    core.mockImplementationOnce(() =>
+    readSnapshot.mockImplementationOnce(() =>
       Promise.resolve(snapshotOf('s1', { fresh: true })),
     )
     await view.refresh({ force: true })
@@ -167,7 +167,7 @@ describe('useWorkspaceSnapshot', () => {
 
   it('drops a reply that lands after the session switched', async () => {
     let release: (value: unknown) => void = () => undefined
-    core.mockImplementationOnce(
+    readSnapshot.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           release = resolve

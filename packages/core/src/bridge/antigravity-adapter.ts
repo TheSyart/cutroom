@@ -22,6 +22,14 @@ import {
   terminateChildProcess,
 } from './cli-executable'
 import { syncWorkspaceSkills } from './workspace-skills-sync'
+import {
+  acpCatalog,
+  acpModelState,
+  groupAgyModels,
+  selectAcpModel,
+} from './antigravity-models'
+import type { CliModelSelection } from '../llm/types'
+import { cliModelSelection } from './types'
 import type {
   CliBridgeAdapter,
   CliBridgeModel,
@@ -208,76 +216,14 @@ export interface AntigravityStreamUpdate {
   error?: string
 }
 
-const AGY_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-const AGY_EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh|max)$/i
-
-export function resolveAntigravityEffortVariant(
-  slug: string,
-  effort: string | null | undefined,
-  knownSlugs?: readonly string[],
-): string {
-  const trimmed = slug.trim()
-  const eff = effort?.trim().toLowerCase()
-  if (!trimmed || !eff) return trimmed
-  const match = AGY_EFFORT_SUFFIX_RE.exec(trimmed)
-  const base = match ? trimmed.slice(0, match.index) : trimmed
-  const candidate = `${base}-${eff}`
-  if (!knownSlugs || knownSlugs.length === 0) {
-    return match ? candidate : trimmed
-  }
-  if (knownSlugs.includes(candidate)) return candidate
-  return trimmed
-}
-
 export function parseAntigravityModelsOutput(output: string): CliBridgeModel[] {
-  const seen = new Set<string>()
-  const rawEntries: Array<{ slug: string; name: string }> = []
-  for (const rawLine of output.split(/\r?\n/)) {
-    const line = rawLine.trim()
-    if (!line) continue
-    const match = /^([A-Za-z0-9][A-Za-z0-9._/-]*)(?:\t+|\s{2,})(.+)$/.exec(line)
-    if (!match) continue
-    const slug = match[1]!.trim()
-    const name = match[2]!.trim()
-    if (!slug || !name || seen.has(slug)) continue
-    seen.add(slug)
-    rawEntries.push({ slug, name })
-  }
-
-  // Group effort-suffixed variants (e.g. `gemini-4-neon-{low,medium,high,xhigh}`)
-  // so each model exposes its empirically observed effort levels (4 for Neon/Hydrogen,
-  // 3 for Carbon/Opus/Sonnet, 0 for Orchestrator).
-  const familyEfforts = new Map<string, Set<string>>()
-  for (const entry of rawEntries) {
-    const m = AGY_EFFORT_SUFFIX_RE.exec(entry.slug)
-    if (!m) continue
-    const base = entry.slug.slice(0, m.index)
-    const eff = m[1]!.toLowerCase()
-    const set = familyEfforts.get(base) ?? new Set<string>()
-    set.add(eff)
-    familyEfforts.set(base, set)
-  }
-
-  return rawEntries.map(({ slug, name }) => {
-    const m = AGY_EFFORT_SUFFIX_RE.exec(slug)
-    const base = m ? slug.slice(0, m.index) : slug
-    const effSet = familyEfforts.get(base)
-    const efforts = effSet
-      ? AGY_EFFORT_ORDER.filter((e) => effSet.has(e))
-      : []
-    const defaultEffort = m
-      ? m[1]!.toLowerCase()
-      : efforts.includes('high')
-        ? 'high'
-        : (efforts[0] ?? null)
-    return {
-      slug,
-      name,
-      description: 'Antigravity CLI 官方账号模型',
-      efforts: [...efforts],
-      defaultEffort,
-    }
+  const options = output.split(/\r?\n/).flatMap((line) => {
+    const match = /^([A-Za-z0-9][A-Za-z0-9._/-]*)(?:\t+|\s{2,})(.+)$/.exec(
+      line.trim(),
+    )
+    return match ? [{ value: match[1]!, name: match[2]!.trim() }] : []
   })
+  return groupAgyModels(options)
 }
 
 export function decodeAcpSessionUpdate(
@@ -395,6 +341,8 @@ interface PendingRpc {
 }
 
 interface WarmAcpSession {
+  modelSelection: CliModelSelection
+  catalog?: CliBridgeStatus['sessionModels']
   key: string
   child: ChildProcess
   acpSessionId: string | null
@@ -453,6 +401,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
 
   private readonly warmSessions = new Map<string, WarmAcpSession>()
   private cachedModels: CliBridgeModel[] | null = null
+  private latestSessionKey = ''
   private cachedAcpSupported: boolean | null = null
   private cachedVersion: string | null = null
   private cachedPools: CliBridgeQuotaPool[] | null = null
@@ -663,10 +612,11 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       slug: '',
       name: 'CLI 默认模型',
       description: '跟随本机 Antigravity 账号默认模型',
-      efforts: ['low', 'medium', 'high'],
-      defaultEffort: 'medium',
+      efforts: [],
+      defaultEffort: null,
     }
 
+    const sessionModels = this.warmSessions.get(this.latestSessionKey)?.catalog
     const acpSupported = await this.checkAcpSupport(executablePath)
 
     if (options.mode === 'fast') {
@@ -678,13 +628,16 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         protocol: this.protocol,
         version: this.cachedVersion,
         installed: true,
-        accountState: this.cachedModels !== null ? 'signed_in' : 'unknown',
+        accountState:
+          this.cachedModels || sessionModels ? 'signed_in' : 'unknown',
         accountLabel: null,
         supportsNativeImageGen: true,
-        models: this.cachedModels
-          ? [defaultModel, ...this.cachedModels]
-          : [defaultModel],
-        quota: this.buildQuota(this.cachedModels !== null),
+        models: [
+          defaultModel,
+          ...(this.cachedModels ?? sessionModels?.models ?? []),
+        ],
+        ...(sessionModels ? { sessionModels } : {}),
+        quota: this.buildQuota(Boolean(this.cachedModels || sessionModels)),
         error: acpSupported
           ? null
           : '本机 Antigravity CLI 版本过旧，不支持 ACP，请运行 agy update 升级。',
@@ -721,12 +674,14 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         accountLabel: 'Google 账号',
         supportsNativeImageGen: true,
         models: [defaultModel, ...models],
+        ...(sessionModels ? { sessionModels } : {}),
         quota: this.buildQuota(true),
         error: acpSupported
           ? null
           : '本机 Antigravity CLI 版本过旧，不支持 ACP，请运行 agy update 升级。',
       }
     }
+    this.cachedModels = null
     const needsSignIn = /sign\s*in|login|auth|unauthenticated|credential/i.test(
       combined,
     )
@@ -738,10 +693,18 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       protocol: this.protocol,
       version: this.cachedVersion,
       installed: true,
-      accountState: needsSignIn ? 'signed_out' : 'unknown',
+      accountState: needsSignIn
+        ? 'signed_out'
+        : sessionModels
+          ? 'signed_in'
+          : 'unknown',
       accountLabel: null,
       supportsNativeImageGen: true,
-      models: [defaultModel],
+      models: [
+        defaultModel,
+        ...(!needsSignIn ? (sessionModels?.models ?? []) : []),
+      ],
+      ...(!needsSignIn && sessionModels ? { sessionModels } : {}),
       quota: this.buildQuota(!needsSignIn),
       error: !acpSupported
         ? '本机 Antigravity CLI 版本过旧，不支持 ACP，请运行 agy update 升级。'
@@ -767,7 +730,13 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const id = warm.nextRpcId++
-    return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      if (method !== 'session/prompt')
+        timer = setTimeout(() => {
+          warm.pendingRpcs.delete(id)
+          reject(new Error(`Antigravity ${method} 请求超时`))
+        }, 20_000)
       warm.pendingRpcs.set(id, { resolve, reject })
       try {
         this.sendJsonRpc(warm, { jsonrpc: '2.0', id, method, params })
@@ -775,7 +744,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         warm.pendingRpcs.delete(id)
         reject(error instanceof Error ? error : new Error(String(error)))
       }
-    })
+    }).finally(() => clearTimeout(timer))
   }
 
   private async openWarmAcpSession(
@@ -783,6 +752,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     key: string,
     executablePath: string,
     input: CliBridgeTurnInput,
+    modelSelection: CliModelSelection,
   ): Promise<WarmAcpSession> {
     this.disposeSession(sessionId)
     const args = [
@@ -803,6 +773,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     })
 
     const warm: WarmAcpSession = {
+      modelSelection,
       key,
       child,
       acpSessionId: input.conversationId ?? null,
@@ -918,7 +889,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       },
     ]
 
-    const createOrLoad = async (): Promise<string> => {
+    const createOrLoad = async (): Promise<Record<string, unknown>> => {
       if (input.conversationId) {
         try {
           const loaded = await this.requestAcp(warm, 'session/load', {
@@ -930,7 +901,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
             typeof loaded.sessionId === 'string' && loaded.sessionId
               ? loaded.sessionId
               : input.conversationId
-          return sid
+          return { ...loaded, sessionId: sid }
         } catch {
           // Fall back to opening a new ACP session if old id expired.
         }
@@ -942,40 +913,48 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       if (typeof created.sessionId !== 'string' || !created.sessionId) {
         throw new Error('Antigravity ACP 未返回有效 sessionId')
       }
-      return created.sessionId
+      return created
     }
 
-    let acpSessionId: string
+    let session: Record<string, unknown>
     try {
-      acpSessionId = await createOrLoad()
+      session = await createOrLoad()
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
       if (/authentication required/i.test(msg)) {
         await this.requestAcp(warm, 'authenticate', {
           methodId: 'oauth-personal',
         })
-        acpSessionId = await createOrLoad()
+        session = await createOrLoad()
       } else {
         throw error
       }
     }
 
+    const acpSessionId = String(session.sessionId)
     warm.acpSessionId = acpSessionId
-    if (input.modelSlug) {
-      const targetModelId = resolveAntigravityEffortVariant(
-        input.modelSlug,
-        input.reasoningEffort,
-        this.cachedModels?.map((m) => m.slug),
-      )
-      try {
-        await this.requestAcp(warm, 'session/set_model', {
-          sessionId: acpSessionId,
-          modelId: targetModelId,
-        })
-      } catch {
-        // Older ACP builds may ignore runtime model switching; prompt proceeds with default.
-      }
+    const state = acpModelState(session)
+    const after = await selectAcpModel(
+      state,
+      modelSelection,
+      input.reasoningEffort,
+      (method, params) =>
+        this.requestAcp(warm, method, { sessionId: acpSessionId, ...params }),
+    )
+    warm.catalog = {
+      models: acpCatalog(
+        {
+          ...state,
+          model: after.model?.options.length ? after.model : state.model,
+          effort: after.effort,
+        },
+        this.cachedModels ?? [],
+      ),
+      currentModelId: modelSelection.confirmed,
+      currentEffort:
+        modelSelection.confirmedEffort ?? after.effort?.currentValue ?? null,
     }
+    this.latestSessionKey = sessionId
 
     return warm
   }
@@ -1037,9 +1016,11 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
   }
 
   async runTurn(input: CliBridgeTurnInput): Promise<CliBridgeTurnOutcome> {
+    const modelSelection = cliModelSelection(input.modelSlug)
     const executablePath = this.findExecutable()
     if (!executablePath) {
       return {
+        modelSelection,
         reply: '',
         conversationId: null,
         aborted: false,
@@ -1048,6 +1029,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     }
     if (!(await this.checkAcpSupport(executablePath))) {
       return {
+        modelSelection,
         reply: '',
         conversationId: null,
         aborted: false,
@@ -1059,6 +1041,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     syncWorkspaceSkills(input.workspaceDir, this.id, input.skillsSourceDir)
 
     const key = [
+      input.mcpLauncherPath,
       input.workspaceDir,
       input.modelSlug,
       input.reasoningEffort ?? '',
@@ -1081,12 +1064,14 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
             key,
             executablePath,
             input,
+            modelSelection,
           )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.disposeSession(input.sessionId)
       input.onEvent({ type: 'error', message })
       return {
+        modelSelection,
         reply: '',
         conversationId: input.conversationId ?? null,
         aborted: input.signal.aborted,
@@ -1114,7 +1099,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         warm.onPermission = null
         warm.onExit = null
         input.signal.removeEventListener('abort', onAbort)
-        resolve(outcome)
+        resolve({ ...outcome, modelSelection: { ...warm.modelSelection } })
       }
 
       const onAbort = () => {

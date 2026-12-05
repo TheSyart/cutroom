@@ -1,6 +1,7 @@
 import {
   MOTION_FPS,
   motionTimelineFrame,
+  motionVisualParts,
   timelineLayout,
   timelineClipsAt,
   listCameraClips,
@@ -65,18 +66,59 @@ export function timelineTargetDetail(
         : null
     }
     case 'camera': {
-      const camera = listCameraClips(project).find(item => item.id === target.id)
-      return camera ? {name:cameraLabel(project,camera), start:camera.start, end:camera.end} : null
+      const camera = listCameraClips(project).find(
+        (item) => item.id === target.id,
+      )
+      return camera
+        ? {
+            name: cameraLabel(project, camera),
+            start: camera.start,
+            end: camera.end,
+          }
+        : null
     }
     case 'annotation': {
-      const box=project.annotations?.find(item=>item.id===target.id && item.kind==='box')
-      return box ? {name:'画面框选',start:box.start,end:box.end} : null
+      const box = project.annotations?.find(
+        (item) => item.id === target.id && item.kind === 'box',
+      )
+      return box ? { name: '画面框选', start: box.start, end: box.end } : null
     }
     case 'motion': {
       const scene = scenes.find((item) => item.id === target.id)
-      if (!scene || (target.objectId && scene.anchor?.status === 'lost')) return null
+      if (!scene || (target.objectId && scene.anchor?.status === 'lost'))
+        return null
+      const spatial = target.scene3dElement
+      if (spatial) {
+        if (
+          !scene.scene3d ||
+          scene.anchor?.status === 'lost' ||
+          target.objectId ||
+          target.partId ||
+          target.markerFrame !== undefined
+        )
+          return null
+        const name =
+          spatial.kind === 'camera'
+            ? '场景相机'
+            : scene.scene3d.parts.find((p) => p.id === spatial.id)?.name
+        return name
+          ? {
+              name,
+              sceneVersion: scene.version,
+              start: scene.startFrame / MOTION_FPS,
+              end: (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+            }
+          : null
+      }
       const object = scene.objects.find((item) => item.id === target.objectId)
       if (target.objectId !== undefined && !object) return null
+      const part =
+        target.partId && object
+          ? motionVisualParts(object, scene).find(
+              (item) => item.id === target.partId,
+            )
+          : undefined
+      if (target.partId && !part) return null
       const marker = object?.markers.find(
         (item) => item.frame === target.markerFrame,
       )
@@ -86,7 +128,7 @@ export function timelineTargetDetail(
         : scene.startFrame
       if (at === null) return null
       return {
-        name: marker?.label ?? object?.name ?? scene.name,
+        name: marker?.label ?? part?.name ?? object?.name ?? scene.name,
         sceneVersion: scene.version,
         start: at / MOTION_FPS,
         end: marker
@@ -119,7 +161,7 @@ export function timelineTargetDetail(
       const sc = findResolvedScene(tree, target.id)
       return sc
         ? {
-            name: `场景 ${sc.code} · ${sc.title}`,
+            name: `场景 ${sc.code} · ${sc.title.replace(/^\d{1,3}[.、·\s]+(?=\S)/u, '') || sc.title}`,
             start: sc.start,
             end: sc.end,
             ...(sc.thumbnailAssetId ? { assetId: sc.thumbnailAssetId } : {}),
@@ -128,9 +170,13 @@ export function timelineTargetDetail(
         : null
     }
     case 'cover': {
-      const asset = project.assets.find((a) => a.id === target.id || a.generation?.cover?.setId === target.id)
+      const asset = project.assets.find(
+        (a) => a.id === target.id || a.generation?.cover?.setId === target.id,
+      )
       return {
-        name: asset?.generation?.aspectRatio ? `封面 · ${asset.generation.aspectRatio}` : '封面方案',
+        name: asset?.generation?.aspectRatio
+          ? `封面 · ${asset.generation.aspectRatio}`
+          : '封面方案',
         start: 0,
         end: 0,
         ...(asset ? { assetId: asset.id } : {}),

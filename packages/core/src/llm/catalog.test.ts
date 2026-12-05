@@ -104,9 +104,13 @@ describe('provider registry', () => {
       protocols: ['cli-bridge'],
     })
     expect(findByName('kimi_coding_plan')?.billingCategory).toBe('coding_plan')
-    expect(findByName('minimax_coding_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('minimax_coding_plan')?.billingCategory).toBe(
+      'coding_plan',
+    )
     expect(findByName('zhipu_coding_plan')?.billingCategory).toBe('coding_plan')
-    expect(findByName('xiaomi_mimo_token_plan')?.billingCategory).toBe('coding_plan')
+    expect(findByName('xiaomi_mimo_token_plan')?.billingCategory).toBe(
+      'coding_plan',
+    )
     expect(findByName('claude_code')).toMatchObject({
       accessKind: 'cli_bridge',
       iconId: 'anthropic',

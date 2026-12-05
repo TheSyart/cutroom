@@ -1,6 +1,19 @@
+import { partAnimationPatch } from './motion-part-animation'
+import { referencePlanSchema, setReferencePlanSchema } from './reference-plan'
 import { z } from 'zod'
 import { cameraClipSchema, cameraCommandSchemas } from './camera-schema'
-export type { CameraClip, CameraState, CameraTarget, CameraWindow } from './camera-schema'
+import { clipDuckingSchema, clipGainKeyframesSchema } from './audio-gain-schema'
+import { narrationBindingSchema } from './narration-binding-schema'
+import {
+  captionHighlightSchema,
+  validCaptionHighlight,
+} from './caption-highlight'
+export type {
+  CameraClip,
+  CameraState,
+  CameraTarget,
+  CameraWindow,
+} from './camera-schema'
 import {
   CANVAS_ASPECT_PRESETS,
   CANVAS_ASPECT_RATIOS,
@@ -11,6 +24,7 @@ import {
 } from './canvas-size'
 import {
   motionFrameSchema,
+  motionPartRotationSchema,
   motionPipSchema,
   motionSceneSchema,
 } from './motion-schema'
@@ -123,7 +137,10 @@ export const generatedImageMetadataSchema = z
       .max(8),
     createdAt: z.string().datetime(),
     /** Links an imported original to the tool call that produced it, including while that call is running. */
-    chatCall: z.object({ sessionId: z.string(), callId: z.string() }).strict().optional(),
+    chatCall: z
+      .object({ sessionId: z.string(), callId: z.string() })
+      .strict()
+      .optional(),
     redrawnFromAssetId: id.optional(),
     cover: z
       .object({
@@ -151,7 +168,33 @@ export const videoAssetSchema = z
     kind: z.enum(['video', 'image', 'audio']),
     path: z.string().min(1).max(4096),
     displayName: z.string().min(1).max(512),
+    /** The immutable original in Cutroom's local cross-project media library. */
+    libraryResourceId: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     generation: generatedImageMetadataSchema.optional(),
+    origin: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('imported') }).strict(),
+        z
+          .object({
+            kind: z.literal('generated'),
+            provider: id,
+            operation: id,
+            receiptId: id.optional(),
+            taskId: id.optional(),
+            sha256: z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional(),
+            model: id.optional(),
+          })
+          .strict(),
+      ])
+      .optional(),
+    /** Absence on historical video means the audio stream has not been measured. */
+    hasAudio: z.boolean().optional(),
     linkedSource: z
       .object({
         path: z.string().min(1).max(4096),
@@ -176,6 +219,28 @@ export const videoTrackSchema = z
   })
   .strict()
 
+const audioRoleSchema = z.enum([
+  'narration',
+  'dialogue',
+  'music',
+  'soundEffect',
+  'ambience',
+])
+const audioActionSchema = z
+  .object({
+    motionSceneId: id,
+    objectId: id,
+    markerFrame: motionFrameSchema,
+  })
+  .strict()
+const audioUsageSchema = z
+  .object({
+    role: audioRoleSchema.optional(),
+    speaker: id.optional(),
+    action: audioActionSchema.optional(),
+  })
+  .strict()
+
 export const videoClipSchema = z
   .object({
     id,
@@ -188,6 +253,9 @@ export const videoClipSchema = z
     volume: finite.min(0).max(1),
     fadeIn: finite.nonnegative().max(86400).optional(),
     fadeOut: finite.nonnegative().max(86400).optional(),
+    gainKeyframes: clipGainKeyframesSchema.optional(),
+    ducking: clipDuckingSchema.optional(),
+    audioUsage: audioUsageSchema.optional(),
     muted: z.boolean(),
     transform: transformSchema,
   })
@@ -196,7 +264,9 @@ export const videoClipSchema = z
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
 export const captionStyleSchema = z
   .object({
-    fontFamily: z.enum(['Hiragino Sans GB', 'PingFang SC', 'Songti SC']).optional(),
+    fontFamily: z
+      .enum(['Hiragino Sans GB', 'PingFang SC', 'Songti SC'])
+      .optional(),
     bold: z.boolean().optional(),
     align: z.enum(['left', 'center', 'right']).optional(),
     fontSize: finite.int().min(12).max(120),
@@ -212,11 +282,13 @@ export const subtitleCueSchema = z
   .object({
     id,
     style: captionStyleSchema.partial().optional(),
+    highlight: captionHighlightSchema.optional(),
     start: finite.nonnegative().max(86_400),
     end: finite.positive().max(86_400),
     text: z.string().trim().min(1).max(500),
   })
   .strict()
+  .refine(validCaptionHighlight, { message: '字幕高亮超出字幕文字或时长。' })
 
 const fraction = finite.min(0).max(1)
 const annotation = z
@@ -232,13 +304,25 @@ const annotation = z
   })
   .strict()
 export type Annotation = z.infer<typeof annotation> & { id: string }
-export const masterLoudnessSchema = z.object({
-  targetLufs: finite.min(-36).max(-5),
-  truePeakDbtp: finite.min(-9).max(0),
-}).strict()
+export const masterLoudnessSchema = z
+  .object({
+    targetLufs: finite.min(-36).max(-5),
+    truePeakDbtp: finite.min(-9).max(0),
+  })
+  .strict()
 export { DEFAULT_MASTER_LOUDNESS } from './loudness-reference'
 
 export const projectSceneAnchorSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('timeline_range'),
+      start: finite.nonnegative().max(86_400),
+      end: finite.positive().max(86_400),
+    })
+    .strict()
+    .refine((value) => value.end > value.start, {
+      message: 'timeline_range anchor requires end > start',
+    }),
   z
     .object({
       kind: z.literal('source_range'),
@@ -358,6 +442,23 @@ export const projectStructureOpSchema = z.discriminatedUnion('op', [
     .strict(),
 ])
 
+const pictureTarget = z
+  .object({ kind: z.enum(['clip', 'motionScene']), id })
+  .strict()
+const pictureBoundaryId = z.string().min(1).max(3200)
+const frameNumber = z.number().int().min(0).max(2_592_000)
+const pictureTransition = z
+  .object({
+    id: pictureBoundaryId,
+    kind: z.literal('dissolve'),
+    before: pictureTarget,
+    after: pictureTarget,
+    cutFrame: frameNumber,
+    startFrame: frameNumber,
+    endFrame: frameNumber,
+  })
+  .strict()
+
 export const videoProjectSchema = z
   .object({
     schemaVersion: z.literal(2),
@@ -368,6 +469,8 @@ export const videoProjectSchema = z
         revision,
         source: z.enum(['agent-motion', 'agent-edit', 'user-ui', 'user-undo']),
         generatedAssetId: id.optional(),
+        removedLibraryAssetId: id.optional(),
+        operationId: id.optional(),
         summary: z.string(),
         at: z.string().datetime(),
       })
@@ -379,12 +482,15 @@ export const videoProjectSchema = z
     assets: z.array(videoAssetSchema).max(2000),
     tracks: z.array(videoTrackSchema).min(1).max(8),
     clips: z.array(videoClipSchema).max(5000),
+    referencePlan: referencePlanSchema.optional(),
     cameraClips: z.array(cameraClipSchema).max(5000).optional(),
     motionScenes: z.array(motionSceneSchema).max(5000).optional(),
+    pictureTransitions: z.array(pictureTransition).max(5000).optional(),
     masterLoudness: masterLoudnessSchema.optional(),
     captionStyle: captionStyleSchema.optional(),
     annotations: z.array(annotation.extend({ id })).max(5000).optional(),
     subtitles: z.array(subtitleCueSchema).max(5000),
+    narrationBindings: z.array(narrationBindingSchema).max(5000).optional(),
     structure: projectStructureSchema.optional(),
     canvas: canvasSchema,
   })
@@ -428,11 +534,14 @@ export type ProjectStructureOutline = z.infer<
   typeof projectStructureOutlineSchema
 >
 export type ProjectStructureScene = z.infer<typeof projectStructureSceneSchema>
-export type ProjectStructureChapter = z.infer<typeof projectStructureChapterSchema>
+export type ProjectStructureChapter = z.infer<
+  typeof projectStructureChapterSchema
+>
 export type ProjectStructure = z.infer<typeof projectStructureSchema>
 export type ProjectStructureOp = z.infer<typeof projectStructureOpSchema>
 export type VideoProject = z.infer<typeof videoProjectSchema>
 export interface VideoProjectCommitDraftInput {
+  removeGeneratedAssetIds?: string[]
   sessionId: string
   expectedRevision: number
   draft: VideoProject
@@ -452,7 +561,12 @@ const target = { clipId: id } as const
 const addClipSchema = z
   .object({
     type: z.literal('addClip'),
-    placement: z.literal('available').optional().describe('At timelineStart, use an available compatible track or create one. Visuals stack above the requested track.'),
+    placement: z
+      .literal('available')
+      .optional()
+      .describe(
+        'At timelineStart, use an available compatible track or create one. Visuals stack above the requested track.',
+      ),
     sourceIn: finite.nonnegative().max(86400).optional(),
     sourceOut: finite.positive().max(86400).optional(),
     assetId: id,
@@ -485,16 +599,34 @@ const updateClipSchema = z
     volume: finite.min(0).max(1).optional(),
     fadeIn: finite.nonnegative().max(86400).optional(),
     fadeOut: finite.nonnegative().max(86400).optional(),
+    gainKeyframes: clipGainKeyframesSchema.nullable().optional(),
+    ducking: clipDuckingSchema.nullable().optional(),
+    audioUsage: z
+      .object({
+        role: audioRoleSchema.nullable().optional(),
+        speaker: id.nullable().optional(),
+        action: audioActionSchema.nullable().optional(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .describe(
+        'Patch the audio use of this clip. Omit fields to preserve them, null clears a field or the whole use. Bind action to a visible local frame of the named motion object.',
+      ),
     muted: z.boolean().optional(),
     transform: transformSchema.partial().optional(),
   })
   .strict()
+
+export const soundClipCommandSchema = updateClipSchema.omit({ transform: true })
+export type SoundClipCommand = z.infer<typeof soundClipCommandSchema>
 
 const subtitleInputSchema = z
   .object({
     start: finite.nonnegative().max(86_400),
     end: finite.positive().max(86_400),
     text: z.string().trim().min(1).max(500),
+    highlight: captionHighlightSchema.optional(),
   })
   .strict()
   .refine((value) => value.end - value.start >= 0.05, {
@@ -505,6 +637,7 @@ const updateSubtitleSchema = z
   .object({
     type: z.literal('updateSubtitle'),
     style: captionStyleSchema.partial().nullable().optional(),
+    highlight: captionHighlightSchema.nullable().optional(),
     subtitleId: id,
     start: finite.nonnegative().max(86_400).optional(),
     end: finite.positive().max(86_400).optional(),
@@ -515,19 +648,73 @@ const updateSubtitleSchema = z
     (value) =>
       value.start !== undefined ||
       value.end !== undefined ||
-      value.text !== undefined || value.style !== undefined,
+      value.text !== undefined ||
+      value.style !== undefined ||
+      value.highlight !== undefined,
     { message: 'updateSubtitle requires a change' },
   )
 
+export const motionPartAddressSchema = z
+  .object({ sceneId: id, objectId: id, partId: id })
+  .strict()
+export const setMotionPartSchema = motionPartAddressSchema
+  .extend({
+    ...partAnimationPatch.shape,
+    type: z.literal('setMotionPart'),
+    rotationDegrees: motionPartRotationSchema.optional(),
+    durationFrames: motionFrameSchema.min(1).optional(),
+  })
+  .refine(
+    (value) =>
+      value.rotationDegrees !== undefined ||
+      value.durationFrames !== undefined ||
+      Object.keys(partAnimationPatch.shape).some(
+        (key) => value[key as keyof typeof value] !== undefined,
+      ),
+    '请指定转动角度或持续帧数。',
+  )
+
 export const videoProjectCommandSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('setNarrationBinding'),
+      binding: narrationBindingSchema,
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('removeNarrationBinding'), segmentId: id })
+    .strict(),
+  z
+    .object({
+      type: z.literal('retimeNarrationSegment'),
+      segmentId: id,
+      offset: finite.min(-600).max(600),
+    })
+    .strict(),
+  setReferencePlanSchema,
   ...cameraCommandSchemas,
+  z
+    .object({
+      type: z.literal('setPictureTransition'),
+      boundaryId: pictureBoundaryId,
+      cutFrame: frameNumber,
+      kind: z.enum(['cut', 'dissolve']),
+      durationFrames: z.number().int().min(0).max(300).optional(),
+    })
+    .strict(),
+  setMotionPartSchema,
   z
     .object({
       type: z.literal('applyStructure'),
       ops: z.array(projectStructureOpSchema).min(1).max(128),
     })
     .strict(),
-  z.object({ type: z.literal('setMasterLoudness'), settings: masterLoudnessSchema.nullable() }).strict(),
+  z
+    .object({
+      type: z.literal('setMasterLoudness'),
+      settings: masterLoudnessSchema.nullable(),
+    })
+    .strict(),
   z
     .object({ type: z.literal('upsertMotionScene'), scene: motionSceneSchema })
     .strict(),

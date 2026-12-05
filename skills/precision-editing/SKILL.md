@@ -9,7 +9,11 @@ description: Execute broadcast-clean talking-head and narrative video editing in
 
 > 动工前先核对 [叙事结构铁律](references/narrative-structure.md)：默认保持源素材时间顺序，用 `assembleRoughCut` 或 `cutSourceRanges` 一次批量落刀；所有非连续剪口必须检查前后句指代与因果衔接，绝不拆出 `< 0.55s` 孤立残片。
 
+定点修正产品名时，取真实词时和承载片段的 `sourceIn`、`timelineStart`、`speed`。用 `timelineStart + (词的源时间 - sourceIn) / speed - 字幕开始时间` 转成字幕内秒数。`updateSubtitle` 一次传入校正后的 `text` 与 `highlight`，其中 `words` 的 `from`、`to` 指向校正后字幕的字串范围，`start`、`end` 来自对齐结果。缺词时先按实际音频对齐。按同一工程版本回读整句、抽词前词中词后的渲染帧，并验证一次撤销能恢复原句。
+
 ---
+
+精剪需要选画面风格或参考片时，加载内置 `motion-director`，按其 14 类目录读选中风格的设计规范和实际作品。把本片选取的具体手法、真实素材、落点和可单改对象写入既有 `motionPlan`。
 
 精剪方案涉及动效时，先盘点原片、截图与现有插画。把可复用的素材 ID、需补的插画/透明道具/材质、用途和拒绝时的本地画法，逐幕写进 `video_propose_treatment.motionPlan`。真实界面与数据使用原帧及可编辑标注。即使用户只说做动效，也要主动判断素材缺口。工具列表有 `video_generate_image` 时，在获批后调用它并沿用订阅授权。检查结果，用 `video_motion_read` 取当前 runId/generation，把返回的 assetId 绑定到 `video_motion_begin.assets`，对象通过 `cm.asset(key)` 绘制。若已有合适素材、工具不可用或用户拒绝，直接采用原素材/矢量画法继续；同一缺口无需再次询问。
 

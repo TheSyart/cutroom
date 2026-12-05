@@ -131,10 +131,7 @@ onMounted(() => {
           "
         />
       </SettingsRow>
-      <SettingsRow
-        title="自动压缩上下文"
-        :description="autoCompactSummary"
-      >
+      <SettingsRow title="自动压缩上下文" :description="autoCompactSummary">
         <div class="compact-controls">
           <Segmented
             v-if="config.compaction.auto"

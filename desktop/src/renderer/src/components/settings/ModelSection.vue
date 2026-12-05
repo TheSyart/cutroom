@@ -109,8 +109,7 @@ const groups = computed(() =>
 )
 const apiKeyGroups = computed(() =>
   groups.value.filter(
-    (group) =>
-      providerBillingCategory(group.provider, group.option) !== 'acp',
+    (group) => providerBillingCategory(group.provider, group.option) !== 'acp',
   ),
 )
 const collapsedCards = ref<Record<string, boolean>>({})
@@ -635,10 +634,7 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
             />
           </template>
 
-          <div
-            v-if="!collapsedCards[group.provider]"
-            class="provider-drawer"
-          >
+          <div v-if="!collapsedCards[group.provider]" class="provider-drawer">
             <div
               v-if="
                 groupCodingPlanQuota(group) &&
@@ -653,7 +649,9 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
                 class="cp-win-row"
               >
                 <div class="cp-win-line">
-                  <span>{{ win.shortLabel }} · 已用 {{ win.usedPercent }}%</span>
+                  <span
+                    >{{ win.shortLabel }} · 已用 {{ win.usedPercent }}%</span
+                  >
                   <span class="cp-win-reset">{{
                     formatResetCountdown(win.resetsAt) || '周期内可用'
                   }}</span>

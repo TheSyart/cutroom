@@ -3,6 +3,11 @@ import { z } from 'zod'
 const id = z.string().min(1).max(512)
 const time = z.number().nonnegative()
 const frame = z.number().int().nonnegative()
+const scene3dElementSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('part'), id }),
+  z.strictObject({ kind: z.literal('camera') }),
+])
+export type Scene3dElement = z.infer<typeof scene3dElementSchema>
 const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('clip'), id }).strict(),
   z.object({ kind: z.literal('camera'), id }).strict(),
@@ -20,6 +25,8 @@ const target = z.discriminatedUnion('kind', [
       kind: z.literal('motion'),
       id,
       objectId: id.optional(),
+      scene3dElement: scene3dElementSchema.optional(),
+      partId: id.optional(),
       markerFrame: frame.optional(),
     })
     .strict(),

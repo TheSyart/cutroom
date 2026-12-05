@@ -39,6 +39,15 @@ it('keeps the project, scene version, canvas and compositing layer in the decode
   const frame = await renderMotionFrame(scene, 6, 256, base)
   expect(readyMotionFrame(scene, 6, 256, base)).toBe(frame)
   expect(readyMotionFrame(scene, 7, 256, base)).toBeUndefined()
+  const object = { ...base, previewScope: { objectId: 'disk' } }
+  const arm = { ...base, previewScope: { objectId: 'disk', partId: 'arm' } }
+  expect(readyMotionFrame(scene, 6, 256, object)).toBeUndefined()
+  const armFrame = await renderMotionFrame(scene, 6, 256, arm)
+  expect(armFrame).not.toBe(frame)
+  expect(readyMotionFrame(scene, 6, 256, arm)).toBe(armFrame)
+  expect(
+    readyMotionFrame(scene, 6, 256, { ...arm, cacheScope: 'r2' }),
+  ).toBeUndefined()
   expect(
     readyMotionFrame(scene, 6, 256, { ...base, sessionId: 'two' }),
   ).toBeUndefined()

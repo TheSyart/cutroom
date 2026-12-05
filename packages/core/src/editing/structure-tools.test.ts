@@ -49,7 +49,12 @@ describe('structure-tools & unified agent activity mapper', () => {
     const emit = vi.fn()
     const tools = createStructureTools({
       service: {
-        inspect: async () => ({ project, canUndo: false, canRedo: false, missingAssetIds: [] }),
+        inspect: async () => ({
+          project,
+          canUndo: false,
+          canRedo: false,
+          missingAssetIds: [],
+        }),
         mutate: async ({ command }: { command: VideoProjectCommand }) => {
           const res = applyVideoProjectCommand(project, command)
           project = { ...res.project, revision: project.revision + 1 }
@@ -63,8 +68,18 @@ describe('structure-tools & unified agent activity mapper', () => {
     })
 
     const [readTool, applyTool] = tools as [
-      (typeof tools)[0] & { execute: (args: { includeBranchItems?: boolean }, ctx: never) => Promise<unknown> },
-      (typeof tools)[1] & { execute: (args: unknown, ctx: never) => Promise<unknown> },
+      (typeof tools)[0] & {
+        execute: (
+          args: {
+            includeBranchItems?: boolean
+            includeEditorialTree?: boolean
+          },
+          ctx: never,
+        ) => Promise<unknown>
+      },
+      (typeof tools)[1] & {
+        execute: (args: unknown, ctx: never) => Promise<unknown>
+      },
     ]
     const ctx = {
       agent: { session: { id: 'sess-1' } },
@@ -75,6 +90,15 @@ describe('structure-tools & unified agent activity mapper', () => {
     const initial = JSON.parse(String(await readTool.execute({}, ctx)))
     expect(initial.inferred).toBe(true)
     expect(initial.chapters).toHaveLength(1)
+    expect(initial.sceneCount).toBe(1)
+    expect(initial.facts.counts).toMatchObject({
+      files: 1,
+      uses: 1,
+      sceneEntries: 1,
+    })
+    expect(initial.facts.uses).toBeUndefined()
+    expect(initial.editorialTree).toBeUndefined()
+    expect(initial.chapters[0].scenes[0].sceneNumber).toBe(1)
 
     const applied = JSON.parse(
       String(
@@ -126,11 +150,32 @@ describe('structure-tools & unified agent activity mapper', () => {
     )
 
     const afterRead = JSON.parse(
-      String(await readTool.execute({ includeBranchItems: true }, ctx)),
+      String(
+        await readTool.execute(
+          { includeBranchItems: true, includeEditorialTree: true },
+          ctx,
+        ),
+      ),
     )
+    expect(afterRead.editorialTree.nodes.root).toMatchObject({
+      type: 'film',
+      title: project.name,
+    })
     expect(afterRead.thesis).toBe('Clear two-act story')
+    expect(afterRead.facts.uses[0]).toMatchObject({
+      clipId: 'c1',
+      start: 0,
+      end: 30,
+    })
+    expect(afterRead.facts.sceneEntries[0]).toMatchObject({
+      sceneId: 'sc-01a',
+      start: 0,
+      end: 12,
+    })
     expect(afterRead.chapters[0].scenes[0].rationale).toBe('Direct intro')
-    expect(afterRead.chapters[0].scenes[0].branches[0].items.length).toBeGreaterThan(0)
+    expect(
+      afterRead.chapters[0].scenes[0].branches[0].items.length,
+    ).toBeGreaterThan(0)
   })
 
   it('maps editing tools to spatial activity descriptors and ignores non-editing tools', () => {
@@ -157,4 +202,43 @@ describe('structure-tools & unified agent activity mapper', () => {
       describeVideoToolActivity('video_motion_object', { sceneId: 'ms-1' }),
     ).toMatchObject({ targetKind: 'motion', targetId: 'ms-1' })
   })
+})
+
+it('reads the current precision draft and its generation without comparing it to live history', async () => {
+  const saved = makeProject()
+  const draft = {
+    ...saved,
+    name: 'Draft after trimming',
+    clips: [{ ...saved.clips[0]!, sourceOut: 12 }],
+  }
+  const [tool] = createStructureTools({
+    service: {
+      inspect: async () => ({ project: saved }),
+      treeDiff: async () => ({ previousRevision: 99 }),
+    } as never,
+    focusDraft: async () => ({ project: draft, runId: 'run', generation: 4 }),
+    attachments: {} as never,
+    approval: { request: vi.fn() },
+    emit: vi.fn(),
+    visionRecipient: () => null,
+  })
+  const result = JSON.parse(
+    String(
+      await tool!.execute(
+        { includeDiff: true, includeEditorialTree: true } as never,
+        { agent: { session: { id: 'session' } } } as never,
+      ),
+    ),
+  )
+  expect(result).toMatchObject({
+    runId: 'run',
+    generation: 4,
+    name: 'Draft after trimming',
+    totalDuration: 12,
+  })
+  expect(result.editorialTree.nodes.root).toMatchObject({
+    title: draft.name,
+    range: { start: 0, end: 12 },
+  })
+  expect(result.diff).toBeUndefined()
 })

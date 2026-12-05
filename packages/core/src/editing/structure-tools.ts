@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { resolveEditorialTree } from './editorial-tree'
+import { editingProcessTree } from './process-tree'
 import { defineTool, ToolError } from '../harness/tools/definition'
 import type { ToolRunContext } from '../harness/tools/definition'
 import type { VideoProjectToolDeps } from './project-tool-types'
@@ -6,12 +8,33 @@ import {
   resolveFilmStructureTree,
   type FilmStructureCoverSummary,
 } from './structure-tree'
+import { resolveFilmStructureTreeWithFacts } from './structure-facts'
 import { timelineLayout } from './timeline-layout'
 import { projectStructureOpSchema } from './types'
 
 const treeReadInput = z
   .object({
     includeBranchItems: z.boolean().optional(),
+    includeEditorialTree: z
+      .boolean()
+      .optional()
+      .describe(
+        'Return the editor canvas hierarchy with stable node targets, preview ranges, and source ranges.',
+      ),
+    includeMediaProcess: z
+      .boolean()
+      .optional()
+      .describe(
+        'Return the latest media task attempts and their actual callId for retryOf.',
+      ),
+    editorialCueNumber: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'One-based subtitle number. Return only its editorial groups, children, parent scene and act, shot reuse and source ranges.',
+      ),
     includeDiff: z.boolean().optional(),
   })
   .strict()
@@ -62,48 +85,130 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
   const treeRead = defineTool({
     name: 'video_tree_read',
     description:
-      'Read the live Film Structure Tree (root thesis, chapters, anchor-resolved scenes with current timeline start/end and trimmedSeconds, branches for motion/captions/camera/edit, and covers). Always prefer this to understand film structure without manually computing timestamps.',
+      'Read the saved film or current precision draft Structure Tree with thesis, chapters, anchor-resolved scenes, branches and covers. Each returned scene has a sceneNumber (one-based across chapters). To find 第三幕, match the response sceneNumber 3 and its id to facts.sceneEntries[].sceneId. facts counts files, independent uses and scene entries separately. Pass includeBranchItems:true for stable clip/object use IDs, preview intervals, audio roles and source trims, and visible picture boundaries. Each boundary has its before/after pictures, cut frame, transition kind and half-open [startFrame,endFrame). unresolvedPictureTransitions contains stored records whose two adjacent shots no longer match. Each sceneEntry intersects a use with a scene. Pass includeEditorialTree:true to read the same input, act, scene, subtitle, shot, motion and scoped audio nodes displayed on the editor canvas. Missing roles are unmarked. unresolvedMotionBindings lists calls whose keys cannot be resolved from the object source.',
     category: 'editing',
     input: treeReadInput,
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
-      const { project } = await deps.service.inspect(sessionId)
-      const covers = await listCoverSummaries(deps, sessionId, project.projectId)
-      const tree = resolveFilmStructureTree(project, covers)
-      const diff =
-        args.includeDiff && typeof deps.service.treeDiff === 'function'
-          ? await deps.service.treeDiff({ sessionId })
-          : undefined
-      if (args.includeBranchItems) {
+      const draft = context.agent && (await deps.focusDraft?.(context.agent))
+      const { project } = draft ?? (await deps.service.inspect(sessionId))
+      const covers = await listCoverSummaries(
+        deps,
+        sessionId,
+        project.projectId,
+      )
+      const tree = {
+        ...resolveFilmStructureTreeWithFacts(project, covers),
+        ...(draft && { runId: draft.runId, generation: draft.generation }),
+      }
+      if (args.editorialCueNumber) {
+        const view = resolveEditorialTree(project, tree)
+        const groups = Object.values(view.nodes).filter(
+          (n) => n.type === 'cue' && n.cueNumber === args.editorialCueNumber,
+        )
+        const ids = groups.map((n) => n.id)
+        const shotIds = new Set<string>()
+        for (const id of ids) {
+          const n = view.nodes[id]!
+          ids.push(...n.children)
+          if (n.shotId) shotIds.add(n.shotId)
+        }
+        const ancestors = new Set<string>()
+        for (const group of groups) {
+          let id = group.parent
+          while (id) {
+            ancestors.add(id)
+            id = view.nodes[id]?.parent
+          }
+        }
+        const kept = new Set([...ids, ...ancestors])
         return JSON.stringify({
-          ...(diff !== undefined ? { ...tree, diff } : tree),
-          chapters: tree.chapters.map((ch) => ({
-            ...ch,
-            scenes: ch.scenes.map((sc) => ({
-              ...sc,
-              motionNodes: sc.motionNodes.map(({ scene: _raw, ...rest }) => rest),
-            })),
-          })),
+          projectId: project.projectId,
+          revision: project.revision,
+          ...(draft && { runId: draft.runId, generation: draft.generation }),
+          editorialCueNumber: args.editorialCueNumber,
+          totalCues: project.subtitles.length,
+          editorialTree: {
+            root: view.root,
+            inputs: [],
+            nodes: Object.fromEntries(
+              [...kept].map((id) => {
+                const node = view.nodes[id]!
+                return [
+                  id,
+                  {
+                    ...node,
+                    children: node.children.filter((child) => kept.has(child)),
+                  },
+                ]
+              }),
+            ),
+            shots: Object.fromEntries(
+              [...shotIds].map((id) => [id, view.shots[id]]),
+            ),
+          },
         })
       }
+      const diff =
+        args.includeDiff &&
+        !draft &&
+        typeof deps.service.treeDiff === 'function'
+          ? await deps.service.treeDiff({ sessionId })
+          : undefined
+      let sceneCount = 0
+      const chapters = tree.chapters.map((chapter) => ({
+        ...chapter,
+        scenes: chapter.scenes.map((scene) => ({
+          ...scene,
+          sceneNumber: ++sceneCount,
+          motionNodes: scene.motionNodes.map(
+            ({ scene: _raw, ...rest }) => rest,
+          ),
+          branches: args.includeBranchItems
+            ? scene.branches
+            : scene.branches.map(({ items: _items, ...summary }) => summary),
+        })),
+      }))
       return JSON.stringify({
         ...tree,
-        ...(diff !== undefined ? { diff } : {}),
-        chapters: tree.chapters.map((ch) => ({
-          ...ch,
-          scenes: ch.scenes.map((sc) => ({
-            ...sc,
-            motionNodes: sc.motionNodes.map(({ scene: _raw, ...rest }) => rest),
-            branches: sc.branches.map((br) => ({
-              id: br.id,
-              kind: br.kind,
-              label: br.label,
-              count: br.count,
-              summary: br.summary,
-            })),
-          })),
-        })),
+        ...(args.includeEditorialTree && {
+          editorialTree: resolveEditorialTree(project, tree),
+        }),
+        facts: args.includeBranchItems
+          ? tree.facts
+          : {
+              counts: tree.facts.counts,
+              files: tree.facts.files,
+              unresolvedMotionBindings: tree.facts.unresolvedMotionBindings,
+            },
+        ...(args.includeMediaProcess &&
+          context.agent && {
+            mediaProcess: editingProcessTree(
+              context.agent.session,
+              project.projectId,
+              {
+                target: draft ? 'draft' : 'live',
+                project,
+                activeExternalCalls: deps.activeExternalMediaCalls?.(sessionId),
+                ...(draft && {
+                  runId: draft.runId,
+                  generation: draft.generation,
+                }),
+              },
+            )
+              .nodes.filter((n) => n.media)
+              .slice(-64)
+              .map((n) => ({
+                state: n.state,
+                issue: n.issue,
+                history: n.history,
+                ...n.media,
+              })),
+          }),
+        chapters,
+        sceneCount,
+        ...(diff !== undefined && { diff }),
       })
     },
   })
@@ -111,15 +216,14 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
   const structureApply = defineTool({
     name: 'video_structure_apply',
     description:
-      'Create, update, or remove chapters, scenes, thesis, and rationale on the Film Structure Tree in one atomic undoable command. Anchor every scene by source_range (assetId + sourceIn/sourceOut) whenever possible so timeline cuts never cause drift; use clips anchor for multi-asset montage scenes.',
+      'Create, update, or remove chapters, scenes, thesis, and rationale on the Film Structure Tree in one atomic undoable command. Anchor every scene by source_range (assetId + sourceIn/sourceOut) whenever possible so timeline cuts never cause drift; use clips for multi-asset montage and timeline_range (start/end in timeline seconds) for fixed compositions, including scenes without source footage.',
     category: 'editing',
     input: structureApplyInput,
     isConcurrencySafe: () => false,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const current = await deps.service.inspect(sessionId)
-      const expectedRevision =
-        args.expectedRevision ?? current.project.revision
+      const expectedRevision = args.expectedRevision ?? current.project.revision
       const result = await deps.service.mutate({
         sessionId,
         expectedRevision,
@@ -136,7 +240,11 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
         revision: result.project.revision,
         totalDuration: layout.totalDuration,
       })
-      const covers = await listCoverSummaries(deps, sessionId, result.project.projectId)
+      const covers = await listCoverSummaries(
+        deps,
+        sessionId,
+        result.project.projectId,
+      )
       const tree = resolveFilmStructureTree(result.project, covers)
       return JSON.stringify({
         applied: true,

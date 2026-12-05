@@ -110,7 +110,12 @@ export function selectActiveModelPool(
   if (!quota?.pools || quota.pools.length === 0) return null
   if (quota.pools.length === 1) return quota.pools[0]!
   const id = (modelId ?? '').toLowerCase()
-  if (id.includes('claude') || id.includes('opus') || id.includes('sonnet') || id.includes('gpt')) {
+  if (
+    id.includes('claude') ||
+    id.includes('opus') ||
+    id.includes('sonnet') ||
+    id.includes('gpt')
+  ) {
     return (
       quota.pools.find(
         (p) =>
@@ -201,7 +206,11 @@ export function formatDockQuotaSummary(opts: {
           shortLabel: w.shortLabel,
           percent: Math.round(w.usedPercent),
           resetsText: formatResetCountdown(w.resetsAt, nowMs),
-          tone: percentTone(w.usedPercent, opts.providerQuota!.kind === 'coding_plan' && opts.providerQuota!.limited),
+          tone: percentTone(
+            w.usedPercent,
+            opts.providerQuota!.kind === 'coding_plan' &&
+              opts.providerQuota!.limited,
+          ),
         }),
       )
       if (windows.length === 0) return null

@@ -33,10 +33,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   action: [action: EditRunAction, expectedRevision?: number]
-  inspectTimeline: []
+  inspectStructure: []
   seek: [time: number]
 }>()
 
+const reviewedPair = defineModel<string | null>('reviewedPair', {
+  required: true,
+})
 const expanded = ref(false)
 const previewOpen = ref(false)
 const preview = ref<HTMLVideoElement | null>(null)
@@ -45,9 +48,12 @@ const previewError = ref('')
 const loadingPreview = ref(false)
 let pendingCue: number | null = null
 
-watch(() => props.status.runId, () => {
-  expanded.value = false
-})
+watch(
+  () => props.status.runId,
+  () => {
+    expanded.value = false
+  },
+)
 
 watch([() => props.sessionId, () => props.status.previewPath], () => {
   previewUrl.value = ''
@@ -309,7 +315,11 @@ function toggleExpanded(): void {
       </div>
 
       <div
-        v-if="expanded && status.state !== 'cancelled' && status.state !== 'conflict'"
+        v-if="
+          expanded &&
+          status.state !== 'cancelled' &&
+          status.state !== 'conflict'
+        "
         class="pr-stepper"
         aria-hidden="true"
       >
@@ -340,12 +350,13 @@ function toggleExpanded(): void {
         </template>
       </p>
       <p v-if="expanded && reviewMatchesTimeline" class="pr-hint-inline">
-        可直接播放预览或微调时间线，完成后从工具栏导出。
+        可直接播放预览或在结构树中调整，完成后从工具栏导出。
       </p>
     </div>
 
     <div v-if="expanded && hasDrawerContent" class="pr-drawer">
       <DraftConflictReview
+        v-model:reviewed-pair="reviewedPair"
         v-if="status.state === 'conflict'"
         :run-id="status.runId"
         :session-id="sessionId"
@@ -354,7 +365,7 @@ function toggleExpanded(): void {
         :failure="failure?.action === 'adopt' ? failure : null"
         @adopt="emit('action', 'adopt', $event)"
         @keep="emit('action', 'cancel')"
-        @inspect-timeline="emit('inspectTimeline')"
+        @inspect-structure="emit('inspectStructure')"
       />
       <p v-if="status.captionReview" class="pr-hint">
         字幕成片检查 {{ status.captionReview.checked }} /

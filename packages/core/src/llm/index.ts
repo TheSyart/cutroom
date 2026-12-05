@@ -2,10 +2,7 @@
 
 import type { AdapterCallContext, LlmAdapter } from './adapter'
 import { DeepSeekAdapter } from './adapters/deepseek/adapter'
-import {
-  PiAiAdapter,
-  type OAuthTokenResolver,
-} from './adapters/pi-ai/adapter'
+import { PiAiAdapter, type OAuthTokenResolver } from './adapters/pi-ai/adapter'
 import { LlmClient } from './client'
 import type { ImageResolver } from './content'
 import type { RouteSpec } from './route'

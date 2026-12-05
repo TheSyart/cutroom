@@ -64,9 +64,7 @@ describe('cliQuotaFormat', () => {
       '5h',
     )
     expect(formatQuotaPillText(null)).toBe('CLI')
-    expect(formatQuotaPillText(makeQuota({ usedPercent: 42 }))).toBe(
-      'week 42%',
-    )
+    expect(formatQuotaPillText(makeQuota({ usedPercent: 42 }))).toBe('week 42%')
     expect(
       formatQuotaPillText(
         makeQuota({

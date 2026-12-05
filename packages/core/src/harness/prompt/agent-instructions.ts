@@ -117,11 +117,30 @@ export function discoverInstructionFiles(
     seen.add(real)
     files.push({ absolutePath: real, displayPath, content })
   }
-  const globalDir = options.globalDir ?? join(homedir(), '.emperor')
-  add(
-    join(globalDir, 'AGENTS.md'),
-    options.globalDisplay ?? '~/.emperor/AGENTS.md',
+  // Prefer ~/.cutroom/AGENTS.md; fall back to the pre-rename ~/.emperor path
+  // so existing installations keep their workspace rules.
+  const globalCandidates = options.globalDir
+    ? [
+        {
+          path: join(options.globalDir, 'AGENTS.md'),
+          display:
+            options.globalDisplay ?? join(options.globalDir, 'AGENTS.md'),
+        },
+      ]
+    : [
+        {
+          path: join(homedir(), '.cutroom', 'AGENTS.md'),
+          display: '~/.cutroom/AGENTS.md',
+        },
+        {
+          path: join(homedir(), '.emperor', 'AGENTS.md'),
+          display: '~/.emperor/AGENTS.md',
+        },
+      ]
+  const globalFile = globalCandidates.find((candidate) =>
+    existsSync(candidate.path),
   )
+  if (globalFile) add(globalFile.path, globalFile.display)
   const root = projectRoot(cwd)
   const target = resolve(cwd)
   const chain: string[] = []

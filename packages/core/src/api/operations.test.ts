@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { SessionEntry } from '../sessions/store'
 import type { CoreApi } from './core-api'
@@ -13,6 +14,17 @@ import {
 } from './operations'
 
 describe('Core operation registry', () => {
+  it('documents every operation across the registered domain tables', async () => {
+    const root = new URL('../../../../', import.meta.url)
+    const moduleUrl = new URL('scripts/lib/doc-references.mjs', root).href
+    const { coreOperations } = (await import(/* @vite-ignore */ moduleUrl)) as {
+      coreOperations: (root: string) => Set<string>
+    }
+    expect([...coreOperations(fileURLToPath(root))].sort()).toEqual(
+      coreOperationKeys(),
+    )
+  })
+
   it('owns every public CoreApi operation in one descriptor registry', () => {
     const descriptors = coreOperationDescriptors()
     const descriptorKeys = descriptors.map((entry) => entry.key)
@@ -42,13 +54,21 @@ describe('Core operation registry', () => {
   })
 
   it('validates every project motion intensity and preserves the legacy boolean operation', () => {
-    const input = CORE_OPERATION_REGISTRY['videoProject.setMotionIntensity'].args
+    const input =
+      CORE_OPERATION_REGISTRY['videoProject.setMotionIntensity'].args
     for (const motionIntensity of ['none', 'low', 'medium', 'high'])
-      expect(input.safeParse([{ sessionId: 's1', motionIntensity }]).success).toBe(true)
-    expect(input.safeParse([{ sessionId: 's1', motionIntensity: 'extreme' }]).success).toBe(false)
-    expect(CORE_OPERATION_REGISTRY['videoProject.setMotionEnabled'].args.safeParse([
-      { sessionId: 's1', enabled: true },
-    ]).success).toBe(true)
+      expect(
+        input.safeParse([{ sessionId: 's1', motionIntensity }]).success,
+      ).toBe(true)
+    expect(
+      input.safeParse([{ sessionId: 's1', motionIntensity: 'extreme' }])
+        .success,
+    ).toBe(false)
+    expect(
+      CORE_OPERATION_REGISTRY['videoProject.setMotionEnabled'].args.safeParse([
+        { sessionId: 's1', enabled: true },
+      ]).success,
+    ).toBe(true)
   })
 
   it('validates the reference operation boundary', () => {

@@ -1,3 +1,4 @@
+import type { IpcRenderer } from 'electron'
 import {
   APP_MENU_COMMAND_CHANNEL,
   REFERENCE_REVEAL_CHANNEL,
@@ -11,7 +12,7 @@ import {
   type FileDialogFilter,
 } from '../shared/ipc-contract'
 interface IpcRendererLike {
-  invoke(channel: string, payload?: unknown): Promise<unknown>
+  invoke: IpcRenderer['invoke']
   send(channel: string, payload?: unknown): void
   on(
     channel: string,

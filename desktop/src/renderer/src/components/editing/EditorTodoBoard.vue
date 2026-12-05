@@ -1,39 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import Button from '../ui/Button.vue'
-import { DsChevronDown, DsChevronRight } from '../icons/ds'
 
 const props = withDefaults(
   defineProps<{
     board: TodoBoardPayload
     hasSubtitles?: boolean
-    compactByDefault?: boolean
   }>(),
   {
     hasSubtitles: false,
-    compactByDefault: true,
   },
 )
 
 const emit = defineEmits<{
   'open-subtitles': []
 }>()
-
-const manualExpanded = ref<boolean | null>(null)
-
-watch(
-  () => props.compactByDefault,
-  () => {
-    manualExpanded.value = null
-  },
-)
-
-const expanded = computed(() =>
-  manualExpanded.value !== null
-    ? manualExpanded.value
-    : !props.compactByDefault,
-)
 
 const steps = computed(() => props.board.todos)
 const total = computed(() => steps.value.length)
@@ -43,14 +25,6 @@ const completedCount = computed(
 const allDone = computed(
   () => total.value > 0 && completedCount.value === total.value,
 )
-const activeStep = computed(
-  () =>
-    steps.value.find((step) => step.status === 'in_progress') ??
-    steps.value.find((step) => step.status === 'pending') ??
-    steps.value[steps.value.length - 1] ??
-    null,
-)
-
 function stripStepNumber(label: string): string {
   return label.replace(/^\s*\d+\s*[.·、-]\s*/, '')
 }
@@ -58,22 +32,6 @@ function stripStepNumber(label: string): string {
 function isCaptionsStep(step: { stage?: string; content: string }): boolean {
   return step.stage === 'captions' || /字幕/.test(step.content)
 }
-
-const captionsReady = computed(
-  () =>
-    props.hasSubtitles &&
-    steps.value.some(
-      (step) =>
-        isCaptionsStep(step) &&
-        (step.status === 'in_progress' || step.status === 'completed'),
-    ),
-)
-
-const headerText = computed(() => {
-  if (allDone.value) return props.board.title || '剪辑流程已完成'
-  if (activeStep.value) return stripStepNumber(activeStep.value.content)
-  return props.board.title || '剪辑流程进度'
-})
 
 const progressRatio = computed(() => {
   if (total.value === 0) return 0
@@ -83,49 +41,22 @@ const progressRatio = computed(() => {
     : 0
   return Math.min(0.96, (completedCount.value + activeBonus) / total.value)
 })
-
-function toggle(): void {
-  manualExpanded.value = !expanded.value
-}
 </script>
 
 <template>
   <section
     class="todo-board"
     data-testid="editor-todo-board"
-    :data-expanded="expanded || undefined"
+    aria-label="本次任务 Todo"
   >
-    <div class="todo-head" @click="toggle">
+    <div class="todo-head">
       <span
         class="todo-dot"
         :data-done="allDone || undefined"
         aria-hidden="true"
       />
-      <span class="todo-title">{{ headerText }}</span>
-      <Button
-        v-if="!expanded && captionsReady"
-        type="button"
-        size="sm"
-        variant="ghost"
-        class="todo-sub-link"
-        data-testid="todo-compact-subtitle-btn"
-        @click.stop="emit('open-subtitles')"
-      >
-        字幕详情
-      </Button>
+      <span class="todo-title">{{ board.title || '本次任务' }}</span>
       <span class="todo-count">{{ completedCount }}/{{ total }}</span>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        class="todo-chevron"
-        :aria-expanded="expanded"
-        aria-label="展开或收起剪辑进度"
-        @click.stop="toggle"
-      >
-        <DsChevronDown v-if="expanded" :size="12" />
-        <DsChevronRight v-else :size="12" />
-      </Button>
     </div>
 
     <div class="todo-progress-line" aria-hidden="true">
@@ -137,14 +68,14 @@ function toggle(): void {
     </div>
 
     <p
-      v-if="expanded && board.approach"
+      v-if="board.approach"
       class="todo-approach"
       data-testid="todo-approach-text"
     >
       思路：{{ board.approach }}
     </p>
 
-    <ul v-if="expanded" class="todo-list">
+    <ul class="todo-list">
       <li
         v-for="(step, idx) in steps"
         :key="`${idx}-${step.content}`"
@@ -191,7 +122,7 @@ function toggle(): void {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  cursor: pointer;
+
   user-select: none;
 }
 
@@ -211,8 +142,8 @@ function toggle(): void {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  overflow-wrap: anywhere;
   color: rgb(var(--text-1));
   font-size: var(--fs-xxs);
   font-weight: var(--weight-medium);
@@ -279,8 +210,8 @@ function toggle(): void {
 
 .todo-approach[data-collapsed] {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  overflow-wrap: anywhere;
 }
 
 .todo-list {
@@ -331,7 +262,7 @@ function toggle(): void {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  overflow-wrap: anywhere;
 }
 </style>

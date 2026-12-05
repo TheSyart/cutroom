@@ -115,9 +115,12 @@ function webp(bytes: Uint8Array): ImageSize | null {
 }
 
 /** Static image encodings accepted by subscription image tools. */
-export function referenceImageMediaType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+export function referenceImageMediaType(
+  bytes: Uint8Array,
+): 'image/png' | 'image/jpeg' | 'image/webp' | null {
   if (bytes[0] === 0x89 && ascii(bytes, 1, 'PNG\r\n\x1a\n')) return 'image/png'
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return 'image/jpeg'
   if (ascii(bytes, 0, 'RIFF') && ascii(bytes, 8, 'WEBP')) return 'image/webp'
   return null
 }

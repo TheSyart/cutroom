@@ -4,7 +4,11 @@ import type {
   CoreOperationKey,
   CoreOperationResult,
 } from '@emperor/core/api'
-import type { WireSessionEvent } from '@emperor/core/runtime-contract'
+import { desktopBridge as bridge } from './desktopBridge'
+import type {
+  MotionPreviewOptions,
+  SkillFolderScope,
+} from '../../../shared/bridge-contract'
 import {
   matchesVideoExport,
   type FileDialogFilter,
@@ -12,6 +16,7 @@ import {
   type ProjectDeleteResult,
   type RemoteImageResult,
   type SelectDirectoryOptions,
+  type SessionEventBatch,
   type VideoExportOwner,
   type VideoExportProgress,
   type VideoExportRequest,
@@ -26,96 +31,8 @@ const errorTexts = import('../errors/messages').catch(() => null)
 export const CORE_BRIDGE_UNAVAILABLE_MESSAGE =
   '无法连接 Cutroom 核心：请在 Cutroom 桌面窗口中打开。'
 
-interface CutroomBridge {
-  selectDirectory?: (options?: SelectDirectoryOptions) => Promise<string | null>
-  deleteProject?: (projectPath: string) => Promise<ProjectDeleteResult>
-  renderMotionFrame?: (
-    scene: unknown,
-    frame: number,
-    width: number,
-    options?: {
-      canvas?: { width: number; height: number }
-      layerFilter?: 'all' | 'under-pip' | 'over-pip'
-      draft?: boolean
-      cacheScope?: string
-      validatedWorkId?: string
-      refresh?: boolean
-      prefetch?: boolean
-      sessionId?: string
-    },
-  ) => Promise<string>
-  exportVideo?: (request: VideoExportRequest) => Promise<VideoExportResponse>
-  cancelVideoExport?: (owner: VideoExportOwner) => Promise<void>
-  revealVideoExport?: (
-    owner: VideoExportOwner,
-  ) => Promise<{ ok?: boolean; error?: string } | void>
-  onVideoExportProgress?: (
-    listener: (progress: VideoExportProgress) => void,
-  ) => () => void
-  openPath?: (
-    target: OpenPathTarget,
-  ) => Promise<{ ok?: boolean; error?: string } | void>
-  revealReference?: (input: {
-    sessionId: string
-    referenceId: string
-  }) => Promise<{ ok?: boolean; error?: string } | void>
-  openWorkspaceMedia?: (
-    url: string,
-  ) => Promise<{ ok?: boolean; error?: string } | void>
-  revealWorkspaceMedia?: (
-    url: string,
-  ) => Promise<{ ok?: boolean; error?: string } | void>
-  openExternal?: (
-    url: string,
-  ) => Promise<{ ok?: boolean; error?: string } | void>
-  openLink?: (
-    url: string,
-  ) => Promise<{ ok?: boolean; opened?: 'system' | 'refused' }>
-  loadRemoteImage?: (url: string) => Promise<RemoteImageResult>
-  openSkillsFolder?: (input: {
-    scope: SkillFolderScope
-    sessionId?: string | null
-  }) => Promise<{
-    ok?: boolean
-    error?: string
-    code?: string
-    path?: string
-  } | void>
-  selectFile?: (input?: {
-    title?: string
-    filters?: FileDialogFilter[]
-    multiple?: boolean
-  }) => Promise<string | string[] | null>
-  invokeCore?: <Key extends CoreOperationKey>(
-    operationKey: Key,
-    ...args: CoreOperationArgs<Key>
-  ) => Promise<CoreOperationResult<Key> | CoreIpcErrorEnvelope>
-  /** The session on screen; every core call carries it (KRN-01). */
-  setViewingSession?: (sessionId: string | null) => void
-  onCoreEvent?: (listener: (event: unknown) => void) => () => void
-  onSessionEvents?: (listener: (batch: SessionEventBatch) => void) => () => void
-  /** App menu items that act in the window (偏好设置… → 设置). */
-  onMenuCommand?: (listener: (command: 'open-settings') => void) => () => void
-  captureMonitorFrame?: () => Promise<Uint8Array>
-  getWindowFullscreen?: () => Promise<boolean>
-  setWindowFullscreen?: (fullscreen: boolean) => Promise<boolean>
-  onWindowFullscreenChange?: (
-    listener: (fullscreen: boolean) => void,
-  ) => () => void
-}
-
-export type SkillFolderScope = 'user' | 'project'
-
-/** One batch of raw session-log events of a watched session (`sessions.watch`). */
-export interface SessionEventBatch {
-  sessionId: string
-  events: WireSessionEvent[]
-}
-
-function bridge(): CutroomBridge | undefined {
-  return (globalThis as unknown as { window?: { emperor?: CutroomBridge } })
-    .window?.emperor
-}
+export type { SkillFolderScope } from '../../../shared/bridge-contract'
+export type { SessionEventBatch } from '../../../shared/ipc-contract'
 
 export async function selectDirectory(
   options?: SelectDirectoryOptions,
@@ -136,22 +53,17 @@ export async function desktopMotionFrame(
   scene: unknown,
   frame: number,
   width: number,
-  options?: {
-    canvas?: { width: number; height: number }
-    layerFilter?: 'all' | 'under-pip' | 'over-pip'
-    draft?: boolean
-    cacheScope?: string
-    validatedWorkId?: string
-    refresh?: boolean
-    prefetch?: boolean
-    sessionId?: string
-  },
+  options?: MotionPreviewOptions,
 ): Promise<string> {
   const invoke = bridge()?.renderMotionFrame
   if (!invoke) throw new Error(CORE_BRIDGE_UNAVAILABLE_MESSAGE)
-  return options
-    ? invoke(scene, frame, width, options)
-    : invoke(scene, frame, width)
+  const response = options
+    ? await invoke(scene, frame, width, options)
+    : await invoke(scene, frame, width)
+  if (typeof response === 'string') return response
+  throw Object.assign(new Error(response.error.message), {
+    code: response.error.code,
+  })
 }
 
 export async function exportVideo(
@@ -442,7 +354,9 @@ export async function captureMonitorFrame(time: number): Promise<File> {
   const capture = bridge()?.captureMonitorFrame
   if (!capture) throw new Error('请在 Cutroom 桌面播放器中读取运镜帧。')
   const bytes = Uint8Array.from(await capture())
-  return new File([bytes], `预览帧-${Math.round(time * 1000)}ms.png`, { type: 'image/png' })
+  return new File([bytes], `预览帧-${Math.round(time * 1000)}ms.png`, {
+    type: 'image/png',
+  })
 }
 
 export async function getWindowFullscreen(): Promise<boolean> {

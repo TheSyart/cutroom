@@ -1,9 +1,20 @@
 <script setup lang="ts">
 /** Standalone Source Monitor for double-clicked assets in the Asset Library. */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Film, Image as ImageIcon, Music, Pause, Play, Volume2, VolumeX } from 'lucide-vue-next'
+import {
+  Film,
+  Image as ImageIcon,
+  Music,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from 'lucide-vue-next'
 import type { VideoAsset } from '@emperor/core/editing'
-import { editingMediaTarget, useMediaAddress } from '../workspace/useFileAddress'
+import {
+  editingMediaTarget,
+  useMediaAddress,
+} from '../workspace/useFileAddress'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import RangeInput from '../ui/RangeInput.vue'
@@ -60,7 +71,10 @@ function syncPlayback(): void {
   if (!el || media.state.value !== 'ready') return
   el.muted = props.muted
   if (workspace.state.sourcePlaying) {
-    if (totalDuration.value > 0 && el.currentTime >= totalDuration.value - 0.05) {
+    if (
+      totalDuration.value > 0 &&
+      el.currentTime >= totalDuration.value - 0.05
+    ) {
       el.currentTime = 0
       workspace.state.sourcePlayhead = 0
     }
@@ -76,16 +90,23 @@ function syncPlayback(): void {
 watch(
   () => [props.asset.id, media.url.value] as const,
   () => {
-    loading.value = props.asset.kind !== 'image' ? media.state.value !== 'ready' : false
+    loading.value =
+      props.asset.kind !== 'image' ? media.state.value !== 'ready' : false
     errorMessage.value = ''
   },
   { immediate: true },
 )
 
 watch(
-  () => [workspace.state.sourcePlaying, props.muted, media.state.value] as const,
+  () =>
+    [workspace.state.sourcePlaying, props.muted, media.state.value] as const,
   () => syncPlayback(),
 )
+
+function onImageLoad(): void {
+  media.loaded()
+  loading.value = false
+}
 
 function onMediaReady(): void {
   loading.value = false
@@ -181,8 +202,14 @@ onBeforeUnmount(() => {
               <span class="audio-emblem"><Music :size="20" /></span>
               <strong>{{ asset.displayName }}</strong>
               <span class="showcase-sub">
-                {{ workspace.state.sourcePlaying ? '正在试听音频素材' : '音频素材已暂停' }}
-                <template v-if="asset.duration"> · {{ formatTimecode(asset.duration) }}</template>
+                {{
+                  workspace.state.sourcePlaying
+                    ? '正在试听音频素材'
+                    : '音频素材已暂停'
+                }}
+                <template v-if="asset.duration">
+                  · {{ formatTimecode(asset.duration) }}</template
+                >
               </span>
             </div>
           </template>
@@ -193,7 +220,7 @@ onBeforeUnmount(() => {
             data-testid="source-monitor-image"
             :src="media.url.value"
             :alt="asset.displayName"
-            @load="media.loaded(); loading = false"
+            @load="onImageLoad"
             @error="onMediaError"
           />
         </template>
@@ -232,10 +259,13 @@ onBeforeUnmount(() => {
       <div class="source-controls">
         <span class="source-timecode">
           <template v-if="asset.kind === 'image'">
-            静态图片<template v-if="asset.width && asset.height"> · {{ asset.width }} × {{ asset.height }}</template>
+            静态图片<template v-if="asset.width && asset.height">
+              · {{ asset.width }} × {{ asset.height }}</template
+            >
           </template>
           <template v-else>
-            {{ formatTimecode(workspace.state.sourcePlayhead) }} / {{ formatTimecode(totalDuration) }}
+            {{ formatTimecode(workspace.state.sourcePlayhead) }} /
+            {{ formatTimecode(totalDuration) }}
           </template>
         </span>
 
@@ -246,7 +276,11 @@ onBeforeUnmount(() => {
             :aria-label="workspace.state.sourcePlaying ? '暂停' : '播放'"
             @click="togglePlay"
           >
-            <Pause v-if="workspace.state.sourcePlaying" :size="16" fill="currentColor" />
+            <Pause
+              v-if="workspace.state.sourcePlaying"
+              :size="16"
+              fill="currentColor"
+            />
             <Play v-else :size="16" fill="currentColor" />
           </Button>
         </div>

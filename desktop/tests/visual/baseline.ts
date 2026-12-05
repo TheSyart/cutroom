@@ -45,6 +45,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { installBaselineFonts } from './baselineFonts'
 import { installVisualCoreBridge } from './visualBridge'
+import { editorSettingsSection } from '../../src/renderer/src/components/settings/settingsSections'
 
 export { expect }
 
@@ -128,13 +129,17 @@ export const test = base.extend<
         const page = await browser.newPage()
         try {
           await installVisualCoreBridge(page)
-          await page.goto(new URL('/editor?settings=model', baseURL).href, {
-            waitUntil: 'load',
-            timeout: 90_000,
-          })
+          const section = editorSettingsSection('model')
+          await page.goto(
+            new URL('/editor?settings=' + section, baseURL).href,
+            {
+              waitUntil: 'load',
+              timeout: 90_000,
+            },
+          )
           // Warm the lazy settings shell and section before timed assertions.
           await page
-            .locator('.settings-options[data-section="model"] > *')
+            .locator(`.settings-options[data-section="${section}"] > *`)
             .first()
             .waitFor({ state: 'visible', timeout: 90_000 })
         } finally {

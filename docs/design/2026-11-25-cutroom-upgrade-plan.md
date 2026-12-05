@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：Cutroom 开发者、测试人员<br>
-> 最后核验：2026-11-28<br>
+> 最后核验：2026-12-05<br>
 > 事实源：[剪辑工具](../../packages/core/src/editing/)、[宿主注册与门控](../../packages/core/src/harness/host/host.ts)、[订阅生图服务](../../packages/core/src/media/image-gen/)及[桌面设置](../../desktop/src/renderer/src/components/settings/)
 
 - **文档日期**：2026-11-25
@@ -10,7 +10,7 @@
 - **关联测试工程**：`~/.cutroom/projects/20261125-未命名剪辑-2/`。原审计使用 `timeline.json` revision 27。11 月 28 日回读为 revision 61、56 个片段、71 条字幕、6 幕动效。
 - **测试模型路由**：`GPT-6.2-Astra`（`openai-codex` OAuth 订阅模式，`reasoningEffort: xhigh`，上下文窗口 272K）
 - **实施状态**：Phase 1、2 的权限、取证、传输、动效事务、原声锚点与修订保护均有源码实现。Phase 3A 的四个设置入口和 Phase 3B 的双订阅后端、素材登记与重绘也已接入。关联工程内有 10 个标记为 `gpt_subscription / codex_cli` 的 PNG，逐项核对了文件头和元数据中的素材 ID。其中 4 个请求了透明背景，对应文件均同时含有可见像素和透明或半透明像素。11 月 25 日记录的 Gemini 容量错误保留作历史记录。11 月 28 日在另一份真实工程副本上完成了双订阅生图、素材入轨及 1080p 导出，结果见第四节。
-- **当前入口**：普通剪辑在工程时间线上预演、写入并回读，自主精剪在有代次的草稿上操作、渲染审片后交付。宿主跨模式注册 33 个 `video_*` 工具和 5 个会话辅助工具，仓库内置 4 个 Skill；每次请求可用的工具取决于模式与配置。[工具和 Skill 清单](../user/cutroom-agent-tools-and-skills.md)
+- **12 月 3 日核对**。剪辑工作台提供「完全权限」和「完全托管」。前者可在对话中确认方案，后者将精剪草稿渲染、审片并在成功交付时自动采用。下文的权限图、计划模式和订阅通道方案记录 11 月 25 日的设计与当时验收。当前工程可见工具及官方 CLI 接入范围见[工具和 Skill 清单](../user/cutroom-agent-tools-and-skills.md)
 
 ---
 

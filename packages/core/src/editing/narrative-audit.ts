@@ -48,19 +48,36 @@ function clipSubtitleText(project: VideoProject, clip: VideoClip): string {
 }
 
 function cutKey(left: VideoClip, right: VideoClip) {
-  return JSON.stringify([left.assetId, left.sourceOut, right.assetId, right.sourceIn])
+  return JSON.stringify([
+    left.assetId,
+    left.sourceOut,
+    right.assetId,
+    right.sourceIn,
+  ])
 }
 
 /** An approved exception belongs to the actual source seam, independent of transient clip IDs. */
 export function backwardSeams(project: VideoProject): string[] {
-  const main = project.tracks.find(t => t.index === 0)?.id
-  const clips = project.clips.filter(c => c.trackId === main).sort((a,b) => a.timelineStart-b.timelineStart)
-  return clips.slice(1).flatMap((c,i) => c.assetId === clips[i]!.assetId && c.sourceIn < clips[i]!.sourceOut-0.05 ? [cutKey(clips[i]!, c)] : [])
+  const main = project.tracks.find((t) => t.index === 0)?.id
+  const clips = project.clips
+    .filter((c) => c.trackId === main)
+    .sort((a, b) => a.timelineStart - b.timelineStart)
+  return clips
+    .slice(1)
+    .flatMap((c, i) =>
+      c.assetId === clips[i]!.assetId && c.sourceIn < clips[i]!.sourceOut - 0.05
+        ? [cutKey(clips[i]!, c)]
+        : [],
+    )
 }
 
 export function auditTimelineNarrative(
   project: VideoProject,
-  options?: { allowNonLinear?: boolean; coldOpenHook?: boolean; approvedSeams?: readonly string[] },
+  options?: {
+    allowNonLinear?: boolean
+    coldOpenHook?: boolean
+    approvedSeams?: readonly string[]
+  },
 ): NarrativeAuditReport {
   const issues: NarrativeAuditIssue[] = []
   const splicePairs: NarrativeSplicePair[] = []
@@ -138,7 +155,9 @@ export function auditTimelineNarrative(
     if (list.length < 2) continue
     const sortedBySource = list
       .slice()
-      .sort((a, b) => a.sourceIn - b.sourceIn || a.timelineStart - b.timelineStart)
+      .sort(
+        (a, b) => a.sourceIn - b.sourceIn || a.timelineStart - b.timelineStart,
+      )
     for (let i = 0; i < sortedBySource.length; i++) {
       const a = sortedBySource[i]!
       for (let j = i + 1; j < sortedBySource.length; j++) {

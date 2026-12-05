@@ -83,6 +83,8 @@ export const RUNTIME_EVENT_NAMES = [
   'video_agent_activity',
   'video_cover_changed',
   'video_edit_draft_changed',
+  'video_export_job',
+  'video_project_activated',
   'video_project_analysis',
   'video_motion_work',
   'video_project_changed',

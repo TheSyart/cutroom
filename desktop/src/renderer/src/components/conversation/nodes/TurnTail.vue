@@ -37,7 +37,9 @@ const usageLabel = computed(() => {
 
 <template>
   <div
-    v-if="data.closingText !== null && (!editor?.enabled || summary !== undefined)"
+    v-if="
+      data.closingText !== null && (!editor?.enabled || summary !== undefined)
+    "
     class="turn-tail"
     :data-turn-tail="data.turn"
     :data-revealed="editor?.enabled || revealed || undefined"

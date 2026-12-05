@@ -23,6 +23,22 @@ export type {
   RenderedPipAssets,
 } from '../editing/motion-export'
 export { CoreApi } from '../api/core-api'
+export { GeneratedResourceLibrary } from '../media/resource-library'
+export type { ResourceScanReport } from '../media/resource-library-scan'
+export type { ResourcePlacement } from '../media/resource-placements'
+export { resolveProjectAudioOriginal } from '../media/project-audio-original'
+export {
+  resolveGeneratedVisualOriginal,
+  resolveProjectVideoOriginal,
+} from '../media/project-visual-original'
+export type { VisualOriginalEvidence } from '../media/project-visual-original'
+export type {
+  GeneratedResource,
+  ResourceLibraryQuery,
+  ResourceOriginal,
+  ResourceProjectUse,
+  ResourceSource,
+} from '../media/resource-library'
 export const renderVideoProject: typeof import('../editing/export').renderVideoProject =
   async (...args) =>
     (await import('../editing/export')).renderVideoProject(...args)
@@ -37,10 +53,10 @@ export type { CoreApiCreateOptions } from '../api/core-api'
 export { coreOperationKeys, invokeCoreOperation } from '../api/operations'
 export type {
   CoreIpcErrorEnvelope,
-  RendererOperationArgs as CoreOperationArgs,
+  CoreOperationArgs,
   CoreOperationContext,
-  RendererOperationKey as CoreOperationKey,
-  RendererOperationResult as CoreOperationResult,
+  CoreOperationKey,
+  CoreOperationResult,
 } from '../api/operations'
 export type { ViewScope } from '../harness/host/scope'
 export { EnvironmentError } from '../environment/errors'
@@ -221,7 +237,7 @@ export type { RawSessionTap } from '../harness/host/host'
 export type {
   SessionHistoryPage,
   WireSessionEvent,
-} from '../session-log/history'
+} from './session-event-types'
 export type {
   SessionLineage,
   SubagentChildView,
@@ -237,3 +253,5 @@ export {
   delegationNeedsExit,
 } from '../runtime/agent-view'
 export type { AgentView, AgentBackend, AgentPhase } from '../runtime/agent-view'
+
+export type { CliModelSelection } from '../llm/types'

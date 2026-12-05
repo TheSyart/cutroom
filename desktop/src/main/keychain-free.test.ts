@@ -71,8 +71,10 @@ describe('main process without the Keychain', () => {
   it('seals with the local key and keeps a mock keychain only as insurance', () => {
     const index = readFileSync(join(mainRoot, 'index.ts'), 'utf8')
     expect(index).toContain("app.commandLine.appendSwitch('use-mock-keychain')")
-    expect(index).toContain(
-      'secretSealer: createLocalKeySealer(config.stateRoot)',
+    expect(index).toContain('const startup = createDesktopStartup(')
+    const startup = readFileSync(join(mainRoot, 'desktop-startup.ts'), 'utf8')
+    expect(startup).toContain(
+      'secretSealer: createLocalKeySealer(runtime.config.stateRoot)',
     )
   })
 })

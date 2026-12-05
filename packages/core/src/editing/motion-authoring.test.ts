@@ -434,7 +434,10 @@ it('supports batch objects upsert in one video_motion_object call and rolls back
       objects: [{ ...object, id: 'bad' }],
     }),
   ).rejects.toMatchObject({ code: 'motion_object_invalid' })
-  await service.motion.finish(ctx, { workId: batch.workId, expectedSeq: batch.seq })
+  await service.motion.finish(ctx, {
+    workId: batch.workId,
+    expectedSeq: batch.seq,
+  })
   const saved = (await service.inspect(ctx.sessionId)).project.motionScenes?.[0]
   expect(saved?.objects.map((o) => o.id)).toEqual(['bg', 'card-1'])
 })
@@ -1135,13 +1138,23 @@ it('persists four levels, preserves historical scenes, and snapshots the level o
   const { root, ctx, service, sessionId, input, options } = await fixture()
   const timeline = join(root, 'timeline.json')
   const initial = await readFile(timeline, 'utf8')
-  expect(await service.motionSettings({ sessionId })).toEqual({ enabled: false, motionIntensity: 'none' })
+  expect(await service.motionSettings({ sessionId })).toEqual({
+    enabled: false,
+    motionIntensity: 'none',
+  })
   await service.setMotionIntensity({ sessionId, motionIntensity: 'low' })
   const begin = await service.motion.begin(ctx, input)
   await service.setMotionIntensity({ sessionId, motionIntensity: 'high' })
   expect(await readFile(timeline, 'utf8')).toBe(initial)
-  const drawn = await service.motion.object(ctx, { workId: begin.workId, expectedSeq: begin.seq, object })
-  await service.motion.finish(ctx, { workId: drawn.workId, expectedSeq: drawn.seq })
+  const drawn = await service.motion.object(ctx, {
+    workId: begin.workId,
+    expectedSeq: begin.seq,
+    object,
+  })
+  await service.motion.finish(ctx, {
+    workId: drawn.workId,
+    expectedSeq: drawn.seq,
+  })
   const first = await service.inspect(sessionId)
   expect(first.project.motionScenes?.[0]?.motionIntensity).toBe('low')
   const stored = await readFile(timeline, 'utf8')
@@ -1149,48 +1162,114 @@ it('persists four levels, preserves historical scenes, and snapshots the level o
   expect(await readFile(timeline, 'utf8')).toBe(stored)
   const reopened = new VideoProjectService(options)
   await reopened.open({ sessionId })
-  expect((await reopened.getProjectManifest(sessionId)).settings).toMatchObject({ motionEnabled: true, motionIntensity: 'high' })
-  const revision = await reopened.motion.begin(ctx, { ...input, expectedVersion: 1, expectedRevision: first.project.revision })
+  expect((await reopened.getProjectManifest(sessionId)).settings).toMatchObject(
+    { motionEnabled: true, motionIntensity: 'high' },
+  )
+  const revision = await reopened.motion.begin(ctx, {
+    ...input,
+    expectedVersion: 1,
+    expectedRevision: first.project.revision,
+  })
   expect(revision.motionIntensity).toBe('high')
-  const updated = await reopened.motion.object(ctx, { workId: revision.workId, expectedSeq: revision.seq, object })
-  await reopened.motion.finish(ctx, { workId: updated.workId, expectedSeq: updated.seq })
-  expect((await reopened.inspect(sessionId)).project.motionScenes?.[0]?.motionIntensity).toBe('high')
+  const updated = await reopened.motion.object(ctx, {
+    workId: revision.workId,
+    expectedSeq: revision.seq,
+    object,
+  })
+  await reopened.motion.finish(ctx, {
+    workId: updated.workId,
+    expectedSeq: updated.seq,
+  })
+  expect(
+    (await reopened.inspect(sessionId)).project.motionScenes?.[0]
+      ?.motionIntensity,
+  ).toBe('high')
   await reopened.setMotionIntensity({ sessionId, motionIntensity: 'none' })
-  await reopened.grantMotionConsent(sessionId, { persistent: false, motionIntensity: 'low' })
+  await reopened.grantMotionConsent(sessionId, {
+    persistent: false,
+    motionIntensity: 'low',
+  })
   expect((await reopened.motionTarget(ctx)).motionIntensity).toBe('low')
-  expect((await reopened.motionSettings({ sessionId })).motionIntensity).toBe('none')
+  expect((await reopened.motionSettings({ sessionId })).motionIntensity).toBe(
+    'none',
+  )
   await reopened.setMotionIntensity({ sessionId, motionIntensity: 'none' })
   expect((await reopened.motionTarget(ctx, true)).motionAuthorized).toBe(false)
 })
 
-it.each([true, false])('migrates legacy workspace and manifest enabled=%s and retains timeline bytes', async (enabled) => {
-  const { root, sessionId, options } = await fixture()
-  const timeline = await readFile(join(root, 'timeline.json'), 'utf8')
-  for (const file of ['workspace.json', 'project.json']) {
-    const path = join(root, '.cutroom', file)
-    const data = JSON.parse(await readFile(path, 'utf8'))
-    const settings = file === 'workspace.json' ? data : data.settings
-    delete settings.motionIntensity
-    settings.motionEnabled = enabled
-    await writeFile(path, JSON.stringify(data))
-  }
-  const reopened = new VideoProjectService(options)
-  await reopened.open({sessionId})
-  const expected = enabled ? 'medium' : 'none'
-  expect(await reopened.motionSettings({sessionId})).toEqual({enabled, motionIntensity: expected})
-  expect((await reopened.getProjectManifest(sessionId)).settings.motionIntensity).toBe(expected)
-  expect(await readFile(join(root, 'timeline.json'), 'utf8')).toBe(timeline)
-})
+it.each([true, false])(
+  'migrates legacy workspace and manifest enabled=%s and retains timeline bytes',
+  async (enabled) => {
+    const { root, sessionId, options } = await fixture()
+    const timeline = await readFile(join(root, 'timeline.json'), 'utf8')
+    for (const file of ['workspace.json', 'project.json']) {
+      const path = join(root, '.cutroom', file)
+      const data = JSON.parse(await readFile(path, 'utf8'))
+      const settings = file === 'workspace.json' ? data : data.settings
+      delete settings.motionIntensity
+      settings.motionEnabled = enabled
+      await writeFile(path, JSON.stringify(data))
+    }
+    const reopened = new VideoProjectService(options)
+    await reopened.open({ sessionId })
+    const expected = enabled ? 'medium' : 'none'
+    expect(await reopened.motionSettings({ sessionId })).toEqual({
+      enabled,
+      motionIntensity: expected,
+    })
+    expect(
+      (await reopened.getProjectManifest(sessionId)).settings.motionIntensity,
+    ).toBe(expected)
+    expect(await readFile(join(root, 'timeline.json'), 'utf8')).toBe(timeline)
+  },
+)
 
 it('changes each level without editing existing subtitle text, style, timing, clips or raw sound', async () => {
   const { root, sessionId, project, service } = await fixture()
   const original = {
     ...project,
-    assets: [{ id: 'speech', kind: 'video', path: 'assets/speech.mp4', displayName: '原声录屏', duration: 8, width: 640, height: 360 }],
-    clips: [{ id: 'cut', trackId: 'main', assetId: 'speech', timelineStart: 0, sourceIn: 1.2, sourceOut: 4.8,
-      speed: 1, volume: 0.75, fadeIn: 0.08, fadeOut: 0.12, muted: false, transform: { x: 0, y: 0, scale: 1 } }],
-    captionStyle: { fontFamily: 'Songti SC', fontSize: 36, color: '#fef0d6', position: 'bottom' },
-    subtitles: [{ id: 'words', start: 0.25, end: 2.75, text: '保留这段原话。', style: { bold: true } }],
+    assets: [
+      {
+        id: 'speech',
+        kind: 'video',
+        path: 'assets/speech.mp4',
+        displayName: '原声录屏',
+        duration: 8,
+        width: 640,
+        height: 360,
+      },
+    ],
+    clips: [
+      {
+        id: 'cut',
+        trackId: 'main',
+        assetId: 'speech',
+        timelineStart: 0,
+        sourceIn: 1.2,
+        sourceOut: 4.8,
+        speed: 1,
+        volume: 0.75,
+        fadeIn: 0.08,
+        fadeOut: 0.12,
+        muted: false,
+        transform: { x: 0, y: 0, scale: 1 },
+      },
+    ],
+    captionStyle: {
+      fontFamily: 'Songti SC',
+      fontSize: 36,
+      color: '#fef0d6',
+      position: 'bottom',
+    },
+    subtitles: [
+      {
+        id: 'words',
+        start: 0.25,
+        end: 2.75,
+        text: '保留这段原话。',
+        style: { bold: true },
+      },
+    ],
   }
   const path = join(root, 'timeline.json')
   const disk = JSON.stringify(original)
@@ -1198,8 +1277,15 @@ it('changes each level without editing existing subtitle text, style, timing, cl
   for (const motionIntensity of ['low', 'medium', 'high', 'none'] as const) {
     await service.setMotionIntensity({ sessionId, motionIntensity })
     const { project: saved } = await service.inspect(sessionId)
-    expect({ subtitles: saved.subtitles, captionStyle: saved.captionStyle, clips: saved.clips })
-      .toEqual({ subtitles: original.subtitles, captionStyle: original.captionStyle, clips: original.clips })
+    expect({
+      subtitles: saved.subtitles,
+      captionStyle: saved.captionStyle,
+      clips: saved.clips,
+    }).toEqual({
+      subtitles: original.subtitles,
+      captionStyle: original.captionStyle,
+      clips: original.clips,
+    })
     expect(await readFile(path, 'utf8')).toBe(disk)
   }
 })
@@ -1207,32 +1293,129 @@ it('changes each level without editing existing subtitle text, style, timing, cl
 it('reads and sets the same project level through ordinary and precision tools without bypassing treatment approval', async () => {
   const { service, sessionId, runs, ctx, root } = await fixture()
   await writeFile(join(root, 'card.png'), 'fixture')
-  await service.importAssets({ sessionId, sourcePaths: [join(root, 'card.png')] })
+  await service.importAssets({
+    sessionId,
+    sourcePaths: [join(root, 'card.png')],
+  })
   const { createMotionTools } = await import('./motion-tools')
   const tools = createMotionTools(service, () => ctx.scope)
-  async function call(source: string, name: string, args: Record<string, unknown>) {
-    const tool = tools.find(t => t.name === name)!
+  async function call(
+    source: string,
+    name: string,
+    args: Record<string, unknown>,
+  ) {
+    const tool = tools.find((t) => t.name === name)!
     const agent = {
-      id: sessionId, position: { turn: 1 }, session: { events: [
-        { type: 'host/user-meta', data: { messageId: 'a', source } },
-        { type: 'turn/start', data: { turn: 1 } },
-        { type: 'user/message', data: { id: 'a' } },
-      ] },
+      id: sessionId,
+      position: { turn: 1 },
+      session: {
+        events: [
+          { type: 'host/user-meta', data: { messageId: 'a', source } },
+          { type: 'turn/start', data: { turn: 1 } },
+          { type: 'user/message', data: { id: 'a' } },
+        ],
+      },
     } as unknown as import('../harness/agent/agent').Agent
-    return JSON.parse(await tool.execute(tool.parse(args) as never, {
-      agent, callId: 'intensity', name, arguments: args, signal: ctx.signal,
-      deferContext: () => {}, concludeTurn: () => {},
-    }) as string)
+    return JSON.parse(
+      (await tool.execute(tool.parse(args) as never, {
+        agent,
+        callId: 'intensity',
+        name,
+        arguments: args,
+        signal: ctx.signal,
+        deferContext: () => {},
+        concludeTurn: () => {},
+      })) as string,
+    )
   }
   const initial = await call('user', 'video_motion_read', {})
-  expect(initial).toMatchObject({ motionIntensity: 'none', motionAuthorized: false })
-  expect(await call('user', 'video_motion_set_intensity', { motionIntensity: 'low' })).toMatchObject({ motionIntensity: 'low' })
+  expect(initial).toMatchObject({
+    motionIntensity: 'none',
+    motionAuthorized: false,
+  })
+  expect(
+    await call('user', 'video_motion_set_intensity', {
+      motionIntensity: 'low',
+    }),
+  ).toMatchObject({ motionIntensity: 'low' })
   const { runId } = await runs.create(sessionId, '按口播做路径动效')
-  expect(await call('video-precision-edit', 'video_motion_read', {})).toMatchObject({ runId, motionIntensity: 'low', motionAuthorized: false })
-  await call('video-precision-edit', 'video_motion_set_intensity', { motionIntensity: 'high' })
-  expect(await call('video-precision-edit', 'video_motion_read', {})).toMatchObject({ motionIntensity: 'high', motionAuthorized: false })
-  const proposed = await runs.propose(sessionId, ctx.scope, { summary: '演示路由', picture: '图示', pacing: '跟随原声', mustKeep: [], motionPlan: ['从入口分流到执行器'], motionCoverage: 'full' })
+  expect(
+    await call('video-precision-edit', 'video_motion_read', {}),
+  ).toMatchObject({ runId, motionIntensity: 'low', motionAuthorized: false })
+  await call('video-precision-edit', 'video_motion_set_intensity', {
+    motionIntensity: 'high',
+  })
+  expect(
+    await call('video-precision-edit', 'video_motion_read', {}),
+  ).toMatchObject({ motionIntensity: 'high', motionAuthorized: false })
+  const proposed = await runs.propose(sessionId, ctx.scope, {
+    summary: '演示路由',
+    picture: '图示',
+    pacing: '跟随原声',
+    mustKeep: [],
+    motionPlan: ['从入口分流到执行器'],
+    motionCoverage: 'full',
+  })
   expect(proposed.treatment?.motionIntensity).toBe('high')
   await runs.decide(sessionId, runId, 'allowed-once')
-  expect(await call('video-precision-edit', 'video_motion_read', {})).toMatchObject({ runId, motionIntensity: 'high', authoringIntensity: 'high', motionAuthorized: true })
+  expect(
+    await call('video-precision-edit', 'video_motion_read', {}),
+  ).toMatchObject({
+    runId,
+    motionIntensity: 'high',
+    authoringIntensity: 'high',
+    motionAuthorized: true,
+  })
+})
+
+it('creates a 3D-only composition through the standard begin, inspect and finish transaction', async () => {
+  const { service, ctx, input, sessionId, validate } = await fixture()
+  await service.setMotionEnabled({ sessionId, enabled: true })
+  validate.mockImplementation(async (_scene, frame) => ({
+    pixelHash: 'frame-' + frame,
+    nonEmptyPixels: 100,
+  }))
+  const scene3d = {
+    parts: [
+      {
+        id: 'valve',
+        name: '阀片',
+        geometry: {
+          kind: 'box' as const,
+          size: [1, 1, 1] as [number, number, number],
+        },
+        keyframes: [
+          { frame: 30, rotation: [0, 0, 52] as [number, number, number] },
+        ],
+      },
+    ],
+    camera: {
+      kind: 'perspective' as const,
+      keyframes: [
+        {
+          frame: 0,
+          position: [0, 0, 5] as [number, number, number],
+          lookAt: [0, 0, 0] as [number, number, number],
+          fov: 32,
+        },
+      ],
+    },
+    lights: [{ kind: 'ambient' as const, color: '#ffffff', intensity: 1 }],
+  }
+  const begun = await service.motion.begin(ctx, {
+    ...input,
+    mode: 'stage',
+    scene3d,
+  })
+  const audited = await service.motion.inspectWork(ctx, {
+    workId: begun.workId,
+    expectedSeq: begun.seq,
+  })
+  await service.motion.finish(ctx, {
+    workId: begun.workId,
+    expectedSeq: audited.seq,
+  })
+  const project = (await service.inspect(sessionId)).project
+  expect(project.motionScenes?.[0]?.scene3d).toEqual(scene3d)
+  expect(project.motionScenes?.[0]?.objects).toEqual([])
 })

@@ -15,7 +15,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { reviewEditDraft } from './draft-review'
-import { defaultProjectSettings, writeProjectManifest } from './project-manifest'
+import {
+  defaultProjectSettings,
+  writeProjectManifest,
+} from './project-manifest'
 import {
   estimateExportSizeBytes,
   renderVideoProject,
@@ -48,6 +51,160 @@ function clip(id: string, patch: Partial<VideoClip>): VideoClip {
     ...patch,
   }
 }
+
+it.skipIf(!available)(
+  'decodes the exact visible frames of adjacent fast cuts at each project output rate',
+  async () => {
+    const projectPath = await realpath(
+      await mkdtemp(join(tmpdir(), 'cutroom-clip-frames-')),
+    )
+    try {
+      const asset = (id: string) => ({
+        id,
+        kind: 'video' as const,
+        path: id + '.mp4',
+        displayName: id,
+        duration: 1,
+        width: 96,
+        height: 54,
+      })
+      for (const color of ['red', 'blue']) {
+        ffmpeg(
+          '-f',
+          'lavfi',
+          '-i',
+          `color=${color}:s=96x54:r=30:d=1`,
+          '-c:v',
+          'libx264',
+          join(projectPath, color + '.mp4'),
+        )
+      }
+      const stamp = '2026-12-05T00:00:00Z'
+      for (const fps of [24, 25, 30, 50, 60] as const) {
+        const start = (fps === 30 ? 2 : 2.25) / fps
+        const sourceSpan = Math.max(4 / fps, 0.1)
+        const seam = start + sourceSpan / 4
+        const end = seam + sourceSpan / 4
+        const snapshot: VideoProjectResult = {
+          sessionId: 'test',
+          projectPath,
+          canUndo: false,
+          canRedo: false,
+          project: {
+            schemaVersion: 2,
+            projectId: 'cut-test',
+            name: '边界',
+            revision: 1,
+            createdAt: stamp,
+            updatedAt: stamp,
+            canvas: {
+              fit: 'contain',
+              background: '#000000',
+              width: 640,
+              height: 360,
+            },
+            tracks: [{ id: 'main', name: '主轨', kind: 'video', index: 0 }],
+            assets: [asset('red'), asset('blue')],
+            subtitles: [],
+            clips: [
+              clip('red', {
+                timelineStart: start,
+                sourceOut: sourceSpan,
+                speed: 4,
+              }),
+              clip('blue', {
+                timelineStart: seam,
+                sourceIn: 0.3,
+                sourceOut: 0.3 + sourceSpan,
+                speed: 4,
+              }),
+            ],
+          },
+        }
+        await writeProjectManifest(projectPath, {
+          schemaVersion: 1,
+          projectId: 'cut-test',
+          name: '边界',
+          createdAt: stamp,
+          updatedAt: stamp,
+          lastOpenedAt: stamp,
+          settings: defaultProjectSettings({
+            fps,
+            defaultExport: { brandOutro: false },
+          }),
+          stats: {
+            timelineRevision: 1,
+            timelineMtimeMs: 0,
+            assetsDirMtimeMs: 0,
+            assetCount: 2,
+            clipCount: 2,
+            subtitleCount: 0,
+            durationSeconds: end,
+            sourceDurationSeconds: 2,
+            sizeBytes: 0,
+          },
+        })
+        const options = {
+          ffmpegPath: 'ffmpeg',
+          destination: join(projectPath, fps + '.mp4'),
+          preferHardwareEncoding: false,
+        }
+        const rendered = await renderVideoProject(snapshot, options)
+        const rate = execFileSync(
+          'ffprobe',
+          [
+            '-v',
+            'error',
+            '-select_streams',
+            'v:0',
+            '-show_entries',
+            'stream=avg_frame_rate',
+            '-of',
+            'csv=p=0',
+            rendered.path,
+          ],
+          { encoding: 'utf8' },
+        ).trim()
+        expect(rate).toBe(`${fps}/1`)
+        const rgb = ffmpeg(
+          '-i',
+          rendered.path,
+          '-vf',
+          'crop=2:2:8:8',
+          '-pix_fmt',
+          'rgb24',
+          '-f',
+          'rawvideo',
+          '-',
+        )
+        const colors = Array.from({ length: rgb.length / 12 }, (_, i) =>
+          rgb[i * 12]! > 180
+            ? 'red'
+            : rgb[i * 12 + 2]! > 180
+              ? 'blue'
+              : 'black',
+        )
+        const frame = (s: number) => Math.ceil(Number((s * fps).toFixed(8)))
+        const expected = Array.from({ length: frame(end) }, (_, i) =>
+          i < frame(start) ? 'black' : i < frame(seam) ? 'red' : 'blue',
+        )
+        expect(colors, `${fps} fps`).toEqual(expected)
+        if (fps === 60) {
+          await expect(
+            renderVideoProject(snapshot, {
+              ...options,
+              fps: 24,
+              destination: join(projectPath, 'invalid.mp4'),
+            }),
+          ).rejects.toThrow(/red.*24 fps.*一帧/)
+        }
+      }
+    } finally {
+      await rm(projectPath, { recursive: true, force: true })
+    }
+  },
+  30_000,
+)
 
 it.skipIf(!available)(
   'publishes video, saved cover and optional audio together without replacing prior deliveries',
@@ -784,7 +941,11 @@ it.skipIf(!available)(
           ),
         }),
       })
-      expect(rendered).toMatchObject({ bodyDuration: 1, duration: 3, brandOutro: true })
+      expect(rendered).toMatchObject({
+        bodyDuration: 1,
+        duration: 3,
+        brandOutro: true,
+      })
       const probe = JSON.parse(
         execFileSync(
           'ffprobe',
@@ -939,7 +1100,11 @@ it.skipIf(!available)(
       expect(res.path).toBe(movDest)
       expect(res.audioPath).toBe(mp3Dest)
       expect(res.sizeBytes).toBeGreaterThan(0)
-      expect(res).toMatchObject({ bodyDuration: 1, duration: 3, brandOutro: true })
+      expect(res).toMatchObject({
+        bodyDuration: 1,
+        duration: 3,
+        brandOutro: true,
+      })
 
       const movProbe = JSON.parse(
         execFileSync(
@@ -960,38 +1125,85 @@ it.skipIf(!available)(
           }),
         ]),
       )
-      const probeDuration = (file: string) => Number(execFileSync(
-        'ffprobe',
-        ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file],
-        { encoding: 'utf8' },
-      ))
+      const probeDuration = (file: string) =>
+        Number(
+          execFileSync(
+            'ffprobe',
+            [
+              '-v',
+              'error',
+              '-show_entries',
+              'format=duration',
+              '-of',
+              'csv=p=0',
+              file,
+            ],
+            { encoding: 'utf8' },
+          ),
+        )
       expect(Math.abs(probeDuration(mp3Dest) - 1)).toBeLessThan(0.05)
       const silentTail = ffmpeg(
-        '-ss', '1.10', '-i', movDest, '-t', '1.85', '-map', '0:a:0',
-        '-ac', '1', '-ar', '8000', '-f', 's16le', '-',
+        '-ss',
+        '1.10',
+        '-i',
+        movDest,
+        '-t',
+        '1.85',
+        '-map',
+        '0:a:0',
+        '-ac',
+        '1',
+        '-ar',
+        '8000',
+        '-f',
+        's16le',
+        '-',
       )
       expect(silentTail.byteLength).toBe(29_600)
       expect(silentTail.every((sample) => sample === 0)).toBe(true)
 
       await writeProjectManifest(projectPath, {
-        schemaVersion: 1, projectId: snapshot.project.projectId, name: snapshot.project.name,
-        createdAt: snapshot.project.createdAt, updatedAt: snapshot.project.updatedAt,
+        schemaVersion: 1,
+        projectId: snapshot.project.projectId,
+        name: snapshot.project.name,
+        createdAt: snapshot.project.createdAt,
+        updatedAt: snapshot.project.updatedAt,
         lastOpenedAt: snapshot.project.updatedAt,
-        settings: defaultProjectSettings({ defaultExport: { brandOutro: false } }),
-        stats: { timelineRevision: 1, timelineMtimeMs: 0, assetsDirMtimeMs: 0,
-          assetCount: 1, clipCount: 1, subtitleCount: 1, durationSeconds: 1,
-          sourceDurationSeconds: 1, sizeBytes: 0 },
+        settings: defaultProjectSettings({
+          defaultExport: { brandOutro: false },
+        }),
+        stats: {
+          timelineRevision: 1,
+          timelineMtimeMs: 0,
+          assetsDirMtimeMs: 0,
+          assetCount: 1,
+          clipCount: 1,
+          subtitleCount: 1,
+          durationSeconds: 1,
+          sourceDurationSeconds: 1,
+          sizeBytes: 0,
+        },
       })
       const withoutOutro = await renderVideoProject(snapshot, {
-        ffmpegPath: 'ffmpeg', destination: join(projectPath, 'disabled.mp4'), fps: 24,
+        ffmpegPath: 'ffmpeg',
+        destination: join(projectPath, 'disabled.mp4'),
+        fps: 24,
       })
-      expect(withoutOutro).toMatchObject({ bodyDuration: 1, duration: 1, brandOutro: false })
+      expect(withoutOutro).toMatchObject({
+        bodyDuration: 1,
+        duration: 1,
+        brandOutro: false,
+      })
       expect(probeDuration(withoutOutro.path)).toBe(1)
 
       const wavDest = join(projectPath, 'only.wav')
-      await expect(renderVideoProject(snapshot, {
-        ffmpegPath: 'ffmpeg', destination: wavDest, exportVideo: false,
-      })).rejects.toMatchObject({ code: 'invalid_export_options' })
+      await expect(
+        renderVideoProject(snapshot, {
+          ffmpegPath: 'ffmpeg',
+          destination: wavDest,
+          exportVideo: false,
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_export_options' })
       const audioOnly = await renderVideoProject(snapshot, {
         ffmpegPath: 'ffmpeg',
         destination: wavDest,
@@ -1000,7 +1212,11 @@ it.skipIf(!available)(
         audioExport: { enabled: true, format: 'wav', destination: wavDest },
       })
       expect(audioOnly.path).toBe(wavDest)
-      expect(audioOnly).toMatchObject({ bodyDuration: 1, duration: 1, brandOutro: false })
+      expect(audioOnly).toMatchObject({
+        bodyDuration: 1,
+        duration: 1,
+        brandOutro: false,
+      })
       expect(probeDuration(wavDest)).toBe(1)
       const wavProbe = JSON.parse(
         execFileSync(

@@ -7,10 +7,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import {
-  isSealedSecret,
-  type SecretSealer,
-} from '../security/secret-sealer'
+import { isSealedSecret, type SecretSealer } from '../security/secret-sealer'
 import { durableReplaceSync } from '../store/persistence'
 
 export const OAUTH_CREDENTIALS_FILE = 'oauth_credentials.json'

@@ -2,11 +2,13 @@
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EditorExportModal from './EditorExportModal.vue'
-import { editorExport } from './editorExport'
+import { editorExport } from './exportState'
 
 const mock = vi.hoisted(() => ({
   state: null as any,
-  layout: { value: { clips: [], tracks: [], subtitles: [], totalDuration: 168.6 } },
+  layout: {
+    value: { clips: [], tracks: [], subtitles: [], totalDuration: 168.6 },
+  },
   selectAsset: vi.fn(),
   exportVideo: vi.fn(),
   cancelVideoExport: vi.fn(),
@@ -132,7 +134,9 @@ async function mountModal(open = true) {
 }
 
 function checkbox(id: string): HTMLInputElement {
-  return document.body.querySelector<HTMLInputElement>(`[data-testid="${id}"] input`)!
+  return document.body.querySelector<HTMLInputElement>(
+    `[data-testid="${id}"] input`,
+  )!
 }
 
 describe('editor export modal', () => {
@@ -163,7 +167,9 @@ describe('editor export modal', () => {
     expect(summary()).toContain('独立音频 2 分 48.6 秒')
 
     document.body
-      .querySelector<HTMLButtonElement>('[data-testid="editor-export-confirm"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="editor-export-confirm"]',
+      )!
       .click()
     await nextTick()
 
@@ -205,7 +211,10 @@ describe('editor export modal', () => {
     expect(progressPanel.textContent).toContain('导出已完成')
     expect(progressPanel.textContent).toContain('2 分 50.58 秒')
     expect(progressPanel.textContent).toContain('2 分 48.58 秒')
-    expect(progressPanel.querySelector('[data-testid="export-brand-outro-result"]')?.textContent).toContain('已添加')
+    expect(
+      progressPanel.querySelector('[data-testid="export-brand-outro-result"]')
+        ?.textContent,
+    ).toContain('已添加')
     document.body
       .querySelector<HTMLButtonElement>('[data-testid="editor-export-reveal"]')!
       .click()
@@ -215,19 +224,30 @@ describe('editor export modal', () => {
   it('persists the checkbox, restores it on reopen, and refreshes from the Agent without echoing writes', async () => {
     let saved: boolean | undefined
     mock.core.mockImplementation(async (op, args) => {
-      if (op === 'videoProject.getManifest') return { settings: { defaultExport: { brandOutro: saved } } }
-      if (op === 'videoProject.updateSettings') saved = args.settings.defaultExport.brandOutro
+      if (op === 'videoProject.getManifest')
+        return { settings: { defaultExport: { brandOutro: saved } } }
+      if (op === 'videoProject.updateSettings')
+        saved = args.settings.defaultExport.brandOutro
       if (op === 'videoCover.get') return { sets: [] }
     })
-    const writes = () => mock.core.mock.calls.filter(([op]) => op === 'videoProject.updateSettings')
+    const writes = () =>
+      mock.core.mock.calls.filter(
+        ([op]) => op === 'videoProject.updateSettings',
+      )
     const toggle = () => checkbox('export-brand-outro-toggle')
     await mountModal()
     expect(toggle().checked).toBe(true)
     toggle().click()
     await nextTick()
-    expect(writes()).toEqual([['videoProject.updateSettings', {
-      sessionId: 'session-1', settings: { defaultExport: { brandOutro: false } },
-    }]])
+    expect(writes()).toEqual([
+      [
+        'videoProject.updateSettings',
+        {
+          sessionId: 'session-1',
+          settings: { defaultExport: { brandOutro: false } },
+        },
+      ],
+    ])
     app!.unmount()
     await mountModal()
     expect(toggle().checked).toBe(false)
@@ -245,50 +265,90 @@ describe('editor export modal', () => {
 
   it('previews the current native ratio and keeps audio-only duration at body length', async () => {
     await mountModal()
-    document.body.querySelector<HTMLButtonElement>('[data-testid="export-brand-outro-preview-toggle"]')!.click()
+    document.body
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="export-brand-outro-preview-toggle"]',
+      )!
+      .click()
     await nextTick()
-    const preview = () => document.body.querySelector<HTMLVideoElement>('[data-testid="export-brand-outro-preview"]')
+    const preview = () =>
+      document.body.querySelector<HTMLVideoElement>(
+        '[data-testid="export-brand-outro-preview"]',
+      )
     expect(preview()?.getAttribute('src')).toContain('outro-landscape.mp4')
     expect(preview()!.controls).toBe(false)
     expect(preview()!.autoplay).toBe(true)
     expect(preview()!.muted).toBe(true)
     const play = vi.spyOn(preview()!, 'play').mockResolvedValue(undefined)
     preview()!.currentTime = 2
-    document.querySelector<HTMLButtonElement>('[data-testid="export-brand-outro-replay"]')!.click()
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="export-brand-outro-replay"]',
+      )!
+      .click()
     expect(preview()!.currentTime).toBe(0)
     expect(play).toHaveBeenCalledOnce()
-    for (const [width, height, plate] of [[720, 1280, 'portrait'], [720, 720, 'square'], [960, 720, 'classic'],
-      [720, 960, 'upright'], [1260, 540, 'wide'], [1000, 456, 'square']] as const) {
+    for (const [width, height, plate] of [
+      [720, 1280, 'portrait'],
+      [720, 720, 'square'],
+      [960, 720, 'classic'],
+      [720, 960, 'upright'],
+      [1260, 540, 'wide'],
+      [1000, 456, 'square'],
+    ] as const) {
       Object.assign(mock.state.project.canvas, { width, height })
       await nextTick()
       expect(preview()?.getAttribute('src')).toContain(`outro-${plate}.mp4`)
-      expect(Number(preview()!.style.getPropertyValue('--outro-ratio'))).toBeCloseTo(width / height, 2)
+      expect(
+        Number(preview()!.style.getPropertyValue('--outro-ratio')),
+      ).toBeCloseTo(width / height, 2)
     }
     checkbox('export-brand-outro-toggle').click()
     await nextTick()
     expect(preview()).toBeNull()
-    expect(document.querySelector('[data-testid="export-footer-summary"]')?.textContent).toContain('成片 2 分 48.6 秒')
+    expect(
+      document.querySelector('[data-testid="export-footer-summary"]')
+        ?.textContent,
+    ).toContain('成片 2 分 48.6 秒')
     checkbox('export-audio-toggle').click()
     checkbox('export-video-toggle').click()
     await nextTick()
     expect(checkbox('export-brand-outro-toggle').disabled).toBe(true)
-    const summary = document.querySelector('[data-testid="export-footer-summary"]')!.textContent!
+    const summary = document.querySelector(
+      '[data-testid="export-footer-summary"]',
+    )!.textContent!
     expect(summary).toContain('音频 2 分 48.6 秒')
     expect(summary).not.toContain('成片')
   })
 
   it('submits a disabled brand setting and displays the duration returned by the exporter', async () => {
-    mock.exportVideo.mockResolvedValue({ kind: 'done', path: '/tmp/disabled.mp4',
-      duration: 168.59, bodyDuration: 168.59, brandOutro: false, revision: 4 })
+    mock.exportVideo.mockResolvedValue({
+      kind: 'done',
+      path: '/tmp/disabled.mp4',
+      duration: 168.59,
+      bodyDuration: 168.59,
+      brandOutro: false,
+      revision: 4,
+    })
     await mountModal()
     checkbox('export-brand-outro-toggle').click()
     await nextTick()
-    document.querySelector<HTMLButtonElement>('[data-testid="editor-export-confirm"]')!.click()
+    document
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="editor-export-confirm"]',
+      )!
+      .click()
     await nextTick()
     await nextTick()
     expect(mock.exportVideo.mock.calls[0]![0].options.brandOutro).toBe(false)
-    expect(document.querySelector('[data-testid="export-brand-outro-result"]')?.textContent).toBe('已关闭')
-    expect(document.querySelector('[data-testid="export-progress-panel"]')?.textContent).toContain('2 分 48.59 秒')
+    expect(
+      document.querySelector('[data-testid="export-brand-outro-result"]')
+        ?.textContent,
+    ).toBe('已关闭')
+    expect(
+      document.querySelector('[data-testid="export-progress-panel"]')
+        ?.textContent,
+    ).toContain('2 分 48.59 秒')
   })
 
   it('blocks export when a timeline clip references an offline asset', async () => {

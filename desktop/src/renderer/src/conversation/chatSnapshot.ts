@@ -162,7 +162,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     this.planKeys.clear()
     for (const node of input.nodes) this.put(node)
     this.reorder()
-    this.refreshTodos()
+    this.refreshTodos(input.timeline)
     this.refreshUsage()
     this.refreshPlan()
     this.refreshTimeline(input.timeline)
@@ -216,12 +216,14 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
       this.store.set(node.key, next)
     }
     if (structural) this.reorder()
-    if (todos) this.refreshTodos()
+    const taskChanged =
+      this.timeline.turnOrder.at(-1) !== input.timeline.turnOrder.at(-1)
+    if (todos || structural || taskChanged) this.refreshTodos(input.timeline)
     if (usage) this.refreshUsage()
     if (plan || todos || (structural && this.planKeys.size > 0))
       this.refreshPlan()
     this.refreshTimeline(input.timeline)
-    return changed || todos || usage || plan || structural
+    return changed || todos || usage || plan || structural || taskChanged
       ? this.publish()
       : this.republish()
   }
@@ -263,7 +265,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     if (!sameReferences(this.order, next)) this.order = next
   }
 
-  private refreshTodos(): void {
+  private refreshTodos(timeline: ConversationTimeline): void {
     let latest: ConversationViewNode | undefined
     for (const fact of this.facts.values())
       if (
@@ -273,8 +275,23 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
         latest = fact
     const payload = latest?.data as TodoBoardPayload | undefined
     const nextTodos = payload?.todos ?? EMPTY_TODOS
-    const nextBoard: TodoBoardPayload | null =
-      payload && payload.todos.length > 0 ? payload : null
+    const lastTurn = timeline.turnOrder.at(-1)
+    let taskStart =
+      lastTurn === undefined
+        ? 0
+        : (timeline.turns.get(lastTurn)?.start?.seq ?? 0)
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const row = this.store.get(this.order[i]!)
+      if (!row || row.anchorSeq < taskStart) break
+      if (row.kind === 'user' && !row.data.steering) {
+        taskStart = row.anchorSeq
+        break
+      }
+    }
+    const nextBoard =
+      latest && latest.anchorSeq >= taskStart && payload?.todos.length
+        ? payload
+        : null
     if (nextTodos !== this.todos) this.todos = nextTodos
     if (nextBoard !== this.todoBoard) this.todoBoard = nextBoard
   }

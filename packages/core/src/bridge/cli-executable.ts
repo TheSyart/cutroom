@@ -3,10 +3,17 @@
  * external CLIs (`agy`, `gemini`, `codex`).
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { accessSync, constants, existsSync } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  existsSync,
+  realpathSync,
+  statSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { compareAppVersions } from '../runtime/data-version'
 
 const execFileAsync = promisify(execFile)
 
@@ -45,6 +52,76 @@ export function resolveCliExecutable(name: string): string | null {
   return null
 }
 
+/** Keep the shell's choice on a version tie. macOS GUI launches may only see an older npm install. */
+export async function newestCodexExecutable(
+  paths: readonly string[],
+  versionOf: (path: string) => Promise<string>,
+): Promise<string | null> {
+  const probes = await Promise.all(
+    paths.map(async (path) => {
+      const output = await versionOf(path).catch(() => '')
+      const version = /^codex-cli\s+(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?)/m.exec(
+        output,
+      )?.[1]
+      return { path, version }
+    }),
+  )
+  let best = probes[0]
+  for (const probe of probes) {
+    if (
+      probe.version &&
+      (!best?.version ||
+        (compareAppVersions(probe.version, best.version) ?? 0) > 0)
+    )
+      best = probe
+  }
+  return best?.path ?? null
+}
+
+let codexDiscovery: { key: string; result: Promise<string | null> } | undefined
+export function resolveCodexExecutable(): Promise<string | null> {
+  const shellCli = resolveCliExecutable('codex')
+  const paths = shellCli ? [shellCli] : []
+  if (process.platform === 'darwin') {
+    for (const applications of [
+      '/Applications',
+      join(homedir(), 'Applications'),
+    ]) {
+      for (const app of ['ChatGPT.app', 'Codex.app']) {
+        const root = join(applications, app, 'Contents', 'Resources')
+        paths.push(
+          join(root, 'codex-cli', 'CodexCLI.app', 'Contents', 'MacOS', 'codex'),
+          join(root, 'codex'),
+        )
+      }
+    }
+  }
+  const candidates = new Map<string, string>()
+  const signature: unknown[] = []
+  for (const path of paths) {
+    if (!isExecutableFile(path)) continue
+    try {
+      const resolved = realpathSync(path)
+      if (candidates.has(resolved)) continue
+      const file = statSync(resolved)
+      if (!file.isFile()) continue
+      candidates.set(resolved, path)
+      signature.push([resolved, file.ino, file.mtimeMs])
+    } catch {
+      /* A package manager may be replacing a CLI during discovery. */
+    }
+  }
+  const key = JSON.stringify(signature)
+  if (codexDiscovery?.key === key) return codexDiscovery.result
+  const result = newestCodexExecutable(
+    [...candidates.values()],
+    async (path) =>
+      (await runCliCommand(path, ['--version'], { timeoutMs: 3000 })).stdout,
+  )
+  codexDiscovery = { key, result }
+  return result
+}
+
 export async function runCliCommand(
   executablePath: string,
   args: readonly string[],
@@ -61,7 +138,11 @@ export async function runCliCommand(
         PATH: cliSearchPath(),
       },
     })
-    return { status: 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }
+    return {
+      status: 0,
+      stdout: String(stdout ?? ''),
+      stderr: String(stderr ?? ''),
+    }
   } catch (error: unknown) {
     const err = error as {
       code?: number | string
@@ -78,7 +159,9 @@ export async function runCliCommand(
   }
 }
 
-export function terminateChildProcess(child: ChildProcess | null | undefined): void {
+export function terminateChildProcess(
+  child: ChildProcess | null | undefined,
+): void {
   if (!child || child.killed || child.exitCode !== null) return
   try {
     child.kill('SIGTERM')

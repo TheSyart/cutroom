@@ -112,22 +112,38 @@ function mount(
 }
 
 describe('ChatTimeline over the recorded kernel log', () => {
-  it.each([false, true])('shows the original editor footer only after the entire request settles (busy=%s)', async busy => {
-    const log = loadKernelLog()
-    const root = mount('kernel', [{ id: 'kernel', events: [...log.root.events] }], {}, undefined, {
-      imageProject: { assets: [], coverSets: [] }, editTaskBusy: busy,
-    })
-    await settle()
-    const footers = root.querySelectorAll('[data-turn-tail]')
-    expect(footers).toHaveLength(busy ? 0 : 1)
-    expect(root.querySelectorAll('[data-chat-flow-kind="turnTail"]')).toHaveLength(busy ? 0 : 1)
-    if (!busy) {
-      expect(footers[0]!.hasAttribute('data-revealed')).toBe(true)
-      expect(footers[0]!.querySelector('button[aria-label="复制"]')).toBeTruthy()
-      expect(footers[0]!.querySelector('.ds-msg-caption')?.textContent).toContain('用时')
-      expect(footers[0]!.querySelector('[aria-expanded]')).toBeNull()
-    }
-  })
+  it.each([false, true])(
+    'shows the original editor footer only after the entire request settles (busy=%s)',
+    async (busy) => {
+      const log = loadKernelLog()
+      const root = mount(
+        'kernel',
+        [{ id: 'kernel', events: [...log.root.events] }],
+        {},
+        undefined,
+        {
+          imageProject: { assets: [], coverSets: [] },
+          editTaskBusy: busy,
+        },
+      )
+      await settle()
+      const footers = root.querySelectorAll('[data-turn-tail]')
+      expect(footers).toHaveLength(busy ? 0 : 1)
+      expect(
+        root.querySelectorAll('[data-chat-flow-kind="turnTail"]'),
+      ).toHaveLength(busy ? 0 : 1)
+      if (!busy) {
+        expect(footers[0]!.hasAttribute('data-revealed')).toBe(true)
+        expect(
+          footers[0]!.querySelector('button[aria-label="复制"]'),
+        ).toBeTruthy()
+        expect(
+          footers[0]!.querySelector('.ds-msg-caption')?.textContent,
+        ).toContain('用时')
+        expect(footers[0]!.querySelector('[aria-expanded]')).toBeNull()
+      }
+    },
+  )
 
   it.each(['resolve', 'reject'] as const)(
     'shows an initial loading transition until delayed history %ss',

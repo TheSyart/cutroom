@@ -10,6 +10,7 @@ import {
   withFilterGraphFile,
 } from './analysis/media-process'
 import { findExecutable } from './analysis/paths'
+import { duckingRanges, gainFilter } from './audio-gain'
 import { resolveLinkedVideo } from './linked-media'
 import { createEditingStaging } from './staging'
 import { timelineLayout } from './timeline'
@@ -131,6 +132,8 @@ export function clipAudioFilter(
   input: number,
   clip: Clip,
   entry: { start: number; duration: number },
+  source = `[${input}:a:0]`,
+  ranges: ReturnType<typeof duckingRanges> = [],
 ) {
   const channel = `[audio${input}]`
   const fades = []
@@ -142,14 +145,76 @@ export function clipAudioFilter(
       `afade=t=out:st=${time(entry.duration - length)}:d=${time(length)}`,
     )
   }
-  return `[${input}:a:0]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempoFilters(clip.speed).join(',')},atrim=end_sample=${Math.round(entry.duration * 48000)},volume=${clip.volume},${fades.length ? fades.join(',') + ',' : ''}adelay=${Math.round(entry.start * 48000)}S:all=1${channel}`
+  return `${source}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempoFilters(clip.speed).join(',')},atrim=end_sample=${Math.round(entry.duration * 48000)},${gainFilter(clip, ranges)},${fades.length ? fades.join(',') + ',' : ''}adelay=${Math.round(entry.start * 48000)}S:all=1${channel}`
 }
 
-export function mixFilters(channels: string[], duration?: number) {
+function peakLimiter(ceilingDbtp: number): string {
+  // Detect inter-sample peaks at 4×. Disable make-up gain and compensate lookahead at cuts.
+  return [
+    'aresample=192000',
+    `alimiter=limit=${10 ** (ceilingDbtp / 20)}:attack=5:release=50:level=0:latency=1`,
+    'aresample=48000',
+  ].join(',')
+}
+
+export function mixFilters(
+  channels: string[],
+  duration?: number,
+  ceilingDbtp?: number,
+) {
   return [
     `anullsrc=r=48000:cl=stereo${duration === undefined ? '' : ':d=' + time(duration)}[silence]`,
-    `[silence]${channels.join('')}amix=inputs=${channels.length + 1}:duration=first:normalize=0[audio]`,
+    `[silence]${channels.join('')}amix=inputs=${channels.length + 1}:duration=first:normalize=0${ceilingDbtp === undefined ? '' : ',' + peakLimiter(ceilingDbtp)}[audio]`,
   ]
+}
+
+/** The silence bed and adjacent cuts do not sum two audible source waveforms. */
+export function hasOverlappingMix(
+  snapshot: VideoProjectResult,
+  files: MixFiles,
+  layout: ReturnType<typeof timelineLayout>,
+): boolean {
+  const spans = layout.clips
+    .filter(({ index }) => {
+      const clip = snapshot.project.clips[index]!
+      return !clip.muted && clip.volume > 0 && files.get(clip.assetId)?.audio
+    })
+    .sort((a, b) => a.start - b.start)
+  let endSample = 0
+  for (const entry of spans) {
+    const start = Math.round(entry.start * 48000)
+    if (start < endSample) return true
+    endSample = start + Math.round(entry.duration * 48000)
+  }
+  return false
+}
+
+/** Lossy encoding can create new peaks even after a 4× limiter. Verify the actual stream. */
+export async function encodeMixAtSafePeak(
+  ffmpeg: string,
+  output: string,
+  protectOverlap: boolean,
+  signal: AbortSignal | undefined,
+  encode: (ceilingDbtp: number | undefined, retry: boolean) => Promise<void>,
+) {
+  if (!protectOverlap) return encode(undefined, false)
+  const target = -1
+  let ceiling = target - 0.5
+  for (let pass = 0; pass < 6; pass++) {
+    await encode(ceiling, pass > 0)
+    const { truePeakDbtp } = await measureAudio(
+      ffmpeg,
+      ['-i', output, '-map', '0:a:0', '-af', 'loudnorm=print_format=json'],
+      dirname(output),
+      signal,
+    )
+    if (truePeakDbtp === null || truePeakDbtp <= target) return
+    ceiling -= truePeakDbtp - target + 0.2
+  }
+  throw new EmperorError(
+    '编码后真峰值仍超出混音安全上限。',
+    'master_peak_exceeded',
+  )
 }
 
 export interface LoudnessMeasurement {
@@ -209,18 +274,12 @@ interface PreviewFile {
   begin?(file: string): () => void
 }
 
-export async function analyzeMix(
+export function originalMixInputs(
   snapshot: VideoProjectResult,
-  ffmpeg: string,
   files: MixFiles,
-  temporary: string,
-  signal?: AbortSignal,
-  encodeTo?: string,
-  preview?: PreviewFile,
-): Promise<MasterAudioCalibration> {
+  layout: ReturnType<typeof timelineLayout>,
+) {
   const { project } = snapshot
-  const layout = timelineLayout(project)
-  const settings = project.masterLoudness ?? null
   const inputs: string[] = []
   const filters: string[] = []
   const channels: string[] = []
@@ -241,9 +300,44 @@ export async function analyzeMix(
       '-i',
       file.path,
     )
-    filters.push(clipAudioFilter(index, clip, entry))
+    filters.push(
+      clipAudioFilter(
+        index,
+        clip,
+        entry,
+        undefined,
+        duckingRanges(project, clip, (assetId) => !!files.get(assetId)?.audio),
+      ),
+    )
     channels.push(`[audio${index}]`)
   }
+  return { inputs, filters, channels, signatures }
+}
+
+export async function analyzeMix(
+  snapshot: VideoProjectResult,
+  ffmpeg: string,
+  files: MixFiles,
+  temporary: string,
+  signal?: AbortSignal,
+  encodeTo?: string,
+  preview?: PreviewFile,
+): Promise<MasterAudioCalibration> {
+  const { project } = snapshot
+  const layout = timelineLayout(project)
+  const settings = project.masterLoudness ?? null
+  const { inputs, filters, channels, signatures } = originalMixInputs(
+    snapshot,
+    files,
+    layout,
+  )
+  const originalPreview =
+    !!preview &&
+    !settings &&
+    project.clips.some((clip) => clip.gainKeyframes || clip.ducking)
+  const protectOriginalPreview =
+    originalPreview && hasOverlappingMix(snapshot, files, layout)
+  const sourceFilters = originalPreview ? [...filters] : []
   filters.push(...mixFilters(channels, layout.totalDuration))
   const key = createHash('sha256')
     .update(
@@ -251,17 +345,16 @@ export async function analyzeMix(
     )
     .digest('hex')
   const cached = calibrationCache.get(key)
-  const previewFile = preview
-    ? join(preview.directory, key + '.m4a')
-    : undefined
+  const previewFile =
+    preview && (settings || originalPreview)
+      ? join(preview.directory, key + '.m4a')
+      : undefined
   if (
     !encodeTo &&
     cached &&
-    (!previewFile ||
-      !settings ||
-      (await lstat(previewFile).catch(() => null))?.isFile())
+    (!previewFile || (await lstat(previewFile).catch(() => null))?.isFile())
   ) {
-    if (preview && settings && layout.totalDuration) preview.file = previewFile
+    if (preview && layout.totalDuration) preview.file = previewFile
     return structuredClone(cached)
   }
   const empty = { integratedLufs: null, truePeakDbtp: null, lraLu: null }
@@ -287,8 +380,18 @@ export async function analyzeMix(
       cached,
       key,
       previewFile,
+      ...(originalPreview
+        ? {
+            original: (ceiling?: number) =>
+              [
+                ...sourceFilters,
+                ...mixFilters(channels, layout.totalDuration, ceiling),
+              ].join(';\n'),
+            protectOriginalPreview,
+          }
+        : {}),
     })
-  if (!preview || !previewFile || !settings) return compute()
+  if (!preview || !previewFile) return compute()
   let pending = pendingPreviews.get(previewFile)
   if (!pending) {
     const release = preview.begin?.(previewFile)
@@ -314,6 +417,8 @@ async function processMix({
   cached,
   key,
   previewFile,
+  original,
+  protectOriginalPreview = false,
 }: {
   inputs: string[]
   graph: string
@@ -325,6 +430,8 @@ async function processMix({
   cached?: MasterAudioCalibration
   key: string
   previewFile?: string
+  original?: (ceiling?: number) => string
+  protectOriginalPreview?: boolean
 }): Promise<MasterAudioCalibration> {
   const graphPath = join(temporary, 'audio-mix.txt')
   const meter = 'loudnorm=print_format=json'
@@ -355,46 +462,49 @@ async function processMix({
   }
   let encoded: LoudnessMeasurement | null = null
   let targetStatus: MasterAudioCalibration['targetStatus'] = 'original'
+  const encode = async (
+    output: string,
+    label: 'audio' | 'master',
+    filter: string,
+  ) => {
+    await writeFile(graphPath, filter)
+    await withFilterGraphFile((option) =>
+      runMedia(
+        ffmpeg,
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          ...inputs,
+          option,
+          graphPath,
+          '-map',
+          '[' + label + ']',
+          '-ar',
+          '48000',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          output,
+        ],
+        { signal, cwd: temporary, timeoutMs: 24 * 60 * 60 * 1000 },
+      ),
+    )
+  }
   if (settings) {
     const output = encodeTo ?? join(temporary, 'metered.m4a')
     for (let pass = 0; pass < 6; pass++) {
       const processing = [`volume=${gainDb}dB`]
       if (limiterCeilingDbtp !== null) {
-        // Look ahead on a 4× oversampled waveform; latency compensation keeps cuts aligned.
-        processing.push(
-          'aresample=192000',
-          `alimiter=limit=${10 ** (limiterCeilingDbtp / 20)}:attack=5:release=50:level=0:latency=1`,
-          'aresample=48000',
-        )
+        processing.push(peakLimiter(limiterCeilingDbtp))
       }
-      await writeFile(
-        graphPath,
+      await encode(
+        output,
+        'master',
         graph + `;\n[audio]${processing.join(',')}[master]`,
-      )
-      await withFilterGraphFile((option) =>
-        runMedia(
-          ffmpeg,
-          [
-            '-nostdin',
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-y',
-            ...inputs,
-            option,
-            graphPath,
-            '-map',
-            '[master]',
-            '-ar',
-            '48000',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '192k',
-            output,
-          ],
-          { signal, cwd: temporary, timeoutMs: 24 * 60 * 60 * 1000 },
-        ),
       )
       encoded = await measureAudio(
         ffmpeg,
@@ -430,6 +540,22 @@ async function processMix({
         gainDb += Math.max(-6, Math.min(6, difference))
     }
     if (previewFile) await rename(output, previewFile)
+  } else if (previewFile && original) {
+    const output = join(temporary, 'preview.m4a')
+    await encodeMixAtSafePeak(
+      ffmpeg,
+      output,
+      protectOriginalPreview,
+      signal,
+      (ceiling) => encode(output, 'audio', original(ceiling)),
+    )
+    encoded = await measureAudio(
+      ffmpeg,
+      ['-i', output, '-map', '0:a:0', '-af', meter],
+      temporary,
+      signal,
+    )
+    await rename(output, previewFile)
   }
   const result = {
     settings,

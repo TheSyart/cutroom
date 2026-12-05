@@ -2,27 +2,61 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(resolve(__dirname, 'index.ts'), 'utf8')
+const read = (name: string) =>
+  readFileSync(resolve(__dirname, name + '.ts'), 'utf8')
+const entry = read('index')
+const windows = read('desktop-windows')
+const startup = read('desktop-startup')
+const editor = read('editor-host-ipc')
+const workspace = read('workspace-host-ipc')
+const diagnostic = read('desktop-diagnostics')
+const motion = read('motion-preview-ipc')
+const exporter = read('video-export-ipc')
+const windowCommands = read('window-commands-ipc')
 describe('trusted renderer policy wiring', () => {
   it('reads ELECTRON_RENDERER_URL only through the packaged-aware helper (SEC-04)', () => {
-    expect(source).not.toContain('process.env.ELECTRON_RENDERER_URL')
-    expect(source).toMatch(
+    expect(entry).toContain('const windows = createDesktopWindows(')
+    expect(
+      [entry, windows, startup, read('app-media-protocol')].join('\n'),
+    ).not.toContain('process.env.ELECTRON_RENDERER_URL')
+    expect(windows).toMatch(
       /developmentUrl: developmentRendererUrl\(\{\s*isPackaged: app\.isPackaged,/,
     )
-    expect(source).toMatch(
+    expect(windows).toMatch(
       /mainWindow\.loadURL\(\s*mainRendererUrl\(\{ isPackaged: app\.isPackaged, env: process\.env \}\),?\s*\)/,
     )
   })
 
   it('guards navigation, redirects, frames and popups', () => {
-    expect(source).toContain("contents.on('will-navigate'")
-    expect(source).toContain("contents.on('will-frame-navigate'")
-    expect(source).toContain("contents.on('will-redirect'")
-    expect(source).toContain('contents.setWindowOpenHandler')
+    expect(windows).toContain("contents.on('will-navigate'")
+    expect(windows).toContain("contents.on('will-frame-navigate'")
+    expect(windows).toContain("contents.on('will-redirect'")
+    expect(windows).toContain('contents.setWindowOpenHandler')
   })
 
   it('authorizes Core IPC and every desktop channel, named by contract constants', () => {
-    expect(source).toContain('authorizeIpc: (event) =>')
+    for (const registration of [
+      'registerDirectoryPicker',
+      'registerMotionPreviewIpc',
+      'registerMonitorAndFullscreen',
+      'registerVideoExportIpc',
+      'registerWorkspaceHostIpc',
+      'registerDesktopDiagnostics',
+      'createDesktopStartup',
+    ])
+      expect(entry).toMatch(new RegExp(registration + '\\('))
+    expect(startup).toContain('registerEditorHostIpc(')
+    expect(startup).toContain('authorizeIpc: (event) =>')
+    const source = [
+      entry,
+      startup,
+      windowCommands,
+      motion,
+      exporter,
+      workspace,
+      diagnostic,
+      editor,
+    ].join('\n')
     // No channel name is a string literal in main (MAIN-27).
     expect(source).not.toMatch(/ipcMain\.(?:handle|on)\('emperor:/)
 

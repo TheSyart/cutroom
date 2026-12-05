@@ -48,15 +48,27 @@ const { preferences } = useUiPreferences()
 const RESULT_ONLY = new Set(['skill'])
 
 const structuralQuestion = computed(() =>
-  props.data.question?.questions.find(q => q.id === 'narrative-structure' && q.narrativeReview),
+  props.data.question?.questions.find(
+    (q) => q.id === 'narrative-structure' && q.narrativeReview,
+  ),
 )
-const receipt = computed(() => structuralQuestion.value
-  ? narrativeReceipt(props.data.question?.answers?.[structuralQuestion.value.id], props.data.question?.outcome)
-  : undefined)
-const declined = computed(() =>
-  !!receipt.value && props.data.result?.error?.code?.toLowerCase() === 'narrative_review_declined',
+const receipt = computed(() =>
+  structuralQuestion.value
+    ? narrativeReceipt(
+        props.data.question?.answers?.[structuralQuestion.value.id],
+        props.data.question?.outcome,
+      )
+    : undefined,
 )
-const view = computed(() => toolView(structuralQuestion.value ? 'ask_user_question' : props.data.name))
+const declined = computed(
+  () =>
+    !!receipt.value &&
+    props.data.result?.error?.code?.toLowerCase() ===
+      'narrative_review_declined',
+)
+const view = computed(() =>
+  toolView(structuralQuestion.value ? 'ask_user_question' : props.data.name),
+)
 const state = computed(() => {
   if (declined.value) return 'ok'
   const outcome = toolRowState(props.data)
@@ -64,14 +76,22 @@ const state = computed(() => {
     return outcome === 'error' ? 'error' : 'archived'
   return props.preparing ? 'preparing' : outcome
 })
-const title = computed(() => structuralQuestion.value ? '结构剪辑确认' : view.value.title(props.data))
+const title = computed(() =>
+  structuralQuestion.value ? '结构剪辑确认' : view.value.title(props.data),
+)
 const coverLink = computed(() => {
   const id = props.data.name === 'video_cover' && metaOf(props.data)?.coverSetId
-  return typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
-    ? '#ve-cover-' + id : undefined
+  return typeof id === 'string' &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+    ? '#ve-cover-' + id
+    : undefined
 })
-const failure = computed(() => declined.value ? null : errorSummary(props.data))
-const summary = computed(() => failure.value ?? receipt.value ?? view.value.summary(props.data))
+const failure = computed(() =>
+  declined.value ? null : errorSummary(props.data),
+)
+const summary = computed(
+  () => failure.value ?? receipt.value ?? view.value.summary(props.data),
+)
 const expandable = computed(
   () =>
     !props.preparing &&
@@ -85,7 +105,10 @@ const truncatedNote = computed(() =>
 )
 const open = useExpansion(
   () => `tool:${props.data.callId}`,
-  () => !!editorTask?.().enabled && view.value.body === 'ask' && props.data.status !== 'running',
+  () =>
+    !!editorTask?.().enabled &&
+    view.value.body === 'ask' &&
+    props.data.status !== 'running',
 )
 const planZoomOpen = ref(false)
 const isPlanRow = computed(() => view.value.body === 'plan')
@@ -155,11 +178,16 @@ const stateLabel = computed(() => {
           <span class="summary-text">{{ summary }}</span>
         </span>
       </template>
-      <template v-if="preparing || coverLink || (isPlanRow && planText)" #trailing>
+      <template
+        v-if="preparing || coverLink || (isPlanRow && planText)"
+        #trailing
+      >
         <span v-if="preparing" class="preparing ds-shimmer" data-tone="neutral"
           >准备中</span
         >
-        <a v-else-if="coverLink" :href="coverLink" class="cover-result-link">查看封面</a>
+        <a v-else-if="coverLink" :href="coverLink" class="cover-result-link"
+          >查看封面</a
+        >
         <Button
           v-else-if="isPlanRow && planText"
           size="sm"
@@ -201,7 +229,10 @@ const stateLabel = computed(() => {
 </template>
 
 <style scoped>
-.cover-result-link { color: rgb(var(--editor-accent)); white-space: nowrap; }
+.cover-result-link {
+  color: rgb(var(--editor-accent));
+  white-space: nowrap;
+}
 .tool-row {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import {
   exportVideo,
+  desktopMotionFrame,
   cancelVideoExport,
   hasCoreBridge,
   invokeCore,
@@ -16,6 +17,21 @@ afterEach(() => {
 })
 
 describe('with an injected Core IPC bridge', () => {
+  it('preserves the native motion input error code after IPC serialization', async () => {
+    g.window = {
+      emperor: {
+        renderMotionFrame: async () => ({
+          ok: false,
+          error: { code: 'motion_frame_invalid', message: '无效的动效帧。' },
+        }),
+      },
+    }
+    await expect(desktopMotionFrame({}, -1, 640)).rejects.toMatchObject({
+      code: 'motion_frame_invalid',
+      message: '无效的动效帧。',
+    })
+  })
+
   it('reports bridge availability from the preload surface', () => {
     g.window = { emperor: {} }
     expect(hasCoreBridge()).toBe(false)
@@ -50,6 +66,14 @@ describe('with an injected Core IPC bridge', () => {
     }
     const sent: unknown[] = []
     const progress: number[] = []
+    const receipt = {
+      kind: 'done',
+      runId: request.runId,
+      jobId: 'de1f3a46-c813-460c-a6dd-df08268865e4',
+      path: '/exports/cut.mp4',
+      duration: 2,
+      revision: request.expectedRevision,
+    }
     g.window = {
       emperor: {
         onVideoExportProgress: (listener: (event: unknown) => void) => {
@@ -60,12 +84,14 @@ describe('with an injected Core IPC bridge', () => {
         },
         exportVideo: async (request: unknown) => {
           sent.push(request)
-          return { kind: 'cancelled' }
+          return receipt
         },
         cancelVideoExport: async (owner: unknown) => sent.push(owner),
       },
     }
-    await exportVideo(request, (value) => progress.push(value))
+    await expect(
+      exportVideo(request, (value) => progress.push(value)),
+    ).resolves.toEqual(receipt)
     const owner = { sessionId: 's', projectId: 'p', runId: 'export-1' }
     await cancelVideoExport(owner)
     expect(progress).toEqual([24])
@@ -186,6 +212,6 @@ function _assertRendererBridgeTypes(): void {
   // @ts-expect-error sessions.rename requires a patch
   void invokeCore('sessions.rename', 's1')
 
-  // @ts-expect-error desktopPet.setEnabled requires a boolean
-  void invokeCore('desktopPet.setEnabled', 'true')
+  // @ts-expect-error retired operations are absent even with historically valid arguments
+  void invokeCore('desktopPet.setEnabled', true)
 }

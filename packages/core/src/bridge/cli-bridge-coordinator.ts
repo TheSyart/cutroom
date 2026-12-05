@@ -14,7 +14,6 @@
  *    motion director, image/cover generation, EditRun precision drafts) and
  *    syncs Cutroom domain skills into the session workspace.
  */
-import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ModelEntry } from '../config/model-config'
@@ -24,18 +23,21 @@ import type {
   SubmitInput,
   SubmitResult,
 } from '../harness/host/host'
-import { createAssistantMessage, messageText } from '../llm/message'
+import { createAssistantMessage } from '../llm/message'
+import { handoffBrief } from './handoff-history'
 import { AntigravityCliAdapter } from './antigravity-adapter'
 import { ClaudeCodeAdapter } from './claude-code-adapter'
 import { launchCliSignInTerminal } from './cli-executable'
 import { CodexAppServerHost } from './codex-app-server-host'
 import { CodexCliAdapter } from './codex-cli-adapter'
-import { CutroomMcpHost } from './cutroom-mcp-host'
+import { finishBridgeTool } from './tool-history'
+import { CutroomMcpHost, CUTROOM_CLI_TURN_TOOLS } from './cutroom-mcp-host'
 import {
   inspectExternalCliMcp,
   setExternalCliMcpRegistration,
 } from './external-cli-integrations'
 import { GrokCliAdapter } from './grok-cli-adapter'
+import { CUTROOM_BRIDGE_SKILLS } from './workspace-skills-sync'
 import type {
   CliBridgeAdapter,
   CliBridgeId,
@@ -53,7 +55,11 @@ export const ACTIVE_CLI_BRIDGES: readonly CliBridgeId[] = [
 export interface CliBridgeCoordinatorOptions {
   stateRoot: string
   host: HarnessHost
+  externalProjects?: import('./external-mcp-projects').ExternalMcpProjects
   hasActiveEditRun?: (sessionId: string) => Promise<boolean>
+  onProjectActivated?: (
+    binding: import('./cutroom-mcp-contract').ProjectBinding,
+  ) => void
   adapters?: Partial<Record<CliBridgeId, CliBridgeAdapter>>
   codexHost?: CodexAppServerHost
   skillsSourceDir?: string
@@ -71,31 +77,6 @@ function nextTurnNumber(
     }
   }
   return max + 1
-}
-
-function recentConversationBrief(
-  events: readonly { type: string; data: unknown }[],
-  maxMessages = 10,
-): string {
-  const lines: string[] = []
-  for (const event of events) {
-    if (event.type === 'user/message') {
-      const text = messageText(
-        event.data as Parameters<typeof messageText>[0],
-      ).trim()
-      if (text) lines.push(`User: ${text.slice(0, 600)}`)
-    } else if (event.type === 'assistant/message') {
-      const msg = (
-        event.data as { message?: Parameters<typeof messageText>[0] }
-      ).message
-      const text = msg ? messageText(msg).trim() : ''
-      if (text) lines.push(`Assistant: ${text.slice(0, 600)}`)
-    }
-  }
-  const tail = lines.slice(-maxMessages)
-  return tail.length
-    ? `Recent Cutroom conversation context:\n${tail.join('\n')}\n\n`
-    : ''
 }
 
 function resolveBridgeId(entry: ModelEntry): CliBridgeId {
@@ -118,10 +99,25 @@ function resolveBridgeId(entry: ModelEntry): CliBridgeId {
 
 const CLI_STATUS_CACHE_TTL_MS = 45_000
 
+/**
+ * Preamble for every bound CLI turn. The skill list is derived from the same
+ * source of truth as the synced skill folders so it cannot drift when a skill
+ * is added or removed.
+ */
+export function cutroomCliTurnPrompt(): string {
+  const skills = CUTROOM_BRIDGE_SKILLS.map((name) => `\`${name}\``).join(', ')
+  return [
+    'You are working inside Cutroom via the `cutroom` MCP server. For reusable media search video_resource_search first. Use video_resource_use on a suitable result. If missing, call video_resource_generate with a useful name and general purpose. To compare versions, request candidateOnly and use exactly one candidateId; collect other versions only on explicit request.',
+    'Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_preview`, `video_edit_apply`, `video_inspect_frames`, `video_motion_*`, `video_scene3d_read`, `video_scene3d_edit`, `video_reconnect_assets`, `video_export`, `video_generate_image`, `video_generate_sound`, `video_cover`, `todo_write`, `ask_user_question`) to inspect, edit, animate, and export the currently open project directly. Reconnect offline originals with `video_reconnect_assets` before starting an autonomous precision edit, and after `video_export` read back the job status, file size and media streams.',
+    `Follow the synced Cutroom skills (${skills}). Reply concisely in the user’s language without exposing internal tool JSON variable names.`,
+  ].join(' ')
+}
+
 export class CliBridgeCoordinator {
   readonly mcpHost: CutroomMcpHost
   readonly codexHost: CodexAppServerHost
   private readonly adapters: Record<CliBridgeId, CliBridgeAdapter>
+  private readonly turnFinished = new Map<string, Promise<void>>()
   private readonly activeAborts = new Map<string, AbortController>()
   private readonly conversationIds = new Map<string, string>()
   private readonly sessionAllowedTools = new Map<string, Set<string>>()
@@ -146,13 +142,23 @@ export class CliBridgeCoordinator {
       grok_cli: options.adapters?.grok_cli ?? new GrokCliAdapter(),
     }
     this.mcpHost = new CutroomMcpHost(options.stateRoot, {
+      externalProjects: options.externalProjects,
       resolveSessionId: () => this.lastBoundSessionId,
+      listVideoToolCatalog: (allowed) =>
+        options.host.listVideoToolCatalog(allowed),
       listToolSchemas: (sessionId, allowlist) =>
         options.host.listBridgeToolSchemas(sessionId, allowlist),
-      executeTool: (sessionId, name, args, signal) =>
-        options.host.executeBridgeTool(sessionId, name, args, signal),
+      executeTool: (sessionId, name, args, signal, execution) =>
+        options.host.executeBridgeTool(
+          sessionId,
+          name,
+          args,
+          signal,
+          execution,
+        ),
       readImageAttachment: (attachmentId) =>
         options.host.readBridgeImageAttachment(attachmentId),
+      activateProject: options.onProjectActivated,
     })
   }
 
@@ -191,7 +197,7 @@ export class CliBridgeCoordinator {
     if (this.fullDetectInFlight && !opts.forceRefresh) {
       return structuredClone(await this.fullDetectInFlight)
     }
-    const run = Promise.all(
+    const run: Promise<CliBridgeStatus[]> = Promise.all(
       ACTIVE_CLI_BRIDGES.map(async (id) => {
         const base = await this.adapters[id].detectStatus({ mode: 'full' })
         const externalMcp = inspectExternalCliMcp(
@@ -202,7 +208,14 @@ export class CliBridgeCoordinator {
         return { ...base, externalMcp }
       }),
     )
-      .then((statuses) => {
+      .then((statuses): CliBridgeStatus[] | Promise<CliBridgeStatus[]> => {
+        if (this.fullDetectInFlight !== run) {
+          return (
+            this.fullDetectInFlight ??
+            this.fullStatusCache?.statuses ??
+            statuses
+          )
+        }
         this.fullStatusCache = { fetchedAt: Date.now(), statuses }
         return statuses
       })
@@ -312,6 +325,12 @@ export class CliBridgeCoordinator {
     await this.mcpHost.close()
   }
 
+  async waitUntilIdle(sessionId: string, signal: AbortSignal): Promise<void> {
+    const pending = this.turnFinished.get(sessionId)
+    if (pending) await pending
+    signal.throwIfAborted()
+  }
+
   async submitTurn(
     input: SubmitInput,
     entry: ModelEntry,
@@ -324,6 +343,7 @@ export class CliBridgeCoordinator {
       )
     }
     if (
+      input.source !== 'video-precision-edit' &&
       this.options.hasActiveEditRun &&
       (await this.options.hasActiveEditRun(sessionId))
     ) {
@@ -335,13 +355,16 @@ export class CliBridgeCoordinator {
 
     const cliId = resolveBridgeId(entry)
     const adapter = this.adapters[cliId]
-    const { launcherPath } = await this.mcpHost.ensureStarted()
-    this.bindActiveSession(sessionId)
+    await this.mcpHost.ensureStarted()
+    const project = await this.options.host.bridgeProjectVersion(sessionId)
+    if (this.activeAborts.has(sessionId))
+      throw new EmperorError('该会话正在执行另一轮。', 'cli_bridge_busy')
+    if (!this.lastBoundSessionId) this.bindActiveSession(sessionId)
 
     const agent = this.options.host.openSessionForBridge(sessionId)
     const session = agent.session
     const turnNumber = nextTurnNumber(session.events)
-    const turnId = `cli-turn-${turnNumber}-${randomUUID().slice(0, 8)}`
+    const turnId = `${sessionId}:${turnNumber}`
     const convKey = `${sessionId}:${cliId}:${entry.modelId}`
     const existingConvId = this.conversationIds.get(convKey) ?? null
 
@@ -352,18 +375,16 @@ export class CliBridgeCoordinator {
     )
     mkdirSync(workspaceDir, { recursive: true, mode: 0o700 })
 
-    const contextPrefix = existingConvId
-      ? ''
-      : recentConversationBrief(session.events)
+    const contextPrefix = handoffBrief(session.events, project)
     const prompt = [
-      'You are working inside Cutroom via the `cutroom` MCP server. Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_preview`, `video_edit_apply`, `video_inspect_frames`, `video_motion_*`, `video_generate_image`, `video_cover`, `todo_write`, `ask_user_question`) to inspect and edit the currently open project directly. Follow the synced Cutroom skills (`precision-editing`, `motion-director`, `video-cover`). Reply concisely in the user’s language without exposing internal tool JSON variable names.',
+      cutroomCliTurnPrompt(),
       contextPrefix ? `\n${contextPrefix}` : '',
       `User request:\n${input.content}`,
     ]
       .filter(Boolean)
       .join('\n')
 
-    session.append('turn/start', { turn: turnNumber })
+    session.append('turn/start', { turn: turnNumber, source: cliId })
     const userMessage = this.options.host.createSubmittedUserMessage(
       agent,
       input,
@@ -375,67 +396,128 @@ export class CliBridgeCoordinator {
     const abort = new AbortController()
     const onExternalAbort = () => abort.abort()
     input.signal?.addEventListener('abort', onExternalAbort, { once: true })
+    if (input.signal?.aborted) abort.abort()
     this.activeAborts.set(sessionId, abort)
+    let release!: () => void
+    this.turnFinished.set(
+      sessionId,
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+    )
+    const binding = this.mcpHost.openTurn(
+      {
+        sessionId,
+        turn: turnNumber,
+        turnId,
+        source: cliId,
+        model: entry.cliBridge?.slug || entry.modelId || 'default',
+      },
+      abort.signal,
+    )
+    const providerCalls = new Map<string, { seq: number; complete: boolean }>()
+    const finishProviderCall = (
+      id: string,
+      summary: string,
+      failed: boolean,
+    ) => {
+      const call = providerCalls.get(id)
+      if (!call || call.complete) return
+      call.complete = true
+      finishBridgeTool(session, call.seq, cliId, {
+        content: [{ type: 'text', text: summary }],
+        isError: failed,
+        meta: { source: cliId },
+      })
+    }
 
     let toolCounter = 0
     try {
-      const outcome = await adapter.runTurn({
-        sessionId,
-        workspaceDir,
-        mcpLauncherPath: launcherPath,
-        ...(this.options.skillsSourceDir
-          ? { skillsSourceDir: this.options.skillsSourceDir }
-          : {}),
-        modelSlug:
-          entry.cliBridge?.slug ??
-          (entry.modelId === 'default' ? '' : (entry.modelId ?? '')),
-        reasoningEffort: entry.reasoningEffort ?? null,
-        prompt,
-        conversationId: existingConvId,
-        signal: abort.signal,
-        onPermissionRequest: async (
-          req,
-        ): Promise<CliBridgePermissionDecision> => {
-          const allowedSet = this.sessionAllowedTools.get(sessionId)
-          if (allowedSet?.has(req.toolName)) return 'allow_session'
-          const decision = await this.options.host.approval.request({
-            agent,
-            toolName: req.toolName,
-            callId: req.requestId,
-            reason: req.summary,
-            risk: 'escalation',
-            signal: abort.signal,
-          })
-          return decision === 'allowed-once' ? 'allow' : 'deny'
-        },
-        onEvent: (event) => {
-          if (event.type === 'conversation_id') {
-            this.conversationIds.set(convKey, event.id)
-          } else if (event.type === 'text_delta' && event.text) {
-            session.append('assistant/chunk', {
-              turn: turnNumber,
-              step: 1,
-              chunk: { type: 'text-delta', index: 0, text: event.text },
+      const outcome = await adapter
+        .runTurn({
+          sessionId,
+          workspaceDir,
+          mcpLauncherPath: binding.launcherPath,
+          ...(this.options.skillsSourceDir
+            ? { skillsSourceDir: this.options.skillsSourceDir }
+            : {}),
+          modelSlug:
+            entry.cliBridge?.slug ??
+            (entry.modelId === 'default' ? '' : (entry.modelId ?? '')),
+          reasoningEffort: entry.reasoningEffort ?? null,
+          prompt,
+          conversationId: existingConvId,
+          signal: abort.signal,
+          onPermissionRequest: async (
+            req,
+          ): Promise<CliBridgePermissionDecision> => {
+            const allowedSet = this.sessionAllowedTools.get(sessionId)
+            if (allowedSet?.has(req.toolName)) return 'allow_session'
+            const decision = await this.options.host.approval.request({
+              agent,
+              toolName: req.toolName,
+              callId: req.requestId,
+              reason: req.summary,
+              risk: 'escalation',
+              signal: abort.signal,
             })
-          } else if (event.type === 'thinking_delta' && event.text) {
-            session.append('assistant/chunk', {
-              turn: turnNumber,
-              step: 1,
-              chunk: { type: 'reasoning-delta', index: 0, text: event.text },
-            })
-          } else if (event.type === 'tool_start') {
-            toolCounter += 1
-            session.append('tool/call', {
-              turn: turnNumber,
-              step: 1,
-              callId: event.callId ?? `cli-call-${turnNumber}-${toolCounter}`,
-              name: event.name.replace(/^mcp__cutroom__/, ''),
-              arguments: event.detail ?? '{}',
-            })
-          }
-        },
-      })
+            return decision === 'allowed-once' ? 'allow' : 'deny'
+          },
+          onEvent: (event) => {
+            if (event.type === 'conversation_id') {
+              this.conversationIds.set(convKey, event.id)
+            } else if (event.type === 'text_delta' && event.text) {
+              session.append('assistant/chunk', {
+                turn: turnNumber,
+                step: 1,
+                chunk: { type: 'text-delta', index: 0, text: event.text },
+              })
+            } else if (event.type === 'thinking_delta' && event.text) {
+              session.append('assistant/chunk', {
+                turn: turnNumber,
+                step: 1,
+                chunk: { type: 'reasoning-delta', index: 0, text: event.text },
+              })
+            } else if (event.type === 'tool_start') {
+              const name = event.name.replace(
+                /^(?:mcp__cutroom__|mcp[./:]cutroom[./:]|cutroom[./:])/,
+                '',
+              )
+              if (CUTROOM_CLI_TURN_TOOLS.has(name)) return
+              const id =
+                event.callId ?? `cli-call-${turnNumber}-${++toolCounter}`
+              if (providerCalls.has(id)) return
+              const seq = session.append('tool/call', {
+                source: cliId,
+                turn: turnNumber,
+                step: 1,
+                callId: id,
+                name,
+                arguments: event.detail ?? '{}',
+              }).seq
+              providerCalls.set(id, { seq, complete: false })
+            } else if (event.type === 'tool_end' && event.callId) {
+              finishProviderCall(
+                event.callId,
+                event.summary ?? '',
+                Boolean(event.isError),
+              )
+            }
+          },
+        })
+        .catch((error: unknown) => ({
+          reply: '',
+          conversationId: existingConvId,
+          aborted: abort.signal.aborted,
+          error: error instanceof Error ? error.message : String(error),
+          modelSelection: undefined,
+        }))
 
+      abort.abort()
+      await binding.close()
+      for (const [id, call] of providerCalls)
+        if (!call.complete)
+          finishProviderCall(id, '提供方未返回操作结果。', true)
       if (outcome.conversationId) {
         this.conversationIds.set(convKey, outcome.conversationId)
       }
@@ -453,7 +535,13 @@ export class CliBridgeCoordinator {
               content: [{ type: 'text', text: finalText }],
               source: {
                 provider: entry.entryId ?? entry.provider,
-                model: entry.modelId ?? entry.id,
+                model:
+                  cliId === 'grok_cli'
+                    ? (entry.modelId ?? entry.id)
+                    : (outcome.modelSelection?.confirmed ?? ''),
+                ...(outcome.modelSelection
+                  ? { cliModel: outcome.modelSelection }
+                  : {}),
               },
             }),
             ...(outcome.aborted ? { interrupted: true } : {}),
@@ -524,8 +612,12 @@ export class CliBridgeCoordinator {
         },
       }
     } finally {
+      abort.abort()
+      await binding.close()
       input.signal?.removeEventListener('abort', onExternalAbort)
       this.activeAborts.delete(sessionId)
+      this.turnFinished.delete(sessionId)
+      release()
     }
   }
 }

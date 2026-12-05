@@ -187,7 +187,9 @@ export class ImageGenerationConfigStore {
           doc.imageGeneration = {
             ...prev,
             ...next,
-            ...(update.enabled !== undefined ? { enabled: update.enabled } : {}),
+            ...(update.enabled !== undefined
+              ? { enabled: update.enabled }
+              : {}),
           }
           return doc
         })

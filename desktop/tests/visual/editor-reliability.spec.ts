@@ -43,28 +43,41 @@ for (const [width, height] of [
   [1200, 780],
   [560, 480],
 ] as const) {
-  test(`editor tools and reviewed conflict stay reachable at ${width} × ${height}`, async ({
+  test(`tree playback, reviewed draft adoption and undo stay reachable at ${width} × ${height}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height })
     await installVisualCoreBridge(page, { projectDir: '/test/comparison' })
-    await page.addInitScript(() =>
-      localStorage.setItem(
-        'cutroom.editor.layout.v1',
-        JSON.stringify({ sideWidth: 592, sideOpen: true }),
-      ),
-    )
     await page.goto('/editor')
     await expect(page.getByTestId('open-folder')).toBeVisible()
     await page.evaluate((p) => {
-      const bridge = window.emperor!
-      const old = bridge.invokeCore.bind(bridge)
-      const candidate = {
+      const old = window.__visualCoreResponse
+      let candidate = {
         ...p,
         revision: 29,
         subtitles: [{ ...p.subtitles[0]!, text: '候选字幕' }],
       }
       const runId = '65ffe316-fa92-428e-813a-4cab3f812f1f'
+      let generation = 2
+      window.addEventListener('revise-candidate', () => {
+        generation++
+        candidate = {
+          ...candidate,
+          revision: candidate.revision + 1,
+          subtitles: [{ ...candidate.subtitles[0]!, text: '修订后的候选字幕' }],
+        }
+        if (
+          !('__visualEmitCoreEvent' in window) ||
+          typeof window.__visualEmitCoreEvent !== 'function'
+        )
+          throw Error('编辑器尚未订阅工程事件')
+        window.__visualEmitCoreEvent({
+          event: 'video_edit_draft_changed',
+          session_id: 'build-ui',
+          run_id: runId,
+          generation,
+        })
+      })
       let adopted = false
       let undone = false
       const snapshot = () => ({
@@ -81,12 +94,12 @@ for (const [width, height] of [
       const status = () => ({
         runId,
         state: adopted ? 'paused' : 'conflict',
-        message: adopted ? '已采用比较的草稿' : '两版时间线可以回看。',
+        message: adopted ? '已采用比较的草稿' : '两版结构可以回看。',
         canAdopt: !adopted,
         canResume: adopted,
       })
-      bridge.invokeCore = async (key: string, ...args: unknown[]) => {
-        const input = args[0] as { expectedRevision?: number }
+      window.__visualCoreResponse = async (key: string, ...args: unknown[]) => {
+        const input = args[0] as { action?: string; expectedRevision?: number }
         switch (key) {
           case 'videoProject.open':
             return snapshot()
@@ -95,6 +108,9 @@ for (const [width, height] of [
               throw Error('只能撤销刚刚采用的工程版本')
             undone = true
             return snapshot()
+          case 'videoProject.processTree':
+            return { boards: [], nodes: [] }
+          case 'videoProject.sceneFilmstrip':
           case 'videoProject.motionWork':
             return null
           case 'videoProject.editRunStatus':
@@ -104,12 +120,12 @@ for (const [width, height] of [
               ...status(),
               project: candidate,
               currentProject: adopted ? undefined : p,
-              generation: 2,
+              generation,
               revision: adopted ? 32 : 30,
               missingAssetIds: [],
             }
           case 'videoProject.editRunAction':
-            if (input.expectedRevision !== 31)
+            if (input.action !== 'adopt' || input.expectedRevision !== 31)
               throw Error('必须传入已审阅的工程版本')
             adopted = true
             return status()
@@ -124,47 +140,73 @@ for (const [width, height] of [
       }
     }, project)
     await page.getByTestId('open-folder').click()
-    await expect(page.locator('.editor-timeline')).toBeVisible()
-    const more = page.getByRole('button', { name: '更多', exact: true })
-    await more.focus()
-    await page.keyboard.press('Enter')
-    const menu = page.getByRole('menu', { name: '更多时间线工具' })
-    await expect(menu.getByRole('menuitem', { name: '配音' })).toBeVisible()
-    await expect(menu.locator('button:focus')).toHaveCount(1)
-    await page.keyboard.press('Escape')
-    await expect(more).toBeFocused()
-    const strip = page.locator('.timeline-actions')
+    const tree = page.getByTestId('film-structure-tree')
+    await expect(tree).toBeVisible()
     expect(
-      await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
     ).toBe(true)
-    const compare = page.getByRole('button', { name: '比较两版' })
-    if (!(await compare.isVisible()))
-      await page.getByTestId('editor-agent-toggle').click()
-    await compare.click()
+    const rootPlayer = tree.getByRole('button', {
+      name: '在成片总览节点就地播放全片',
+    })
+    const player = page.getByTestId('single-player-host')
+    const caption = player.locator('.subtitle-overlay')
+    const banner = page.getByTestId('editor-draft-banner')
+    const history = page.getByRole('dialog', { name: '剪辑对话历史' })
     const dialog = page.getByRole('dialog', { name: '比较当前工程与候选草稿' })
+    const adopt = dialog.getByRole('button', { name: '采用此草稿' })
+
+    async function compareDraft() {
+      const add = page.getByRole('button', { name: '添加附件与能力' })
+      const chatToggle = page.getByTestId('editor-agent-toggle')
+      if ((await chatToggle.getAttribute('aria-pressed')) === 'false')
+        await chatToggle.click()
+      await add.click()
+      await page.getByTestId('open-editing-history').click()
+      await history.getByRole('button', { name: '展开或收起精剪详情' }).click()
+      await history.getByRole('button', { name: '比较两版' }).click()
+    }
+
+    await compareDraft()
     await expect(dialog).toContainText('用户改写的字幕')
     await expect(dialog).toContainText('候选字幕')
-    await expect(
-      dialog.getByRole('button', { name: '采用此草稿' }),
-    ).toBeDisabled()
+    await expect(adopt).toBeDisabled()
     await dialog.getByRole('button', { name: '回看候选草稿' }).click()
-    await expect(page.getByTestId('editor-draft-view')).toHaveAttribute(
+    await expect(history).toBeHidden()
+    await expect(banner.getByTestId('editor-draft-view')).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    if (!(await compare.isVisible()))
-      await page.getByTestId('editor-agent-toggle').click()
-    await compare.click()
-    await dialog.getByRole('button', { name: '采用此草稿' }).click()
-    await expect(page.getByText('已采用比较的草稿')).toBeVisible()
+    await rootPlayer.press('Enter')
+    await expect(player).toHaveAttribute('data-mode', 'in-node')
+    await expect(caption).toBeVisible()
+    await expect(caption).toHaveText('候选字幕')
+    await rootPlayer.press('Enter')
+
+    await compareDraft()
+    await expect(adopt).toBeEnabled()
+    // A background edit changes the candidate while the comparison is open.
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('revise-candidate')),
+    )
+    await expect(dialog).toContainText('修订后的候选字幕')
+    await expect(adopt).toBeDisabled()
+    await dialog.getByRole('button', { name: '回看候选草稿' }).click()
+    await expect(history).toBeHidden()
+    await expect(caption).toHaveText('修订后的候选字幕')
+    await compareDraft()
+    await expect(adopt).toBeEnabled()
+    await adopt.click()
+    await expect(history.getByText('已采用比较的草稿')).toBeVisible()
+    await history.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(caption).toHaveText('修订后的候选字幕')
     const undo = page.getByRole('button', { name: '撤销', exact: true })
     await expect(undo).toBeEnabled()
     await undo.click()
     await expect(
       page.getByRole('button', { name: '重做', exact: true }),
     ).toBeEnabled()
-    await expect(page.locator('.editor-timeline')).toContainText(
-      '用户改写的字幕',
-    )
+    await expect(caption).toHaveText('用户改写的字幕')
   })
 }

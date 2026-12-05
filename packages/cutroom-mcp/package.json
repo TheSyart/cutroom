@@ -1,0 +1,17 @@
+{
+  "name": "cutroom-mcp",
+  "version": "0.2.1",
+  "type": "module",
+  "description": "Connect an MCP client to the local Cutroom desktop host",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "cutroom-mcp": "bin/cutroom-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "skill",
+    "README.md"
+  ]
+}

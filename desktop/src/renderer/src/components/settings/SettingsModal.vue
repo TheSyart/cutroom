@@ -38,6 +38,9 @@ const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
       () => import('./mediaAnalysis/MediaAnalysisSection.vue'),
     ),
     voice: defineAsyncComponent(() => import('./VoiceSettingsSection.vue')),
+    platforms: defineAsyncComponent(
+      () => import('./platforms/PlatformSection.vue'),
+    ),
   }
 
 /** What the modal shows for a query: '' closed, else section/page. */

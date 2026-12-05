@@ -7,7 +7,7 @@ export function capturePreviewFrame(
   if (!bounds.width || !bounds.height) throw new Error('播放器尚未就绪。')
   if (
     monitor.querySelector(
-      '.monitor-empty, .media-error, [data-preview-active="true"] .layer-status',
+      '.monitor-empty, .media-error, .monitor-dissolve[data-active="true"] .preview-message, [data-preview-active="true"] .layer-status',
     )
   )
     throw new Error('当前帧尚未就绪，请等待播放器显示画面。')
@@ -169,6 +169,10 @@ export function capturePreviewFrame(
       ctx.fillText(line, x, y)
     }
   }
+  const transition = monitor.querySelector<HTMLVideoElement>(
+    '.monitor-dissolve[data-active="true"] video',
+  )
+  if (transition) drawMedia(transition)
   const name = '预览帧-' + Math.round(time * 1000) + 'ms.png'
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => {

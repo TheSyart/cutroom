@@ -1,6 +1,16 @@
-import { authorizedMotionIntensity, motionIntensitySchema } from './motion-intensity'
-import type { EditingExecution } from './approved-plan'
+import {
+  partAnimationPatch,
+  partAddress,
+  partEventStarts,
+  samplePartAnimation,
+} from './motion-part-animation'
+import { createScene3dTools } from './scene3d-tools'
+import {
+  authorizedMotionIntensity,
+  motionIntensitySchema,
+} from './motion-intensity'
 import { z } from 'zod'
+import { projectOperation } from './mcp-operation'
 import { currentTurnSource } from '../harness/host/turn-source'
 import type { Agent } from '../harness/agent/agent'
 import {
@@ -25,6 +35,9 @@ import {
   motionStepSchema,
 } from './motion-authoring'
 import { timelineLayout } from './timeline'
+import { motionVisualParts } from './motion-parts'
+import { motionPartAddressSchema, setMotionPartSchema } from './types'
+import { motionPartTargetSchema, type MotionTarget } from './motion-authoring'
 import type { VideoProjectService } from './project-store'
 
 const OPT_APPROVE_ONCE = '同意本次制作'
@@ -32,7 +45,7 @@ const OPT_APPROVE_PROJECT = '同意且本工程后续直接制作'
 const OPT_DECLINE = '暂不需要'
 
 export interface MotionToolsDeps {
-  carryPlan?(agent: Agent, proposal: EditingExecution): Promise<boolean>
+  onMediaStage?: import('./project-tool-types').VideoProjectToolDeps['onMediaStage']
   questions?: Pick<UserQuestionService, 'ask'>
   attachments?: AttachmentStore
   visionRecipient?(agent: Agent): { label: string; scope: string } | null
@@ -42,6 +55,56 @@ export interface MotionToolsDeps {
     revision: number
     totalDuration: number
   }): void
+}
+
+function readPart(
+  target: MotionTarget,
+  address: {
+    sceneId: string
+    objectId: string
+    partId?: string
+    frame?: number
+  },
+) {
+  const scene = target.project.motionScenes?.find(
+    (s) => s.id === address.sceneId,
+  )
+  const object = scene?.objects.find((o) => o.id === address.objectId)
+  if (!scene || !object)
+    throw new ToolError('找不到指定动效场景或对象。', 'motion_object_missing')
+  const parts = motionVisualParts(object, scene).filter(
+    (p) => !address.partId || p.id === address.partId,
+  )
+  if (address.partId && !parts.length)
+    throw new ToolError('找不到指定动效部件。', 'motion_part_missing')
+  const starts = partEventStarts(scene.objects)
+  return {
+    ...(address.frame !== undefined
+      ? {
+          frame: address.frame,
+          samples: parts.map((part) => ({
+            partId: part.id,
+            ...samplePartAnimation(
+              part,
+              starts.get(partAddress(object.id, part.id)) ?? 0,
+              address.frame!,
+            ),
+            soundClip: part.soundClipId
+              ? target.project.clips.find((c) => c.id === part.soundClipId)
+              : undefined,
+          })),
+        }
+      : {}),
+    sceneId: scene.id,
+    objectId: object.id,
+    projectId: target.project.projectId,
+    revision: target.project.revision,
+    runId: target.runId,
+    generation: target.generation,
+    sceneVersion: scene.version,
+    fps: 30,
+    parts,
+  }
 }
 
 export function createMotionTools(
@@ -64,26 +127,95 @@ export function createMotionTools(
       ctx: {
         sessionId: agent.id,
         scope,
-        turn: agent.position.turn,
+        turn: projectOperation.getStore()?.turn ?? agent.position.turn,
         precisionTurn:
           currentTurnSource(agent.session.events) === 'video-precision-edit',
+        external: projectOperation.getStore()?.source === 'external_mcp',
         signal: call.signal,
       },
     }
   }
 
   return [
+    ...createScene3dTools(service, context),
+    defineTool({
+      name: 'video_motion_part_read',
+      category: 'editing',
+      description:
+        'Read stable editable parts of an existing motion object. Optional source frame returns resolved start, visibility, translation, scale, opacity and linked sound clip, with actual rotation, duration in local frames (30 fps), and project revision or draft runId/generation.',
+      input: motionPartAddressSchema.partial({ partId: true }).extend({
+        frame: z.number().int().nonnegative().max(2592000).optional(),
+      }),
+      isConcurrencySafe: () => true,
+      execute: async (args, call) =>
+        JSON.stringify(
+          readPart(await service.motionTarget(context(call).ctx, true), args),
+        ),
+    }),
+    defineTool({
+      name: 'video_motion_part_set',
+      category: 'editing',
+      description:
+        'Update only the named existing visual part. Positive rotationDegrees turns clockwise from zero by this total angle over durationFrames (30 fps), then holds. Set startFrame or dependsOn (start/end, local offsetFrames). Clear the old anchor with null when switching. Translation and scale are target values over durationFrames, opacity specifies from/to. Bind an existing soundEffect audio clip by soundClipId to place it at this event; downstream dependent sounds follow edits. Omitted values are preserved. Supply the revision or draft runId/generation from video_motion_part_read. Returns the saved part. One undoable project command.',
+      input: motionPartAddressSchema
+        .extend({
+          ...partAnimationPatch.shape,
+          rotationDegrees: setMotionPartSchema.shape.rotationDegrees,
+          durationFrames: setMotionPartSchema.shape.durationFrames,
+          ...motionPartTargetSchema.shape,
+        })
+        .refine(
+          (a) =>
+            a.rotationDegrees !== undefined ||
+            a.durationFrames !== undefined ||
+            Object.keys(partAnimationPatch.shape).some(
+              (k) => a[k as keyof typeof a] !== undefined,
+            ),
+          '请指定转动角度或持续帧数。',
+        )
+        .refine(
+          (a) =>
+            a.runId
+              ? a.expectedGeneration !== undefined &&
+                a.expectedRevision === undefined
+              : a.expectedRevision !== undefined &&
+                a.expectedGeneration === undefined,
+          '请指定工程 revision 或草稿 runId 和 generation。',
+        ),
+      execute: async (args, call) => {
+        const { runId, expectedGeneration, expectedRevision, ...patch } = args
+        const target = await service.setMotionPart(
+          context(call).ctx,
+          { runId, expectedGeneration, expectedRevision },
+          { type: 'setMotionPart', ...patch },
+        )
+        return JSON.stringify(readPart(target, patch))
+      },
+    }),
     defineTool({
       name: 'video_motion_set_intensity',
       category: 'editing',
-      description: 'Set the persistent project motion preference ONLY when the user explicitly requests a level: none (无, no new motion), low (低, restrained emphasis), medium (中, a legible change or relationship), high (高, expressive choreography with paced transitions and holds). Any level can apply to a highlight or the whole film. Affects future motion objects and their explicit revisions only. Preserve captions, cue timing and styles, clip edits and source audio. Read existing scenes and current setting with video_motion_read. Preserve agreed composition, scope and proposal approvals.',
+      description:
+        'Set the persistent project motion preference ONLY when the user explicitly requests a level: none (无, no new motion), low (低, restrained emphasis), medium (中, a legible change or relationship), high (高, expressive choreography with paced transitions and holds). Any level can apply to a highlight or the whole film. Affects future motion objects and their explicit revisions only. Preserve captions, cue timing and styles, clip edits and source audio. Read existing scenes and current setting with video_motion_read. Preserve agreed composition, scope and proposal approvals.',
       input: z.object({ motionIntensity: motionIntensitySchema }).strict(),
       execute: async (args, call) => {
         const { ctx } = context(call)
-        await service.setMotionIntensity({ sessionId: ctx.sessionId, motionIntensity: args.motionIntensity })
+        await service.setMotionIntensity({
+          sessionId: ctx.sessionId,
+          motionIntensity: args.motionIntensity,
+        })
         const current = await service.inspect(ctx.sessionId)
-        deps.emit?.({ event: 'video_project_changed', session_id: ctx.sessionId, revision: current.project.revision, totalDuration: timelineLayout(current.project).totalDuration })
-        return JSON.stringify({ ...(await service.motionSettings({ sessionId: ctx.sessionId })), projectId: current.project.projectId, revision: current.project.revision })
+        deps.emit?.({
+          event: 'video_project_changed',
+          session_id: ctx.sessionId,
+          revision: current.project.revision,
+          totalDuration: timelineLayout(current.project).totalDuration,
+        })
+        return JSON.stringify({
+          ...(await service.motionSettings({ sessionId: ctx.sessionId })),
+          projectId: current.project.projectId,
+          revision: current.project.revision,
+        })
       },
     }),
     defineTool({
@@ -121,19 +253,22 @@ export function createMotionTools(
         }
         const canvas = resolveCanvasSize(current.project.canvas)
         const stored = current.motionIntensity ?? 'none'
-        const motionIntensity = args.motionIntensity ?? authorizedMotionIntensity(stored)
+        const motionIntensity =
+          args.motionIntensity ?? authorizedMotionIntensity(stored)
         if (stored !== 'none' && motionIntensity !== stored)
-          throw new ToolError('分镜强度与工程设置不同，请读取当前设置后重新提案。', 'motion_intensity_changed')
-        const detail = formatMotionProposalMarkdown({ ...args, motionIntensity }, canvas)
-        const carried = await deps.carryPlan?.(agent, {
-          tool: 'video_motion_propose',
-          arguments: args,
-        })
-        let approved = carried === true
+          throw new ToolError(
+            '分镜强度与工程设置不同，请读取当前设置后重新提案。',
+            'motion_intensity_changed',
+          )
+        const detail = formatMotionProposalMarkdown(
+          { ...args, motionIntensity },
+          canvas,
+        )
+        let approved = false
         let persistent = false
         let feedback = ''
 
-        if (!approved && deps.questions) {
+        if (deps.questions) {
           try {
             const outcome = await deps.questions.ask({
               agent,
@@ -193,7 +328,7 @@ export function createMotionTools(
             }
             throw cause
           }
-        } else if (!approved) {
+        } else {
           throw new ToolError(
             '当前环境无法发起动效方案确认。',
             'motion_approval_unavailable',
@@ -211,41 +346,44 @@ export function createMotionTools(
         }
 
         call.signal.throwIfAborted()
-        const settings = await service.motionSettings({ sessionId: ctx.sessionId })
+        const settings = await service.motionSettings({
+          sessionId: ctx.sessionId,
+        })
         if (settings.motionIntensity !== stored)
-          throw new ToolError('审核期间工程动效强度已改变，请按新设置重新提案。', 'motion_intensity_changed')
+          throw new ToolError(
+            '审核期间工程动效强度已改变，请按新设置重新提案。',
+            'motion_intensity_changed',
+          )
         let revision = current.project.revision
         let nextCanvas = resolveCanvasSize(current.project.canvas)
         let canvasUpdated = false
 
         if (args.canvasChange) {
-          const updated = await service.mutate({
-            sessionId: ctx.sessionId,
-            expectedRevision: revision,
-            command: {
-              type: 'updateCanvas',
-              aspectRatio: args.canvasChange.aspectRatio,
-              ...(args.canvasChange.backdrop !== undefined
-                ? { backdrop: args.canvasChange.backdrop }
-                : {}),
-            },
-            signal: call.signal,
+          const updated = await service.applyMotionCanvas(ctx, revision, {
+            type: 'updateCanvas',
+            aspectRatio: args.canvasChange.aspectRatio,
+            ...(args.canvasChange.backdrop !== undefined
+              ? { backdrop: args.canvasChange.backdrop }
+              : {}),
           })
           revision = updated.project.revision
           nextCanvas = resolveCanvasSize(updated.project.canvas)
           canvasUpdated = true
-          deps.emit?.({
-            event: 'video_project_changed',
-            session_id: ctx.sessionId,
-            revision,
-            totalDuration: timelineLayout(updated.project).totalDuration,
-          })
+          if (!updated.draft)
+            deps.emit?.({
+              event: 'video_project_changed',
+              session_id: ctx.sessionId,
+              revision,
+              totalDuration: timelineLayout(updated.project).totalDuration,
+            })
         }
 
-        await service.grantMotionConsent(ctx.sessionId, { persistent, motionIntensity })
+        await service.grantMotionConsent(ctx.sessionId, {
+          persistent,
+          motionIntensity,
+        })
         return JSON.stringify({
           approved: true,
-          ...(carried ? { approvalSource: 'exit_plan_mode' } : {}),
           persistent,
           motionIntensity,
           revision,
@@ -348,7 +486,9 @@ export function createMotionTools(
         }
 
         return JSON.stringify({
-          motionIntensity: (await service.motionSettings({ sessionId: ctx.sessionId })).motionIntensity,
+          motionIntensity: (
+            await service.motionSettings({ sessionId: ctx.sessionId })
+          ).motionIntensity,
           authoringIntensity: target.motionIntensity ?? null,
           motionAuthorized: target.motionAuthorized,
           canvas: resolveCanvasSize(target.project.canvas),
@@ -373,12 +513,13 @@ export function createMotionTools(
             : scenes.slice(args.sceneOffset, args.sceneOffset + 30)
           ).map((s) => ({
             ...s,
-            objects: s.objects.map(({ id, name, bounds, layer, markers }) => ({
-              id,
-              name,
-              bounds,
-              layer: layer ?? 'stage',
-              markerCount: markers.length,
+            objects: s.objects.map((item) => ({
+              id: item.id,
+              name: item.name,
+              bounds: item.bounds,
+              layer: item.layer ?? 'stage',
+              markerCount: item.markers.length,
+              parts: motionVisualParts(item, s),
             })),
           })),
           object,
@@ -389,28 +530,48 @@ export function createMotionTools(
     defineTool({
       name: 'video_motion_inspect_film',
       category: 'editing',
-      description: 'Read-only one-second timeline motion audit for the saved film or approved precision draft. Includes head/tail gaps, identified foreground subject pixels with global camera/background removed, reading holds and unverified intervals. Follow nextSecond to null for whole-film evidence. Review the footage for semantic meaning.',
-      input: z.object({
-        startSecond: z.number().int().min(0).max(86400).default(0),
-        maxSeconds: z.number().int().min(1).max(120).default(30),
-      }).strict(),
+      description:
+        'Read-only one-second timeline motion audit for the saved film or approved precision draft. Includes head/tail gaps, identified foreground subject pixels with global camera/background removed, reading holds and unverified intervals. Follow nextSecond to null for whole-film evidence. Review the footage for semantic meaning.',
+      input: z
+        .object({
+          startSecond: z.number().int().min(0).max(86400).default(0),
+          maxSeconds: z.number().int().min(1).max(120).default(30),
+        })
+        .strict(),
       isConcurrencySafe: () => true,
       execute: async (args, call) => {
         const { ctx } = context(call)
         const read = () => service.motionTarget(ctx, true)
         const target = await read()
-        const evidence = await service.inspectMotionFilm(ctx.sessionId, target.project, { ...args, signal: ctx.signal })
+        const evidence = await service.inspectMotionFilm(
+          ctx.sessionId,
+          target.project,
+          { ...args, signal: ctx.signal },
+        )
         const latest = await read()
-        if (target.project.revision !== latest.project.revision || target.runId !== latest.runId || target.generation !== latest.generation)
-          throw new ToolError('检查期间工程已修改，请重新检查当前版本。', 'motion_target_changed')
-        return JSON.stringify({ projectId: target.project.projectId, revision: target.project.revision, runId: target.runId, generation: target.generation, ...evidence })
+        if (
+          target.project.revision !== latest.project.revision ||
+          target.runId !== latest.runId ||
+          target.generation !== latest.generation
+        )
+          throw new ToolError(
+            '检查期间工程已修改，请重新检查当前版本。',
+            'motion_target_changed',
+          )
+        return JSON.stringify({
+          projectId: target.project.projectId,
+          revision: target.project.revision,
+          runId: target.runId,
+          generation: target.generation,
+          ...evidence,
+        })
       },
     }),
     defineTool({
       name: 'video_motion_begin',
       category: 'editing',
       description:
-        'Start a transactional animation scene after user consent (via video_motion_propose or approved precision treatment). Choose mode: overlay (keep original video untouched), stage (motion-led full canvas, optionally after canvas ratio upgrade), or stage_pip (motion stage + talking-head portrait window with pip preset/sourceCrop/focus). For an explicitly requested final scene through the end of the film, set extendToProjectEnd:true to include the last output frame. Leave it unset for authored gaps. Supports scene-level style, SVG defs, background, assets and designBrief. Omit hideProjectCaptions to retain caption visibility; change it only on a separate explicit user request. Every intensity and stage composition preserves project captions by default.',
+        'Start a transactional animation scene after user consent (via video_motion_propose or approved precision treatment). Choose mode: overlay (keep original video untouched), stage (motion-led full canvas, optionally after canvas ratio upgrade), or stage_pip (motion stage + talking-head portrait window with pip preset/sourceCrop/focus). For an explicitly requested final scene through the end of the film, set extendToProjectEnd:true to include the last output frame. Leave it unset for authored gaps. Use scene3d for editable three-dimensional parts, independent camera and lights; this runs through the same inspect and finish steps, and can be composed with ordinary 2D objects. Supports scene-level style, SVG defs, background, assets and designBrief. Omit hideProjectCaptions to retain caption visibility; change it only on a separate explicit user request. Every intensity and stage composition preserves project captions by default.',
       input: motionBeginSchema,
       execute: async (args, call) =>
         JSON.stringify(await service.motion.begin(context(call).ctx, args)),
@@ -484,8 +645,12 @@ export function createMotionTools(
       description:
         'Run final start/middle/last craft preflight (rejecting static or empty scenes and PiP intrusions), then save one undoable revision or stage once in the approved precision draft. Supply latest workId and expectedSeq.',
       input: motionStepSchema,
-      execute: async (args, call) =>
-        JSON.stringify(await service.motion.finish(context(call).ctx, args)),
+      execute: async (args, call) => {
+        deps.onMediaStage?.(call, 'placing')
+        return JSON.stringify(
+          await service.motion.finish(context(call).ctx, args),
+        )
+      },
     }),
     defineTool({
       name: 'video_motion_cancel',

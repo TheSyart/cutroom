@@ -17,11 +17,13 @@ describe('editing settings', () => {
       'skills',
       'media',
       'voice',
+      'platforms',
     ])
     expect(editorSettingsSection('mcp')).toBe('acp')
     expect(editorSettingsSection('plans')).toBe('acp')
     expect(editorSettingsSection('model')).toBe('acp')
     expect(editorSettingsSection('coding_plan')).toBe('api_key')
+    expect(editorSettingsSection('douyin')).toBe('platforms')
     expect(editorSettingsSection(['tokens'])).toBe('tokens')
   })
   it('preserves the underlying session when leaving settings', () => {

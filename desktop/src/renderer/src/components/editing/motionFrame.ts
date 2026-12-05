@@ -5,6 +5,7 @@ import { desktopMotionFrame } from '../../api/backend'
 export interface MotionFrameOptions {
   canvas?: MotionCanvasSize
   layerFilter?: 'all' | 'under-pip' | 'over-pip'
+  previewScope?: { objectId: string; partId?: string }
   sessionId?: string
   draft?: boolean
   cacheScope?: string
@@ -25,6 +26,7 @@ function toPlainValue<T>(value: T): T {
 }
 
 interface SnapshotCacheEntry {
+  scope?: string
   version: number
   objectsCount: number
   durationFrames: number
@@ -35,11 +37,12 @@ interface SnapshotCacheEntry {
 
 const sceneSnapshots = new WeakMap<MotionScene, SnapshotCacheEntry>()
 
-function plainMotionScene(scene: MotionScene): MotionScene {
+function plainMotionScene(scene: MotionScene, scope?: string): MotionScene {
   const raw = toRaw(scene)
   const cached = sceneSnapshots.get(raw)
   if (
     cached &&
+    cached.scope === scope &&
     cached.version === raw.version &&
     cached.objectsCount === raw.objects.length &&
     cached.durationFrames === raw.durationFrames &&
@@ -50,6 +53,7 @@ function plainMotionScene(scene: MotionScene): MotionScene {
   }
   const plain = toPlainValue(raw)
   sceneSnapshots.set(raw, {
+    scope,
     version: raw.version,
     objectsCount: raw.objects.length,
     durationFrames: raw.durationFrames,
@@ -87,6 +91,8 @@ function keyFor(
     opts.canvas?.width,
     opts.canvas?.height,
     opts.layerFilter,
+    opts.previewScope?.objectId,
+    opts.previewScope?.partId,
   ])
 }
 export function readyMotionFrame(
@@ -106,7 +112,7 @@ export function renderMotionFrame(
   options?: MotionFrameOptions,
 ): Promise<string> {
   const plain = options?.cacheScope
-    ? plainMotionScene(scene)
+    ? plainMotionScene(scene, options.cacheScope)
     : toPlainValue(scene)
   const load = () =>
     options

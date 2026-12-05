@@ -7,12 +7,22 @@
  * registry: branded ids are plain strings here.
  */
 
+/** Model identities observed at the CLI boundary; absent evidence stays null. */
+export interface CliModelSelection {
+  selected: string | null
+  sent: string | null
+  confirmedEffort?: string
+  confirmed: string | null
+  source: string | null
+}
+
 /** Provider/model identity and adapter-private replay data for an assistant message. */
 export interface AssistantProvenance {
   /** Route key that produced the message. */
   provider: string
   /** Wire model id that produced the message. */
   model: string
+  cliModel?: CliModelSelection
   /** Lossless-JSON adapter state needed to replay the provider response. */
   replayState?: unknown
 }

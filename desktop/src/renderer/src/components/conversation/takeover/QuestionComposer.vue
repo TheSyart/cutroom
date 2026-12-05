@@ -150,7 +150,7 @@ function choose(option: ControlQuestion['options'][number]) {
 
 async function decideNarrative(optionId: 'approve' | 'revise', custom: string) {
   if (!question.value || busy.value) return
-  const option = question.value.options.find(o => o.id === optionId)
+  const option = question.value.options.find((o) => o.id === optionId)
   if (!option) return
   draft.value.choice = option.label
   draft.value.selectedOptionIds = [optionId]

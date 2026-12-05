@@ -1,4 +1,23 @@
-import { retimeCameraClips, retainedSceneSpan, trimMainCamerasToProgram, type CameraSceneLineage } from './camera-retime'
+import { setPictureTransition } from './picture-boundaries'
+import {
+  reconcileNarrationBindings,
+  retimeNarrationSegment,
+  setNarrationBinding,
+} from './narration-bindings'
+import { coversOutputFrame, DEFAULT_PROJECT_FPS } from './timebase'
+import { resolveAudioAction } from './audio-action'
+import {
+  clipCaptionHighlight,
+  remapCaptionTiming,
+  validCaptionHighlight,
+} from './caption-highlight'
+import { setVisualPart } from './motion-part-edit'
+import {
+  retimeCameraClips,
+  retainedSceneSpan,
+  trimMainCamerasToProgram,
+  type CameraSceneLineage,
+} from './camera-retime'
 import { assertCameraTrack, editCamera } from './camera-commands'
 import { applyStructureOps } from './structure-tree'
 import { EmperorError } from '../errors'
@@ -14,6 +33,7 @@ import {
   type MotionScene,
 } from './motion'
 import {
+  assertVideoFrameDurations,
   clipTimelineDuration,
   MIN_CLIP_SECONDS,
   minSplitTimelineOffset,
@@ -151,11 +171,9 @@ function newClip(
   }
 }
 
-function normalizeSubtitle(cue: { start: number; end: number; text: string }): {
-  start: number
-  end: number
-  text: string
-} {
+function normalizeSubtitle(
+  cue: Omit<SubtitleCue, 'id' | 'style'>,
+): Omit<SubtitleCue, 'id' | 'style'> {
   const text = cue.text.trim()
   if (!text) invalid('字幕文本不能为空。')
   if (text.length > 500) invalid('单条字幕不能超过 500 个字符。')
@@ -163,7 +181,15 @@ function normalizeSubtitle(cue: { start: number; end: number; text: string }): {
     invalid('字幕开始时间无效。')
   if (!Number.isFinite(cue.end) || cue.end <= cue.start + 0.05 - EPSILON)
     invalid('字幕结束时间必须晚于开始时间至少 0.05 秒。')
-  return { start: cue.start, end: cue.end, text }
+  const normalized = {
+    start: cue.start,
+    end: cue.end,
+    text,
+    ...(cue.highlight ? { highlight: cue.highlight } : {}),
+  }
+  if (!validCaptionHighlight(normalized))
+    invalid('高亮的字词或时间超出了字幕范围。')
+  return normalized
 }
 
 function sortAndValidateSubtitles(subtitles: SubtitleCue[]): SubtitleCue[] {
@@ -176,11 +202,24 @@ function sortAndValidateSubtitles(subtitles: SubtitleCue[]): SubtitleCue[] {
   return sorted
 }
 
+function canRetainFragment(
+  duration: number,
+  speed: number,
+  kind: VideoAsset['kind'] | undefined,
+  fps: number,
+): boolean {
+  return (
+    duration * speed >= MIN_CLIP_SECONDS - EPSILON &&
+    (kind !== 'video' || coversOutputFrame(duration, fps))
+  )
+}
+
 function rippleDeleteRange(
   project: VideoProject,
   command: Extract<VideoProjectCommand, { type: 'rippleDeleteRange' }>,
   createId: IdFactory,
   lineage: MotionLineage,
+  fps: number,
 ): VideoProjectCommandResult {
   const { start, end } = command
   const { totalDuration } = timelineLayout(project)
@@ -195,49 +234,41 @@ function rippleDeleteRange(
     return time <= end ? start : time - removed
   }
 
-  const imageIds = new Set(
-    project.assets
-      .filter((asset) => asset.kind === 'image')
-      .map((asset) => asset.id),
-  )
+  const kinds = new Map(project.assets.map((asset) => [asset.id, asset.kind]))
   project.clips = project.clips.flatMap((clip) => {
     const interval = clipInterval(clip)
     if (interval.end <= start + timeTolerance) return [clip]
     if (interval.start >= end - timeTolerance)
       return [{ ...clip, timelineStart: mapTime(interval.start) }]
 
-    const fragments: VideoClip[] = []
+    const kind = kinds.get(clip.assetId)
+    const fragments: MotionClipFragment[] = []
+    const retain = (part: VideoClip, oldSourceIn: number) => {
+      if (!canRetainFragment(clipTimelineDuration(part), part.speed, kind, fps))
+        return
+      if (fragments.length) part.id = createId()
+      fragments.push({ clip: part, oldSourceIn })
+    }
     if (interval.start < start - timeTolerance) {
       const sourceOut = clip.sourceIn + (start - interval.start) * clip.speed
       const left = { ...clip, sourceOut }
       delete left.fadeOut
-      fragments.push(left)
+      retain(left, clip.sourceIn)
     }
     if (interval.end > end + timeTolerance) {
-      const image = imageIds.has(clip.assetId)
+      const image = kind === 'image'
+      const oldSourceIn = clip.sourceIn + (end - interval.start) * clip.speed
       const right: VideoClip = {
         ...clip,
-        id: fragments.length ? createId() : clip.id,
         timelineStart: start,
-        sourceIn: image
-          ? 0
-          : clip.sourceIn + (end - interval.start) * clip.speed,
+        sourceIn: image ? 0 : oldSourceIn,
         sourceOut: image ? interval.end - end : clip.sourceOut,
       }
       delete right.fadeIn
-      fragments.push(right)
+      retain(right, oldSourceIn)
     }
-    lineage.set(
-      clip.id,
-      fragments.map((part) => ({
-        clip: part,
-        oldSourceIn:
-          imageIds.has(clip.assetId) && part.timelineStart === start
-            ? clip.sourceIn + (end - interval.start) * clip.speed
-            : part.sourceIn,
-      })),
-    )
-    return fragments
+    lineage.set(clip.id, fragments)
+    return fragments.map((part) => part.clip)
   })
 
   const removedSubtitleIds: string[] = []
@@ -277,6 +308,8 @@ function coalesceAdjacentSubtitles(subtitles: SubtitleCue[]): SubtitleCue[] {
       prev &&
       cue.start - prev.end <= 0.08 &&
       prev.text.trim() === cue.text.trim() &&
+      !prev.highlight &&
+      !cue.highlight &&
       JSON.stringify(prev.style ?? null) === JSON.stringify(cue.style ?? null)
     ) {
       prev.end = Math.max(prev.end, cue.end)
@@ -365,7 +398,8 @@ function assembleRoughCut(
         const prevClip = built.at(-1)
         if (prevClip) {
           const prevMax = Math.min(fade, clipTimelineDuration(prevClip) * 0.35)
-          if (prevMax >= 0.005) prevClip.fadeOut = Math.max(prevClip.fadeOut ?? 0, prevMax)
+          if (prevMax >= 0.005)
+            prevClip.fadeOut = Math.max(prevClip.fadeOut ?? 0, prevMax)
         }
       }
     }
@@ -390,6 +424,7 @@ function cutSourceRanges(
   current: VideoProject,
   command: Extract<VideoProjectCommand, { type: 'cutSourceRanges' }>,
   createId: IdFactory,
+  fps: number,
 ): VideoProjectCommandResult {
   const asset = assetFor(current, command.assetId)
   if (asset.kind === 'image') invalid('批量源时间删减只能用于视频或音频素材。')
@@ -430,18 +465,18 @@ function cutSourceRanges(
     const clipStartTl = clip.timelineStart
     const clipEndTl = clipStartTl + clipTimelineDuration(clip)
     const clipCuts: Array<{ start: number; end: number }> = []
-    const minimum = (MIN_CLIP_SECONDS - EPSILON) / clip.speed
+    const canKeep = (duration: number) =>
+      canRetainFragment(duration, clip.speed, asset.kind, fps)
     for (const src of mergedSource) {
       const sIn = Math.max(clip.sourceIn, src.start)
       const sOut = Math.min(clip.sourceOut, src.end)
       if (sOut <= sIn) continue
       let tlStart = clipStartTl + (sIn - clip.sourceIn) / clip.speed
       let tlEnd = clipStartTl + (sOut - clip.sourceIn) / clip.speed
-      // Snap near clip boundaries so we never leave invalid < MIN_CLIP_SECONDS slivers.
-      if (tlStart - clipStartTl < minimum) tlStart = clipStartTl
-      if (clipEndTl - tlEnd < minimum) tlEnd = clipEndTl
+      if (!canKeep(tlStart - clipStartTl)) tlStart = clipStartTl
+      if (!canKeep(clipEndTl - tlEnd)) tlEnd = clipEndTl
       const previous = clipCuts.at(-1)
-      if (previous && tlStart - previous.end < minimum)
+      if (previous && !canKeep(tlStart - previous.end))
         previous.end = Math.max(previous.end, tlEnd)
       else clipCuts.push({ start: tlStart, end: tlEnd })
     }
@@ -494,6 +529,7 @@ function cutSourceRanges(
       stepCmd,
       createId,
       stepLineage,
+      fps,
     )
     const sceneLineage: CameraSceneLineage = new Map()
     if (before.motionScenes?.length) {
@@ -506,7 +542,14 @@ function cutSourceRanges(
         sceneLineage,
       )
     }
-    retimeCameraClips(before, stepResult.project, stepCmd, stepLineage, sceneLineage, createId)
+    retimeCameraClips(
+      before,
+      stepResult.project,
+      stepCmd,
+      stepLineage,
+      sceneLineage,
+      createId,
+    )
     const removedDur = clampedEnd - clampedStart
     // Shift previously recorded right-side splice points and retime ranges leftward.
     for (let p = 0; p < spliceTimelinePoints.length; p++) {
@@ -659,9 +702,12 @@ export function assertValidVideoProject(
     .filter((a) => a.kind === 'zoom')
     .sort((a, b) => a.start - b.start)
   for (let i = 1; i < zooms.length; i++) {
-    const previous = zooms[i - 1]!, next = zooms[i]!
+    const previous = zooms[i - 1]!,
+      next = zooms[i]!
     if (next.start < previous.end)
-      fail(`同一时刻只能有一个放大区域。镜头 ${previous.id} [${previous.start}, ${previous.end}) 秒与 ${next.id} [${next.start}, ${next.end}) 秒冲突。`)
+      fail(
+        `同一时刻只能有一个放大区域。镜头 ${previous.id} [${previous.start}, ${previous.end}) 秒与 ${next.id} [${next.start}, ${next.end}) 秒冲突。`,
+      )
   }
   assertCameraTrack(project, fail)
   const subtitleIds = new Set<string>()
@@ -679,19 +725,49 @@ export function applyVideoProjectCommand(
   current: VideoProject,
   command: VideoProjectCommand,
   createId: IdFactory = () => globalThis.crypto.randomUUID(),
+  fps: number = DEFAULT_PROJECT_FPS,
 ): VideoProjectCommandResult {
   const parsed = videoProjectCommandSchema.safeParse(command)
   if (!parsed.success) invalid('剪辑命令的参数无效。')
+  if (parsed.data.type === 'setReferencePlan') {
+    const project = structuredClone(current)
+    if (parsed.data.plan) project.referencePlan = parsed.data.plan
+    else delete project.referencePlan
+    return { project }
+  }
   const lineage: MotionLineage = new Map()
-  const result = applyCommand(current, parsed.data, createId, lineage)
+  const result = applyCommand(current, parsed.data, createId, lineage, fps)
   const cmd = parsed.data
-  const legacyCamera = (cmd.type === 'addAnnotation' && cmd.annotation.kind === 'zoom') ||
-    (cmd.type === 'deleteAnnotation' && current.annotations?.some(a => a.id === cmd.annotationId && a.kind === 'zoom'))
-  if (result.selectedCameraClipId === undefined && !legacyCamera) {
+  const legacyCamera =
+    (cmd.type === 'addAnnotation' && cmd.annotation.kind === 'zoom') ||
+    (cmd.type === 'deleteAnnotation' &&
+      current.annotations?.some(
+        (a) => a.id === cmd.annotationId && a.kind === 'zoom',
+      ))
+  if (
+    cmd.type !== 'setMotionPart' &&
+    result.selectedCameraClipId === undefined &&
+    !legacyCamera
+  ) {
     const sceneLineage: CameraSceneLineage = new Map()
     if (current.motionScenes?.length && cmd.type !== 'cutSourceRanges')
-      retimeMotionScenes(current, result.project, cmd, lineage, createId, sceneLineage)
-    retimeCameraClips(current, result.project, cmd, lineage, sceneLineage, createId, result.selectedMotionSceneId)
+      retimeMotionScenes(
+        current,
+        result.project,
+        cmd,
+        lineage,
+        createId,
+        sceneLineage,
+      )
+    retimeCameraClips(
+      current,
+      result.project,
+      cmd,
+      lineage,
+      sceneLineage,
+      createId,
+      result.selectedMotionSceneId,
+    )
     if (result.project.motionScenes?.length && cmd.type !== 'cutSourceRanges')
       retimeMotionSceneCues(result.project)
     trimMainCamerasToProgram(result.project)
@@ -699,27 +775,55 @@ export function applyVideoProjectCommand(
     // A camera edit neither moves source time nor changes another scene's authored cue precision.
     trimMainCamerasToProgram(result.project, result.selectedCameraClipId)
   }
+  reconcileNarrationBindings(result.project, current)
   assertValidVideoProject(result.project, 'invalid_edit')
+  assertVideoFrameDurations(result.project, fps, current)
   return result
 }
 
 function applyCommand(
   current: VideoProject,
-  command: VideoProjectCommand,
+  command: Exclude<VideoProjectCommand, { type: 'setReferencePlan' }>,
   createId: IdFactory,
   lineage: MotionLineage,
+  fps: number,
 ): VideoProjectCommandResult {
   const project = structuredClone(current)
+  if (command.type === 'setNarrationBinding') {
+    setNarrationBinding(project, command.binding)
+    return { project }
+  }
+  if (command.type === 'removeNarrationBinding') {
+    project.narrationBindings = (project.narrationBindings ?? []).filter(
+      (row) => row.segmentId !== command.segmentId,
+    )
+    return { project }
+  }
+  if (command.type === 'retimeNarrationSegment') {
+    retimeNarrationSegment(
+      project,
+      command.segmentId,
+      command.offset,
+      MOTION_FPS,
+    )
+    return { project }
+  }
+  if (command.type === 'setPictureTransition')
+    return { project: setPictureTransition(project, command) }
   if (command.type === 'applyStructure') {
     return { project: applyStructureOps(project, command.ops) }
   }
-  if (command.type === 'addCameraClip' || command.type === 'updateCameraClip' ||
-      command.type === 'deleteCameraClip' || command.type === 'convertLegacyZoom')
+  if (
+    command.type === 'addCameraClip' ||
+    command.type === 'updateCameraClip' ||
+    command.type === 'deleteCameraClip' ||
+    command.type === 'convertLegacyZoom'
+  )
     return editCamera(project, command, createId)
   if (command.type === 'rippleDeleteRange')
-    return rippleDeleteRange(project, command, createId, lineage)
+    return rippleDeleteRange(project, command, createId, lineage, fps)
   if (command.type === 'cutSourceRanges')
-    return cutSourceRanges(current, command, createId)
+    return cutSourceRanges(current, command, createId, fps)
   if (command.type === 'assembleRoughCut')
     return assembleRoughCut(project, command, createId)
   if (command.type === 'upsertMotionScene') {
@@ -755,12 +859,22 @@ function applyCommand(
     if (index < 0) invalid('找不到这条标注。')
     if (command.type === 'deleteAnnotation')
       project.annotations!.splice(index, 1)
-    else if (project.annotations![index]!.kind === 'zoom' && command.annotation.kind === 'zoom') {
+    else if (
+      project.annotations![index]!.kind === 'zoom' &&
+      command.annotation.kind === 'zoom'
+    ) {
       const annotation = { ...command.annotation, id: command.annotationId }
-      if (annotation.x + annotation.width > 1 + EPSILON || annotation.y + annotation.height > 1 + EPSILON)
+      if (
+        annotation.x + annotation.width > 1 + EPSILON ||
+        annotation.y + annotation.height > 1 + EPSILON
+      )
         invalid('标注范围无效。')
       project.annotations![index] = annotation
-      return editCamera(project, { type: 'convertLegacyZoom', annotationId: annotation.id }, createId)
+      return editCamera(
+        project,
+        { type: 'convertLegacyZoom', annotationId: annotation.id },
+        createId,
+      )
     } else
       project.annotations![index] = {
         ...command.annotation,
@@ -786,19 +900,24 @@ function applyCommand(
   }
   if (command.type === 'addClip') {
     const asset = assetFor(project, command.assetId)
-    const placement = command.placement && planAssetPlacement(project, asset, command)
+    const placement =
+      command.placement && planAssetPlacement(project, asset, command)
     let track = placement
-      ? project.tracks.find(item => item.id === placement.trackId)
+      ? project.tracks.find((item) => item.id === placement.trackId)
       : command.trackId
-      ? trackFor(project, command.trackId)
-      : asset.kind === 'audio'
-        ? project.tracks.find((t) => t.kind === 'audio')
-        : mainTrack(project)
+        ? trackFor(project, command.trackId)
+        : asset.kind === 'audio'
+          ? project.tracks.find((t) => t.kind === 'audio')
+          : mainTrack(project)
     if (!track) {
       if (project.tracks.length >= 8) invalid('轨道数量已达上限。')
       // Older manifests may use sparse track indexes, up to the schema maximum of 7.
-      if (project.tracks.some(item => item.index === 7))
-        project.tracks.sort((a, b) => a.index - b.index).forEach((item, i) => { item.index = i })
+      if (project.tracks.some((item) => item.index === 7))
+        project.tracks
+          .sort((a, b) => a.index - b.index)
+          .forEach((item, i) => {
+            item.index = i
+          })
       track = {
         id: createId(),
         kind: placement?.kind ?? 'audio',
@@ -889,6 +1008,22 @@ function applyCommand(
       end: command.end ?? cue.end,
       text: command.text ?? cue.text,
     })
+    const sameText = next.text === cue.text
+    const sameLength =
+      Math.abs(next.end - next.start - (cue.end - cue.start)) < EPSILON
+    const highlight =
+      command.highlight !== undefined
+        ? command.highlight
+        : sameText
+          ? sameLength
+            ? cue.highlight
+            : clipCaptionHighlight(cue, next.start, next.end)
+          : undefined
+    if (highlight) {
+      if (!validCaptionHighlight({ ...next, highlight }))
+        invalid('高亮的字词或时间超出了字幕范围。')
+      cue.highlight = highlight
+    } else delete cue.highlight
     cue.start = next.start
     cue.end = next.end
     cue.text = next.text
@@ -969,7 +1104,7 @@ function applyCommand(
             : clip.timelineStart
         }
         project.subtitles = project.subtitles
-          .map((c) => ({ ...c, start: mapTime(c.start), end: mapTime(c.end) }))
+          .map((cue) => remapCaptionTiming(cue, mapTime))
           .filter((c) => c.end - c.start >= 0.05 - EPSILON)
         if (project.annotations)
           project.annotations = project.annotations
@@ -1079,9 +1214,38 @@ function applyCommand(
         command.speed !== 1
       )
         invalid('图片片段不能调整播放速度。')
+      if (command.audioUsage !== undefined) {
+        const patch = command.audioUsage
+        if (patch && (asset.kind === 'image' || asset.hasAudio === false))
+          invalid('这段素材没有声音，无法登记音频用途。')
+        const usage = { ...clip.audioUsage }
+        if (patch?.role !== undefined) {
+          if (patch.role) usage.role = patch.role
+          else delete usage.role
+        }
+        if (patch?.speaker !== undefined) {
+          if (patch.speaker) usage.speaker = patch.speaker
+          else delete usage.speaker
+        }
+        if (patch?.action !== undefined) {
+          if (patch.action) {
+            if (!resolveAudioAction(project, patch.action))
+              invalid('请选择当前动效对象可见范围内的动作帧。')
+            usage.action = patch.action
+          } else delete usage.action
+        }
+        if (patch && usage.action && usage.role !== 'soundEffect')
+          invalid('与动作关联的声音须标为音效；修改用途时请先解除关联。')
+        if (patch && Object.keys(usage).length) clip.audioUsage = usage
+        else delete clip.audioUsage
+      }
       if (command.speed !== undefined) clip.speed = command.speed
       if (command.fadeIn !== undefined) clip.fadeIn = command.fadeIn
       if (command.fadeOut !== undefined) clip.fadeOut = command.fadeOut
+      if (command.gainKeyframes === null) delete clip.gainKeyframes
+      else if (command.gainKeyframes) clip.gainKeyframes = command.gainKeyframes
+      if (command.ducking === null) delete clip.ducking
+      else if (command.ducking) clip.ducking = command.ducking
       if (command.volume !== undefined) clip.volume = command.volume
       if (command.muted !== undefined) clip.muted = command.muted
       if (command.transform !== undefined)
@@ -1123,6 +1287,9 @@ function editMotionScene(
       } else delete scene.anchor
       break
     }
+    case 'setMotionPart':
+      setVisualPart(project, scene, command)
+      break
     case 'deleteMotionObject': {
       const index = scene.objects.findIndex(
         (object) => object.id === command.objectId,
@@ -1234,7 +1401,12 @@ function retimeMotionScenes(
   createId: IdFactory,
   sceneLineage: CameraSceneLineage,
 ): void {
-  if (!('clipId' in command) && command.type !== 'rippleDeleteRange') return
+  if (
+    !('clipId' in command) &&
+    command.type !== 'rippleDeleteRange' &&
+    command.type !== 'retimeNarrationSegment'
+  )
+    return
   const globalCut =
     command.type === 'rippleDeleteRange'
       ? {
@@ -1293,7 +1465,10 @@ function retimeMotionScenes(
       return result
     })
     if (current.cameraClips?.length)
-      sceneLineage.set(scene.id, piecesAfterCut.map(part => retainedSceneSpan(scene, part)))
+      sceneLineage.set(
+        scene.id,
+        piecesAfterCut.map((part) => retainedSceneSpan(scene, part)),
+      )
     return piecesAfterCut
   })
 }

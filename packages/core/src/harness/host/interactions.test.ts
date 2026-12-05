@@ -40,7 +40,9 @@ describe('approval answers', () => {
 
   it('accepts the project option only when offered by the host', async () => {
     const { pending, outcome } = pendingApproval(true)
-    pending.answer('approval_a1', { permission: { option_id: 'allow_project' } })
+    pending.answer('approval_a1', {
+      permission: { option_id: 'allow_project' },
+    })
     await expect(outcome).resolves.toBe('allowed-project')
   })
 

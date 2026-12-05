@@ -1,3 +1,4 @@
+import { parseFrameRate } from './timebase'
 import { createEditingStaging } from './staging'
 import { createHash } from 'node:crypto'
 import {
@@ -23,20 +24,22 @@ const scale = (edge: number) =>
 const PROXY_CACHE_VERSION = 'v3'
 const POSTER_CONCURRENCY = 3
 
-function parseFrameRate(raw: string | undefined): number {
-  if (!raw) return NaN
-  const [num, den] = raw.split('/').map(Number)
-  if (num === undefined || !Number.isFinite(num)) return NaN
-  if (den === undefined) return num
-  return den > 0 ? num / den : NaN
-}
-
-function playbackCacheKey(fingerprint: string, assetPath: string, height: PlaybackHeight = 540): string {
+function playbackCacheKey(
+  fingerprint: string,
+  assetPath: string,
+  height: PlaybackHeight = 540,
+): string {
   // The original playback proxy already has the 540p profile.
   const dimensions = height === 540 ? [] : [height]
   return createHash('sha256')
     .update(
-      JSON.stringify([PROXY_CACHE_VERSION, fingerprint, assetPath, 'playback', ...dimensions]),
+      JSON.stringify([
+        PROXY_CACHE_VERSION,
+        fingerprint,
+        assetPath,
+        'playback',
+        ...dimensions,
+      ]),
     )
     .digest('hex')
 }
@@ -151,7 +154,8 @@ export class PreviewMediaCache {
         !force &&
         video?.codec_name === 'h264' &&
         source.toLowerCase().endsWith('.mp4') &&
-        Math.max(video.width ?? 0, video.height ?? 0) <= (height ? proxyLongEdge(height) : 1920) &&
+        Math.max(video.width ?? 0, video.height ?? 0) <=
+          (height ? proxyLongEdge(height) : 1920) &&
         (!Number.isFinite(rate) || rate <= 30.5)
       )
         return { path: asset.path, proxy: false }

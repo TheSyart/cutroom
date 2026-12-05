@@ -70,7 +70,12 @@ describe('grok-cli-adapter parsers', () => {
     const parsed = parseGrokModelsAuthOutput('- grok-4.6\n- grok-4.5\n')
     expect(parsed.signedOut).toBe(false)
     expect(parsed.models.map((m) => m.slug)).toEqual(['grok-4.6', 'grok-4.5'])
-    expect(parsed.models[0]?.efforts).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(parsed.models[0]?.efforts).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+    ])
     expect(parsed.models[1]?.efforts).toEqual(['low', 'medium', 'high'])
   })
 })

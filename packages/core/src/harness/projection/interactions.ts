@@ -133,7 +133,9 @@ function uiQuestions(
 ): Array<Record<string, unknown>> {
   return questions.map((question) => ({
     id: question.id,
-    ...(question.narrativeReview ? { narrativeReview: question.narrativeReview } : {}),
+    ...(question.narrativeReview
+      ? { narrativeReview: question.narrativeReview }
+      : {}),
     header: question.header ?? '',
     question:
       question.detail === undefined

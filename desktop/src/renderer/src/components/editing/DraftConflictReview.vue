@@ -20,13 +20,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   adopt: [revision: number]
   keep: []
-  inspectTimeline: []
+  inspectStructure: []
 }>()
 const workspace = useEditingWorkspace()
 const open = ref(false)
 const loading = ref(false)
 const error = ref('')
-const seen = ref<string | null>(null)
+// The history modal unmounts when the reviewer goes back to the canvas.
+const reviewedPair = defineModel<string | null>('reviewedPair', {
+  required: true,
+})
 const draft = computed(() => {
   const snapshot = workspace.state.draft
   return snapshot?.runId === props.runId && snapshot.state === 'conflict'
@@ -50,7 +53,7 @@ const pair = computed(() => {
   ].join('/')
 })
 watch([pair, () => props.failure], () => {
-  seen.value = null
+  reviewedPair.value = null
 })
 async function compare() {
   open.value = true
@@ -62,7 +65,7 @@ async function compare() {
       workspace.refreshDraft(props.sessionId),
       workspace.refreshFromDisk(props.sessionId),
     ])
-    if (!pair.value) error.value = '工程已变化，请重新加载两版时间线。'
+    if (!pair.value) error.value = '工程已变化，请重新加载两版结构。'
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -72,14 +75,14 @@ async function compare() {
 function inspect(view: 'draft' | 'live') {
   if (!pair.value) return
   workspace.selectView(view)
-  if (view === 'draft') seen.value = pair.value
+  if (view === 'draft') reviewedPair.value = pair.value
   open.value = false
-  emit('inspectTimeline')
+  emit('inspectStructure')
 }
 function adopt() {
   if (
     !pair.value ||
-    seen.value !== pair.value ||
+    reviewedPair.value !== pair.value ||
     !current.value ||
     props.busy ||
     !props.canAdopt
@@ -221,7 +224,7 @@ const columns = computed(() => {
       <Button
         size="sm"
         variant="primary"
-        :disabled="!pair || seen !== pair || !canAdopt || busy"
+        :disabled="!pair || reviewedPair !== pair || !canAdopt || busy"
         @click="adopt"
         >采用此草稿</Button
       >

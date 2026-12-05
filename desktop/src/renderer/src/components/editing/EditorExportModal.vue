@@ -20,7 +20,11 @@ import {
   Pencil,
 } from 'lucide-vue-next'
 import type { VideoExportOptions } from '../../../../shared/ipc-contract'
-import { onCoreEvent, revealVideoExport, selectDirectory } from '../../api/backend'
+import {
+  onCoreEvent,
+  revealVideoExport,
+  selectDirectory,
+} from '../../api/backend'
 import { core } from '../../api/http'
 import Button from '../ui/Button.vue'
 import Checkbox from '../ui/Checkbox.vue'
@@ -36,7 +40,7 @@ import {
   clearFinishedEditorExport,
   editorExport,
   startEditorExport,
-} from './editorExport'
+} from './exportState'
 import { useEditingWorkspace } from './editingStore'
 
 type Gallery = CoreOperationResult<'videoCover.get'>
@@ -74,6 +78,16 @@ const audioExpanded = ref(true)
 const editingCover = ref(false)
 const coverSource = ref<'auto' | 'gallery'>('auto')
 const selectedGalleryVariant = ref<CoverVariant | null>(null)
+function openCoverChat() {
+  open.value = false
+  emit('cover-chat')
+}
+
+function selectGalleryCover(variant: CoverVariant) {
+  selectedGalleryVariant.value = variant
+  coverSource.value = 'gallery'
+}
+
 const coverGallery = ref<Gallery | null>(null)
 const copiedPath = ref(false)
 const actionError = ref('')
@@ -83,7 +97,11 @@ let pendingSave: Promise<void> | undefined
 const loadingDefaults = ref(false)
 
 const resolutionOptions = [
-  { value: 'canvas' as const, label: '原始', description: '按工程画布尺寸导出' },
+  {
+    value: 'canvas' as const,
+    label: '原始',
+    description: '按工程画布尺寸导出',
+  },
   { value: '720p' as const, label: '720P', description: '轻量分享画质' },
   { value: '1080p' as const, label: '1080P', description: '全高清标准' },
   { value: '2k' as const, label: '2K', description: '超清桌面画质' },
@@ -96,9 +114,17 @@ const codecOptions = [
 ]
 
 const qualityOptions = [
-  { value: 'recommended' as const, label: '推荐', description: '画质与体积均衡' },
+  {
+    value: 'recommended' as const,
+    label: '推荐',
+    description: '画质与体积均衡',
+  },
   { value: 'high' as const, label: '更高', description: '高动态画面细节更稳' },
-  { value: 'standard' as const, label: '标准', description: '适合快速审片与传输' },
+  {
+    value: 'standard' as const,
+    label: '标准',
+    description: '适合快速审片与传输',
+  },
 ]
 
 const formatOptions = [
@@ -171,16 +197,28 @@ const outputDimensions = computed(() =>
 
 // These native clips are encoded with the same offline graph as the export.
 const outroClips = import.meta.glob<string>('../../assets/brand-outro/*.mp4', {
-  eager: true, import: 'default', query: '?url',
+  eager: true,
+  import: 'default',
+  query: '?url',
 })
 const previewRatios = [
-  [16 / 9, 'landscape'], [9 / 16, 'portrait'], [1, 'square'],
-  [4 / 3, 'classic'], [3 / 4, 'upright'], [21 / 9, 'wide'],
+  [16 / 9, 'landscape'],
+  [9 / 16, 'portrait'],
+  [1, 'square'],
+  [4 / 3, 'classic'],
+  [3 / 4, 'upright'],
+  [21 / 9, 'wide'],
 ] as const
-const previewRatio = computed(() => outputDimensions.value.width / outputDimensions.value.height)
+const previewRatio = computed(
+  () => outputDimensions.value.width / outputDimensions.value.height,
+)
 const previewSource = computed(() => {
-  const match = previewRatios.find(([ratio]) => Math.abs(previewRatio.value - ratio) < 0.003)
-  return outroClips[`../../assets/brand-outro/outro-${match?.[1] ?? 'square'}.mp4`]
+  const match = previewRatios.find(
+    ([ratio]) => Math.abs(previewRatio.value - ratio) < 0.003,
+  )
+  return outroClips[
+    `../../assets/brand-outro/outro-${match?.[1] ?? 'square'}.mp4`
+  ]
 })
 // On a custom canvas the square plate scales with its short edge, just as in
 // the exporter. Sample its matte after decoding so the surrounding area matches.
@@ -257,7 +295,9 @@ const formattedDuration = computed(() =>
   formatChineseDuration(totalDuration.value),
 )
 const formattedVideoDuration = computed(() =>
-  formatChineseDuration(finalVideoDuration(totalDuration.value, fps.value, brandOutro.value)),
+  formatChineseDuration(
+    finalVideoDuration(totalDuration.value, fps.value, brandOutro.value),
+  ),
 )
 const estimatedSizeLabel = computed(() =>
   exportVideo.value || exportAudio.value
@@ -304,8 +344,13 @@ const activeSpec = computed(() => {
       ? `原始 (${dims.width}×${dims.height})`
       : `${res.toUpperCase()} (${dims.width}×${dims.height})`
   const qualityText =
-    usedQuality === 'high' ? '更高' : usedQuality === 'standard' ? '标准' : '推荐'
-  const done = exportResult.value?.kind === 'done' ? exportResult.value : undefined
+    usedQuality === 'high'
+      ? '更高'
+      : usedQuality === 'standard'
+        ? '标准'
+        : '推荐'
+  const done =
+    exportResult.value?.kind === 'done' ? exportResult.value : undefined
   const plannedOutro = opts?.brandOutro ?? brandOutro.value
   const plannedDuration = vEnabled
     ? finalVideoDuration(totalDuration.value, usedFps, plannedOutro)
@@ -316,10 +361,16 @@ const activeSpec = computed(() => {
     audio: opts?.exportAudio ?? exportAudio.value,
     brandOutro: vEnabled && (done?.brandOutro ?? plannedOutro),
     outputDuration: formatChineseDuration(done?.duration ?? plannedDuration),
-    bodyDuration: formatChineseDuration(done?.bodyDuration ?? totalDuration.value),
+    bodyDuration: formatChineseDuration(
+      done?.bodyDuration ?? totalDuration.value,
+    ),
     resolution: vEnabled ? resText : '仅导出音频',
     quality: vEnabled ? qualityText : '—',
-    codec: vEnabled ? (usedCodec === 'hevc' ? 'HEVC' : 'H.264') : usedAudioFmt.toUpperCase(),
+    codec: vEnabled
+      ? usedCodec === 'hevc'
+        ? 'HEVC'
+        : 'H.264'
+      : usedAudioFmt.toUpperCase(),
     format: vEnabled ? usedFormat.toUpperCase() : usedAudioFmt.toUpperCase(),
     fps: vEnabled ? `${usedFps} 帧/秒` : '—',
   }
@@ -356,7 +407,8 @@ const progressPercentLabel = computed(() => {
 
 const cannotStartExport = computed(
   () =>
-    loadingDefaults.value || Boolean(props.exportBlock) ||
+    loadingDefaults.value ||
+    Boolean(props.exportBlock) ||
     offlineTimelineAssets.value.length > 0 ||
     (!exportVideo.value && !exportAudio.value),
 )
@@ -366,7 +418,12 @@ async function refreshExportDefaults(sessionId: string): Promise<void> {
   try {
     if (pendingSave) await pendingSave
     const manifest = await core('videoProject.getManifest', { sessionId })
-    if (workspace.state.sessionId !== sessionId || !open.value || request !== settingsRead) return
+    if (
+      workspace.state.sessionId !== sessionId ||
+      !open.value ||
+      request !== settingsRead
+    )
+      return
     const saved = manifest?.settings?.defaultExport
     hydrating = true
     codec.value = saved?.codec ?? 'h264'
@@ -423,7 +480,8 @@ async function loadDefaultsAndCover(): Promise<void> {
 }
 
 watch(
-  () => [open.value, workspace.state.sessionId, project.value?.projectId] as const,
+  () =>
+    [open.value, workspace.state.sessionId, project.value?.projectId] as const,
   ([isOpen]) => {
     if (isOpen) void loadDefaultsAndCover()
   },
@@ -431,34 +489,48 @@ watch(
 )
 
 const savedExportOptions = computed(() => ({
-  codec: codec.value, quality: quality.value, format: format.value,
-  resolutionPreset: resolutionPreset.value, exportVideo: exportVideo.value,
-  exportAudio: exportAudio.value, audioFormat: audioFormat.value, brandOutro: brandOutro.value,
+  codec: codec.value,
+  quality: quality.value,
+  format: format.value,
+  resolutionPreset: resolutionPreset.value,
+  exportVideo: exportVideo.value,
+  exportAudio: exportAudio.value,
+  audioFormat: audioFormat.value,
+  brandOutro: brandOutro.value,
 }))
-watch([savedExportOptions, fps], ([next, nextFps], [previous, previousFps]) => {
-  const sessionId = workspace.state.sessionId
-  if (hydrating || !open.value || !sessionId) return
-  ++settingsRead
-  loadingDefaults.value = false
-  const changed = Object.fromEntries(
-    Object.entries(next).filter(([key, value]) => previous[key as keyof typeof next] !== value),
-  )
-  const settings = {
-    ...(nextFps !== previousFps ? { fps: nextFps } : {}),
-    ...(Object.keys(changed).length ? { defaultExport: changed } : {}),
-  }
-  const save = async () => {
-    try {
-      await core('videoProject.updateSettings', { sessionId, settings })
-    } catch (error) {
-      if (workspace.state.sessionId === sessionId)
-        actionError.value = error instanceof Error ? error.message : String(error)
+watch(
+  [savedExportOptions, fps],
+  ([next, nextFps], [previous, previousFps]) => {
+    const sessionId = workspace.state.sessionId
+    if (hydrating || !open.value || !sessionId) return
+    ++settingsRead
+    loadingDefaults.value = false
+    const changed = Object.fromEntries(
+      Object.entries(next).filter(
+        ([key, value]) => previous[key as keyof typeof next] !== value,
+      ),
+    )
+    const settings = {
+      ...(nextFps !== previousFps ? { fps: nextFps } : {}),
+      ...(Object.keys(changed).length ? { defaultExport: changed } : {}),
     }
-  }
-  const write = pendingSave ? pendingSave.then(save) : save()
-  pendingSave = write
-  void write.then(() => { if (pendingSave === write) pendingSave = undefined })
-}, { flush: 'sync' })
+    const save = async () => {
+      try {
+        await core('videoProject.updateSettings', { sessionId, settings })
+      } catch (error) {
+        if (workspace.state.sessionId === sessionId)
+          actionError.value =
+            error instanceof Error ? error.message : String(error)
+      }
+    }
+    const write = pendingSave ? pendingSave.then(save) : save()
+    pendingSave = write
+    void write.then(() => {
+      if (pendingSave === write) pendingSave = undefined
+    })
+  },
+  { flush: 'sync' },
+)
 
 watch([brandOutro, exportVideo], ([brand, video]) => {
   if (!brand || !video) outroPreviewOpen.value = false
@@ -467,7 +539,10 @@ watch([brandOutro, exportVideo], ([brand, video]) => {
 const unsubscribe = onCoreEvent((event) => {
   if (!open.value || !event || typeof event !== 'object') return
   const data = event as Record<string, unknown>
-  if (data.event === 'video_project_changed' && data.session_id === workspace.state.sessionId)
+  if (
+    data.event === 'video_project_changed' &&
+    data.session_id === workspace.state.sessionId
+  )
     void refreshExportDefaults(workspace.state.sessionId)
 })
 onUnmounted(unsubscribe)
@@ -500,7 +575,8 @@ function confirmStartExport(): void {
   const current = project.value
   if (!current || cannotStartExport.value || exporting.value) return
   actionError.value = ''
-  if (currentExport.value?.result) clearFinishedEditorExport(currentExport.value.owner)
+  if (currentExport.value?.result)
+    clearFinishedEditorExport(currentExport.value.owner)
   void startEditorExport(
     workspace.state.sessionId,
     current.projectId,
@@ -543,11 +619,13 @@ async function copyOutputPath(): Promise<void> {
 }
 
 function backToConfig(): void {
-  if (currentExport.value?.result) clearFinishedEditorExport(currentExport.value.owner)
+  if (currentExport.value?.result)
+    clearFinishedEditorExport(currentExport.value.owner)
 }
 
 function closeDone(): void {
-  if (currentExport.value?.result) clearFinishedEditorExport(currentExport.value.owner)
+  if (currentExport.value?.result)
+    clearFinishedEditorExport(currentExport.value.owner)
   open.value = false
 }
 
@@ -600,7 +678,10 @@ function focusOfflineAsset(): void {
             />
             <div v-else class="cover-fallback">
               <strong>{{ projectName }}</strong>
-              <span>{{ outputDimensions.width }} × {{ outputDimensions.height }}</span>
+              <span
+                >{{ outputDimensions.width }} ×
+                {{ outputDimensions.height }}</span
+              >
             </div>
             <Button
               v-if="!isProgressView"
@@ -621,11 +702,20 @@ function focusOfflineAsset(): void {
           :data-error="offlineTimelineAssets.length > 0 || undefined"
         >
           <template v-if="offlineTimelineAssets.length">
-            <span>存在 {{ offlineTimelineAssets.length }} 段离线片段，无法导出</span>
-            <LinkButton type="button" @click="focusOfflineAsset">去重连</LinkButton>
+            <span
+              >存在
+              {{ offlineTimelineAssets.length }} 段离线片段，无法导出</span
+            >
+            <LinkButton type="button" @click="focusOfflineAsset"
+              >去重连</LinkButton
+            >
           </template>
           <template v-else>
-            <span>封面：{{ coverSource === 'gallery' ? '工程封面' : '首帧画面' }}</span>
+            <span
+              >封面：{{
+                coverSource === 'gallery' ? '工程封面' : '首帧画面'
+              }}</span
+            >
             <LinkButton
               v-if="!isProgressView"
               type="button"
@@ -637,18 +727,14 @@ function focusOfflineAsset(): void {
         </div>
 
         <div
-          v-if="editingCover && !isProgressView && !offlineTimelineAssets.length"
+          v-if="
+            editingCover && !isProgressView && !offlineTimelineAssets.length
+          "
           class="cover-picker"
         >
           <div class="cover-picker-head">
             <span>选择封面</span>
-            <LinkButton
-              type="button"
-              @click="
-                open = false;
-                emit('cover-chat')
-              "
-            >
+            <LinkButton type="button" @click="openCoverChat">
               生成封面
             </LinkButton>
           </div>
@@ -672,36 +758,55 @@ function focusOfflineAsset(): void {
                   ? 'secondary'
                   : 'ghost'
               "
-              @click="
-                selectedGalleryVariant = item.variant;
-                coverSource = 'gallery'
-              "
+              @click="selectGalleryCover(item.variant)"
             >
               {{ item.variant.ratio }} 封面
             </Button>
           </div>
         </div>
-        <div v-if="outroPreviewOpen && exportVideo && brandOutro && !isProgressView" class="outro-preview">
+        <div
+          v-if="
+            outroPreviewOpen && exportVideo && brandOutro && !isProgressView
+          "
+          class="outro-preview"
+        >
           <div class="outro-preview-head">
-            <span>片尾预览 · {{ outputDimensions.width }} × {{ outputDimensions.height }}</span>
-            <LinkButton data-testid="export-brand-outro-replay" @click="replayOutro">重播</LinkButton>
+            <span
+              >片尾预览 · {{ outputDimensions.width }} ×
+              {{ outputDimensions.height }}</span
+            >
+            <LinkButton
+              data-testid="export-brand-outro-replay"
+              @click="replayOutro"
+              >重播</LinkButton
+            >
           </div>
           <video
             :key="previewSource"
             ref="outroPlayer"
             class="outro-player"
-            :style="{ '--outro-ratio': String(previewRatio), maxWidth: `${210 * previewRatio}px` }"
+            :style="{
+              '--outro-ratio': String(previewRatio),
+              maxWidth: `${210 * previewRatio}px`,
+            }"
             :src="previewSource"
             data-testid="export-brand-outro-preview"
             aria-label="Cutroom 品牌片尾预览"
-            autoplay muted playsinline
+            autoplay
+            muted
+            playsinline
             @loadeddata="matchPreviewMatte"
           />
         </div>
       </div>
 
       <!-- Right Column A: Pre-Export Configuration -->
-      <div v-if="!isProgressView" class="form-col" :inert="loadingDefaults" data-testid="export-config-form">
+      <div
+        v-if="!isProgressView"
+        class="form-col"
+        :inert="loadingDefaults"
+        data-testid="export-config-form"
+      >
         <div class="form-stack">
           <div class="form-row">
             <span class="form-label">导出时间线</span>
@@ -824,8 +929,10 @@ function focusOfflineAsset(): void {
           <div class="form-row">
             <span class="form-label">品牌片尾</span>
             <Checkbox
-              v-model="brandOutro" :disabled="!exportVideo || loadingDefaults"
-              label="添加 Cutroom 片尾" data-testid="export-brand-outro-toggle"
+              v-model="brandOutro"
+              :disabled="!exportVideo || loadingDefaults"
+              label="添加 Cutroom 片尾"
+              data-testid="export-brand-outro-toggle"
             />
           </div>
           <div class="form-row helper-row">
@@ -836,7 +943,12 @@ function focusOfflineAsset(): void {
                 :aria-expanded="outroPreviewOpen && brandOutro && exportVideo"
                 data-testid="export-brand-outro-preview-toggle"
                 @click="outroPreviewOpen = !outroPreviewOpen"
-              >{{ outroPreviewOpen && brandOutro && exportVideo ? '收起预览' : '预览片尾' }}</LinkButton>
+                >{{
+                  outroPreviewOpen && brandOutro && exportVideo
+                    ? '收起预览'
+                    : '预览片尾'
+                }}</LinkButton
+              >
             </div>
           </div>
         </div>
@@ -915,11 +1027,15 @@ function focusOfflineAsset(): void {
           <div class="spec-grid">
             <span class="spec-k">作品名称：</span>
             <span class="spec-v">{{ activeSpec.title }}</span>
-            <span class="spec-k">{{ activeSpec.video ? '成片时长' : '音频时长' }}</span>
+            <span class="spec-k">{{
+              activeSpec.video ? '成片时长' : '音频时长'
+            }}</span>
             <span class="spec-v">{{ activeSpec.outputDuration }}</span>
             <template v-if="activeSpec.video">
               <span class="spec-k">品牌片尾</span>
-              <span class="spec-v" data-testid="export-brand-outro-result">{{ activeSpec.brandOutro ? '已添加 · 2 秒 · 静音' : '已关闭' }}</span>
+              <span class="spec-v" data-testid="export-brand-outro-result">{{
+                activeSpec.brandOutro ? '已添加 · 2 秒 · 静音' : '已关闭'
+              }}</span>
             </template>
             <template v-if="activeSpec.audio && activeSpec.video">
               <span class="spec-k">独立音频</span>
@@ -990,21 +1106,29 @@ function focusOfflineAsset(): void {
 
     <template #footer>
       <div class="modal-footer-inner">
-        <div v-if="!isProgressView" class="foot-summary" data-testid="export-footer-summary">
+        <div
+          v-if="!isProgressView"
+          class="foot-summary"
+          data-testid="export-footer-summary"
+        >
           <Film :size="14" />
           <span v-if="exportVideo">成片 {{ formattedVideoDuration }}</span>
-          <span v-if="exportAudio">{{ exportVideo ? '独立音频' : '音频' }} {{ formattedDuration }}</span>
-          <span v-if="exportVideo || exportAudio" class="foot-sep" aria-hidden="true">|</span>
+          <span v-if="exportAudio"
+            >{{ exportVideo ? '独立音频' : '音频' }}
+            {{ formattedDuration }}</span
+          >
+          <span
+            v-if="exportVideo || exportAudio"
+            class="foot-sep"
+            aria-hidden="true"
+            >|</span
+          >
           <span>{{ estimatedSizeLabel }}</span>
         </div>
 
         <div class="foot-actions">
           <template v-if="!isProgressView">
-            <Button
-              type="button"
-              variant="secondary"
-              @click="open = false"
-            >
+            <Button type="button" variant="secondary" @click="open = false">
               取消
             </Button>
             <Button
@@ -1037,18 +1161,10 @@ function focusOfflineAsset(): void {
             </Button>
           </template>
           <template v-else-if="exportResult?.kind === 'done'">
-            <Button
-              type="button"
-              variant="ghost"
-              @click="copyOutputPath"
-            >
+            <Button type="button" variant="ghost" @click="copyOutputPath">
               {{ copiedPath ? '已复制' : '复制路径' }}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              @click="closeDone"
-            >
+            <Button type="button" variant="secondary" @click="closeDone">
               关闭
             </Button>
             <Button
@@ -1061,11 +1177,7 @@ function focusOfflineAsset(): void {
             </Button>
           </template>
           <template v-else>
-            <Button
-              type="button"
-              variant="secondary"
-              @click="backToConfig"
-            >
+            <Button type="button" variant="secondary" @click="backToConfig">
               返回修改
             </Button>
             <Button

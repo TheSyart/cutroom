@@ -4,19 +4,23 @@
  * 2. ByteDance VolcEngine Doubao TTS v3 (`openspeech.bytedance.com/api/v3/tts/unidirectional`)
  * 3. ByteDance VolcEngine Ark Seed Audio 1.5 adapter (Ark API Key + model endpoint)
  *
- * IMPORTANT SCOPE BOUNDARY:
- * Intentionally isolated from Cutroom Agent / EditRun / MCP tool registries.
- * Used strictly for independent configuration and test synthesis in Settings › 音频.
+ * Used by audio settings and the editing Agent’s sound-effect generator.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isSealedSecret, type SecretSealer } from '../security/secret-sealer'
 import { durableReplaceSync } from '../store/persistence'
 
 export type AudioGenProviderId =
-  | 'aliyun_dashscope_tts'
-  | 'volcengine_doubao_tts'
-  | 'volcengine_seed_audio'
+  'aliyun_dashscope_tts' | 'volcengine_doubao_tts' | 'volcengine_seed_audio'
 
 export interface AudioGenConfigPublic {
   aliyun: {
@@ -65,6 +69,10 @@ export interface AudioGenTestOutcome {
   audioUrl: string | null
   bytes: number
   message: string
+  requestId?: string
+  duration?: number
+  generationId?: string
+  model?: string
 }
 
 interface StoredAudioGenConfig {
@@ -85,6 +93,90 @@ interface StoredAudioGenConfig {
 }
 
 const AUDIO_GEN_CONFIG_FILE = 'audio_gen_config.json'
+const SEED_AUDIO_MODEL = 'doubao-seed-audio-1-5-261128'
+const SEED_AUDIO_OUTPUT_ORIGIN =
+  'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com'
+const SEED_AUDIO_SAMPLE =
+  '一声清脆柔和的确认提示音，约一秒，短尾音，无人声、配乐或环境声。'
+
+function seedAudioModelId(value?: string): string {
+  const id = value?.trim()
+  return !id || id === 'doubao-seed-audio-1-5' ? SEED_AUDIO_MODEL : id
+}
+
+function waveDurationSeconds(buffer: Buffer): number {
+  if (
+    buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    buffer.toString('ascii', 8, 12) !== 'WAVE'
+  )
+    return 0
+  const end = 8 + buffer.readUInt32LE(4)
+  if (end > buffer.length) return 0
+  let blockAlign = 0
+  let sampleRate = 0
+  for (let offset = 12; offset + 8 <= end;) {
+    const chunk = buffer.toString('ascii', offset, offset + 4)
+    const size = buffer.readUInt32LE(offset + 4)
+    const start = offset + 8
+    if (start + size > end) return 0
+    if (
+      chunk === 'fmt ' &&
+      size >= 16 &&
+      buffer.readUInt16LE(start + 2) > 0 &&
+      buffer.readUInt32LE(start + 4) > 0
+    ) {
+      blockAlign = buffer.readUInt16LE(start + 12)
+      sampleRate = buffer.readUInt32LE(start + 4)
+    }
+    if (
+      chunk === 'data' &&
+      blockAlign > 0 &&
+      size >= blockAlign &&
+      size % blockAlign === 0
+    )
+      return size / blockAlign / sampleRate
+    offset = start + size + (size % 2)
+  }
+  return 0
+}
+
+async function downloadSeedWave(
+  send: typeof fetch,
+  value: unknown,
+  signal?: AbortSignal,
+): Promise<{ buffer: Buffer; duration: number }> {
+  if (typeof value !== 'string' || !URL.canParse(value))
+    throw new Error('火山方舟未返回有效的音频下载地址。')
+  const url = new URL(value)
+  if (url.origin !== SEED_AUDIO_OUTPUT_ORIGIN || url.username || url.password)
+    throw new Error('火山方舟返回了未识别的音频下载域名。')
+  const response = await send(url, {
+    redirect: 'error',
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+      : AbortSignal.timeout(120_000),
+  })
+  if (!response.ok || !response.body)
+    throw new Error(`火山方舟音频下载失败（HTTP ${response.status}）。`)
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.length
+    // Up to six minutes at 48 kHz, stereo, 32 bits per sample.
+    if (total > 160 * 1024 * 1024) {
+      await reader.cancel()
+      throw new Error('火山方舟返回的音频超过 160 MiB。')
+    }
+    chunks.push(value)
+  }
+  const buffer = Buffer.concat(chunks, total)
+  const duration = waveDurationSeconds(buffer)
+  if (!duration) throw new Error('火山方舟返回的文件缺少有效 WAV 音频数据。')
+  return { buffer, duration }
+}
 
 function maskKey(raw: string): string {
   const s = raw.trim()
@@ -107,7 +199,7 @@ function defaultStored(): StoredAudioGenConfig {
       accessToken: '',
       voiceType: 'zh_female_tianmeixiaoyuan_moon_bigtts',
       arkApiKey: '',
-      seedAudioModel: 'doubao-seed-audio-1-5',
+      seedAudioModel: SEED_AUDIO_MODEL,
     },
   }
 }
@@ -162,6 +254,7 @@ export class AudioGenService {
         volcengine: {
           ...base.volcengine,
           ...(parsed.volcengine ?? {}),
+          seedAudioModel: seedAudioModelId(parsed.volcengine?.seedAudioModel),
           accessToken: this.openSecret(
             String(parsed.volcengine?.accessToken ?? ''),
             `${AUDIO_GEN_CONFIG_FILE}#volcengine/accessToken`,
@@ -214,6 +307,9 @@ export class AudioGenService {
       volcengine: {
         ...cur.volcengine,
         ...(patch.volcengine ?? {}),
+        seedAudioModel: seedAudioModelId(
+          patch.volcengine?.seedAudioModel ?? cur.volcengine.seedAudioModel,
+        ),
         appId:
           patch.volcengine?.appId !== undefined
             ? patch.volcengine.appId.trim()
@@ -250,13 +346,23 @@ export class AudioGenService {
       },
     }
     mkdirSync(dirname(this.configPath), { recursive: true })
-    durableReplaceSync(this.configPath, `${JSON.stringify(persisted, null, 2)}\n`)
+    durableReplaceSync(
+      this.configPath,
+      `${JSON.stringify(persisted, null, 2)}\n`,
+    )
     return this.getPublicConfig()
   }
 
-  async testSynthesize(req: AudioGenTestRequest): Promise<AudioGenTestOutcome> {
+  async testSynthesize(
+    req: AudioGenTestRequest,
+    signal?: AbortSignal,
+  ): Promise<AudioGenTestOutcome> {
     const cfg = this.loadRaw()
-    const text = req.text?.trim() || '你好，这是 Cutroom 音频合成通道试听测试。'
+    const text =
+      req.text?.trim() ||
+      (req.provider === 'volcengine_seed_audio'
+        ? SEED_AUDIO_SAMPLE
+        : '你好，这是 Cutroom 音频合成通道试听测试。')
 
     if (req.provider === 'aliyun_dashscope_tts') {
       if (!cfg.aliyun.apiKey) {
@@ -284,7 +390,10 @@ export class AudioGenService {
             }),
           },
         )
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        const data = (await res.json().catch(() => ({}))) as Record<
+          string,
+          unknown
+        >
         const output = data.output as Record<string, unknown> | undefined
         const audio = output?.audio as Record<string, unknown> | undefined
         const audioUrl = typeof audio?.url === 'string' ? audio.url : null
@@ -379,7 +488,8 @@ export class AudioGenService {
             savedPath: null,
             audioUrl: null,
             bytes: 0,
-            message: errText.slice(0, 180) || `豆包 TTS 失败 (HTTP ${res.status})`,
+            message:
+              errText.slice(0, 180) || `豆包 TTS 失败 (HTTP ${res.status})`,
           }
         }
         const rawText = await res.text()
@@ -434,47 +544,70 @@ export class AudioGenService {
         message: '请先填入火山方舟 ARK API Key。',
       }
     }
+    let requestId: string | undefined
     try {
       const res = await this.fetchImpl(
-        'https://ark.cn-beijing.volces.com/api/v3/audio/speech',
+        'https://ark.cn-beijing.volces.com/api/v3/contents/generations',
         {
           method: 'POST',
+          redirect: 'error',
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(300_000)])
+            : AbortSignal.timeout(300_000),
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${cfg.volcengine.arkApiKey}`,
           },
           body: JSON.stringify({
             model: cfg.volcengine.seedAudioModel,
-            input: text,
-            voice: cfg.volcengine.voiceType,
-            response_format: 'mp3',
+            content: [{ type: 'text', text }],
+            output_format: 'wav',
+            audio_config: { sample_rate: 48000 },
           }),
         },
       )
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '')
-        return {
-          ok: false,
-          provider: req.provider,
-          savedPath: null,
-          audioUrl: null,
-          bytes: 0,
-          message:
-            errText.slice(0, 180) ||
-            `Seed Audio 1.5 请求失败 (HTTP ${res.status})`,
-        }
+      requestId = res.headers.get('x-request-id') ?? undefined
+      const data = await res.json().catch(() => null)
+      if (!res.ok || data?.error) {
+        const code = String(data?.error?.code || '').slice(0, 120)
+        const detail =
+          code === 'ModelNotOpen'
+            ? '请在火山方舟控制台的「开通管理」中开通此模型。'
+            : String(data?.error?.message || '请检查模型、凭据和服务状态。')
+                .replaceAll(cfg.volcengine.arkApiKey, '••••')
+                .slice(0, 220)
+        throw new Error(
+          `Seed Audio 1.5 请求失败（HTTP ${res.status}${code ? ` / ${code}` : ''}）。${detail}${requestId ? ` 请求 ID ${requestId}` : ''}`,
+        )
       }
-      const buf = Buffer.from(await res.arrayBuffer())
+      const { buffer, duration } = await downloadSeedWave(
+        this.fetchImpl,
+        data?.content?.audios?.[0]?.url,
+        signal,
+      )
       mkdirSync(this.outputDir, { recursive: true })
-      const outPath = join(this.outputDir, `seed-audio-${Date.now()}.mp3`)
-      writeFileSync(outPath, buf)
+      const outPath = join(this.outputDir, `seed-audio-${randomUUID()}.wav`)
+      const temporary = `${outPath}.part`
+      try {
+        writeFileSync(temporary, buffer, { mode: 0o600, flag: 'wx' })
+        renameSync(temporary, outPath)
+      } finally {
+        rmSync(temporary, { force: true })
+      }
       return {
         ok: true,
         provider: req.provider,
         savedPath: outPath,
         audioUrl: null,
-        bytes: buf.length,
-        message: `火山方舟 Seed Audio 1.5 合成成功（${(buf.length / 1024).toFixed(1)} KB）`,
+        bytes: buffer.length,
+        requestId,
+        duration,
+        generationId: typeof data?.id === 'string' ? data.id : undefined,
+        model:
+          typeof data?.model === 'string'
+            ? data.model
+            : cfg.volcengine.seedAudioModel,
+        message: `火山方舟已生成 WAV 音频（${(buffer.length / 1024).toFixed(1)} KB）。`,
       }
     } catch (err) {
       return {
@@ -483,6 +616,7 @@ export class AudioGenService {
         savedPath: null,
         audioUrl: null,
         bytes: 0,
+        requestId,
         message: err instanceof Error ? err.message : String(err),
       }
     }

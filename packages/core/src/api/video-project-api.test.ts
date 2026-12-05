@@ -1,6 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type { CoreApi } from './core-api'
 import { invokeCoreOperation } from './operations'
@@ -18,11 +24,17 @@ describe('video project Core operations', () => {
     apis.push(api)
     const projectPath = join(root, 'workspace')
     mkdirSync(projectPath)
-    const { sessionId } = await api.videoProject.open({ projectPath, initialize: true })
+    const { sessionId } = await api.videoProject.open({
+      projectPath,
+      initialize: true,
+    })
     const source = join(root, 'original.mp4')
     const moved = join(root, 'moved.mp4')
     writeFileSync(source, 'footage')
-    const imported = await api.videoProject.importAssets({ sessionId, sourcePaths: [source] })
+    const imported = await api.videoProject.importAssets({
+      sessionId,
+      sourcePaths: [source],
+    })
     const asset = imported.project.assets[0]!
     const request = { source: 'project' as const, sessionId, path: asset.path }
     const before = await api.files.mediaUrl(request)
@@ -31,8 +43,13 @@ describe('video project Core operations', () => {
       identity: expect.any(String),
     })
     renameSync(source, moved)
-    await expect(api.files.mediaUrl(request)).rejects.toMatchObject({ code: 'asset_missing' })
-    const repaired = await api.videoProject.importAssets({ sessionId, sourcePaths: [moved] })
+    await expect(api.files.mediaUrl(request)).rejects.toMatchObject({
+      code: 'asset_missing',
+    })
+    const repaired = await api.videoProject.importAssets({
+      sessionId,
+      sourcePaths: [moved],
+    })
     expect(repaired.project.assets.map((item) => item.id)).toEqual([asset.id])
     const after = await api.files.mediaUrl(request)
     expect(api.files.mediaGrant(after.url.split('/').at(-1)!)).toMatchObject({
@@ -362,29 +379,66 @@ it('creates projects inside isolated default workspace, discovers them on Home, 
   expect(resetConfig.effectiveDir).toBe(join(stateRoot, 'user-projects'))
 })
 
-it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)('publishes an exact mastered playback grant outside the project, reuses it, and regenerates it after clearing', async () => {
-  const { api, root } = await makeApi()
-  apis.push(api)
-  const folder = join(root, 'master-project')
-  mkdirSync(folder)
-  const { sessionId } = await api.videoProject.open({projectPath:folder,initialize:true})
-  const path = join(root,'source.wav')
-  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=f=350:d=3',path])
-  const added = await api.videoProject.importAssets({sessionId,sourcePaths:[path]})
-  const assetId = added.project.assets[0]!.id
-  const withDuration=await api.videoProject.updateAssetMetadata({sessionId,expectedRevision:added.project.revision,assetId,duration:3,width:null,height:null})
-  await api.videoProject.mutate({sessionId,expectedRevision:withDuration.project.revision,command:{type:'addClip',assetId}})
-  const read=()=>invokeCoreOperation(api,'videoProject.masterAudio',[{sessionId}])
-  const first=await read()
-  expect(first.calibration.targetStatus).toBe('matched')
-  const grant=api.files.mediaGrant(new URL(first.url!).pathname.slice(1))!
-  expect(grant.mimeType).toBe('audio/mp4')
-  expect(grant.absPath.startsWith(folder+'/')).toBe(false)
-  const rerun=await read()
-  expect(rerun.handle).toBe(first.handle)
-  expect(api.files.mediaGrant(new URL(rerun.url!).pathname.slice(1))!.absPath).toBe(grant.absPath)
-  expect(await invokeCoreOperation(api,'videoProject.clearMediaCache',[])).toMatchObject({removedFiles:1})
-  const rebuilt=await read()
-  expect(rebuilt.calibration).toEqual(first.calibration)
-  expect(readFileSync(api.files.mediaGrant(new URL(rebuilt.url!).pathname.slice(1))!.absPath).byteLength).toBeGreaterThan(1024)
-})
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+  'publishes an exact mastered playback grant outside the project, reuses it, and regenerates it after clearing',
+  async () => {
+    const { api, root } = await makeApi()
+    apis.push(api)
+    const folder = join(root, 'master-project')
+    mkdirSync(folder)
+    const { sessionId } = await api.videoProject.open({
+      projectPath: folder,
+      initialize: true,
+    })
+    const path = join(root, 'source.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=350:d=3',
+      path,
+    ])
+    const added = await api.videoProject.importAssets({
+      sessionId,
+      sourcePaths: [path],
+    })
+    const assetId = added.project.assets[0]!.id
+    const withDuration = await api.videoProject.updateAssetMetadata({
+      sessionId,
+      expectedRevision: added.project.revision,
+      assetId,
+      duration: 3,
+      width: null,
+      height: null,
+    })
+    await api.videoProject.mutate({
+      sessionId,
+      expectedRevision: withDuration.project.revision,
+      command: { type: 'addClip', assetId },
+    })
+    const read = () =>
+      invokeCoreOperation(api, 'videoProject.masterAudio', [{ sessionId }])
+    const first = await read()
+    expect(first.calibration.targetStatus).toBe('matched')
+    const grant = api.files.mediaGrant(new URL(first.url!).pathname.slice(1))!
+    expect(grant.mimeType).toBe('audio/mp4')
+    expect(grant.absPath.startsWith(folder + '/')).toBe(false)
+    const rerun = await read()
+    expect(rerun.handle).toBe(first.handle)
+    expect(
+      api.files.mediaGrant(new URL(rerun.url!).pathname.slice(1))!.absPath,
+    ).toBe(grant.absPath)
+    expect(
+      await invokeCoreOperation(api, 'videoProject.clearMediaCache', []),
+    ).toMatchObject({ removedFiles: 1 })
+    const rebuilt = await read()
+    expect(rebuilt.calibration).toEqual(first.calibration)
+    expect(
+      readFileSync(
+        api.files.mediaGrant(new URL(rebuilt.url!).pathname.slice(1))!.absPath,
+      ).byteLength,
+    ).toBeGreaterThan(1024)
+  },
+)

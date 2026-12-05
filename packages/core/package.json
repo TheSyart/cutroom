@@ -5,6 +5,12 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "imports": {
+    "#motion-svg-tree": {
+      "browser": "./src/editing/motion-svg-tree.browser.ts",
+      "default": "./src/editing/motion-svg-tree.node.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/public/api.ts",
@@ -29,6 +35,8 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.106.0",
     "@earendil-works/pi-ai": "^0.82.1",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "acorn": "^8.17.0",
     "chokidar": "^4.0.3",
     "eventsource-parser": "^3.1.1",
     "jsonrepair": "^3.14.1",

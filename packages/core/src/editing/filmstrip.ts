@@ -42,14 +42,20 @@ export async function prepareSceneFilmstrip(input: {
   beginWrite?: (file: string) => () => void
   signal?: AbortSignal
 }): Promise<SceneFilmstripResult> {
-  const safeIn = Math.max(0, Number.isFinite(input.sourceIn) ? input.sourceIn : 0)
+  const safeIn = Math.max(
+    0,
+    Number.isFinite(input.sourceIn) ? input.sourceIn : 0,
+  )
   const safeOut = Math.max(
     safeIn + 0.2,
     Number.isFinite(input.sourceOut) ? input.sourceOut : safeIn + 1,
   )
   const span = safeOut - safeIn
   const maxFrames = Math.max(2, Math.min(12, Math.floor(input.maxFrames ?? 8)))
-  const frameCount = Math.max(2, Math.min(maxFrames, Math.max(4, Math.round(span))))
+  const frameCount = Math.max(
+    2,
+    Math.min(maxFrames, Math.max(4, Math.round(span))),
+  )
   const identity = await previewSourceIdentity(input.sourceFile)
   const key = createHash('sha256')
     .update(

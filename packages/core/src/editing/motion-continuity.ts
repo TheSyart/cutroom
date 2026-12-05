@@ -1,7 +1,11 @@
 import { MOTION_FPS } from './motion-constants'
 import type { MotionBeatProbe, MotionSubjectCheck } from './motion-inspection'
 import type { MotionScene } from './motion-schema'
-import { motionFrameAt, motionTimelineFrame } from './motion-time'
+import {
+  motionObjectTimelineRange,
+  motionTimelineFrame,
+  sampledMotionFrame,
+} from './motion-time'
 
 type Status =
   | 'subject_changed'
@@ -25,6 +29,13 @@ type Inspect = (
   scene: MotionScene,
   probes: MotionBeatProbe[],
 ) => Promise<MotionSubjectCheck[] | undefined>
+
+function reachableFrames(scene: MotionScene, start: number, end: number) {
+  const frames = new Set<number>()
+  for (let frame = start; frame < end; frame++)
+    frames.add(sampledMotionFrame(scene, frame))
+  return [...frames]
+}
 
 export function filmProbes(scene: MotionScene, from: number, to: number) {
   const boundaries = new Set([from, to])
@@ -53,28 +64,63 @@ export function filmProbes(scene: MotionScene, from: number, to: number) {
     if (project !== null && project > from && project < to)
       boundaries.add(project)
   }
-  const sorted = [...boundaries].sort((a, b) => a - b)
-  const foreground = scene.objects.filter(
-    (object) => object.layer !== 'backdrop',
-  )
-  return sorted.slice(1).map((endFrame, i) => {
-    const startFrame = sorted[i]!
-    const last = endFrame - 1
-    const frames = [
-      ...new Set(
-        [startFrame, Math.floor((startFrame + last) / 2), last].map((frame) =>
-          motionFrameAt(scene, frame / MOTION_FPS)!,
-        ),
-      ),
-    ]
-    const hold = holds.find(
-      (h) => h.startFrame <= frames[0]! && frames[0]! < h.endFrame,
-    )
-    const beat = beats.filter((b) => b.frame <= frames[0]!).at(-1)
+  const foreground = scene.objects
+    .filter((object) => object.layer !== 'backdrop')
+    .map((object) => ({
+      id: object.id,
+      ...motionObjectTimelineRange(scene, object),
+    }))
+  const targetAt = (projectFrame: number) => {
+    const local = sampledMotionFrame(scene, projectFrame)
+    const hold = holds.find((h) => h.startFrame <= local && local < h.endFrame)
+    const beat = beats.filter((b) => b.frame <= local).at(-1)
     const subject =
       beat?.subject ??
       scene.designBrief?.subject ??
       (foreground.length === 1 ? foreground[0]!.id : undefined)
+    const target = foreground.find((o) => o.id === subject)
+    if (
+      !hold &&
+      target &&
+      (projectFrame < target.start || projectFrame >= target.end)
+    ) {
+      // A primary subject with a scheduled entrance/exit cannot carry the shot outside its range.
+      // Only substitute a uniquely attributable on-stage foreground, never a backdrop or a hidden reading target.
+      const onStage = foreground.filter(
+        (o) => o.start <= projectFrame && projectFrame < o.end,
+      )
+      return {
+        subject: onStage.length === 1 ? onStage[0]!.id : undefined,
+        beat: undefined,
+        hold,
+      }
+    }
+    return { subject, beat, hold }
+  }
+  for (const object of foreground) {
+    for (const frame of [object.start, object.end]) {
+      if (
+        frame > from &&
+        frame < to &&
+        targetAt(frame - 1).subject !== targetAt(frame).subject
+      )
+        boundaries.add(frame)
+    }
+  }
+  const sorted = [...boundaries].sort((a, b) => a - b)
+  return sorted.slice(1).map((endFrame, i) => {
+    const startFrame = sorted[i]!
+    const last = endFrame - 1
+    const { subject, beat, hold } = targetAt(startFrame)
+    const frames = hold
+      ? reachableFrames(scene, startFrame, endFrame)
+      : [
+          ...new Set(
+            [startFrame, Math.floor((startFrame + last) / 2), last].map(
+              (frame) => sampledMotionFrame(scene, frame),
+            ),
+          ),
+        ]
     const probe: MotionBeatProbe = {
       projectFrame: startFrame,
       frame: frames[0]!,
@@ -182,6 +228,24 @@ export async function inspectMotionContinuity(
       const byFrame = new Map(
         checks?.map((check) => [check.projectFrame, check]),
       )
+      // A short gesture or a periodic stroke can return to its starting pose on all three probes.
+      // Recheck only apparent freezes, at every local frame actually displayed in the interval.
+      const unresolved = group.flatMap(({ startFrame, endFrame, probe }) => {
+        if (probe.hold || byFrame.get(startFrame)?.status !== 'review')
+          return []
+        const frames = reachableFrames(scene, startFrame, endFrame)
+        return frames.length > probe.frames.length ? [{ ...probe, frames }] : []
+      })
+      if (inspect && unresolved.length) {
+        options.signal?.throwIfAborted()
+        const refined = await inspect(scene, unresolved)
+        for (const probe of unresolved) {
+          const coarse = byFrame.get(probe.projectFrame)!
+          byFrame.set(probe.projectFrame, { ...coarse, status: 'insufficient' })
+        }
+        for (const check of refined ?? [])
+          byFrame.set(check.projectFrame, check)
+      }
       for (const { startFrame, endFrame, probe, subjectKnown } of group) {
         const check = byFrame.get(startFrame)
         let status: Status = 'unverified'
@@ -259,7 +323,7 @@ export async function inspectMotionContinuity(
     .map(([second]) => second)
   return {
     method:
-      '每秒分段抽取起、中、末可达帧，比对隔离的指定前景。frameCounts 统计各类区间时长（帧），主体动作的叙事含义与实拍、录屏变化需回看成片。',
+      '每秒先检查起、中、末帧的指定前景，疑似静止和已声明的阅读停留逐个检查可达帧。frameCounts 统计各类区间时长（帧），动作含义与实拍、录屏变化需回看成片。',
     fps: MOTION_FPS,
     sampleIntervalSeconds: 1,
     totalFrames,

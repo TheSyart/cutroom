@@ -42,6 +42,7 @@ export function canReplayCommand(
   base: VideoProject,
   latest: VideoProject,
   command: VideoProjectCommand,
+  fps?: number,
 ): boolean {
   if (base.projectId !== latest.projectId) return false
   const prefix = globalThis.crypto.randomUUID()
@@ -51,6 +52,7 @@ export function canReplayCommand(
       project,
       command,
       () => prefix + '-' + ++index,
+      fps,
     ).project
     const result: Change[] = []
     // Old projects omit these empty collections; both representations have the same semantics.
@@ -59,6 +61,7 @@ export function canReplayCommand(
       annotations: p.annotations ?? [],
       cameraClips: p.cameraClips ?? [],
       motionScenes: p.motionScenes ?? [],
+      pictureTransitions: p.pictureTransitions ?? [],
     })
     changes(normalized(project), normalized(next), [], result)
     return JSON.stringify(result)

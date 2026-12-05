@@ -1,0 +1,42 @@
+.section-head,
+.row,
+.page-nav,
+.cli {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.section-head,
+.cli,
+.page-nav {
+  flex-wrap: wrap;
+}
+h3,
+h4,
+p {
+  margin: 0;
+}
+h3 {
+  font-size: var(--fs-base);
+  font-weight: var(--weight-semibold);
+}
+h4,
+strong {
+  font-weight: var(--weight-semibold);
+}
+small {
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-3));
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.card {
+  border: 0.5px solid var(--hairline);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}

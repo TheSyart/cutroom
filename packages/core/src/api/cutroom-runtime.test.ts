@@ -38,9 +38,9 @@ it('boots only the editing runtime and rejects retired operations before dispatc
       'memory.checkWatchlist',
     ] as const) {
       expect(ops.has(key)).toBe(false)
-      await expect(invokeCoreOperation(api, key, [])).rejects.toThrow(
-        'Unknown Cutroom operation',
-      )
+      // @ts-expect-error retired channels are also rejected at the runtime boundary
+      const result = invokeCoreOperation(api, key, [])
+      await expect(result).rejects.toThrow('Unknown Cutroom operation')
     }
     for (const service of [
       'subagents',

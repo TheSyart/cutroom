@@ -5,6 +5,7 @@ import {
   formatTimecode,
   pointerTimelineTime,
   sourceTimeAt,
+  speechLinesForRange,
   timelineHitInsets,
 } from './editingViewModel'
 
@@ -101,4 +102,20 @@ it('expands short pointer targets only into available gaps, keeping adjacent tim
   expect(Number.parseFloat(insets.get('b')!['--hit-right'])).toBeCloseTo(-8)
   expect(Number.parseFloat(insets.get('c')!['--hit-left'])).toBeCloseTo(-8)
   expect(Number.parseFloat(insets.get('c')!['--hit-right'])).toBeCloseTo(-12)
+})
+
+it('uses timed words for a partial scene without borrowing neighboring dialogue or deleting internal punctuation', () => {
+  const segment = { start: 5, end: 10, text: '门外。推门，看见灯光。走进。' }
+  const tokens = [
+    { start: 5, end: 6, text: '门外' },
+    { start: 6, end: 7, text: '推门' },
+    { start: 7, end: 8, text: '看见' },
+    { start: 8, end: 9, text: '灯光' },
+    { start: 9, end: 10, text: '走进' },
+  ]
+  expect(speechLinesForRange([segment], tokens, 6, 9)).toEqual([
+    { start: 6, end: 9, text: '推门，看见灯光' },
+  ])
+  expect(speechLinesForRange([segment], [], 6, 9)).toEqual([])
+  expect(speechLinesForRange([segment], [], 5, 10)).toEqual([segment])
 })

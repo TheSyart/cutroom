@@ -57,7 +57,9 @@ describe('whole-film foreground inspection', () => {
     ])
     expect(audit.failedSeconds).toEqual([0, 1, 3, 4])
     expect(audit.exemptSeconds).toEqual([2])
-    expect(audit.samples[2]?.frames).toEqual([25, 39, 54])
+    expect(audit.samples[2]?.frames).toEqual(
+      Array.from({ length: 30 }, (_, i) => i + 25),
+    )
     expect(audit).toMatchObject({
       passed: false,
       wholeFilm: true,
@@ -127,4 +129,114 @@ describe('whole-film foreground inspection', () => {
     )
     expect(unsupported.frameCounts.unverified).toBe(90)
   })
+})
+
+it('recovers a short subject action between the coarse samples and keeps genuinely frozen seconds', async () => {
+  const pulse = {
+    ...scene,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 60,
+    designBrief: undefined,
+  }
+  const audit = await inspectMotionContinuity([pulse], 2, async (_, probes) =>
+    probes.map((p) => ({
+      ...p,
+      status: p.frames.includes(8) ? 'changed' : 'review',
+    })),
+  )
+  expect(audit.failedSeconds).toEqual([1])
+  expect(audit.samples[0]?.frames).toContain(8)
+})
+
+it('checks the sole foreground before a cued subject appears, then checks the authored subject', async () => {
+  const staged: MotionScene = {
+    ...scene,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 90,
+    cues: [{ key: 'repo', label: '地址入场', localTime: 1.5 }],
+    objects: [
+      scene.objects[0]!,
+      {
+        ...scene.objects[0]!,
+        id: 'address',
+        enter: { kind: 'wipe-right', at: 'repo', duration: 0.2 },
+      },
+    ],
+    designBrief: { look: '纸本', palette: ['#ffffff'], subject: 'address' },
+  }
+  const seen = await inspectMotionContinuity([staged], 3, async (_, probes) =>
+    probes.map((p) => ({
+      ...p,
+      status: p.subject === 'line' ? 'changed' : 'review',
+    })),
+  )
+  expect(
+    seen.samples.map((s) => [s.startFrame, s.endFrame, s.subject, s.status]),
+  ).toEqual([
+    [0, 30, 'line', 'subject_changed'],
+    [30, 45, 'line', 'subject_changed'],
+    [45, 60, 'address', 'no_subject_change'],
+    [60, 90, 'address', 'no_subject_change'],
+  ])
+  expect(seen.failedSeconds).toEqual([2])
+})
+
+it('requires stability and visibility for every reachable frame of a declared reading hold', async () => {
+  const held: MotionScene = {
+    ...scene,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 60,
+    designBrief: {
+      ...scene.designBrief!,
+      holds: [{ startFrame: 0, endFrame: 60, reason: '地址栏供阅读' }],
+    },
+  }
+  const audit = await inspectMotionContinuity([held], 2, async (_, probes) =>
+    probes.map((p) => ({
+      ...p,
+      status: p.frames.includes(9) ? 'review' : 'hold',
+    })),
+  )
+  expect(audit.failedSeconds).toEqual([0])
+  expect(audit.exemptSeconds).toEqual([1])
+})
+
+it('leaves an ambiguous foreground or missing refinement unverified', async () => {
+  const staged: MotionScene = {
+    ...scene,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 30,
+    objects: [
+      scene.objects[0]!,
+      { ...scene.objects[0]!, id: 'other' },
+      { ...scene.objects[0]!, id: 'later', enter: { kind: 'fade-up', at: 2 } },
+    ],
+    designBrief: { look: '纸本', palette: ['#ffffff'], subject: 'later' },
+  }
+  const noTarget = await inspectMotionContinuity([staged], 1, async () => {
+    throw Error('unexpected target')
+  })
+  expect(noTarget.samples[0]?.status).toBe('unverified')
+  const missing = await inspectMotionContinuity(
+    [
+      {
+        ...scene,
+        startFrame: 0,
+        sourceInFrame: 0,
+        durationFrames: 30,
+        designBrief: undefined,
+      },
+    ],
+    1,
+    async (_, probes) =>
+      probes[0]!.frames.length > 3
+        ? undefined
+        : probes.map((p) => ({ ...p, status: 'review' })),
+  )
+  expect(missing.failedSeconds).toEqual([0])
+  expect(missing.samples[0]?.status).toBe('unverified')
 })

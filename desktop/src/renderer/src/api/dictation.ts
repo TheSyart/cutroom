@@ -1,3 +1,4 @@
+import { desktopBridge as bridge } from './desktopBridge'
 // Editor dictation (VO-01) over the preload bridge. Main makes up the session
 // ids; events of other sessions are for someone else and are ignored by
 // callers. Without the desktop bridge dictation is simply unavailable.
@@ -23,26 +24,7 @@ export type {
   DictationStatus,
 } from '../../../shared/ipc-contract'
 
-interface DictationBridge {
-  platform?: string
-  dictationStatus?: () => Promise<DictationStatus>
-  dictationStart?: (
-    request?: DictationStartRequest,
-  ) => Promise<DictationStartResult>
-  dictationStop?: (session: string) => Promise<{ ok: boolean }>
-  dictationCancel?: (session: string) => Promise<{ ok: boolean }>
-  dictationOpenPrivacy?: (
-    pane: DictationPrivacyPane,
-  ) => Promise<{ opened: boolean }>
-  onDictationEvent?: (listener: (event: DictationEvent) => void) => () => void
-}
-
 const NO_BRIDGE = '听写只在 Cutroom 桌面应用里可用'
-
-function bridge(): DictationBridge | undefined {
-  return (globalThis as unknown as { window?: { emperor?: DictationBridge } })
-    .window?.emperor
-}
 
 function unavailable(reason: string): DictationStatus {
   return {

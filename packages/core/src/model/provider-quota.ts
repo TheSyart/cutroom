@@ -44,14 +44,24 @@ export interface ProviderBalanceQuota {
 }
 
 export type ProviderAccountQuota =
-  | ProviderCodingPlanQuota
-  | ProviderBalanceQuota
+  ProviderCodingPlanQuota | ProviderBalanceQuota
 
 export type ProviderQuotaRoute =
-  | { kind: 'coding_plan'; id: 'kimi' | 'zhipu' | 'minimax' | 'mimo'; host: string; baseUrl: string }
+  | {
+      kind: 'coding_plan'
+      id: 'kimi' | 'zhipu' | 'minimax' | 'mimo'
+      host: string
+      baseUrl: string
+    }
   | {
       kind: 'balance'
-      id: 'deepseek' | 'siliconflow' | 'openrouter' | 'moonshot' | 'stepfun' | 'mimo'
+      id:
+        | 'deepseek'
+        | 'siliconflow'
+        | 'openrouter'
+        | 'moonshot'
+        | 'stepfun'
+        | 'mimo'
       host: string
       baseUrl: string
     }
@@ -60,7 +70,9 @@ function parseUrlSafe(raw: string): URL | null {
   try {
     const trimmed = raw.trim()
     if (!trimmed) return null
-    return new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`)
+    return new URL(
+      /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`,
+    )
   } catch {
     return null
   }
@@ -85,13 +97,18 @@ export function detectProviderQuotaRoute(
   const path = u.pathname.toLowerCase()
 
   // 1. Domestic Coding Plans / Token Plans (checked before pay-as-you-go balance)
-  if (hostMatches(host, ['api.kimi.com', 'api.kimi.ai']) && path.startsWith('/coding')) {
+  if (
+    hostMatches(host, ['api.kimi.com', 'api.kimi.ai']) &&
+    path.startsWith('/coding')
+  ) {
     return { kind: 'coding_plan', id: 'kimi', host, baseUrl: apiBase.trim() }
   }
   if (hostMatches(host, ['open.bigmodel.cn', 'bigmodel.cn', 'api.z.ai'])) {
     return { kind: 'coding_plan', id: 'zhipu', host, baseUrl: apiBase.trim() }
   }
-  if (hostMatches(host, ['api.minimaxi.com', 'api.minimax.cn', 'api.minimax.io'])) {
+  if (
+    hostMatches(host, ['api.minimaxi.com', 'api.minimax.cn', 'api.minimax.io'])
+  ) {
     return { kind: 'coding_plan', id: 'minimax', host, baseUrl: apiBase.trim() }
   }
   if (hostMatches(host, ['token-plan-cn.xiaomimimo.com'])) {
@@ -466,8 +483,7 @@ async function queryKimiCodingPlan(
   if (Array.isArray(body.limits)) {
     for (const item of body.limits) {
       const detail = (item as Record<string, unknown>)?.detail as
-        | Record<string, unknown>
-        | undefined
+        Record<string, unknown> | undefined
       if (!detail) continue
       const limit = toNum(detail.limit)
       const used = toNum(detail.used)
@@ -699,9 +715,9 @@ async function queryMimoTokenPlan(
     const pct =
       toNum(item.used_percent) ??
       (toNum(item.used_ratio) !== null
-        ? (toNum(item.used_ratio)! <= 1
-            ? toNum(item.used_ratio)! * 100
-            : toNum(item.used_ratio)!)
+        ? toNum(item.used_ratio)! <= 1
+          ? toNum(item.used_ratio)! * 100
+          : toNum(item.used_ratio)!
         : null)
     if (pct === null) continue
     if (/5h|five_hour|hour/i.test(period)) {
@@ -771,11 +787,21 @@ export async function querySingleProviderQuota(
       )
     }
     if (route.id === 'mimo') {
-      return queryMimoTokenPlan(input.provider, input.apiBase, apiKey, fetchImpl)
+      return queryMimoTokenPlan(
+        input.provider,
+        input.apiBase,
+        apiKey,
+        fetchImpl,
+      )
     }
   } else {
     if (route.id === 'deepseek') {
-      return queryDeepSeekBalance(input.provider, input.apiBase, apiKey, fetchImpl)
+      return queryDeepSeekBalance(
+        input.provider,
+        input.apiBase,
+        apiKey,
+        fetchImpl,
+      )
     }
     if (route.id === 'siliconflow') {
       return querySiliconFlowBalance(
@@ -804,7 +830,12 @@ export async function querySingleProviderQuota(
       )
     }
     if (route.id === 'stepfun') {
-      return queryStepFunBalance(input.provider, input.apiBase, apiKey, fetchImpl)
+      return queryStepFunBalance(
+        input.provider,
+        input.apiBase,
+        apiKey,
+        fetchImpl,
+      )
     }
     if (route.id === 'mimo') {
       return queryMimoBalance(input.provider, input.apiBase, apiKey, fetchImpl)
@@ -829,7 +860,10 @@ export class ProviderQuotaService {
   ): Promise<Record<string, ProviderAccountQuota>> {
     const now = Date.now()
     // Deduplicate by (provider, apiBase) keeping first entry that has a key.
-    const targets = new Map<string, { provider: string; apiBase: string; apiKey: string }>()
+    const targets = new Map<
+      string,
+      { provider: string; apiBase: string; apiKey: string }
+    >()
     for (const entry of entries) {
       if (entry.authMode === 'external_cli' || entry.protocol === 'cli-bridge')
         continue

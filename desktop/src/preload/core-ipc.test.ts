@@ -11,9 +11,6 @@ describe('preload core IPC bridge (MIG-IPC-002)', () => {
       },
     })
 
-    await bridge.invokeCore('delegations.get', { id: 'dlg-one' })
-    await bridge.invokeCore('executors.list')
-    calls.length = 0
     await expect(
       bridge.invokeCore('sessions.create', { title: 'A' }),
     ).resolves.toEqual({ ok: true })
@@ -50,34 +47,8 @@ function _assertCoreBridgeTypes(): void {
   // @ts-expect-error sessions.rename requires its patch argument
   void typedBridge.invokeCore('sessions.rename', 's1')
 
-  // @ts-expect-error desktopPet.setEnabled requires a boolean
-  void typedBridge.invokeCore('desktopPet.setEnabled', 'true')
-
-  void typedBridge.invokeCore('delegations.send', {
-    id: 'dlg-one',
-    messageId: 'dgm-one',
-    text: 'continue',
-    delivery: 'queue',
-  })
-  void typedBridge.invokeCore('delegations.interrupt', {
-    id: 'dlg-one',
-    runId: 'dgr-one',
-  })
-  void typedBridge.invokeCore('executors.probe', {
-    profileId: 'codex-default',
-    // @ts-expect-error executor startup environment is not exposed
-    env: { KEY: 'secret' },
-  })
-  void typedBridge.invokeCore('environment.getStatus', { forceRefresh: true })
-  void typedBridge.invokeCore('environment.createInstallPlan', {
-    toolIds: ['git', 'node'],
-  })
-
-  void typedBridge.invokeCore('environment.install', {
-    planId: 'plan_1',
-    acceptedLicenseIds: [],
-    confirmedStepIds: [],
-    // @ts-expect-error renderer cannot submit executable commands
-    command: 'curl evil',
-  })
+  // @ts-expect-error retired keys must fail even with their historical argument types
+  void typedBridge.invokeCore('desktopPet.setEnabled', true)
+  // @ts-expect-error retired zero-argument operations cannot be called either
+  void typedBridge.invokeCore('executors.list')
 }

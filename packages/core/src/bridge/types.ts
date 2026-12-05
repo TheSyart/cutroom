@@ -5,6 +5,7 @@
  * Strictly isolated from `LlmClient` / `PiAiAdapter` and never stores or reads
  * external CLI account secrets or OAuth tokens.
  */
+import type { CliModelSelection } from '../llm/types'
 import type { CliBridgeProviderId } from '../config/model-config'
 
 export type CliBridgeId = CliBridgeProviderId
@@ -27,6 +28,7 @@ export interface CliBridgeModel {
   /** Native CLI model slug ('' = CLI default). */
   slug: string
   name: string
+  resolvedModel?: string
   description: string
   efforts: string[]
   defaultEffort: string | null
@@ -80,6 +82,12 @@ export interface CliBridgeStatus {
   accountLabel: string | null
   supportsNativeImageGen: boolean
   models: CliBridgeModel[]
+  /** Options advertised by the most recently used live ACP session. */
+  sessionModels?: {
+    models: CliBridgeModel[]
+    currentModelId: string | null
+    currentEffort: string | null
+  }
   externalMcp: ExternalCliMcpState
   quota?: CliBridgeQuota | null
   error: string | null
@@ -124,7 +132,12 @@ export interface CliBridgeTurnInput {
   ) => Promise<CliBridgePermissionDecision>
 }
 
+export function cliModelSelection(slug?: string | null): CliModelSelection {
+  return { selected: slug || null, sent: null, confirmed: null, source: null }
+}
+
 export interface CliBridgeTurnOutcome {
+  modelSelection?: CliModelSelection
   reply: string
   conversationId: string | null
   aborted: boolean

@@ -20,11 +20,11 @@ For an aspect-ratio edit, preserve the existing cover's wording, identity, palet
 
 These layouts replace the main skill's centered-cover placement and small title-height targets for this style. Ratios and counts still follow the shared output contract. Mirror the suggested sides when the source pose or user's layout makes that more natural.
 
-| Format | Title and subject arrangement |
-| --- | --- |
-| `9:16`, `3:4` portrait | Put a compact title block across the upper portion, often around the upper 30%–45% of the canvas, with the main phrase dominant. Place the face below or beside it, commonly at the right, and retain enough body/context to make the pose clear. Let the desk or relevant foreground anchor the lower part. |
-| `16:9`, `4:3` landscape | Put the title block in roughly the left 50%–60% and the photographic face/pose in the remaining area. Spread the scene and foreground across the width; preserve face, hands, and key wording instead of cropping down a portrait. |
-| `1:1`, when requested | Use an upper title with a lower subject, or a balanced side-by-side arrangement, according to the face position and copy length. |
+| Format                  | Title and subject arrangement                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `9:16`, `3:4` portrait  | Put a compact title block across the upper portion, often around the upper 30%–45% of the canvas, with the main phrase dominant. Place the face below or beside it, commonly at the right, and retain enough body/context to make the pose clear. Let the desk or relevant foreground anchor the lower part. |
+| `16:9`, `4:3` landscape | Put the title block in roughly the left 50%–60% and the photographic face/pose in the remaining area. Spread the scene and foreground across the width; preserve face, hands, and key wording instead of cropping down a portrait.                                                                           |
+| `1:1`, when requested   | Use an upper title with a lower subject, or a balanced side-by-side arrangement, according to the face position and copy length.                                                                                                                                                                             |
 
 Treat these proportions as composition guides, not measured acceptance claims. Keep the title readable at phone-thumbnail size and the face unobstructed. Use roughly 5% safe margins around key wording and facial features. For vertical short-video covers, keep essential copy out of the bottom 15% when no platform-specific overlay template is supplied. Background bursts and rays may bleed to the edges.
 

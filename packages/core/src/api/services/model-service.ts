@@ -1,3 +1,4 @@
+import { agyVariant, agyFamilyName } from '../../model/antigravity-model-id'
 import { resolve } from 'node:path'
 import {
   activateModelEntry,
@@ -485,7 +486,6 @@ export class CoreModelService {
   }): Promise<ModelConfigSavePayload & { savedEntryIds: string[] }> {
     const models = (input.modelIds ?? []).map((id) => ({
       slug: id,
-      name: id,
     }))
     return this.saveCliModels({
       cli: 'codex_cli',
@@ -548,26 +548,48 @@ export class CoreModelService {
           : cli === 'grok_cli'
             ? 'cli://grok'
             : 'cli://antigravity'
-    const defaultEfforts =
-      cli === 'claude_code'
-        ? ['low', 'medium', 'high', 'xhigh', 'max']
-        : cli === 'codex_cli'
-          ? ['low', 'medium', 'high', 'xhigh', 'max']
-          : cli === 'grok_cli'
-            ? ['low', 'medium', 'high', 'xhigh']
-            : ['low', 'medium', 'high']
-    const detectedBridge = this.deps.cliBridge
-      ? await this.deps.cliBridge
-          .detectStatus(cli, { mode: 'fast' })
-          .catch(() => null)
-      : null
+    const requested = input.models.length
+      ? input.models
+      : [{ slug: '', name: defaultLabel }]
+    const bySlug = new Map<string, (typeof requested)[number]>()
+    for (const item of requested) {
+      const slug = item.slug.trim()
+      const variant =
+        cli === 'antigravity_cli'
+          ? agyVariant(slug)
+          : { family: slug, effort: null }
+      if (bySlug.has(variant.family) && slug !== input.activateSlug) continue
+      bySlug.set(variant.family, {
+        ...item,
+        slug: variant.family,
+        ...(variant.effort
+          ? {
+              name: agyFamilyName(item.name || variant.family, variant.effort),
+              reasoningEffort: item.reasoningEffort ?? variant.effort,
+            }
+          : {}),
+      })
+    }
+    const list = [...bySlug.values()]
+    const detectedBridge = await this.deps.cliBridge?.detectStatus(cli, {
+      mode: 'full',
+    })
     const detectedBySlug = new Map(
-      (detectedBridge?.models ?? []).map((m) => [m.slug, m]),
+      [
+        ...(detectedBridge?.models ?? []),
+        ...(detectedBridge?.sessionModels?.models ?? []),
+      ].map((m) => [m.slug, m]),
     )
-    const list =
-      input.models.length > 0
-        ? input.models
-        : [{ slug: '', name: defaultLabel }]
+    if (detectedBridge && cli !== 'grok_cli') {
+      for (const item of list) {
+        const slug = item.slug.trim()
+        if (slug && !detectedBySlug.has(slug)) {
+          throw new Error(
+            `${detectedBridge.title} 当前模型目录未列出「${slug}」${detectedBridge.error ? '：' + detectedBridge.error : ''}`,
+          )
+        }
+      }
+    }
     const current = await loadModelConfig(this.root, this.store)
     const existingByModel = new Map(
       current.raw.models
@@ -592,25 +614,46 @@ export class CoreModelService {
         existing?.displayName ||
         slug ||
         defaultLabel
+      // Offline callers may create entries before the CLI bridge is attached.
+      const legacyEfforts =
+        cli === 'antigravity_cli'
+          ? []
+          : cli === 'grok_cli'
+            ? ['low', 'medium', 'high', 'xhigh']
+            : ['low', 'medium', 'high', 'xhigh', 'max']
       const resolvedEfforts =
-        item.reasoningEfforts !== undefined
-          ? item.reasoningEfforts
-          : discovered?.efforts !== undefined
-            ? discovered.efforts
-            : defaultEfforts
+        discovered?.efforts ??
+        item.reasoningEfforts ??
+        existing?.detected?.reasoningEfforts ??
+        (detectedBridge ? [] : legacyEfforts)
+      if (
+        item.reasoningEffort &&
+        !resolvedEfforts.includes(item.reasoningEffort)
+      ) {
+        throw new Error(
+          `${displayName} 当前不支持推理等级 ${item.reasoningEffort}`,
+        )
+      }
+      const preferredEffort = item.reasoningEffort ?? existing?.reasoningEffort
+      const reasoningEffort =
+        preferredEffort && resolvedEfforts.includes(preferredEffort)
+          ? preferredEffort
+          : (discovered?.defaultEffort ?? null)
       return {
         ...(existing ? { entryId: existing.entryId } : {}),
         modelId,
         displayName,
         authMode: 'external_cli',
-        cliBridge: { cli, slug },
+        cliBridge: {
+          cli,
+          slug,
+          ...(discovered?.resolvedModel
+            ? { resolvedModel: discovered.resolvedModel }
+            : {}),
+        },
         contextWindowTokens,
         maxTokens,
-        reasoningEffort:
-          item.reasoningEffort ??
-          discovered?.defaultEffort ??
-          existing?.reasoningEffort ??
-          null,
+        reasoningEffort,
         detected: {
           toolCall: true,
           vision: true,
@@ -627,7 +670,10 @@ export class CoreModelService {
     })
     let activateEntryId: string | null = null
     if (input.activateSlug !== undefined && input.activateSlug !== null) {
-      const targetModelId = input.activateSlug.trim() || 'default'
+      const activate = input.activateSlug.trim()
+      const targetModelId =
+        (cli === 'antigravity_cli' ? agyVariant(activate).family : activate) ||
+        'default'
       const idx = entries.findIndex((e) => e.modelId === targetModelId)
       if (idx >= 0) {
         const draftId = entries[idx]!.entryId ?? newEntryId()
@@ -1089,7 +1135,18 @@ export class CoreModelService {
         }
       }
       const status = await this.deps.cliBridge.detectStatus(cliId)
-      const ok = status.installed && status.accountState === 'signed_in'
+      const slug =
+        entry.cliBridge?.slug ??
+        (entry.modelId === 'default' ? '' : entry.modelId)
+      const missing = Boolean(
+        slug &&
+        cliId !== 'grok_cli' &&
+        ![...status.models, ...(status.sessionModels?.models ?? [])].some(
+          (row) => row.slug === slug,
+        ),
+      )
+      const ok =
+        status.installed && status.accountState === 'signed_in' && !missing
       await this.rememberTest(
         config,
         entryId,
@@ -1103,15 +1160,19 @@ export class CoreModelService {
         latencyMs: Date.now() - started,
         model: entry.modelId,
         provider: entry.provider,
-        sample: ok ? `${status.title} 已就绪` : undefined,
+        sample: ok
+          ? `${status.title} 已登录，${slug ? '模型已列入当前目录' : '使用 CLI 默认模型'}`
+          : undefined,
         ...(ok
           ? {}
           : {
               error:
                 status.error ??
-                (status.installed
-                  ? `请先在终端完成 ${status.title} 登录`
-                  : `未检测到 ${status.executable} 可执行文件`),
+                (missing && status.accountState === 'signed_in'
+                  ? `${status.title} 当前模型目录未列出「${slug}」`
+                  : status.installed
+                    ? `请先在终端完成 ${status.title} 登录`
+                    : `未检测到 ${status.executable} 可执行文件`),
             }),
       }
     }

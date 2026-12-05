@@ -624,8 +624,8 @@ function extensionOf(path: string): string {
   return dot > 0 ? name.slice(dot + 1) : ''
 }
 
-function mimeFor(path: string): string {
-  return MIME_TYPES[extensionOf(path)] ?? 'text/plain'
+export function mimeFor(path: string, fallback = 'text/plain'): string {
+  return MIME_TYPES[extensionOf(path)] ?? fallback
 }
 
 function isZipOnlyDocument(path: string): boolean {

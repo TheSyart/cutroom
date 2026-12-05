@@ -2,8 +2,14 @@ import { lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import { relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { writeJsonAtomic } from '../store/atomic-json'
-import { motionIntensitySchema, motionSettingFields, resolveMotionIntensity, type MotionIntensity } from './motion-intensity'
+import {
+  motionIntensitySchema,
+  motionSettingFields,
+  resolveMotionIntensity,
+  type MotionIntensity,
+} from './motion-intensity'
 import { PROJECT_PRIVATE_DIR } from './project-layout'
+import { DEFAULT_PROJECT_FPS, type ExportFps } from './timebase'
 
 export const PROJECT_MANIFEST_FILE = `${PROJECT_PRIVATE_DIR}/project.json`
 export const PROJECT_COVER_FILE = `${PROJECT_PRIVATE_DIR}/cover.jpg`
@@ -131,7 +137,7 @@ export function defaultProjectSettings(
       width: patch?.resolution?.width ?? 1920,
       height: patch?.resolution?.height ?? 1080,
     },
-    fps: patch?.fps ?? 30,
+    fps: patch?.fps ?? DEFAULT_PROJECT_FPS,
     audioSampleRate: patch?.audioSampleRate ?? 48_000,
     defaultExport: {
       codec: patch?.defaultExport?.codec ?? 'h264',
@@ -162,7 +168,9 @@ export function mergeProjectSettings(
       ...current.defaultExport,
       ...(patch.defaultExport ?? {}),
     },
-    ...motionSettingFields(resolveMotionIntensity(patch, resolveMotionIntensity(current))),
+    ...motionSettingFields(
+      resolveMotionIntensity(patch, resolveMotionIntensity(current)),
+    ),
   })
 }
 
@@ -210,6 +218,16 @@ export async function readProjectManifest(
   } catch {
     return null
   }
+}
+
+export async function readProjectOutputFps(
+  root: string,
+  projectId: string,
+): Promise<ExportFps> {
+  const manifest = await readProjectManifest(root)
+  return manifest?.projectId === projectId
+    ? manifest.settings.fps
+    : DEFAULT_PROJECT_FPS
 }
 
 export async function writeProjectManifest(

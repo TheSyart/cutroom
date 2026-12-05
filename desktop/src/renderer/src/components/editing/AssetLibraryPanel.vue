@@ -93,7 +93,9 @@ const menuOpen = ref(false)
 const menuAnchor = ref<HTMLElement | null>(null)
 const menuAssetId = ref<string | null>(null)
 const menuAsset = computed(
-  () => project.value?.assets.find((asset) => asset.id === menuAssetId.value) ?? null,
+  () =>
+    project.value?.assets.find((asset) => asset.id === menuAssetId.value) ??
+    null,
 )
 watch(
   () => workspace.state.selectedAssetId,
@@ -194,8 +196,7 @@ function previewInMainMonitor(asset: VideoAsset): void {
 
 function openAssetMenu(event: Event, asset: VideoAsset): void {
   const el = event.currentTarget as HTMLElement | null
-  menuAnchor.value =
-    el?.querySelector<HTMLElement>('.asset-menu-btn') ?? el
+  menuAnchor.value = el?.querySelector<HTMLElement>('.asset-menu-btn') ?? el
   menuAssetId.value = asset.id
   workspace.selectAsset(asset.id)
   menuOpen.value = true
@@ -206,17 +207,6 @@ function openAssetMenuFromButton(event: Event, asset: VideoAsset): void {
   menuAssetId.value = asset.id
   workspace.selectAsset(asset.id)
   menuOpen.value = true
-}
-
-function startDrag(event: DragEvent, asset: VideoAsset): void {
-  if (!canPlace(asset)) {
-    event.preventDefault()
-    return
-  }
-  workspace.state.draggedAssetId = asset.id
-  event.dataTransfer?.setData('text/x-video-asset', asset.id)
-  event.dataTransfer?.setData('text/plain', asset.displayName)
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'
 }
 </script>
 
@@ -355,20 +345,22 @@ function startDrag(event: DragEvent, asset: VideoAsset): void {
           :class="{ selected: workspace.state.selectedAssetId === asset.id }"
           :data-testid="`asset-${asset.id}`"
           :data-offline-source="offline(asset) || undefined"
-          :draggable="canPlace(asset)"
           :title="
             missing(asset.id)
-              ? asset.displayName + (offline(asset) ? ' · 原片离线' : ' · 素材缺失')
-              : `${asset.displayName} · 拖入时间线或双击预览`
+              ? asset.displayName +
+                (offline(asset) ? ' · 原片离线' : ' · 素材缺失')
+              : `${asset.displayName} · 双击预览`
           "
           @click="workspace.selectAsset(asset.id)"
           @dblclick="previewInMainMonitor(asset)"
-          @dragstart="startDrag($event, asset)"
-          @dragend="workspace.state.draggedAssetId = ''"
         >
           <span class="thumb">
-            <span v-if="offline(asset)" class="offline-thumb" aria-hidden="true">
-              <Unlink2 :size="18" />
+            <span
+              v-if="offline(asset)"
+              class="offline-thumb"
+              aria-hidden="true"
+            >
+              <Unlink2 :size="16" />
             </span>
             <AssetThumbnail
               v-else
@@ -503,7 +495,9 @@ function startDrag(event: DragEvent, asset: VideoAsset): void {
         <MenuItem
           v-if="!readOnly && workspace.state.metadataErrors[menuAsset.id]"
           data-testid="asset-menu-retry-probe"
-          @select="workspace.probeAssets([menuAsset], workspace.captureProject())"
+          @select="
+            workspace.probeAssets([menuAsset], workspace.captureProject())
+          "
         >
           重试读取媒体信息
         </MenuItem>

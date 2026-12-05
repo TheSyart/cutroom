@@ -16,6 +16,7 @@
 ## 3. 剪后必查剪口上下文（`splicePairs`）
 
 调用 `video_speech_audit` 或 `video_review_draft` 后，逐条核对返回的 `narrativeIssues` 与 `splicePairs`（每个非连续剪口的左右句对）：
+
 - 确认左句尾与右句头逻辑顺承，没有突兀的代词悬空（`这种 / 他 / 这件事`）；
 - 确认 `narrative_backward_jump`、`narrative_duplicate_source`、`narrative_micro_fragment`（`<0.55s` 孤立残片）、`subtitle_duplicate_clause` 全部清零。
 

@@ -14,7 +14,7 @@ const configPath = resolve(
 
 try {
   const config = readConfig(configPath)
-  const metrics = collectMetrics(outDir)
+  const { metrics, artifacts } = collectMetrics(outDir)
   const violations = Object.entries(config.limits).flatMap(
     ([metric, limit]) => {
       const actual = metrics[metric]
@@ -33,6 +33,7 @@ try {
       {
         outDir,
         metrics,
+        artifacts,
         baseline: config.baseline,
         limits: config.limits,
         deltas,
@@ -64,9 +65,21 @@ function collectMetrics(root) {
   const initialScripts = referencedAssets(html, 'script', 'src', '.js')
   const globalStyles = referencedAssets(html, 'link', 'href', '.css')
   const assetNames = readdirSync(assetsDir)
-  const chatAssets = assetNames.filter((name) =>
-    /^EditorPage-.+\.js$/.test(name),
-  )
+  function componentChunk(component) {
+    const matches = assetNames.filter(
+      (name) => name.startsWith(component + '-') && name.endsWith('.js'),
+    )
+    if (matches.length !== 1)
+      throw new Error(
+        `expected one ${component} JavaScript chunk, found ${matches.length}`,
+      )
+    return 'renderer/assets/' + matches[0]
+  }
+
+  if (assetNames.some((name) => /^FilmStructureTree-.+\.js$/.test(name)))
+    throw new Error(
+      'FilmStructureTree now has a separate chunk; update its EditorPage budget ownership',
+    )
   const imageAssets = assetNames.filter((name) =>
     ['.avif', '.gif', '.jpeg', '.jpg', '.png', '.webp'].includes(
       extname(name).toLowerCase(),
@@ -77,18 +90,42 @@ function collectMetrics(root) {
     throw new Error('renderer index.html has no initial JavaScript entry')
   if (globalStyles.length === 0)
     throw new Error('renderer index.html has no global stylesheet')
-  if (chatAssets.length === 0)
-    throw new Error('renderer assets contain no EditorPage JavaScript chunk')
   if (imageAssets.length === 0)
     throw new Error('renderer assets contain no image assets')
 
-  return {
-    mainJsBytes: fileSize(join(root, 'main', 'index.js')),
-    initialJsBytes: sumSizes(rendererDir, initialScripts),
-    chatJsBytes: maxSize(assetsDir, chatAssets),
-    globalCssBytes: sumSizes(rendererDir, globalStyles),
-    largestImageBytes: maxSize(assetsDir, imageAssets),
+  const artifacts = {}
+  const metrics = {}
+  function measure(metric, paths, largestOnly = false) {
+    let files = [...new Set(paths)].map((path) => ({
+      path,
+      bytes: fileSize(join(root, path)),
+    }))
+    if (largestOnly)
+      files = [
+        files.reduce((largest, file) =>
+          file.bytes > largest.bytes ? file : largest,
+        ),
+      ]
+    artifacts[metric] = files
+    metrics[metric] = files.reduce((sum, file) => sum + file.bytes, 0)
   }
+  measure('mainJsBytes', ['main/index.js'])
+  measure(
+    'initialJsBytes',
+    initialScripts.map((name) => 'renderer/' + name),
+  )
+  measure('editorPageJsBytes', [componentChunk('EditorPage')])
+  measure('editorAgentDockJsBytes', [componentChunk('EditorAgentDock')])
+  measure(
+    'globalCssBytes',
+    globalStyles.map((name) => 'renderer/' + name),
+  )
+  measure(
+    'largestImageBytes',
+    imageAssets.map((name) => 'renderer/assets/' + name),
+    true,
+  )
+  return { artifacts, metrics }
 }
 
 function referencedAssets(html, tagName, attribute, extension) {
@@ -102,12 +139,13 @@ function referencedAssets(html, tagName, attribute, extension) {
 
 function readConfig(path) {
   const parsed = JSON.parse(readFileSync(path, 'utf8'))
-  if (parsed?.schemaVersion !== 1)
+  if (parsed?.schemaVersion !== 2)
     throw new Error(`unsupported budget schema in ${path}`)
   const metricNames = [
     'mainJsBytes',
     'initialJsBytes',
-    'chatJsBytes',
+    'editorPageJsBytes',
+    'editorAgentDockJsBytes',
     'globalCssBytes',
     'largestImageBytes',
   ]
@@ -140,14 +178,6 @@ function requiredValue(argv, index) {
 
 function fileSize(path) {
   return statSync(path).size
-}
-
-function sumSizes(root, paths) {
-  return paths.reduce((total, path) => total + fileSize(join(root, path)), 0)
-}
-
-function maxSize(root, names) {
-  return Math.max(...names.map((name) => fileSize(join(root, name))))
 }
 
 function messageOf(cause) {

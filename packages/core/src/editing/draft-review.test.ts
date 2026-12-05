@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { readDraftFrames, reviewEditDraft } from './draft-review'
 import { VideoAnalysisService } from './analysis/service'
+import {
+  defaultProjectSettings,
+  writeProjectManifest,
+} from './project-manifest'
 import type { VideoAsset, VideoProjectResult } from './types'
 
 const available = ['ffmpeg', 'ffprobe'].every(
@@ -162,6 +166,28 @@ it.skipIf(!available)(
         outlineColor: '#191919',
         outlineWidth: 3,
       }
+      // At 24 fps, looking up this cue by its 30 fps frame index samples past its end.
+      snapshot.project.subtitles[0]!.end = 0.9
+      await writeProjectManifest(projectPath, {
+        schemaVersion: 1,
+        projectId: snapshot.project.projectId,
+        name: snapshot.project.name,
+        createdAt: snapshot.project.createdAt,
+        updatedAt: snapshot.project.updatedAt,
+        lastOpenedAt: snapshot.project.updatedAt,
+        settings: defaultProjectSettings({ fps: 24 }),
+        stats: {
+          timelineRevision: 1,
+          timelineMtimeMs: 0,
+          assetsDirMtimeMs: 0,
+          assetCount: 1,
+          clipCount: 1,
+          subtitleCount: 1,
+          durationSeconds: 1.15,
+          sourceDurationSeconds: 2,
+          sizeBytes: 0,
+        },
+      })
       const repaired = await reviewEditDraft(snapshot, {
         destination: join(projectPath, 'repaired.mp4'),
         ffmpegPath: 'ffmpeg',
@@ -171,6 +197,7 @@ it.skipIf(!available)(
         checked: 1,
         total: 1,
         issues: [],
+        targets: [19 / 24],
       })
     } finally {
       await rm(projectPath, { recursive: true, force: true })

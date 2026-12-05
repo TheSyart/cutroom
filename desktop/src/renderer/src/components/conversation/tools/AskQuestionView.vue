@@ -14,7 +14,11 @@ import { questionItems } from './toolModel'
 
 const props = defineProps<{ data: ToolChatData }>()
 const chat = useChatContext()
-const structural = computed(() => props.data.question?.questions.find(q => q.id === 'narrative-structure' && q.narrativeReview))
+const structural = computed(() =>
+  props.data.question?.questions.find(
+    (q) => q.id === 'narrative-structure' && q.narrativeReview,
+  ),
+)
 const narrative = computed(() => questionNarrative(structural.value))
 const items = computed(() => questionItems(props.data))
 const outcome = computed(() => {
@@ -35,7 +39,12 @@ const outcome = computed(() => {
     v-if="structural && narrative"
     :review="narrative"
     :session-id="chat.sessionId()"
-    :receipt="narrativeReceipt(data.question?.answers?.[structural.id], data.question?.outcome)"
+    :receipt="
+      narrativeReceipt(
+        data.question?.answers?.[structural.id],
+        data.question?.outcome,
+      )
+    "
   />
   <div v-else class="ask-view">
     <div v-for="item in items" :key="item.id" class="question">

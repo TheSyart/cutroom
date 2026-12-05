@@ -165,7 +165,17 @@ it.skipIf(!installed)(
           target.kind,
           fps,
         )
-        for (const frame of [0, 3, 6, 10, 15, 18, 20, 23, Math.ceil(fps * 0.8)]) {
+        for (const frame of [
+          0,
+          3,
+          6,
+          10,
+          15,
+          18,
+          20,
+          23,
+          Math.ceil(fps * 0.8),
+        ]) {
           const state =
             evaluateCameraClip(
               clip,

@@ -1,13 +1,27 @@
+import { assertReferenceEdit, referenceForBatch } from './reference-plan-edits'
+import { requireReferenceVideo } from './reference-plan-files'
+import { mediaPlacements } from './media-placements'
+import {
+  generationLocationSchema,
+  generationScopeFields,
+  requestedGenerationScope,
+  validateGenerationLocation,
+} from './generation-location'
+import { resolvePictureBoundaries } from './picture-boundaries'
 import { listCameraClips } from './camera'
 import { masterAudioReceipt } from './master-audio-receipt'
-import {createCoverTool} from './cover-tool'
+import { createCoverTool } from './cover-tool'
 /** Agent tools over the bound video project: read, preview, edit, history, focus. */
 import { z } from 'zod'
+import { createResourceTools } from './resource-tools'
+import { createGenerateSoundTool } from './sound-generation-tool'
 import { createGenerateImageTool } from './image-generation-tool'
 import { createVideoImportTool } from './agent-import-tool'
 import { createVideoReconnectTool } from './agent-reconnect-tool'
+import { createHandoffTool } from './handoff-tool'
 import { createStructureTools } from './structure-tools'
 import { findResolvedScene, resolveFilmStructureTree } from './structure-tree'
+import { resolveFilmStructureTreeWithFacts } from './structure-facts'
 import type { Agent } from '../harness/agent/agent'
 import {
   ToolError,
@@ -28,7 +42,15 @@ import {
   timelineLayout,
 } from './timeline'
 import { agentEditCommandSchema } from './agent-edit-commands'
-import { compareNarrative, narrativeAnswerer, NarrativeReviewGate, narrativePageSchema, narrativePreviewFields, narrativeWriteFields, type ProtectedSection } from './narrative-review'
+import {
+  compareNarrative,
+  narrativeAnswerer,
+  NarrativeReviewGate,
+  narrativePageSchema,
+  narrativePreviewFields,
+  narrativeWriteFields,
+  type ProtectedSection,
+} from './narrative-review'
 import { readEditingBrief } from './editing-brief'
 import { auditTimelineNarrative, backwardSeams } from './narrative-audit'
 import { auditTimelineSpeech, detectSpeechIssues } from './speech-cleanup'
@@ -97,7 +119,7 @@ const framesInput = z
   })
 const readInput = z
   .object({
-    narrativePage:narrativePageSchema.optional(),
+    narrativePage: narrativePageSchema.optional(),
     ...timelineQueryFields,
     measureMasterAudio: z.boolean().optional(),
     assetOffset: z.number().int().min(0).max(1999).optional(),
@@ -117,6 +139,7 @@ const previewInput = z
 
 const applyInput = z
   .object({
+    expectedRevision: z.number().int().nonnegative().optional(),
     ...narrativeWriteFields,
     command: agentEditCommandSchema.optional(),
     commands: z.array(agentEditCommandSchema).min(1).max(100).optional(),
@@ -155,9 +178,18 @@ const historyInput = z.object({ action: z.enum(['undo', 'redo']) }).strict()
 
 const focusInput = z
   .object({
-    previewQuality: z.union([previewQualitySchema, z.literal('read')]).optional(),
+    useId: z
+      .string()
+      .min(1)
+      .max(4096)
+      .describe('Exact ID from video_tree_read facts.uses')
+      .optional(),
+    previewQuality: z
+      .union([previewQualitySchema, z.literal('read')])
+      .optional(),
     subtitleId: id.optional(),
-    sceneId: id.optional(),
+    // Inferred shots include their original clip ID and a possible segment suffix.
+    sceneId: z.string().trim().min(1).max(256).optional(),
     panel: z.enum(['params', 'subtitles']).optional(),
     audition: z.literal(true).optional(),
     cameraId: id.optional(),
@@ -165,11 +197,38 @@ const focusInput = z
     time: finite.nonnegative().max(86_400).optional(),
   })
   .strict()
-  .refine(value => Boolean(value.clipId || value.cameraId || value.subtitleId || value.sceneId || value.panel || value.time !== undefined || value.previewQuality !== undefined), 'a navigation target is required')
-  .refine(value => [value.clipId, value.cameraId, value.subtitleId, value.sceneId].filter(Boolean).length <= 1 && (!value.audition || Boolean(value.subtitleId || value.sceneId)), 'audition requires a subtitle or scene and a single target')
+  .refine(
+    (value) =>
+      Boolean(
+        value.useId ||
+        value.clipId ||
+        value.cameraId ||
+        value.subtitleId ||
+        value.sceneId ||
+        value.panel ||
+        value.time !== undefined ||
+        value.previewQuality !== undefined,
+      ),
+    'a navigation target is required',
+  )
+  .refine(
+    (value) => !value.useId || Object.keys(value).length === 1,
+    'useId selects the exact location of one asset use',
+  )
+  .refine(
+    (value) =>
+      [value.clipId, value.cameraId, value.subtitleId, value.sceneId].filter(
+        Boolean,
+      ).length <= 1 &&
+      (!value.audition || Boolean(value.subtitleId || value.sceneId)),
+    'audition requires a subtitle or scene and a single target',
+  )
 
 const synthesizeSpeechInput = z
   .object({
+    ...generationScopeFields,
+    engine: z.literal('macos-say').optional(),
+    location: generationLocationSchema.optional(),
     text: z.string().trim().min(1).max(2000),
     voice: z.string().trim().min(1).max(128).optional(),
     language: z.enum(['auto', 'zh', 'en']).optional(),
@@ -195,6 +254,7 @@ interface ProjectAssetView {
   width: number | null
   height: number | null
   usedByClips: number
+  libraryResourceId?: string
   storage?: 'linked'
   missing?: boolean
   transcript?: ProjectTranscriptView
@@ -306,16 +366,39 @@ function commandSummary(
 ): string {
   const next = result.project
   switch (command.type) {
+    case 'setReferencePlan':
+      return command.plan ? '记录参考片借鉴范围' : '结束参考片借鉴'
+    case 'setNarrationBinding':
+      return '绑定合成旁白分句'
+    case 'removeNarrationBinding':
+      return '解除旁白分句绑定'
+    case 'retimeNarrationSegment':
+      return `调整合成旁白和关联内容 ${command.offset} 秒`
+    case 'setPictureTransition':
+      return command.kind === 'cut'
+        ? '恢复硬切'
+        : `设置 ${command.durationFrames} 帧叠化`
     case 'applyStructure':
       return `更新成片结构树（${command.ops.length} 项变更）`
-    case 'addCameraClip': return '添加镜头 · '+timeText(command.clip.start)+'–'+timeText(command.clip.end)
-    case 'updateCameraClip': return '修改镜头 '+command.cameraId
-    case 'deleteCameraClip': return '删除镜头 '+command.cameraId
-    case 'convertLegacyZoom': return '将局部放大转为镜头'
+    case 'addCameraClip':
+      return (
+        '添加镜头 · ' +
+        timeText(command.clip.start) +
+        '–' +
+        timeText(command.clip.end)
+      )
+    case 'updateCameraClip':
+      return '修改镜头 ' + command.cameraId
+    case 'deleteCameraClip':
+      return '删除镜头 ' + command.cameraId
+    case 'convertLegacyZoom':
+      return '将局部放大转为镜头'
     case 'upsertMotionScene':
       return '编写动效场景'
     case 'setMotionAnchor':
       return '调整动效的原声锚点'
+    case 'setMotionPart':
+      return '调整动效部件 ' + command.partId
     case 'deleteMotionObject':
       return '删除动效对象'
     case 'deleteMotionScene':
@@ -378,7 +461,9 @@ function commandSummary(
     case 'replaceClipRanges':
       return `精剪「${assetName(current, clipOf(current, command.clipId).assetId)}」，保留 ${command.ranges.length} 段`
     case 'setMasterLoudness':
-      return command.settings ? `设置主输出响度为 ${command.settings.targetLufs} LUFS` : '恢复原始混音响度'
+      return command.settings
+        ? `设置主输出响度为 ${command.settings.targetLufs} LUFS`
+        : '恢复原始混音响度'
     case 'setCaptionStyle':
       return '修改字幕样式'
     case 'addAnnotation':
@@ -390,7 +475,13 @@ function commandSummary(
     case 'addSubtitle':
       return `添加字幕「${command.text.slice(0, 30)}」${timeText(command.start)}–${timeText(command.end)}`
     case 'updateSubtitle':
-      return command.style === null ? '恢复本句使用全片字幕样式' : command.style ? '调整本句字幕样式' : '修改字幕文本或时间'
+      if (command.highlight !== undefined)
+        return command.highlight ? '设置字幕词级高亮' : '清除字幕词级高亮'
+      return command.style === null
+        ? '恢复本句使用全片字幕样式'
+        : command.style
+          ? '调整本句字幕样式'
+          : '修改字幕文本或时间'
     case 'deleteSubtitle':
       return '删除字幕'
     case 'replaceSubtitles':
@@ -406,6 +497,14 @@ function commandSummary(
         )
       if (command.muted !== undefined)
         changes.push(command.muted ? '静音' : '取消静音')
+      if (command.fadeIn !== undefined)
+        changes.push(`淡入 ${command.fadeIn} 秒`)
+      if (command.fadeOut !== undefined)
+        changes.push(`淡出 ${command.fadeOut} 秒`)
+      if (command.gainKeyframes !== undefined) changes.push('调整音量关键帧')
+      if (command.ducking !== undefined) changes.push('调整人声闪避')
+      if (command.audioUsage !== undefined)
+        changes.push('更新声音用途、人物或动作关联')
       if (command.transform !== undefined) changes.push('画面缩放/位移')
       return `调整「${assetName(current, clip.assetId)}」第 ${clipIndex(current, command.clipId) + 1} 段：${changes.join('，')}`
     }
@@ -453,6 +552,9 @@ function projectView(
       width: asset.width,
       height: asset.height,
       usedByClips: usage.get(asset.id) ?? 0,
+      ...(asset.libraryResourceId && {
+        libraryResourceId: asset.libraryResourceId,
+      }),
       ...(asset.linkedSource ? { storage: 'linked' as const } : {}),
       ...(result.missingAssetIds?.includes(asset.id) ? { missing: true } : {}),
       ...(extras.transcripts.has(asset.id)
@@ -485,23 +587,39 @@ function projectView(
   }
 }
 
-function placementReceipt(result: { project: VideoProject; selectedClipId?: string | null }, command: VideoProjectCommand) {
+function placementReceipt(
+  result: { project: VideoProject; selectedClipId?: string | null },
+  command: VideoProjectCommand,
+) {
   if (command.type !== 'addClip' || command.placement !== 'available') return
-  const clip = result.project.clips.find(item => item.id === result.selectedClipId)
+  const clip = result.project.clips.find(
+    (item) => item.id === result.selectedClipId,
+  )
   if (!clip) return
-  return { clipId: clip.id, assetId: clip.assetId, trackId: clip.trackId,
-    trackName: result.project.tracks.find(track => track.id === clip.trackId)?.name,
-    timelineStart: clip.timelineStart, timelineEnd: clip.timelineStart + clipTimelineDuration(clip) }
+  return {
+    clipId: clip.id,
+    assetId: clip.assetId,
+    trackId: clip.trackId,
+    trackName: result.project.tracks.find((track) => track.id === clip.trackId)
+      ?.name,
+    timelineStart: clip.timelineStart,
+    timelineEnd: clip.timelineStart + clipTimelineDuration(clip),
+  }
 }
 
 function previewCommand(
   current: VideoProjectResult,
   command: VideoProjectCommand,
+  fps?: number,
 ): VideoProjectCommandResult {
   try {
-    if (command.type === 'addClip' && command.placement && current.missingAssetIds?.includes(command.assetId))
+    if (
+      command.type === 'addClip' &&
+      command.placement &&
+      current.missingAssetIds?.includes(command.assetId)
+    )
       throw new Error('素材文件缺失，请先重新链接。')
-    return applyVideoProjectCommand(current.project, command)
+    return applyVideoProjectCommand(current.project, command, undefined, fps)
   } catch (error) {
     throw new ToolError(
       error instanceof Error ? error.message : String(error),
@@ -518,15 +636,32 @@ export function createVideoProjectTools(
   deps: VideoProjectToolDeps,
 ): ToolDefinition[] {
   const narrative = new NarrativeReviewGate()
-  const approvedSeams = new Map<string,string[]>()
-  function narrativeFor(sessionId: string, current: VideoProjectResult, after: VideoProject,
-    commands: readonly VideoProjectCommand[], protectedSections?: ProtectedSection[]) {
+  const approvedSeams = new Map<string, string[]>()
+  function narrativeFor(
+    sessionId: string,
+    current: VideoProjectResult,
+    after: VideoProject,
+    commands: readonly VideoProjectCommand[],
+    protectedSections?: ProtectedSection[],
+  ) {
     return compareNarrative({
-      scope: [sessionId, current.projectPath, current.project.projectId, current.project.revision],
-      before: current.project, after, protectedSections: narrative.sections(sessionId, JSON.stringify([current.project.projectId,current.project.revision]), protectedSections),
-      assemble: commands.some(command => command.type === 'assembleRoughCut'),
-      transcripts: ids => deps.service.transcripts(current, ids),
-      brief: async () => (await readEditingBrief(current.projectPath))?.markdown,
+      scope: [
+        sessionId,
+        current.projectPath,
+        current.project.projectId,
+        current.project.revision,
+      ],
+      before: current.project,
+      after,
+      protectedSections: narrative.sections(
+        sessionId,
+        JSON.stringify([current.project.projectId, current.project.revision]),
+        protectedSections,
+      ),
+      assemble: commands.some((command) => command.type === 'assembleRoughCut'),
+      transcripts: (ids) => deps.service.transcripts(current, ids),
+      brief: async () =>
+        (await readEditingBrief(current.projectPath))?.markdown,
     })
   }
   const read = defineTool({
@@ -539,11 +674,14 @@ export function createVideoProjectTools(
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const result = await deps.service.inspect(sessionId)
-      if (args.narrativePage) return JSON.stringify(narrative.read(sessionId, args.narrativePage))
+      if (args.narrativePage)
+        return JSON.stringify(narrative.read(sessionId, args.narrativePage))
       const timeline = queryTimeline(result.project, args)
-      const editingBrief = await readEditingBrief(result.projectPath).catch((error: unknown) => ({
-        error: error instanceof Error ? error.message : String(error),
-      }))
+      const editingBrief = await readEditingBrief(result.projectPath).catch(
+        (error: unknown) => ({
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
       const status = await deps.service.analysisStatus().catch(() => null)
       const transcripts = new Map<string, ProjectTranscriptView>()
       const used = new Set(result.project.clips.map((clip) => clip.assetId))
@@ -598,8 +736,13 @@ export function createVideoProjectTools(
         : undefined
       const motion = await deps.service.motionSettings({ sessionId })
       return JSON.stringify({
-        ...(editingBrief ? {editingBrief} : {}),
-        ...(args.measureMasterAudio && await masterAudioReceipt(result, context.signal, status?.ffmpegPath)),
+        ...(editingBrief ? { editingBrief } : {}),
+        ...(args.measureMasterAudio &&
+          (await masterAudioReceipt(
+            result,
+            context.signal,
+            status?.ffmpegPath,
+          ))),
         ...projectView(result, timeline, {
           capabilities: {
             motionEnabled: motion.enabled,
@@ -642,6 +785,8 @@ export function createVideoProjectTools(
       const current = await deps.service.inspect(sessionId)
       const list = args.commands ?? (args.command ? [args.command] : [])
       try {
+        const fps = (await deps.service.getProjectManifest?.(sessionId))
+          ?.settings.fps
         let working = current
         const summaries: string[] = []
         let lastApplied: VideoProjectCommandResult | undefined
@@ -649,7 +794,7 @@ export function createVideoProjectTools(
         const allRemovedSubs: string[] = []
         const allRetimeSubs: Array<{ start: number; end: number }> = []
         for (const cmd of list) {
-          const applied = previewCommand(working, cmd)
+          const applied = previewCommand(working, cmd, fps)
           summaries.push(commandSummary(working.project, cmd, applied))
           if (applied.removedTimelineRanges?.length)
             allRemovedRanges.push(...applied.removedTimelineRanges)
@@ -660,15 +805,38 @@ export function createVideoProjectTools(
           working = { ...working, project: applied.project }
           lastApplied = applied
         }
+        const plan = referenceForBatch(current.project, list)
+        if (plan) {
+          await requireReferenceVideo(
+            current.projectPath,
+            current.project,
+            plan,
+          )
+          assertReferenceEdit(plan, current.project, working.project)
+        }
         const firstCmd = list[0]!
         const single = list.length === 1
         return JSON.stringify({
           valid: true,
-          narrativeReview: narrative.preview(sessionId, await narrativeFor(sessionId, current, working.project, list, args.protectedSections)),
-          ...(single && firstCmd.type === 'setMasterLoudness' && lastApplied && {
-            beforeMasterLoudness: current.project.masterLoudness ?? null,
-            afterMasterLoudness: lastApplied.project.masterLoudness ?? null,
+          ...(list.some((c) => c.type === 'setPictureTransition') && {
+            pictureBoundaries: resolvePictureBoundaries(working.project),
           }),
+          narrativeReview: narrative.preview(
+            sessionId,
+            await narrativeFor(
+              sessionId,
+              current,
+              working.project,
+              list,
+              args.protectedSections,
+            ),
+          ),
+          ...(single &&
+            firstCmd.type === 'setMasterLoudness' &&
+            lastApplied && {
+              beforeMasterLoudness: current.project.masterLoudness ?? null,
+              afterMasterLoudness: lastApplied.project.masterLoudness ?? null,
+            }),
           ...(single && lastApplied
             ? { placement: placementReceipt(lastApplied, firstCmd) }
             : {}),
@@ -703,15 +871,25 @@ export function createVideoProjectTools(
   const apply = defineTool({
     name: 'video_edit_apply',
     description:
-      'Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls.',
+      'Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. For a new image use addClip with assetId, timelineStart (seconds), duration (seconds), and placement:available. Example: command {type:"updateClip",clipId:"…",audioUsage:{role:"narration",speaker:"小单"}}. Roles: narration, dialogue, music, soundEffect, ambience. Set a field or audioUsage to null to clear it. Read clip IDs, uses and current settings with video_tree_read(includeBranchItems:true) before and after. Use setPictureTransition with boundaryId and cutFrame from video_tree_read (includeBranchItems:true). Pass kind=dissolve and durationFrames at 30 fps (0.6 s = 18 frames), or kind=cut to restore a hard cut. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls. In updateSubtitle.highlight use color and words [{from,to,start,end}]. Offsets are UTF-16 indexes into the corrected cue text, times are measured seconds relative to the cue start. Set highlight to null to clear. updateClip.gainKeyframes use sourceTime and gain (0–1), and ducking uses roles (narration or dialogue), gain (0–1), attack and release in seconds. Read back from video_project_read. For synthetic narration use setNarrationBinding followed by retimeNarrationSegment to retime explicit linked captions, silent picture and motion.',
     category: 'editing',
     input: applyInput,
     isConcurrencySafe: () => false,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const current = await deps.service.inspect(sessionId)
+      if (
+        args.expectedRevision !== undefined &&
+        args.expectedRevision !== current.project.revision
+      )
+        throw new ToolError(
+          '工程版本已改变，请重新读取后再应用。',
+          'revision_conflict',
+        )
       const list = args.commands ?? (args.command ? [args.command] : [])
       let needsMotionConsent = false
+      const fps = (await deps.service.getProjectManifest?.(sessionId))?.settings
+        .fps
       for (const cmd of list) {
         if ('sceneId' in cmd) {
           const consented = deps.service.hasMotionConsent
@@ -737,7 +915,7 @@ export function createVideoProjectTools(
       const allRemovedSubs: string[] = []
       const allRetimeSubs: Array<{ start: number; end: number }> = []
       for (const cmd of list) {
-        const applied = previewCommand(working, cmd)
+        const applied = previewCommand(working, cmd, fps)
         summaries.push(commandSummary(working.project, cmd, applied))
         if (applied.removedTimelineRanges?.length)
           allRemovedRanges.push(...applied.removedTimelineRanges)
@@ -748,25 +926,60 @@ export function createVideoProjectTools(
         working = { ...working, project: applied.project }
         lastApplied = applied
       }
+      const plan = referenceForBatch(current.project, list)
+      if (plan) {
+        await requireReferenceVideo(current.projectPath, current.project, plan)
+        assertReferenceEdit(plan, current.project, working.project)
+      }
       const single = list.length === 1
       const firstCmd = list[0]!
       const summary = single
         ? summaries[0]!
         : `批量编辑（${list.length} 步）：${summaries.slice(0, 3).join('；')}`
-      const review = await narrativeFor(sessionId, current, working.project, list, args.protectedSections)
-      await narrative.confirm(sessionId, review, args.narrativeReviewId, narrativeAnswerer(deps.narrativeQuestions, context))
+      const review = await narrativeFor(
+        sessionId,
+        current,
+        working.project,
+        list,
+        args.protectedSections,
+      )
+      await narrative.confirm(
+        sessionId,
+        review,
+        args.narrativeReviewId,
+        narrativeAnswerer(deps.narrativeQuestions, context),
+      )
       if (review) {
         context.signal.throwIfAborted()
         const fresh = await deps.service.inspect(sessionId)
-        if (fresh.project.revision !== current.project.revision || fresh.project.projectId !== current.project.projectId || fresh.projectPath !== current.projectPath)
-          throw new ToolError('工程已变化，请重新预演结构。', 'revision_conflict')
-        await narrative.confirm(sessionId, await narrativeFor(sessionId, fresh, working.project, list, args.protectedSections), args.narrativeReviewId)
+        if (
+          fresh.project.revision !== current.project.revision ||
+          fresh.project.projectId !== current.project.projectId ||
+          fresh.projectPath !== current.projectPath
+        )
+          throw new ToolError(
+            '工程已变化，请重新预演结构。',
+            'revision_conflict',
+          )
+        await narrative.confirm(
+          sessionId,
+          await narrativeFor(
+            sessionId,
+            fresh,
+            working.project,
+            list,
+            args.protectedSections,
+          ),
+          args.narrativeReviewId,
+        )
       }
       if (!single && !deps.service.mutateBatch)
         throw new ToolError('该宿主无法原子应用本组编辑。', 'invalid_edit')
       if (isSameProject(working.project, current.project)) {
         return JSON.stringify({
-          ...(single && firstCmd.type === 'setMasterLoudness' && await masterAudioReceipt(current, context.signal)),
+          ...(single &&
+            firstCmd.type === 'setMasterLoudness' &&
+            (await masterAudioReceipt(current, context.signal))),
           applied: false,
           noChange: true,
           revision: current.project.revision,
@@ -774,6 +987,12 @@ export function createVideoProjectTools(
         })
       }
       try {
+        if (
+          list.some(
+            (c) => c.type === 'addClip' || c.type === 'upsertMotionScene',
+          )
+        )
+          deps.onMediaStage?.(context, 'placing')
         const result =
           !single && deps.service.mutateBatch
             ? await deps.service.mutateBatch({
@@ -802,9 +1021,22 @@ export function createVideoProjectTools(
           totalDuration,
         })
         return JSON.stringify({
-          ...(single && firstCmd.type === 'setMasterLoudness' && await masterAudioReceipt(result, context.signal)),
+          ...(single &&
+            firstCmd.type === 'setMasterLoudness' &&
+            (await masterAudioReceipt(result, context.signal))),
           applied: true,
-          ...(result.selectedCameraClipId !== undefined ? { selectedCameraClipId: result.selectedCameraClipId } : {}),
+          ...(plan && { referencePlan: result.project.referencePlan }),
+          ...(list.some(
+            (c) => c.type === 'addClip' || c.type === 'upsertMotionScene',
+          ) && {
+            placements: mediaPlacements(current.project, result.project, list),
+          }),
+          ...(list.some((c) => c.type === 'setPictureTransition') && {
+            pictureBoundaries: resolvePictureBoundaries(result.project),
+          }),
+          ...(result.selectedCameraClipId !== undefined
+            ? { selectedCameraClipId: result.selectedCameraClipId }
+            : {}),
           ...(single ? { placement: placementReceipt(result, firstCmd) } : {}),
           revision: result.project.revision,
           selectedClipId: result.selectedClipId ?? null,
@@ -1057,7 +1289,9 @@ export function createVideoProjectTools(
       const visibleIssues = includeMedium
         ? report.issues
         : report.issues.filter((i) => i.confidence === 'high')
-      const narrative = auditTimelineNarrative(current.project, {approvedSeams: approvedSeams.get(sessionId)})
+      const narrative = auditTimelineNarrative(current.project, {
+        approvedSeams: approvedSeams.get(sessionId),
+      })
       const narrativeErrors = narrative.issues.filter(
         (i) => i.severity === 'error',
       ).length
@@ -1194,36 +1428,87 @@ export function createVideoProjectTools(
   const focus = defineTool({
     name: 'video_project_focus',
     description:
-      'Select a clipId or cameraId, focus a subtitleId in the subtitles tab, or audition that cue with audition:true. Open the params or subtitles panel and/or seek the playhead. Set device previewQuality to auto, 540, 720 or 1080; use read to retrieve the saved selection. These operations leave the project and export resolution intact.',
+      'Pass useId from video_tree_read(includeBranchItems:true) to locate and highlight the exact motion object or timeline clip in the saved tree or current precision draft. Returns the start/end in seconds and resolved target IDs. Select a clipId or cameraId, focus a subtitleId in the subtitles tab, or audition that cue with audition:true. Open the params or subtitles panel and/or seek the playhead. Set device previewQuality to auto, 540, 720 or 1080; use read to retrieve the saved selection. These operations leave the project and export resolution intact.',
     category: 'editing',
     input: focusInput,
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const draft = await deps.focusDraft?.(agentOf(context))
-      const current = draft ?? await deps.service.inspect(sessionId)
+      const current = draft ?? (await deps.service.inspect(sessionId))
+      if (args.useId) {
+        const { facts } = resolveFilmStructureTreeWithFacts(current.project)
+        const use = facts.uses.find((item) => item.id === args.useId)
+        if (!use)
+          throw new ToolError(
+            '此处素材使用已不存在，请重新读取工程树。',
+            'invalid_edit',
+          )
+        const scene = facts.sceneEntries.find(
+          (entry) =>
+            entry.useId === use.id &&
+            entry.start <= use.start &&
+            use.start < entry.end,
+        )
+        const location = {
+          useId: use.id,
+          assetId: use.assetId,
+          projectId: current.project.projectId,
+          revision: current.project.revision,
+          time: use.start,
+          end: use.end,
+          ...(draft && { runId: draft.runId, generation: draft.generation }),
+          ...(scene && { sceneId: scene.sceneId }),
+          ...(use.kind === 'clip'
+            ? { clipId: use.clipId }
+            : { motionSceneId: use.motionSceneId, objectId: use.objectId }),
+        }
+        deps.emit({
+          event: 'video_project_focus',
+          session_id: sessionId,
+          ...location,
+        })
+        return JSON.stringify({ focused: true, start: use.start, ...location })
+      }
       const total = timelineLayout(current.project).totalDuration
       let clipId = args.clipId
       let time = args.time
-      const cue = args.subtitleId ? current.project.subtitles.find(c => c.id === args.subtitleId) : undefined
-      const camera = args.cameraId ? listCameraClips(current.project).find(c => c.id === args.cameraId) : undefined
-      const structureScene = args.sceneId
-        ? findResolvedScene(resolveFilmStructureTree(current.project), args.sceneId)
+      const cue = args.subtitleId
+        ? current.project.subtitles.find((c) => c.id === args.subtitleId)
         : undefined
-      if (args.cameraId && !camera) throw new ToolError('找不到这个镜头。', 'invalid_edit')
-      if (args.subtitleId && !cue) throw new ToolError('找不到这条字幕。', 'invalid_edit')
-      if (args.sceneId && !structureScene) throw new ToolError('找不到这个结构树场景。', 'invalid_edit')
+      const camera = args.cameraId
+        ? listCameraClips(current.project).find((c) => c.id === args.cameraId)
+        : undefined
+      const structureScene = args.sceneId
+        ? findResolvedScene(
+            resolveFilmStructureTree(current.project),
+            args.sceneId,
+          )
+        : undefined
+      if (args.cameraId && !camera)
+        throw new ToolError('找不到这个镜头。', 'invalid_edit')
+      if (args.subtitleId && !cue)
+        throw new ToolError('找不到这条字幕。', 'invalid_edit')
+      if (args.sceneId && !structureScene)
+        throw new ToolError('找不到这个结构树场景。', 'invalid_edit')
       const navigation = {
-        ...(draft ? { runId: draft.runId, generation:draft.generation } : {}),
+        ...(draft ? { runId: draft.runId, generation: draft.generation } : {}),
         ...(cue ? { subtitleId: cue.id } : {}),
         ...(camera ? { cameraId: camera.id } : {}),
         ...(structureScene ? { sceneId: structureScene.id } : {}),
-        ...(!camera && !structureScene && (args.panel || cue) ? { panel: args.panel ?? 'subtitles' as const } : {}),
+        ...(!camera && !structureScene && (args.panel || cue)
+          ? { panel: args.panel ?? ('subtitles' as const) }
+          : {}),
         ...(args.audition && cue ? { auditionEnd: cue.end } : {}),
-        ...(args.audition && structureScene ? { auditionEnd: structureScene.end } : {}),
+        ...(args.audition && structureScene
+          ? { auditionEnd: structureScene.end }
+          : {}),
       }
-      if (cue) time = args.audition ? cue.start : time ?? cue.start
-      else if (structureScene) time = args.audition ? structureScene.start : time ?? structureScene.start
+      if (cue) time = args.audition ? cue.start : (time ?? cue.start)
+      else if (structureScene)
+        time = args.audition
+          ? structureScene.start
+          : (time ?? structureScene.start)
       else if (camera) time ??= camera.start
       else if (clipId !== undefined) {
         clipOf(current.project, clipId)
@@ -1236,21 +1521,33 @@ export function createVideoProjectTools(
         clipId = at?.clip.id
       }
       if (time !== undefined) time = Math.max(0, Math.min(time, total))
-      const quality = args.previewQuality === undefined ? undefined : await deps.service.previewQuality({
-        sessionId,
-        ...(args.previewQuality === 'read' ? {} : {quality: args.previewQuality}),
-      })
-      if (args.previewQuality !== 'read' || args.panel || cue || clipId !== undefined || time !== undefined) deps.emit({
-        event: 'video_project_focus',
-        ...navigation,
-        session_id: sessionId,
-        ...(quality === undefined ? {} : {previewQuality: quality}),
-        ...(clipId === undefined ? {} : { clipId }),
-        ...(time === undefined ? {} : { time }),
-      })
+      const quality =
+        args.previewQuality === undefined
+          ? undefined
+          : await deps.service.previewQuality({
+              sessionId,
+              ...(args.previewQuality === 'read'
+                ? {}
+                : { quality: args.previewQuality }),
+            })
+      if (
+        args.previewQuality !== 'read' ||
+        args.panel ||
+        cue ||
+        clipId !== undefined ||
+        time !== undefined
+      )
+        deps.emit({
+          event: 'video_project_focus',
+          ...navigation,
+          session_id: sessionId,
+          ...(quality === undefined ? {} : { previewQuality: quality }),
+          ...(clipId === undefined ? {} : { clipId }),
+          ...(time === undefined ? {} : { time }),
+        })
       return JSON.stringify({
         focused: true,
-        ...(quality === undefined ? {} : {previewQuality: quality}),
+        ...(quality === undefined ? {} : { previewQuality: quality }),
         ...navigation,
         ...(clipId === undefined ? {} : { clipId }),
         ...(time === undefined ? {} : { time }),
@@ -1262,17 +1559,34 @@ export function createVideoProjectTools(
   const synthesizeSpeech = defineTool({
     name: 'video_synthesize_speech',
     description:
-      'Generate a narration or voiceover audio file using the user-configured TTS engine (Alibaba Cloud Qwen3-TTS or local Qwen3-TTS), import it into the project assets, and optionally place it on an audio track with a synced subtitle cue.',
+      'Generate a narration or voiceover audio file using the user-configured TTS engine (Alibaba Cloud Qwen3-TTS or local Qwen3-TTS), import it into the project assets, and optionally place it on an audio track with a synced subtitle cue. Set engine=macos-say for offline macOS system speech. For precision edits provide the latest runId and generation, omit insertAtTime and use video_stage_edit to place the returned asset.',
     category: 'editing',
     input: synthesizeSpeechInput,
     isConcurrencySafe: () => false,
     execute: async (args, context) => {
       const agent = agentOf(context)
       const sessionId = sessionOf(context)
-      const [current, status] = await Promise.all([
-        deps.service.inspect(sessionId),
-        deps.service.analysisStatus(),
-      ])
+      const current = await deps.service.inspect(sessionId)
+      const expected = requestedGenerationScope(args)
+      const target = await deps.generationDraft?.(agent, expected)
+      if (expected && !target)
+        throw new ToolError('当前没有对应的精剪草稿。', 'edit_run_inactive')
+      if (target && args.insertAtTime !== undefined)
+        throw new ToolError(
+          '精剪中请先登记配音，再用 video_stage_edit 放入草稿。',
+          'draft_placement_required',
+        )
+      validateGenerationLocation(
+        target?.project ?? current.project,
+        args.location,
+      )
+      const provider =
+        args.engine ?? (await deps.service.analysisStatus()).ttsProvider
+      const engineLabel = {
+        'macos-say': 'macOS 系统语音',
+        'aliyun-qwen-tts': '阿里云 Qwen3-TTS',
+        'qwen-local-tts': '本地 Qwen3-TTS',
+      }[provider]
       const outcome = await deps.approval.request({
         agent,
         callId: context.callId,
@@ -1281,21 +1595,33 @@ export function createVideoProjectTools(
         projectMedia: {
           projectId: current.project.projectId,
           projectPath: current.projectPath,
-          recipient: status.ttsProvider,
+          recipient: provider,
         },
-        reason: `使用${status.ttsProvider === 'aliyun-qwen-tts' ? '阿里云 Qwen3-TTS' : '本地 Qwen3-TTS'} 生成配音并写入当前工程：${args.text.slice(0, 60)}`,
+        reason: `使用${engineLabel} 生成配音并写入当前工程：${args.text.slice(0, 60)}`,
         signal: context.signal,
       })
       if (outcome !== 'allowed-once')
         throw new ToolError('用户取消了配音生成。', 'approval_rejected')
       try {
+        deps.onMediaStage?.(context, 'generating')
         const result = await deps.service.generateVoiceover({
           sessionId,
           expectedRevision: current.project.revision,
           expected: {
             projectId: current.project.projectId,
             projectPath: current.projectPath,
-            provider: status.ttsProvider,
+            provider,
+          },
+          engine: args.engine,
+          register: (write) => {
+            deps.onMediaStage?.(context, 'registering')
+            return (
+              deps.commitGeneratedAsset?.(
+                sessionId,
+                target ?? undefined,
+                write,
+              ) ?? write()
+            )
           },
           text: args.text,
           voice: args.voice,
@@ -1315,6 +1641,9 @@ export function createVideoProjectTools(
         })
         return JSON.stringify({
           assetId: result.asset.id,
+          projectId: current.project.projectId,
+          ...(target && { runId: target.runId, generation: target.generation }),
+          ...(args.location && { location: args.location }),
           displayName: result.asset.displayName,
           duration: result.asset.duration,
           clipId: result.clipId,
@@ -1352,9 +1681,12 @@ export function createVideoProjectTools(
         args.exportAudio !== undefined ||
         args.audioFormat !== undefined ||
         args.brandOutro !== undefined
-      if (args.action !== 'update' && !hasPatch) {
+      if (args.action === 'get' || (args.action !== 'update' && !hasPatch)) {
         if (!deps.service.getProjectManifest)
-          throw new ToolError('当前环境不支持读取导出设置。', 'export_settings_unavailable')
+          throw new ToolError(
+            '当前环境不支持读取导出设置。',
+            'export_settings_unavailable',
+          )
         const manifest = await deps.service.getProjectManifest(sessionId)
         return JSON.stringify({
           fps: manifest.settings.fps,
@@ -1362,37 +1694,56 @@ export function createVideoProjectTools(
         })
       }
       if (!deps.service.updateProjectSettings)
-        throw new ToolError('当前环境不支持更新导出设置。', 'export_settings_unavailable')
+        throw new ToolError(
+          '当前环境不支持更新导出设置。',
+          'export_settings_unavailable',
+        )
       const defaultExportPatch = {
-        ...(args.brandOutro !== undefined ? { brandOutro: args.brandOutro } : {}),
+        ...(args.brandOutro !== undefined
+          ? { brandOutro: args.brandOutro }
+          : {}),
         ...(args.format !== undefined ? { format: args.format } : {}),
         ...(args.codec !== undefined ? { codec: args.codec } : {}),
         ...(args.quality !== undefined ? { quality: args.quality } : {}),
         ...(args.resolutionPreset !== undefined
           ? { resolutionPreset: args.resolutionPreset }
           : {}),
-        ...(args.exportVideo !== undefined ? { exportVideo: args.exportVideo } : {}),
-        ...(args.exportAudio !== undefined ? { exportAudio: args.exportAudio } : {}),
-        ...(args.audioFormat !== undefined ? { audioFormat: args.audioFormat } : {}),
+        ...(args.exportVideo !== undefined
+          ? { exportVideo: args.exportVideo }
+          : {}),
+        ...(args.exportAudio !== undefined
+          ? { exportAudio: args.exportAudio }
+          : {}),
+        ...(args.audioFormat !== undefined
+          ? { audioFormat: args.audioFormat }
+          : {}),
       }
-      const updated = await deps.service.updateProjectSettings({
-        sessionId,
-        settings: {
-          ...(args.fps !== undefined ? { fps: args.fps } : {}),
-          ...(Object.keys(defaultExportPatch).length
-            ? { defaultExport: defaultExportPatch }
-            : {}),
+      let changed = true
+      const updated = await deps.service.updateProjectSettings(
+        {
+          sessionId,
+          settings: {
+            ...(args.fps !== undefined ? { fps: args.fps } : {}),
+            ...(Object.keys(defaultExportPatch).length
+              ? { defaultExport: defaultExportPatch }
+              : {}),
+          },
         },
-      })
-      const current = await deps.service.inspect(sessionId)
-      deps.emit({
-        event: 'video_project_changed',
-        session_id: sessionId,
-        revision: current.project.revision,
-        totalDuration: timelineLayout(current.project).totalDuration,
-      })
+        (value) => {
+          changed = value
+        },
+      )
+      if (changed) {
+        const current = await deps.service.inspect(sessionId)
+        deps.emit({
+          event: 'video_project_changed',
+          session_id: sessionId,
+          revision: current.project.revision,
+          totalDuration: timelineLayout(current.project).totalDuration,
+        })
+      }
       return JSON.stringify({
-        updated: true,
+        updated: changed,
         fps: updated.settings.fps,
         defaultExport: updated.settings.defaultExport,
       })
@@ -1402,8 +1753,15 @@ export function createVideoProjectTools(
   return [
     read,
     ...createStructureTools(deps),
+    ...createResourceTools(deps),
+    createHandoffTool(deps),
     ...(deps.service.importAssets
-      ? [createVideoImportTool(deps, deps.service.importAssets.bind(deps.service))]
+      ? [
+          createVideoImportTool(
+            deps,
+            deps.service.importAssets.bind(deps.service),
+          ),
+        ]
       : []),
     ...(deps.service.reconnectLinkedVideos
       ? [
@@ -1421,6 +1779,15 @@ export function createVideoProjectTools(
     inspectFrames,
     focus,
     synthesizeSpeech,
+    ...(deps.soundGenerator && deps.service.importAssets
+      ? [
+          createGenerateSoundTool(
+            deps,
+            deps.soundGenerator,
+            deps.service.importAssets.bind(deps.service),
+          ),
+        ]
+      : []),
     exportSettings,
     ...(deps.covers ? [createCoverTool(deps, deps.covers)] : []),
     ...(deps.imageGenerator

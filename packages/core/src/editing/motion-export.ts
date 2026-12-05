@@ -42,7 +42,9 @@ export async function renderMotionLayer(
   render: RenderMotionFrame,
   signal?: AbortSignal,
   progress?: (completed: number) => void,
-  options?: RenderMotionFrameOptions,
+  options?: RenderMotionFrameOptions & {
+    frameRange?: { startFrame: number; endFrame: number }
+  },
 ): Promise<void> {
   signal?.throwIfAborted()
   const child = spawn(
@@ -82,12 +84,15 @@ export async function renderMotionLayer(
     )
   })
   async function* frames() {
-    for (let i = 0; i < scene.durationFrames; i++) {
+    const from = options?.frameRange?.startFrame ?? scene.startFrame
+    const to =
+      options?.frameRange?.endFrame ?? scene.startFrame + scene.durationFrames
+    for (let frame = from; frame < to; frame++) {
       signal?.throwIfAborted()
-      const local = motionFrameAt(scene, (scene.startFrame + i) / MOTION_FPS)
+      const local = motionFrameAt(scene, frame / MOTION_FPS)
       if (local === null) throw new Error('请先重新绑定此动效的原声。')
       yield await render(scene, local, signal, options)
-      progress?.(i + 1)
+      progress?.(frame - from + 1)
     }
   }
   try {

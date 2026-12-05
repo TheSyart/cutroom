@@ -41,17 +41,25 @@ describe('ModelPicker (DS-02 v2.9)', () => {
           { value: 'low', label: '低' },
           { value: 'high', label: '高' },
         ],
-        providerOptions: [{ name: 'deepseek', displayName: 'DeepSeek' } as never],
+        providerOptions: [
+          { name: 'deepseek', displayName: 'DeepSeek' } as never,
+        ],
         motionIntensity: 'medium',
       }),
     )
     app.mount(host)
     await flush()
 
-    const trigger = host.querySelector<HTMLElement>('[data-testid="model-trigger"]')!
+    const trigger = host.querySelector<HTMLElement>(
+      '[data-testid="model-trigger"]',
+    )!
     expect(trigger.textContent).toContain('DeepSeek')
-    expect(host.querySelector('[data-testid="trigger-effort"]')?.textContent).toContain('高')
-    expect(host.querySelector('[data-testid="trigger-motion"]')?.textContent).toContain('中')
+    expect(
+      host.querySelector('[data-testid="trigger-effort"]')?.textContent,
+    ).toContain('高')
+    expect(
+      host.querySelector('[data-testid="trigger-motion"]')?.textContent,
+    ).toContain('中')
   })
 
   it('offers 添加模型… in empty state and emits add-model', async () => {
@@ -72,9 +80,13 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     )
     app.mount(host)
     await flush()
-    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!
+      .click()
     await flush()
-    const add = document.querySelector<HTMLButtonElement>('[data-testid="model-picker-add"]')!
+    const add = document.querySelector<HTMLButtonElement>(
+      '[data-testid="model-picker-add"]',
+    )!
     expect(add.textContent).toContain('添加模型…')
     add.click()
     await flush()
@@ -104,7 +116,11 @@ describe('ModelPicker (DS-02 v2.9)', () => {
           { value: null, label: '默认' },
           { value: 'low', label: '低' },
           { value: 'medium', label: '中' },
-          { value: 'high', label: '高', description: '选「中」时也按「高」发送' },
+          {
+            value: 'high',
+            label: '高',
+            description: '选「中」时也按「高」发送',
+          },
         ],
         providerOptions: [],
         motionIntensity: 'low',
@@ -114,7 +130,9 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     )
     app.mount(host)
     await flush()
-    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!
+      .click()
     await flush()
 
     const effortPane = document.querySelector('[data-testid="effort-pane"]')!
@@ -239,7 +257,9 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     )
     app.mount(host)
     await flush()
-    host.querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!.click()
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!
+      .click()
     await flush()
 
     const foot = document.querySelector('[data-testid="dock-quota-footer"]')!

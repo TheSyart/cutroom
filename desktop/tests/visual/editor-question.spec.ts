@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { installVisualCoreBridge } from './visualBridge'
 
+declare global {
+  interface Window {
+    questionWrites: string[]
+    questionReceipts: unknown[][]
+  }
+}
+
 test.use({ video: 'on' })
 
 // Exercise production Vue, native focus/scrolling and Chromium key defaults. The
@@ -8,21 +15,17 @@ test.use({ video: 'on' })
 test('question focus, retry and narrow layouts preserve the editing context', async ({
   page,
 }, testInfo) => {
-  await installVisualCoreBridge(page)
+  await installVisualCoreBridge(page, {
+    projectDir: '/temporary/caption-review',
+  })
   page.setDefaultTimeout(8000)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/editor')
   await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
-  await page.evaluate(async () => {
-    const browser = window as unknown as {
-      emperor: { invokeCore: (key: string, ...args: any[]) => Promise<any> }
-      questionWrites: string[]
-      questionReceipts: unknown[][]
-    }
-    const bridge = browser.emperor
-    const invoke = bridge.invokeCore.bind(bridge)
-    browser.questionWrites = []
-    browser.questionReceipts = []
+  await page.evaluate(() => {
+    const invoke = window.__visualCoreResponse
+    window.questionWrites = []
+    window.questionReceipts = []
     const owner = 'caption-review'
     const project = {
       schemaVersion: 2,
@@ -68,7 +71,7 @@ test('question focus, retry and narrow layouts preserve the editing context', as
         },
       ],
     }
-    bridge.invokeCore = async (key, ...args) => {
+    window.__visualCoreResponse = async (key, ...args) => {
       if (key === 'videoProject.open') return opened
       if (key === 'control.get' && args[0] === owner) return { pending: card }
       if (
@@ -78,12 +81,12 @@ test('question focus, retry and narrow layouts preserve the editing context', as
           'videoProject.redo',
         ].includes(key)
       ) {
-        browser.questionWrites.push(key)
+        window.questionWrites.push(key)
         return opened
       }
       if (key === 'control.answerInteraction') {
-        browser.questionReceipts.push(args)
-        if (browser.questionReceipts.length === 1)
+        window.questionReceipts.push(args)
+        if (window.questionReceipts.length === 1)
           return {
             ok: false,
             error: { code: 'validation_error', message: '请重试。' },
@@ -98,24 +101,22 @@ test('question focus, retry and narrow layouts preserve the editing context', as
       if (key.startsWith('videoProject.')) return null
       return invoke(key, ...args)
     }
-    const entry = '/src/components/editing/editingStore.ts'
-    const store = (await import(entry)).useEditingWorkspace()
-    await store.openProject({ sessionId: owner })
-    store.selectSubtitle('cue-1')
   })
-  const timeline = page.getByTestId('editor-timeline-region')
-  await expect(timeline).toBeVisible()
-  const card = page.locator('[data-takeover="question"]')
-  const side = page.locator('#editor-side-panel')
-  if (!(await side.isVisible()))
-    await page.getByTestId('editor-agent-toggle').click()
+  await page.getByRole('button', { name: '打开文件夹' }).click()
+  const tree = page.getByRole('region', { name: '成片结构树' })
+  await expect(tree).toBeVisible()
+  const side = page.getByRole('region', { name: '剪辑对话' })
+  const card = side.locator('[data-takeover="question"]')
   const expand = page.getByRole('button', { name: '展开', exact: true })
-  const composer = page.getByTestId('editor-agent-composer').locator('.composer-root')
+  const composer = page
+    .getByTestId('editor-agent-composer')
+    .locator('.composer-root')
   await expect(expand).toBeHidden()
   await expect(composer).toBeHidden()
   await expect(card).toBeVisible()
   const choices = card.getByRole('radio')
   await choices.nth(0).click()
+  await expect(choices.nth(0)).toBeFocused()
   for (const chord of [
     'Backspace',
     'Delete',
@@ -125,7 +126,7 @@ test('question focus, retry and narrow layouts preserve the editing context', as
     'Control+Shift+z',
   ])
     await page.keyboard.press(chord)
-  expect(await page.evaluate(() => (window as any).questionWrites)).toEqual([])
+  expect(await page.evaluate(() => window.questionWrites)).toEqual([])
   await page.keyboard.press('ArrowDown')
   await expect(choices.nth(1)).toBeChecked()
   await expect(choices.nth(0)).not.toBeChecked()
@@ -136,6 +137,11 @@ test('question focus, retry and narrow layouts preserve the editing context', as
   await expect(choices.nth(1)).toBeChecked()
   const submit = card.getByRole('button', { name: '提交', exact: true })
   for (const theme of ['dark', 'light']) {
+    if (theme === 'light') {
+      await page.setViewportSize({ width: 1512, height: 800 })
+      await page.getByTestId('editor-theme-toggle').click()
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     for (const width of [1512, 1200, 900, 560]) {
       await page.setViewportSize({ width, height: width === 560 ? 480 : 800 })
       await page.evaluate(
@@ -144,8 +150,6 @@ test('question focus, retry and narrow layouts preserve the editing context', as
             requestAnimationFrame(() => requestAnimationFrame(() => done())),
           ),
       )
-      if (!(await side.isVisible()))
-        await page.getByTestId('editor-agent-toggle').click()
       await expect(card).toBeVisible()
       if (!(await choices.last().isChecked())) await choices.last().click()
       const text = card.getByRole('textbox')
@@ -153,9 +157,7 @@ test('question focus, retry and narrow layouts preserve the editing context', as
       await text.dispatchEvent('compositionstart')
       await text.press('Enter')
       await text.dispatchEvent('compositionend')
-      expect(
-        await page.evaluate(() => (window as any).questionReceipts.length),
-      ).toBe(0)
+      expect(await page.evaluate(() => window.questionReceipts.length)).toBe(0)
       const rect = await submit.boundingBox()
       expect(rect!.y + rect!.height).toBeLessThanOrEqual(
         width === 560 ? 480 : 800,
@@ -165,7 +167,6 @@ test('question focus, retry and narrow layouts preserve the editing context', as
           path: testInfo.outputPath('question-' + theme + '-560.png'),
         })
     }
-    await page.getByTestId('editor-theme-toggle').click({ force: true })
   }
   await choices.last().click()
   if (!(await choices.last().isChecked())) await choices.last().click()
@@ -173,7 +174,7 @@ test('question focus, retry and narrow layouts preserve the editing context', as
   await expect(card.getByRole('alert')).toContainText('已保留')
   await expect(choices.last()).toBeChecked()
   await submit.click()
-  const calls = await page.evaluate(() => (window as any).questionReceipts)
+  const calls = await page.evaluate(() => window.questionReceipts)
   expect(calls).toHaveLength(2)
   expect(calls[0]).toEqual([
     'ask_caption_review',
@@ -183,19 +184,22 @@ test('question focus, retry and narrow layouts preserve the editing context', as
   expect(calls[1]).toEqual(calls[0])
   await expect(composer).toBeVisible()
   await page.setViewportSize({ width: 1512, height: 800 })
-  await expect(timeline).not.toHaveAttribute('inert', '')
-  await timeline.focus()
-  await expect(timeline).toBeFocused()
+  const follow = tree.getByTestId('tree-follow-toggle')
+  await follow.focus()
+  await expect(follow).toBeFocused()
   await page.keyboard.press('Delete')
-  await expect
-    .poll(() => page.evaluate(() => (window as any).questionWrites))
-    .toContain('videoProject.mutate')
-  await page.keyboard.press('Meta+z')
-  await expect
-    .poll(() => page.evaluate(() => (window as any).questionWrites))
-    .toContain('videoProject.undo')
-  await page.keyboard.press('Meta+Shift+z')
-  await expect
-    .poll(() => page.evaluate(() => (window as any).questionWrites))
-    .toContain('videoProject.redo')
+  expect(await page.evaluate(() => window.questionWrites)).toEqual([])
+  const expectedWrites: string[] = []
+  for (const modifier of ['Meta', 'Control']) {
+    for (const [chord, operation] of [
+      [modifier + '+z', 'videoProject.undo'],
+      [modifier + '+Shift+z', 'videoProject.redo'],
+    ] as const) {
+      await page.keyboard.press(chord)
+      expectedWrites.push(operation)
+      await expect
+        .poll(() => page.evaluate(() => window.questionWrites))
+        .toEqual(expectedWrites)
+    }
+  }
 })

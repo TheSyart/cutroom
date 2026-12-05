@@ -1,3 +1,4 @@
+import type { DesktopBridge } from '../shared/bridge-contract'
 import { contextBridge, ipcRenderer } from 'electron'
 import { createCoreBridge } from './core-ipc'
 import { createCoreEventBridge } from './core-events'
@@ -25,7 +26,7 @@ import {
 } from '../shared/ipc-contract'
 
 // Expose a minimal desktop surface to the renderer.
-contextBridge.exposeInMainWorld('emperor', {
+const desktop: DesktopBridge = {
   /** The running app's version, as main's app.getVersion() reports it. */
   appVersion: () => ipcRenderer.invoke(APP_VERSION_CHANNEL),
   platform: process.platform,
@@ -34,21 +35,7 @@ contextBridge.exposeInMainWorld('emperor', {
     ipcRenderer.invoke(SELECT_DIRECTORY_CHANNEL, options),
   deleteProject: (projectPath: string) =>
     ipcRenderer.invoke(PROJECT_DELETE_CHANNEL, { projectPath }),
-  renderMotionFrame: (
-    scene: unknown,
-    frame: number,
-    width: number,
-    options?: {
-      canvas?: { width: number; height: number }
-      layerFilter?: 'all' | 'under-pip' | 'over-pip'
-      draft?: boolean
-      cacheScope?: string
-      validatedWorkId?: string
-      refresh?: boolean
-      prefetch?: boolean
-      sessionId?: string
-    },
-  ) =>
+  renderMotionFrame: (scene, frame, width, options) =>
     ipcRenderer.invoke(MOTION_FRAME_CHANNEL, { scene, frame, width, options }),
   exportVideo: (request: VideoExportRequest) =>
     ipcRenderer.invoke(VIDEO_EXPORT_CHANNEL, request),
@@ -87,4 +74,5 @@ contextBridge.exposeInMainWorld('emperor', {
   ...createDictationBridge(ipcRenderer),
   ...createCoreBridge(ipcRenderer),
   ...createCoreEventBridge(ipcRenderer),
-})
+}
+contextBridge.exposeInMainWorld('emperor', desktop)

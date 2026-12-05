@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { coreOperationKeys } from './api/operations'
@@ -13,6 +13,9 @@ describe('External Bridge removal', () => {
     const productionFiles = [
       'api/core-api.ts',
       'api/operations.ts',
+      ...readdirSync(join(__dirname, 'api/operations'))
+        .filter((name) => name.endsWith('.ts'))
+        .map((name) => 'api/operations/' + name),
       'index.ts',
       'runtime/events.ts',
       'runtime/types.ts',

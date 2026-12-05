@@ -61,10 +61,7 @@ export interface CutroomDefaults {
   imageGeneration: {
     enabled: boolean
     preferredProvider:
-      | 'auto'
-      | 'gemini_subscription'
-      | 'gpt_subscription'
-      | 'grok_subscription'
+      'auto' | 'gemini_subscription' | 'gpt_subscription' | 'grok_subscription'
     defaultQuality: 'standard' | 'high'
   }
 }

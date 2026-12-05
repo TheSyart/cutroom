@@ -56,11 +56,7 @@ function updateCueLocalTime(
     const sub = project.subtitles.find((item) => item.id === cue.subtitleId)
     if (sub) timelineSec = sub.start
   }
-  if (
-    timelineSec === null &&
-    cue.assetId &&
-    cue.sourceTime !== undefined
-  ) {
+  if (timelineSec === null && cue.assetId && cue.sourceTime !== undefined) {
     timelineSec = resolveSourceTimelineTime(
       project.clips,
       cue.assetId,

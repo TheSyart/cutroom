@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { citePlayerRange, openRootPlayer } from './project-actions.ts'
 import { execFileSync } from 'node:child_process'
 import {
   cp,
@@ -21,7 +22,9 @@ assert.ok(input, 'Pass a Cutroom project folder to copy for the acceptance run')
 const temp = await mkdtemp(join(tmpdir(), 'cutroom-interactions-'))
 const state = join(temp, 'data')
 const project = join(temp, basename(input))
-const evidence = join(desktop, 'out-e2e/workbench-interactions')
+const evidence =
+  process.env.CUTROOM_ACCEPTANCE_OUTPUT ||
+  join(desktop, 'out-e2e/workbench-interactions')
 await mkdir(state)
 await mkdir(evidence, { recursive: true })
 if (process.platform === 'darwin')
@@ -50,6 +53,7 @@ await writeFile(
 )
 const env = {
   ...process.env,
+  CUTROOM_DATA_DIR: state,
   VIDEO_EDIT_AGENT_DATA_DIR: state,
   EMPEROR_CONFIG_DIR: state,
   VIDEO_EDIT_AGENT_LEGACY_MODEL_HOME: '',
@@ -76,7 +80,8 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] })
   }, project)
   await page.getByTestId('open-folder').click()
-  await expect(page.locator('.editor-workspace')).toBeVisible()
+  await expect(page.getByTestId('editor-stage')).toBeVisible()
+  await openRootPlayer(page)
   await page.waitForFunction(
     () =>
       document.querySelector('[data-preview-active="true"] video')
@@ -122,19 +127,16 @@ try {
     )
     .first()
     .fill('请检查 ')
-  const clip = page.locator('[data-clip-id]').first()
-  const clipId = await clip.getAttribute('data-clip-id')
-  await clip.click({ button: 'right' })
-  await page.getByTestId('timeline-add-reference').click()
+  await citePlayerRange(page)
   await expect(
-    page.locator('.composer-editor [data-kind=timeline]'),
+    page.getByTestId('editor-agent-composer').locator('[data-kind=timeline]'),
   ).toHaveCount(1)
   await expect(page.locator('.composer-editor')).toContainText('请检查')
   await page.screenshot({
     path: join(evidence, 'reference.png'),
     animations: 'disabled',
   })
-  console.log('PASS clip reference preserves existing draft')
+  console.log('PASS player range reference preserves existing draft')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const modal = page.getByTestId('settings-modal')
   await modal.getByRole('button', { name: 'Skills', exact: true }).click()
@@ -260,9 +262,9 @@ try {
   await expect(editor).toHaveText(draft)
   assert.ok(
     modelContext.includes('先读取指定片段的画面') &&
-      clipId &&
-      modelContext.includes(clipId),
-    'request contains the project Skill body and the clip context',
+      modelContext.includes('时间线引用快照') &&
+      modelContext.includes('range'),
+    'request contains the project Skill body and the player range context',
   )
   console.log(
     'PASS submitted Skill and timeline reference, bottom question, draft restored',

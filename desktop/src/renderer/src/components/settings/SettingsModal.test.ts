@@ -113,6 +113,7 @@ describe('Cutroom settings', () => {
       'skills',
       'media',
       'voice',
+      'platforms',
     ])
     buttons.find((b) => b.dataset.section === 'tokens')!.click()
     await flushPromises()

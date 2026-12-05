@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { motionAssetHash } from './motion-paint-input'
 import {
   captionLayout,
   resolveCaptionStyle,
@@ -103,6 +104,62 @@ afterEach(() => {
   execute.mockClear()
 })
 
+it('checks every requested source frame before entering any paint surface', async () => {
+  const retimed = {
+    ...scene,
+    mode: 'fullscreen' as const,
+    startFrame: 90,
+    sourceInFrame: 8,
+    durationFrames: 3,
+    playback: { phase: 0.5, rate: 2.25 },
+  }
+  const renderers = [
+    (candidate: MotionScene, frame: number) =>
+      previewMotionFrame(candidate, frame, 640),
+    validateMotionFrame,
+    exportMotionFrame,
+    (candidate: MotionScene, frame: number) =>
+      inspectMotionScene(candidate, {
+        canvas: context.canvas,
+        frames: [8, frame],
+        probes: [],
+      }),
+  ]
+  for (const render of renderers) {
+    for (const frame of [7, 14, 8.5, NaN, Infinity]) {
+      await expect(async () => render(retimed, frame)).rejects.toMatchObject({
+        code: 'motion_frame_invalid',
+      })
+    }
+    await expect(async () =>
+      render({ ...retimed, objects: [] }, 8),
+    ).rejects.toMatchObject({
+      code: 'motion_scene_invalid',
+    })
+  }
+  const resolveAssets = vi.fn()
+  await expect(
+    previewMotionFrame(
+      {
+        ...retimed,
+        assets: [{ key: 'still', assetId: 'still' }],
+      },
+      14,
+      640,
+      false,
+      {},
+      resolveAssets,
+    ),
+  ).rejects.toMatchObject({ code: 'motion_frame_invalid' })
+  expect(resolveAssets).not.toHaveBeenCalled()
+  expect(execute).not.toHaveBeenCalled()
+  expect(capture).not.toHaveBeenCalled()
+  for (const frame of [8, 13])
+    await expect(exportMotionFrame(retimed, frame)).resolves.toBeInstanceOf(
+      Buffer,
+    )
+})
+
 it('resolves easing in the drawing document for segments, staggers and counters', async () => {
   document.body.innerHTML =
     '<svg id="scene-defs-host"></svg><div id="stage"></div>'
@@ -202,9 +259,9 @@ it('reuses the audited 640px PNG at a different preview width only for the exact
 })
 
 it('bounds validated versions and forgets all their PNGs when the painters close', async () => {
-  for (let i = 0; i < 10; i++)
+  for (let i = 5; i < 15; i++)
     await validateMotionFrame(scene, i, undefined, context)
-  expect((await previewMotionFrame(scene, 0, 960, false, context)).mime).toBe(
+  expect((await previewMotionFrame(scene, 5, 960, false, context)).mime).toBe(
     'image/jpeg',
   )
   expect((await previewMotionFrame(scene, 9, 960, false, context)).mime).toBe(
@@ -362,3 +419,49 @@ it.each(['stable', 'moving', 'missing'] as const)(
     )
   },
 )
+
+it('rechecks mutable image references and reuses a frozen snapshot', () => {
+  const assets = { photo: 'first' }
+  const first = motionAssetHash(assets)
+  assets.photo = 'second'
+  expect(motionAssetHash(assets)).not.toBe(first)
+  expect(motionAssetHash(Object.freeze({ photo: 'first' }))).toBe(first)
+})
+
+it('draws foreground while the underlying preview is still painting', async () => {
+  let unblock!: () => void
+  const blocked = new Promise<void>((resolve) => {
+    unblock = resolve
+  })
+  let firstStarted!: () => void
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve
+  })
+  await execute.withImplementation(
+    (script) => {
+      if (
+        script.startsWith('window.drawCutroomFrame') &&
+        script.includes('"under-pip"')
+      ) {
+        firstStarted()
+        return blocked
+      }
+      return undefined
+    },
+    async () => {
+      const under = previewMotionFrame(scene, 12, 640, false, {
+        layerFilter: 'under-pip',
+      })
+      try {
+        await started
+        const over = await previewMotionFrame(scene, 12, 640, false, {
+          layerFilter: 'over-pip',
+        })
+        expect(over.mime).toBe('image/png')
+      } finally {
+        unblock()
+        await under
+      }
+    },
+  )
+})

@@ -6,7 +6,8 @@ import {
   motionTimelineFrame,
   type MotionScene,
 } from './motion'
-import { timelineLayout } from './timeline'
+import { motionVisualParts, timelineLayout } from './timeline'
+import { committedTargets } from './mcp-operation'
 import {
   videoProjectSchema,
   type VideoClip,
@@ -78,6 +79,142 @@ function apply(original: VideoProject, command: VideoProjectCommand) {
 }
 
 describe('motion schema and editing', () => {
+  it.each(['galaxy-disk', 'renamed-illustration'])(
+    'edits a legacy SVG part independently of its containing object ID (%s)',
+    (id) => {
+      const disk = {
+        ...scene.objects[0]!,
+        id,
+        html: '<svg><g class="galaxy-plane"><g class="arms"></g><g class="bar"></g></g></svg>',
+      }
+      const s = { ...scene, objects: [disk, scene.objects[0]!] }
+      const before = project([s])
+      const target = {
+        type: 'setMotionPart' as const,
+        sceneId: s.id,
+        objectId: disk.id,
+        partId: 'arms',
+      }
+      expect(motionVisualParts(disk, s).map((p) => p.id)).toEqual([
+        'arms',
+        'bar',
+      ])
+      expect(apply(before, { ...target, rotationDegrees: 0 }).project).toEqual(
+        before,
+      )
+      const result = apply(before, {
+        ...target,
+        rotationDegrees: 90,
+        durationFrames: 30,
+      }).project
+      const next = apply(result, { ...target, durationFrames: 60 }).project
+      const edited = next.motionScenes![0]!
+      const changed = edited.objects[0]!
+      expect(edited.version).toBe(s.version + 2)
+      expect(edited.objects[1]).toEqual(s.objects[1])
+      expect(changed.html).toBe(disk.html)
+      expect(changed.draw).toBe(disk.draw)
+      expect(changed.parts![0]).toMatchObject({
+        rotationDegrees: 90,
+        durationFrames: 60,
+      })
+      expect(changed.parts![1]).toEqual(motionVisualParts(disk, s)[1])
+      expect(
+        committedTargets(before, result).filter((item) => item.kind === 'part'),
+      ).toEqual([
+        {
+          kind: 'part',
+          id: 'arms',
+          sceneId: s.id,
+          objectId: disk.id,
+          partId: 'arms',
+        },
+      ])
+      for (const patch of [
+        { partId: 'missing', durationFrames: 30 },
+        { durationFrames: 0 },
+        { rotationDegrees: Infinity },
+        {},
+      ])
+        expect(() => apply(before, { ...target, ...patch })).toThrow()
+      expect(motionVisualParts({ ...disk, html: '<svg/>' }, s)).toEqual([])
+    },
+  )
+  it('discovers uniquely addressable named SVG groups and explicitly marked leaves, and reopens their edits', () => {
+    const html = `<svg viewBox="0 0 100 100">
+      <!-- <g id="not-a-part"></g> -->
+      <defs><g id="definition"/><clipPath id="clip"><g id="inside-clip"/></clipPath></defs>
+      <g id="rotor" aria-label="转子"><path id="decoration"/><circle class="particle"/><circle class="particle"/></g>
+      <path data-motion-part="needle" aria-label="指针"/>
+      <g aria-label="表盘刻度"><circle/></g>
+      <g class="trim"><title>饰边</title><rect/></g>
+      <g id="刻度盘"/><g id="3d-wheel"/><path aria-label="分针"/>
+      <g id="ambiguous"/><g id="ambiguous"/>
+      <g class="noise"><title>噪点一</title></g><g class="noise"><title>噪点二</title></g>
+      <g class="decoration"><path class="particle"/></g>
+      <path data-motion-part="bad&quot;selector"/><g aria-label="broken]"/>
+      <path id="duplicate-a" data-motion-part="conflict"/><path id="duplicate-b" data-motion-part="conflict"/>
+      <g id="html-collision"/><g><title>没有选择器</title></g>
+      <foreignObject><g id="foreign-graphic"/></foreignObject>
+    </svg><span id="html-collision"></span>`
+    const graphic = { ...scene.objects[0]!, id: 'instrument', html }
+    const s = { ...scene, objects: [graphic] }
+    const before = project([s])
+    const discovered = motionVisualParts(graphic, s)
+    expect(
+      discovered.map(({ id, name, selector }) => [id, name, selector]),
+    ).toEqual([
+      ['rotor', '转子', '#rotor'],
+      ['needle', '指针', '[data-motion-part="needle"]'],
+      ['表盘刻度', '表盘刻度', '[aria-label="表盘刻度"]'],
+      ['trim', '饰边', '.trim'],
+      ['刻度盘', '刻度盘', '#刻度盘'],
+      ['3d-wheel', '3d-wheel', '[id="3d-wheel"]'],
+      ['分针', '分针', '[aria-label="分针"]'],
+    ])
+    expect(motionVisualParts({ ...graphic, parts: [] }, s)).toEqual([])
+    const authored = [{ ...discovered[1]!, id: 'original', name: '作者的名称' }]
+    expect(motionVisualParts({ ...graphic, parts: authored }, s)).toEqual(
+      authored,
+    )
+    const edited = apply(before, {
+      type: 'setMotionPart',
+      sceneId: s.id,
+      objectId: graphic.id,
+      partId: 'needle',
+      rotationDegrees: 120,
+      durationFrames: 45,
+    }).project
+    const reopened = videoProjectSchema.parse(
+      JSON.parse(JSON.stringify(edited)),
+    ).motionScenes![0]!
+    expect(motionVisualParts(reopened.objects[0]!, reopened)).toEqual(
+      discovered.map((part) =>
+        part.id === 'needle'
+          ? { ...part, rotationDegrees: 120, durationFrames: 45 }
+          : part,
+      ),
+    )
+    expect(reopened.objects[0]!.html).toBe(html)
+    expect(graphic).not.toHaveProperty('parts')
+  })
+  it('discovers class-only groups inside an authored group without drawing-specific classes', () => {
+    const graphic = {
+      ...scene.objects[0]!,
+      id: 'dial',
+      html: '<svg viewBox="0 0 100 100"><g class="dial-face"><g class="hands"><path/></g><g class="markers"><circle/></g></g><g class="decoration"><path/></g></svg>',
+    }
+    expect(
+      motionVisualParts(graphic, scene).map(({ id, name, selector }) => [
+        id,
+        name,
+        selector,
+      ]),
+    ).toEqual([
+      ['hands', 'hands', '.hands'],
+      ['markers', 'markers', '.markers'],
+    ])
+  })
   it('reads historical v2 without modifying it, keeps author data strict and reports duplicate ids', () => {
     const old = project()
     expect(videoProjectSchema.parse(old)).toEqual(old)
@@ -419,6 +556,16 @@ describe('motion schema and editing', () => {
     expect(cut).toMatchObject({
       startFrame: 60,
       anchor: { clipId: 'new-1', sourceTime: 1 },
+    })
+    const nearEdge = apply(p, {
+      type: 'rippleDeleteRange',
+      start: 0.04,
+      end: 3,
+    }).project
+    expect(nearEdge.clips.map((part) => part.id)).toEqual(['first'])
+    expect(nearEdge.motionScenes![0]!.anchor).toMatchObject({
+      clipId: 'first',
+      sourceTime: 1,
     })
   })
   it('splices a global ripple on motion-only and linked layers without replaying the removed frames', () => {

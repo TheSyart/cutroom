@@ -298,16 +298,16 @@ describe('the composer bottom bar', () => {
     await settle()
     barButton(root, '模型与思考').click()
     await settle()
-    const menu = openMenu('模型与思考')
-    expect(menu.querySelector('[aria-label="上下文用量"]')).toBeNull()
-    // A model with reasoning choices opens on the root pane: drill in.
-    ;[...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes('模型'))!
-      .click()
-    await settle()
-    expect(menu.querySelector('[data-add-model]')?.textContent?.trim()).toBe(
-      '添加模型…',
+    const panel = document.querySelector(
+      '[role="dialog"][aria-label="模型与思考"]',
     )
+    expect(panel).not.toBeNull()
+    expect(panel!.querySelector('[aria-label="上下文用量"]')).toBeNull()
+    expect(
+      panel!
+        .querySelector('[data-testid="model-picker-add"]')
+        ?.textContent?.trim(),
+    ).toBe('添加模型…')
   })
 
   it('has no context ring when the context window is unknown', async () => {

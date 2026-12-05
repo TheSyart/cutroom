@@ -1,9 +1,4 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -50,8 +45,14 @@ describe('cutroom.config.json unified store & migration', () => {
   it('migrates all 5 legacy config files losslessly, preserves sealed keys, and upgrades non-locked cloud models to 1M', async () => {
     const root = tmpRoot()
     const sealer = createLocalKeySealer(root)
-    const sealedModelKey = sealer.seal('sk-deepseek-real', modelApiKeyContext('m-ds'))
-    const sealedSearchKey = sealer.seal('sk-search-real', DEEPSEEK_SEARCH_KEY_CONTEXT)
+    const sealedModelKey = sealer.seal(
+      'sk-deepseek-real',
+      modelApiKeyContext('m-ds'),
+    )
+    const sealedSearchKey = sealer.seal(
+      'sk-search-real',
+      DEEPSEEK_SEARCH_KEY_CONTEXT,
+    )
     const sealedFunAsrKey = sealer.seal(
       'sk-funasr-real',
       'video-analysis.fun-asr.beijing.api-key',
@@ -160,7 +161,10 @@ describe('cutroom.config.json unified store & migration', () => {
     expect(existsSync(join(root, CUTROOM_CONFIG_FILE))).toBe(true)
     // Legacy files remain intact as read-only backups.
     expect(existsSync(join(root, 'model_config.json'))).toBe(true)
-    expect(result.upgradedModelEntries).toEqual(['deepseek-flash', 'GPT-6-Astra'])
+    expect(result.upgradedModelEntries).toEqual([
+      'deepseek-flash',
+      'GPT-6-Astra',
+    ])
 
     // Verify converged model config reads from cutroom.config.json with decrypted key & 1M upgrades.
     const modelConfig = await loadModelConfig(root, { sealer })
@@ -245,7 +249,9 @@ describe('cutroom.config.json unified store & migration', () => {
     expect(initial.compaction.thresholdRatio).toBe(0.85)
 
     const updated = await updateCutroomConfig(root, {
-      models: { defaults: { contextWindowTokens: 2_000_000, maxTokens: 65_536 } },
+      models: {
+        defaults: { contextWindowTokens: 2_000_000, maxTokens: 65_536 },
+      },
       compaction: { auto: false, thresholdRatio: 0.9 },
     })
     expect(updated.models.defaults.contextWindowTokens).toBe(2_000_000)

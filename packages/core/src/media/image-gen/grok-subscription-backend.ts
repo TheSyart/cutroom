@@ -161,7 +161,10 @@ export class GrokSubscriptionImageBackend implements ImageGenerationBackend {
     for (const candidate of candidateFiles) {
       try {
         const resolved = await realpath(candidate)
-        if (!resolved.startsWith(resolvedStaging + '/') && resolved !== resolvedStaging) {
+        if (
+          !resolved.startsWith(resolvedStaging + '/') &&
+          resolved !== resolvedStaging
+        ) {
           continue
         }
         const fh = await open(
@@ -170,7 +173,8 @@ export class GrokSubscriptionImageBackend implements ImageGenerationBackend {
         )
         try {
           const st = await fh.stat()
-          if (!st.isFile() || st.size <= 0 || st.size > MAX_IMAGE_BYTES) continue
+          if (!st.isFile() || st.size <= 0 || st.size > MAX_IMAGE_BYTES)
+            continue
           const bytes = await fh.readFile()
           if (imageDimensions(bytes)) {
             return { bytes, source: 'grok_cli' }

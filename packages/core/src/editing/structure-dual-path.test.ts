@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HarnessHost } from '../harness/host/host'
+import { mcpTestClient } from '../bridge/mcp-test-client'
 import { CutroomMcpHost } from '../bridge/cutroom-mcp-host'
 import { prepareSceneFilmstrip } from './filmstrip'
 import { VideoProjectService } from './project-store'
@@ -22,31 +23,8 @@ afterEach(() => {
   }
 })
 
-async function mcpRpc(
-  endpoint: string,
-  token: string,
-  method: string,
-  params?: Record<string, unknown>,
-): Promise<any> {
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: Math.floor(Math.random() * 100000),
-      method,
-      params,
-    }),
-  })
-  expect(res.status).toBe(200)
-  return res.json()
-}
-
 describe('AI-First Film Structure Tree dual-path real-project acceptance', () => {
-  it('verifies built-in Agent and external CutroomMcpHost share commands, drift-proof anchor resolution, undo/redo, and unified spatial telemetry on a real project copy', async () => {
+  it('verifies built-in Agent and a bound CLI turn share commands, drift-proof anchor resolution, undo/redo, and unified spatial telemetry on a real project copy', async () => {
     const root = makeTempDir('cutroom-dual-root-')
     const projectDir = makeTempDir('cutroom-dual-proj-')
     const mediaPath = join(projectDir, 'raw-talk.mp4')
@@ -89,6 +67,8 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
     })
     host.installVideoProjectTools(service)
 
+    let client: ReturnType<typeof mcpTestClient> | undefined
+    let binding: ReturnType<CutroomMcpHost['openTurn']> | undefined
     let mcpHost: CutroomMcpHost | null = null
     try {
       // 1. Create a real project on disk and bind an editing session
@@ -224,22 +204,35 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
       })
       expect(cutResult.isError).toBe(false)
 
-      // 4. PATH B — Start real CutroomMcpHost (external ACP/MCP path)
+      // 4. PATH B — Start real CutroomMcpHost (bound CLI turn)
       mcpHost = new CutroomMcpHost(join(root, 'mcp-state'), {
         resolveSessionId: () => sessionId,
         listToolSchemas: (sid, allowlist) =>
           host.tools
             .schemas(host.agentFor(sid))
             .filter((schema) => allowlist.has(schema.name)),
-        executeTool: (sid, name, args, signal) =>
-          host.executeBridgeTool(sid, name, args, signal),
+        executeTool: (sid, name, args, signal, execution) =>
+          host.executeBridgeTool(sid, name, args, signal, execution),
       })
-      const { url, token } = await mcpHost.ensureStarted()
-      const endpoint = `${url}/mcp`
+      await mcpHost.ensureStarted()
+      binding = mcpHost.openTurn(
+        {
+          sessionId,
+          source: 'codex_cli',
+          turn: 1,
+          turnId: 'bound-test',
+          model: 'test-model',
+        },
+        new AbortController().signal,
+      )
+      client = mcpTestClient(binding.launcherPath)
+      let nextId = 1
+      const mcpRpc = (method: string, params?: Record<string, unknown>) =>
+        client!.request(nextId++, method, params)
 
       // Verify MCP tools/list exposes video_tree_read, video_structure_apply, video_import_assets
-      const listed = await mcpRpc(endpoint, token, 'tools/list')
-      const toolNames = (listed.result.tools as Array<{ name: string }>).map(
+      const listed = await mcpRpc('tools/list')
+      const toolNames = (listed.tools as Array<{ name: string }>).map(
         (t) => t.name,
       )
       expect(toolNames).toContain('video_tree_read')
@@ -247,27 +240,27 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
       expect(toolNames).toContain('video_import_assets')
       expect(toolNames).toContain('video_edit_history')
 
-      // Read tree via MCP with includeDiff: true -> verify 0-drift anchors, real rhythm, stale rationale, and real undo diff!
-      const mcpRead1 = await mcpRpc(endpoint, token, 'tools/call', {
+      // Read tree via MCP with includeDiff: true -> verify 0-drift anchors, stale rationale, and real undo diff!
+      const mcpRead1 = await mcpRpc('tools/call', {
         name: 'video_tree_read',
         arguments: { includeDiff: true },
       })
-      expect(mcpRead1.result.isError).toBe(false)
-      const tree1 = JSON.parse(mcpRead1.result.content[0].text)
+      expect(mcpRead1.isError).toBe(false)
+      const tree1 = JSON.parse(mcpRead1.content[0].text)
       expect(tree1.thesis).toBe('30 秒产品演示结构树')
       expect(tree1.outline?.status).toBe('confirmed')
       expect(tree1.outline?.direction).toBe('强结论快节奏发布片')
       expect(tree1.chapters[0].plan).toContain('3.4x')
       expect(tree1.chapters[0].scenes[0].plan).toContain('冗余停顿')
       expect(tree1.chapters[0].scenes[1].planStatus).toBe('planned')
-      expect(tree1.rhythm.buckets).toHaveLength(10)
-      expect(tree1.rhythm.density).toBeGreaterThan(0)
+      expect(tree1).not.toHaveProperty('rhythm')
+      expect(tree1.chapters[0]).not.toHaveProperty('rhythm')
       expect(tree1.diff).toBeTruthy()
       expect(tree1.diff.hasChanges).toBe(true)
       expect(tree1.diff.scenes['sc-1']?.kind).toBe('updated')
       const sc1 = tree1.chapters[0].scenes[0]
       const sc2 = tree1.chapters[0].scenes[1]
-      expect(sc1.rhythm.buckets).toHaveLength(10)
+      expect(sc1).not.toHaveProperty('rhythm')
       expect(sc1.rationaleStale).toBe(true)
       // Scene 1 was [0, 12], cutSourceRanges removes ~4s (with Cutroom's real safety pad)
       expect(sc1.start).toBeCloseTo(0, 3)
@@ -279,9 +272,9 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
       expect(sc2.end - sc2.start).toBeCloseTo(18, 3)
       expect(sc2.trimmedSeconds).toBeCloseTo(0, 3)
 
-      // Mutate Scene 2 & refresh Scene 1 stale rationale via external MCP Agent
+      // Mutate Scene 2 & refresh Scene 1 stale rationale via the bound CLI turn
       const beforeMcpApplyCount = activities().length
-      const mcpApply = await mcpRpc(endpoint, token, 'tools/call', {
+      const mcpApply = await mcpRpc('tools/call', {
         name: 'video_structure_apply',
         arguments: {
           expectedRevision: tree1.revision,
@@ -323,56 +316,58 @@ describe('AI-First Film Structure Tree dual-path real-project acceptance', () =>
           ],
         },
       })
-      expect(mcpApply.result.isError).toBe(false)
+      expect(mcpApply.isError).toBe(false)
 
-      // Verify MCP path emitted unified video_agent_activity with MCP Agent label!
+      // Verify MCP path emitted unified video_agent_activity with the bound CLI label.
       const mcpActivities = activities().slice(beforeMcpApplyCount)
       expect(
         mcpActivities.some(
           (a) =>
-            a.agentLabel === 'MCP Agent' &&
+            a.agentLabel === 'codex_cli' &&
             a.toolName === 'video_structure_apply' &&
             a.phase === 'start',
         ),
       ).toBe(true)
 
       // Read back via MCP to confirm persistence AND stale rationale cleared!
-      const mcpRead2 = await mcpRpc(endpoint, token, 'tools/call', {
+      const mcpRead2 = await mcpRpc('tools/call', {
         name: 'video_tree_read',
         arguments: { includeDiff: true },
       })
-      const tree2 = JSON.parse(mcpRead2.result.content[0].text)
+      const tree2 = JSON.parse(mcpRead2.content[0].text)
       expect(tree2.chapters[0].scenes[0].rationaleStale).toBe(false)
       expect(tree2.chapters[0].scenes[1].title).toBe('核心演示（MCP 精修）')
       expect(tree2.diff.scenes['sc-2']?.titleChanged).toBe(true)
 
       // 5. Verify shared Undo & Redo across MCP and Built-in store
-      const undoRes = await mcpRpc(endpoint, token, 'tools/call', {
+      const undoRes = await mcpRpc('tools/call', {
         name: 'video_edit_history',
         arguments: { action: 'undo' },
       })
-      expect(undoRes.result.isError).toBe(false)
-      const afterUndo = await mcpRpc(endpoint, token, 'tools/call', {
+      expect(undoRes.isError).toBe(false)
+      const afterUndo = await mcpRpc('tools/call', {
         name: 'video_tree_read',
         arguments: {},
       })
       expect(
-        JSON.parse(afterUndo.result.content[0].text).chapters[0].scenes[1].title,
+        JSON.parse(afterUndo.content[0].text).chapters[0].scenes[1].title,
       ).toBe('核心演示')
 
-      const redoRes = await mcpRpc(endpoint, token, 'tools/call', {
+      const redoRes = await mcpRpc('tools/call', {
         name: 'video_edit_history',
         arguments: { action: 'redo' },
       })
-      expect(redoRes.result.isError).toBe(false)
-      const afterRedo = await mcpRpc(endpoint, token, 'tools/call', {
+      expect(redoRes.isError).toBe(false)
+      const afterRedo = await mcpRpc('tools/call', {
         name: 'video_tree_read',
         arguments: {},
       })
       expect(
-        JSON.parse(afterRedo.result.content[0].text).chapters[0].scenes[1].title,
+        JSON.parse(afterRedo.content[0].text).chapters[0].scenes[1].title,
       ).toBe('核心演示（MCP 精修）')
     } finally {
+      client?.close()
+      await binding?.close()
       if (mcpHost) await mcpHost.close()
       await host.close()
     }

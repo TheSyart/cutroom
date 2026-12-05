@@ -22,6 +22,10 @@
   /* dsh 连续动效(styles/dsh/animations.css):扫光直接移除;shimmer 退回
      静态实色文字(Dot 的运行脉冲由下方的全局动画塌缩停住)。html:root
      前缀用于压过组件 scoped 选择器的特异性(无需强制优先级标记)。 */
+  html:root .process-ring :is(.ring-trail, .ring-light, .ring-tip) {
+    animation: none;
+    stroke-dashoffset: var(--ring-start);
+  }
   html:root .ds-glare::after {
     content: none;
   }

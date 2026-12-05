@@ -30,7 +30,12 @@ describe('runtime wire names', () => {
   })
 
   it('covers every host-only event emitted through emitHost', () => {
-    const host = source('..', 'host', 'host.ts')
+    const host = [
+      source('..', 'host', 'host.ts'),
+      source('..', 'host', 'host-core.ts'),
+      source('..', 'host', 'session-turn-runner.ts'),
+      source('..', 'host', 'video-tools-installer.ts'),
+    ].join('\n')
     const emitted = literalNames(host, /event: '([a-z_]+)'/g)
     expect(emitted).toContain('subagent_delta')
     for (const name of emitted) expect(names, name).toContain(name)

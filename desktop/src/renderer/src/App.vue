@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  provide,
   defineAsyncComponent,
   onBeforeUnmount,
   onMounted,
@@ -36,7 +37,7 @@ import {
   createCommandCatalogLoader,
   createCommandCompleter,
 } from './commandCatalog'
-import { onMenuCommand } from './api/backend'
+import { onCoreEvent, onMenuCommand } from './api/backend'
 import { core } from './api/http'
 
 import { useBootstrap } from './composables/useBootstrap'
@@ -342,6 +343,7 @@ const {
 
 const startupDone = ref(false)
 const viewedSessionId = computed(() => editingWorkspace.state.sessionId || '')
+provide('cutroom-editing-session', viewedSessionId)
 watch(
   [startupDone, () => route.query.projectSession],
   async ([ready, id]) => {
@@ -410,6 +412,24 @@ const stopMenuCommands = onMenuCommand((command) => {
   if (command === 'open-settings') void settingsRoute.openSettings('model')
 })
 onBeforeUnmount(stopMenuCommands)
+
+// An external MCP client (Antigravity, Codex, Claude Code, Cursor…) creating or
+// opening a project must bring this window to that project without a prompt.
+const stopProjectActivation = onCoreEvent((event) => {
+  const data = event as { event?: unknown; session_id?: unknown }
+  if (!data || data.event !== 'video_project_activated') return
+  const id = typeof data.session_id === 'string' ? data.session_id : ''
+  if (!id || id === editingWorkspace.state.sessionId) return
+  void (async () => {
+    await router.push({ name: 'editor' }).catch(() => undefined)
+    try {
+      await editingWorkspace.openProject({ sessionId: id })
+    } catch {
+      showToast('外部 Agent 打开的工程无法载入')
+    }
+  })()
+})
+onBeforeUnmount(stopProjectActivation)
 
 provideAppContext({
   boot,

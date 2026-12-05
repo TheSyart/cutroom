@@ -1,17 +1,29 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mcpTestClient } from './mcp-test-client'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { makeApi } from '../api/test-helpers'
 import {
   decodeAcpSessionUpdate,
   parseAntigravityModelsOutput,
 } from './antigravity-adapter'
-import { CUTROOM_MCP_ALLOWED_TOOLS, CutroomMcpHost } from './cutroom-mcp-host'
+import { CUTROOM_CLI_TURN_TOOLS, CutroomMcpHost } from './cutroom-mcp-host'
 import {
   inspectExternalCliMcp,
   setExternalCliMcpRegistration,
 } from './external-cli-integrations'
-import { CliBridgeCoordinator } from './cli-bridge-coordinator'
+import {
+  CliBridgeCoordinator,
+  cutroomCliTurnPrompt,
+} from './cli-bridge-coordinator'
+import { CUTROOM_BRIDGE_SKILLS } from './workspace-skills-sync'
 import { compatibilityEntryForTest } from '../config/model-config'
 import type { CliBridgeAdapter } from './types'
 
@@ -122,10 +134,16 @@ describe('Official CLI bridge adapters & MCP host', () => {
     const host = new CutroomMcpHost(dir, {
       resolveSessionId: () => 'sess-1',
       listToolSchemas: (_sid, allow) =>
-        [...allow].slice(0, 2).map((name) => ({
+        [...allow].map((name) => ({
           name,
           description: name,
-          parameters: { type: 'object', properties: {} },
+          parameters: {
+            type: 'object',
+            properties:
+              name === 'video_project_read'
+                ? { measureMasterAudio: { type: 'boolean' } }
+                : {},
+          },
         })),
       executeTool,
       readImageAttachment: (attachmentId) =>
@@ -144,80 +162,139 @@ describe('Official CLI bridge adapters & MCP host', () => {
       })
       expect(unauth.status).toBe(401)
 
-      // Allowlist opens media tools while blocking EditRun draft tools.
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_generate_image')).toBe(true)
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_cover')).toBe(true)
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_motion_set_intensity')).toBe(
+      // Registered precision tools are available to a bound editing turn.
+      expect(CUTROOM_CLI_TURN_TOOLS.has('video_generate_image')).toBe(true)
+      expect(CUTROOM_CLI_TURN_TOOLS.has('video_cover')).toBe(true)
+      expect(CUTROOM_CLI_TURN_TOOLS.has('video_motion_set_intensity')).toBe(
         true,
       )
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_start_precision_edit')).toBe(
-        false,
+      expect(CUTROOM_CLI_TURN_TOOLS.has('video_start_precision_edit')).toBe(
+        true,
       )
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('video_inspect_draft')).toBe(false)
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('ask_user_question')).toBe(true)
-      expect(CUTROOM_MCP_ALLOWED_TOOLS.has('todo_write')).toBe(true)
+      expect(CUTROOM_CLI_TURN_TOOLS.has('video_inspect_draft')).toBe(false)
+      expect(CUTROOM_CLI_TURN_TOOLS.has('ask_user_question')).toBe(true)
+      expect(CUTROOM_CLI_TURN_TOOLS.has('todo_write')).toBe(true)
 
-      const blockedRes = await fetch(`${url}/mcp`, {
+      const invalid = await fetch(url + '/mcp', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
+          authorization: 'Bearer ' + token,
         },
         body: JSON.stringify({
           method: 'tools/call',
-          params: { name: 'video_start_precision_edit', arguments: {} },
+          params: { name: 'video_project_read' },
         }),
       })
-      const blockedJson = (await blockedRes.json()) as {
-        result: { isError: boolean }
-      }
-      expect(blockedJson.result.isError).toBe(true)
+      expect(invalid.status).toBe(400)
       expect(executeTool).not.toHaveBeenCalled()
 
-      // Allowlisted project read tool forwards directly.
-      const okRes = await fetch(`${url}/mcp`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          method: 'tools/call',
-          params: { name: 'video_project_read', arguments: {} },
-        }),
-      })
-      const okJson = (await okRes.json()) as {
-        result: { isError: boolean; content: Array<{ text: string }> }
+      const external = mcpTestClient(host.launcher, ['--stdio'])
+      try {
+        const listed = await external.request(1, 'tools/list')
+        expect(
+          listed.tools.map((tool: { name: string }) => tool.name).sort(),
+        ).toEqual(['video_project_read', 'video_tree_read'])
+        expect(
+          listed.tools.find(
+            (t: { name: string }) => t.name === 'video_project_read',
+          ).inputSchema.properties,
+        ).not.toHaveProperty('measureMasterAudio')
+        expect(await external.call(2, 'video_motion_read', {})).toMatchObject({
+          isError: true,
+          _meta: { code: 'model_required' },
+        })
+      } finally {
+        external.close()
       }
-      expect(okJson.result.isError).toBe(false)
-      expect(okJson.result.content[0]?.text).toContain('"revision":5')
 
-      // Image tool results return base64 MCP image blocks for external CLI vision.
-      const frameRes = await fetch(`${url}/mcp`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
+      const binding = host.openTurn(
+        {
+          sessionId: 'sess-1',
+          turn: 1,
+          turnId: 'turn-a',
+          source: 'codex_cli',
+          model: 'test-vision',
         },
-        body: JSON.stringify({
-          method: 'tools/call',
-          params: { name: 'video_inspect_frames', arguments: {} },
-        }),
-      })
-      const frameJson = (await frameRes.json()) as {
-        result: {
-          isError: boolean
-          content: Array<{ type: string; data?: string; mimeType?: string }>
+        new AbortController().signal,
+      )
+      const cli = mcpTestClient(binding.launcherPath)
+      try {
+        const listed = await cli.request(1, 'tools/list')
+        expect(listed.tools.map((tool: { name: string }) => tool.name)).toEqual(
+          expect.arrayContaining(['video_stage_edit', 'video_export']),
+        )
+        for (const [i, name] of [
+          'video_stage_edit',
+          'video_export',
+        ].entries()) {
+          expect((await cli.call(i + 2, name, {})).isError).toBe(false)
+          expect(executeTool).toHaveBeenLastCalledWith(
+            'sess-1',
+            name,
+            {},
+            expect.anything(),
+            expect.objectContaining({ turnId: 'turn-a', model: 'test-vision' }),
+          )
         }
+        const frameJson = await cli.call(4, 'video_inspect_frames', {})
+        expect(frameJson.isError).toBe(false)
+        expect(frameJson.content[1]).toEqual({
+          type: 'image',
+          data: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+        })
+      } finally {
+        cli.close()
+        await binding.close()
       }
-      expect(frameJson.result.isError).toBe(false)
-      expect(frameJson.result.content[1]).toEqual({
-        type: 'image',
-        data: pngBytes.toString('base64'),
-        mimeType: 'image/png',
-      })
     } finally {
       await host.close()
+    }
+  })
+
+  it('derives the bound-turn preamble from the synced skills and covers every native video tool', async () => {
+    const preamble = cutroomCliTurnPrompt()
+    for (const skill of CUTROOM_BRIDGE_SKILLS) {
+      expect(preamble).toContain(`\`${skill}\``)
+    }
+    for (const capability of [
+      'video_export',
+      'video_scene3d_read',
+      'video_scene3d_edit',
+      'video_reconnect_assets',
+    ]) {
+      expect(preamble).toContain(capability)
+    }
+    expect(CUTROOM_CLI_TURN_TOOLS.has('video_reconnect_assets')).toBe(true)
+
+    const root = makeTempDir()
+    const { api } = await makeApi({ root })
+    try {
+      const projectsDir = join(root, 'projects')
+      mkdirSync(projectsDir)
+      const project = await api.videoProject.create({
+        name: 'ACP Surface',
+        parentDir: projectsDir,
+      })
+      await api.bootstrap({ sessionId: project.sessionId })
+      const native = api.host.tools
+        .schemas(api.host.agentFor(project.sessionId))
+        .map((tool) => tool.name)
+      // Every native video/douyin tool is callable through the bound ACP turn.
+      expect(
+        native.filter(
+          (name) =>
+            (name.startsWith('video_') || name.startsWith('douyin_')) &&
+            !CUTROOM_CLI_TURN_TOOLS.has(name),
+        ),
+      ).toEqual([])
+      // Only host-owned capabilities stay outside the Cutroom MCP surface.
+      expect(
+        native.filter((name) => !CUTROOM_CLI_TURN_TOOLS.has(name)).sort(),
+      ).toEqual(['skill'])
+    } finally {
+      await api.close()
     }
   })
 
@@ -310,6 +387,37 @@ describe('Official CLI bridge adapters & MCP host', () => {
     expect(remainingToml).toContain('model = "gpt-5.4"')
     expect(remainingToml).toContain('[mcp_servers.other]')
     expect(remainingToml).not.toContain('[mcp_servers.cutroom]')
+  })
+
+  it('keeps the newest forced model refresh when a previous probe finishes last', async () => {
+    const home = makeTempDir()
+    let release!: (value: { models: { slug: string }[] }) => void
+    const old = new Promise<{ models: { slug: string }[] }>((resolve) => {
+      release = resolve
+    })
+    const current = { models: [{ slug: 'new-model' }] }
+    const probe = vi.fn().mockReturnValueOnce(old).mockResolvedValue(current)
+    const other = {
+      detectStatus: async () => ({ models: [] }),
+      disposeAll() {},
+    }
+    const coordinator = new CliBridgeCoordinator({
+      stateRoot: home,
+      homeDir: home,
+      host: {} as never,
+      adapters: {
+        claude_code: { ...other, detectStatus: probe },
+        codex_cli: other,
+        antigravity_cli: other,
+        grok_cli: other,
+      } as never,
+    })
+    const previous = coordinator.detectAllStatuses({ forceRefresh: true })
+    const newest = await coordinator.detectAllStatuses({ forceRefresh: true })
+    release({ models: [{ slug: 'old-model' }] })
+    expect(await previous).toEqual(newest)
+    expect(await coordinator.detectAllStatuses()).toEqual(newest)
+    await coordinator.close()
   })
 
   it('blocks CLI bridge turn when an EditRun precision task is active in the same session', async () => {

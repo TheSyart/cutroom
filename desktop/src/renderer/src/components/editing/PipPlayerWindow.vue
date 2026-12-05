@@ -84,12 +84,18 @@ function startResize(event: PointerEvent): void {
   const startX = event.clientX
   const startW = pipWidth.value
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
-  const maxAllowed = Math.min(MAX_PIP_WIDTH, Math.max(MIN_PIP_WIDTH, vw - pipLeft.value - 12))
+  const maxAllowed = Math.min(
+    MAX_PIP_WIDTH,
+    Math.max(MIN_PIP_WIDTH, vw - pipLeft.value - 12),
+  )
   resizing.value = true
 
   const onMove = (ev: PointerEvent) => {
     const nextW = Math.round(
-      Math.min(maxAllowed, Math.max(MIN_PIP_WIDTH, startW + (ev.clientX - startX))),
+      Math.min(
+        maxAllowed,
+        Math.max(MIN_PIP_WIDTH, startW + (ev.clientX - startX)),
+      ),
     )
     pipWidth.value = nextW
   }
@@ -150,7 +156,9 @@ const hostStyle = computed<Record<string, string>>(() => {
         <div class="pip-title-group">
           <GripHorizontal :size="14" class="pip-grip" aria-hidden="true" />
           <strong class="pip-title">{{ title }}</strong>
-          <span class="pip-size-tag" data-testid="pip-size-tag">{{ pipWidth }}px</span>
+          <span class="pip-size-tag" data-testid="pip-size-tag"
+            >{{ pipWidth }}px</span
+          >
         </div>
         <div class="pip-actions">
           <slot name="pip-extra" />

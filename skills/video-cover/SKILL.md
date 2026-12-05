@@ -1,6 +1,6 @@
 ---
 name: video-cover
-description: "Use when creating or editing video covers, thumbnails, course covers, or illustrated promotional posters with readable text, including voxel pixel art, chalkboard / 粉笔风, paper-and-ink editorial / 纸本墨线手绘风, and photo-comic impact / 真人漫画张力风."
+description: 'Use when creating or editing video covers, thumbnails, course covers, or illustrated promotional posters with readable text, including voxel pixel art, chalkboard / 粉笔风, paper-and-ink editorial / 纸本墨线手绘风, and photo-comic impact / 真人漫画张力风.'
 ---
 
 # Video Cover
@@ -27,11 +27,11 @@ Determine these inputs from the current request and conversation before generati
 
 Choose an explicit style first; otherwise use the supplied visual reference. Generic “手绘” alone does not imply a blackboard. Inspect its paper, stroke, and palette cues. With no explicit style, follow the current project's video or selected cover. If there is no source material, use the subject and the supplied brief.
 
-| Style | Selection cues | Direction |
-| --- | --- | --- |
-| `minecraft-pixel` | Minecraft, voxel, pixel, 方块, 沙盒, 像素风 | Crafted voxel scenes, crisp block edges, warm wood, grass green, sky blue, white text, restrained amber. |
-| `chalk-garden` | 粉笔风, 黑板粉笔, chalkboard, or an explicit chalkboard classroom reference | Dark slate board, rough white chalk strokes, pale chalk-yellow accents, calm educational composition. |
-| `ink-editorial` | 纸本墨线, 复古报刊, 米白纸张, 黑红手绘海报, editorial ink; a cream-paper/black-ink/vermilion reference | Tactile warm paper, detailed pen-and-ink drawing, cross-hatching, bold brush lettering, vermilion emphasis. |
+| Style                | Selection cues                                                                                                                                  | Direction                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minecraft-pixel`    | Minecraft, voxel, pixel, 方块, 沙盒, 像素风                                                                                                     | Crafted voxel scenes, crisp block edges, warm wood, grass green, sky blue, white text, restrained amber.                                                |
+| `chalk-garden`       | 粉笔风, 黑板粉笔, chalkboard, or an explicit chalkboard classroom reference                                                                     | Dark slate board, rough white chalk strokes, pale chalk-yellow accents, calm educational composition.                                                   |
+| `ink-editorial`      | 纸本墨线, 复古报刊, 米白纸张, 黑红手绘海报, editorial ink; a cream-paper/black-ink/vermilion reference                                          | Tactile warm paper, detailed pen-and-ink drawing, cross-hatching, bold brush lettering, vermilion emphasis.                                             |
 | `photo-comic-impact` | 真人漫画张力风, 真人漫画冲击风, 爆裂大字, 实拍抠图＋漫画特效, photo-comic; a photographic subject with white edging and red/yellow comic bursts | Natural photographic people, bold black-outlined yellow/white type, red burst shapes, directional rays, and topic-specific foreground/background depth. |
 
 For `ink-editorial`, read [references/ink-editorial.md](references/ink-editorial.md) before composing the prompt. It defines both cover and feature-poster treatments.
@@ -62,13 +62,13 @@ If a brand badge is requested or relevant, keep it small above the main title; p
 
 Use these combined title/subtitle area targets; the small badge is outside that area. User-defined layout takes precedence. Estimate these visually unless actual text-bound measurements are available; do not report invented precision.
 
-| Ratio | Title width | Title area height |
-| --- | --- | --- |
-| `16:9` | `50%–70%` | `15%–25%` |
-| `4:3` | `50%–70%` | `15%–25%` |
-| `9:16` | `70%–85%` | `12%–20%` |
-| `3:4` | `65%–80%` | `15%–25%` |
-| `1:1`, when requested | `60%–80%` | `18%–28%` |
+| Ratio                 | Title width | Title area height |
+| --------------------- | ----------- | ----------------- |
+| `16:9`                | `50%–70%`   | `15%–25%`         |
+| `4:3`                 | `50%–70%`   | `15%–25%`         |
+| `9:16`                | `70%–85%`   | `12%–20%`         |
+| `3:4`                 | `65%–80%`   | `15%–25%`         |
+| `1:1`, when requested | `60%–80%`   | `18%–28%`         |
 
 Keep meaningful text and faces inside safe margins, typically at least 5% from each edge; use supplied platform crop constraints when available. Check the title at thumbnail scale as well as full resolution.
 

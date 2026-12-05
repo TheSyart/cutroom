@@ -1,3 +1,4 @@
+import type { IpcRenderer } from 'electron'
 import {
   DICTATION_CANCEL_CHANNEL,
   DICTATION_EVENT_CHANNEL,
@@ -11,7 +12,7 @@ import {
 } from '../shared/ipc-contract'
 
 interface IpcRendererLike {
-  invoke(channel: string, payload?: unknown): Promise<unknown>
+  invoke: IpcRenderer['invoke']
   on(
     channel: string,
     listener: (event: unknown, payload: unknown) => void,

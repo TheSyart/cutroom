@@ -2,12 +2,13 @@
  * Official Codex CLI (`codex`) unified adapter over `CodexAppServerHost`.
  *
  * Strictly zero credential touching: detects status via `codex login status`
- * and `codex debug models`, syncs Cutroom domain skills into `.agents/skills/`,
+ * and app-server `model/list`, syncs Cutroom domain skills into `.agents/skills/`,
  * and runs all turns inside the shared resident `codex app-server` process.
  */
 import { CodexAppServerHost } from './codex-app-server-host'
-import { resolveCliExecutable, runCliCommand } from './cli-executable'
+import { runCliCommand } from './cli-executable'
 import { syncWorkspaceSkills } from './workspace-skills-sync'
+import { cliModelSelection } from './types'
 import type {
   CliBridgeAdapter,
   CliBridgeModel,
@@ -16,53 +17,6 @@ import type {
   CliBridgeTurnOutcome,
   CliDetectOptions,
 } from './types'
-
-export function parseCodexModelsJson(output: string): CliBridgeModel[] {
-  const start = output.indexOf('{')
-  if (start === -1) return []
-  try {
-    const parsed = JSON.parse(output.slice(start)) as {
-      models?: Array<Record<string, unknown>>
-    }
-    if (!Array.isArray(parsed.models)) return []
-    const seen = new Set<string>()
-    return parsed.models
-      .filter((entry) => entry && entry.visibility === 'list')
-      .sort(
-        (a, b) =>
-          (typeof a.priority === 'number' ? a.priority : 999) -
-          (typeof b.priority === 'number' ? b.priority : 999),
-      )
-      .flatMap((entry): CliBridgeModel[] => {
-        const slug = typeof entry.slug === 'string' ? entry.slug.trim() : ''
-        if (!slug || seen.has(slug)) return []
-        seen.add(slug)
-        const name =
-          typeof entry.display_name === 'string' && entry.display_name.trim()
-            ? entry.display_name.trim()
-            : slug
-        const description =
-          typeof entry.description === 'string' && entry.description.trim()
-            ? entry.description.trim()
-            : 'Codex CLI 官方账号模型'
-        const efforts = Array.isArray(entry.supported_reasoning_levels)
-          ? (entry.supported_reasoning_levels as Array<Record<string, unknown>>)
-              .map((lvl) => (typeof lvl?.effort === 'string' ? lvl.effort : ''))
-              .filter(Boolean)
-          : ['low', 'medium', 'high', 'xhigh']
-        const defaultEffort =
-          typeof entry.default_reasoning_level === 'string' &&
-          entry.default_reasoning_level
-            ? entry.default_reasoning_level
-            : efforts.includes('high')
-              ? 'high'
-              : (efforts[0] ?? null)
-        return [{ slug, name, description, efforts, defaultEffort }]
-      })
-  } catch {
-    return []
-  }
-}
 
 export class CodexCliAdapter implements CliBridgeAdapter {
   readonly id = 'codex_cli' as const
@@ -140,16 +94,16 @@ export class CodexCliAdapter implements CliBridgeAdapter {
     } = {},
   ) {}
 
-  private findExecutable(): string | null {
-    return (this.deps.resolveExecutable ?? resolveCliExecutable)(
-      this.executable,
-    )
+  private async findExecutable(): Promise<string | null> {
+    return this.deps.resolveExecutable
+      ? this.deps.resolveExecutable(this.executable)
+      : this.host.executablePath()
   }
 
   async detectStatus(
     options: CliDetectOptions = {},
   ): Promise<Omit<CliBridgeStatus, 'externalMcp'>> {
-    const executablePath = this.findExecutable()
+    const executablePath = await this.findExecutable()
     if (!executablePath) {
       return {
         id: this.id,
@@ -171,8 +125,8 @@ export class CodexCliAdapter implements CliBridgeAdapter {
       slug: '',
       name: 'CLI 默认模型',
       description: '跟随本机 Codex 账号默认设置',
-      efforts: ['low', 'medium', 'high', 'xhigh'],
-      defaultEffort: 'high',
+      efforts: [],
+      defaultEffort: null,
     }
 
     const runner = this.deps.runCommand ?? runCliCommand
@@ -181,8 +135,9 @@ export class CodexCliAdapter implements CliBridgeAdapter {
         timeoutMs: 3_000,
       })
       const out = `${loginRes.stdout} ${loginRes.stderr}`.trim()
-      const signedIn = loginRes.status === 0 && /logged\s*in/i.test(out)
       const signedOut = /not\s*logged\s*in|logged\s*out/i.test(out)
+      const signedIn =
+        !signedOut && loginRes.status === 0 && /logged\s*in/i.test(out)
       const snap = this.host.getCachedAccountQuota()
       const accountLabel = signedIn
         ? (snap?.email ??
@@ -212,23 +167,28 @@ export class CodexCliAdapter implements CliBridgeAdapter {
       }
     }
 
-    const [versionRes, loginRes, modelsRes] = await Promise.all([
+    const [versionRes, loginRes] = await Promise.all([
       runner(executablePath, ['--version'], { timeoutMs: 4_000 }),
       runner(executablePath, ['login', 'status'], { timeoutMs: 5_000 }),
-      runner(executablePath, ['debug', 'models'], { timeoutMs: 10_000 }),
     ])
-    const versionMatch = /([0-9]+\.[0-9]+\.[0-9]+)/.exec(versionRes.stdout)
+    const versionMatch = /([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-z.-]+)?)/i.exec(
+      versionRes.stdout,
+    )
     if (versionMatch?.[1]) this.cachedVersion = versionMatch[1]
 
     const loginText = `${loginRes.stdout} ${loginRes.stderr}`.trim()
-    const signedIn = loginRes.status === 0 && /logged\s*in/i.test(loginText)
     const signedOut = /not\s*logged\s*in|logged\s*out/i.test(loginText)
+    const signedIn =
+      !signedOut && loginRes.status === 0 && /logged\s*in/i.test(loginText)
 
-    const parsedModels = parseCodexModelsJson(modelsRes.stdout)
-    if (parsedModels.length > 0) this.cachedModels = parsedModels
-
-    const effectiveSignedIn =
-      signedIn || (!signedOut && parsedModels.length > 0)
+    let catalogError: string | null = null
+    try {
+      this.cachedModels = signedOut ? null : await this.host.listModels()
+    } catch (error) {
+      this.cachedModels = null
+      catalogError = error instanceof Error ? error.message : String(error)
+    }
+    const effectiveSignedIn = signedIn && !signedOut
     const quotaSnap = effectiveSignedIn
       ? await this.host.readAccountQuota({ maxAgeMs: 15_000 }).catch(() => null)
       : null
@@ -250,23 +210,23 @@ export class CodexCliAdapter implements CliBridgeAdapter {
         ? 'signed_in'
         : signedOut
           ? 'signed_out'
-          : parsedModels.length > 0
-            ? 'signed_in'
-            : 'unknown',
+          : 'unknown',
       accountLabel,
       supportsNativeImageGen: true,
       models: this.cachedModels
         ? [defaultModel, ...this.cachedModels]
         : [defaultModel],
       quota: this.buildQuota(effectiveSignedIn),
-      error: signedOut ? '请在终端运行 codex login 完成登录。' : null,
+      error: signedOut ? '请在终端运行 codex login 完成登录。' : catalogError,
     }
   }
 
   async runTurn(input: CliBridgeTurnInput): Promise<CliBridgeTurnOutcome> {
-    const executablePath = this.findExecutable()
+    const modelSelection = cliModelSelection(input.modelSlug)
+    const executablePath = await this.findExecutable()
     if (!executablePath) {
       return {
+        modelSelection,
         reply: '',
         conversationId: null,
         aborted: false,
@@ -276,15 +236,16 @@ export class CodexCliAdapter implements CliBridgeAdapter {
 
     this.bumpDateCounters()
     this.turnsToday += 1
-    this.host.setMcpLauncherPath(input.mcpLauncherPath)
     syncWorkspaceSkills(input.workspaceDir, this.id, input.skillsSourceDir)
 
     const existingThreadId =
       input.conversationId ?? this.sessionThreads.get(input.sessionId) ?? null
     try {
       const outcome = await this.host.runChatTurn({
+        modelSelection,
         threadId: existingThreadId,
         cwd: input.workspaceDir,
+        mcpLauncherPath: input.mcpLauncherPath,
         ...(input.modelSlug ? { model: input.modelSlug } : {}),
         ...(input.reasoningEffort ? { effort: input.reasoningEffort } : {}),
         prompt: input.prompt,
@@ -298,6 +259,7 @@ export class CodexCliAdapter implements CliBridgeAdapter {
         this.sessionThreads.set(input.sessionId, outcome.threadId)
       }
       return {
+        modelSelection: outcome.modelSelection ?? modelSelection,
         reply: outcome.reply,
         conversationId: outcome.threadId || existingThreadId,
         aborted: outcome.aborted,
@@ -307,6 +269,7 @@ export class CodexCliAdapter implements CliBridgeAdapter {
       const message = error instanceof Error ? error.message : String(error)
       input.onEvent({ type: 'error', message })
       return {
+        modelSelection,
         reply: '',
         conversationId: existingThreadId,
         aborted: input.signal.aborted,

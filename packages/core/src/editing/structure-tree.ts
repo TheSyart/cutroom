@@ -1,5 +1,7 @@
 import { EmperorError } from '../errors'
-import { MOTION_FPS } from './motion'
+import { visiblePictureSpans } from './picture-spans'
+import { MOTION_FPS } from './motion-constants'
+import { normalizeMotionMode } from './motion-pip'
 import { clipTimelineDuration, timelineLayout } from './timeline-layout'
 import type {
   CameraClip,
@@ -25,14 +27,6 @@ export interface FilmStructureCoverSummary {
   assetId: string
   title?: string
   primary?: boolean
-}
-
-export interface FilmStructureRhythm {
-  buckets: number[]
-  density: number
-  label: string
-  cutsPerTenSeconds: number
-  subtitleCoverage: number
 }
 
 export interface FilmStructureSceneDiff {
@@ -117,7 +111,6 @@ export interface ResolvedStructureScene {
   trimmedSeconds: number
   status: 'active' | 'empty'
   clipIds: string[]
-  rhythm: FilmStructureRhythm
   motionNodes: ResolvedStructureMotionNode[]
   branches: ResolvedStructureBranch[]
 }
@@ -133,7 +126,6 @@ export interface ResolvedStructureChapter {
   duration: number
   thumbnailAssetId: string | null
   sourceRange: { assetId: string; sourceIn: number; sourceOut: number } | null
-  rhythm: FilmStructureRhythm
   scenes: ResolvedStructureScene[]
 }
 
@@ -145,7 +137,6 @@ export interface ResolvedFilmStructureTree {
   thesis: string
   outline?: ProjectStructureOutline
   totalDuration: number
-  rhythm: FilmStructureRhythm
   sources: Array<{
     id: string
     displayName: string
@@ -194,12 +185,13 @@ function validateStructureAnchors(
       invalidStructure(`章节 ID 重复：${chapter.id}`)
     chapterIds.add(chapter.id)
     for (const scene of chapter.scenes) {
-      if (sceneIds.has(scene.id))
-        invalidStructure(`场景 ID 重复：${scene.id}`)
+      if (sceneIds.has(scene.id)) invalidStructure(`场景 ID 重复：${scene.id}`)
       sceneIds.add(scene.id)
       if (scene.anchor.kind === 'source_range') {
         if (!assetIds.has(scene.anchor.assetId)) {
-          invalidStructure(`场景 ${scene.code} 锚定的素材不存在：${scene.anchor.assetId}`)
+          invalidStructure(
+            `场景 ${scene.code} 锚定的素材不存在：${scene.anchor.assetId}`,
+          )
         }
         if (scene.anchor.sourceOut <= scene.anchor.sourceIn) {
           invalidStructure(`场景 ${scene.code} 的源素材区间无效。`)
@@ -291,7 +283,8 @@ export function applyStructureOps(
         const existingIndex = s.chapters.findIndex(
           (ch) => ch.id === op.chapter.id,
         )
-        const existing = existingIndex >= 0 ? s.chapters[existingIndex]! : undefined
+        const existing =
+          existingIndex >= 0 ? s.chapters[existingIndex]! : undefined
         const prevScenes = new Map(
           (existing?.scenes ?? []).map((sc) => [sc.id, sc]),
         )
@@ -335,17 +328,14 @@ export function applyStructureOps(
       }
       case 'remove_chapter': {
         if (!structure) break
-        const idx = structure.chapters.findIndex(
-          (ch) => ch.id === op.chapterId,
-        )
+        const idx = structure.chapters.findIndex((ch) => ch.id === op.chapterId)
         if (idx >= 0) structure.chapters.splice(idx, 1)
         break
       }
       case 'upsert_scene': {
         const s = ensureStructure()
         const chapter = s.chapters.find((ch) => ch.id === op.chapterId)
-        if (!chapter)
-          invalidStructure(`找不到目标章节：${op.chapterId}`)
+        if (!chapter) invalidStructure(`找不到目标章节：${op.chapterId}`)
         let prevScene: ProjectStructureScene | undefined
         for (const ch of s.chapters) {
           const foundIdx = ch.scenes.findIndex((sc) => sc.id === op.scene.id)
@@ -400,6 +390,33 @@ function resolveAnchorTiming(
   primaryAssetId: string | null
   fallbackThumbnailTime: number
 } {
+  if (anchor.kind === 'timeline_range') {
+    const { start, end } = anchor
+    const visible = clips.filter((clip) =>
+      overlaps(
+        start,
+        end,
+        clip.timelineStart,
+        clip.timelineStart + clipTimelineDuration(clip),
+      ),
+    )
+    const first = visible[0]
+    return {
+      start,
+      end,
+      duration: end - start,
+      trimmedSeconds: 0,
+      status: 'active',
+      clipIds: visible.map((clip) => clip.id),
+      primaryAssetId: first?.assetId ?? null,
+      fallbackThumbnailTime: first
+        ? round3(
+            first.sourceIn +
+              Math.max(0, start - first.timelineStart) * first.speed,
+          )
+        : start,
+    }
+  }
   if (anchor.kind === 'source_range') {
     const sourceDuration = Math.max(0, anchor.sourceOut - anchor.sourceIn)
     const timelineSpans: Array<{ start: number; end: number }> = []
@@ -443,8 +460,8 @@ function resolveAnchorTiming(
     const trimmedSeconds = Math.max(0, sourceDuration - keptSource)
 
     return {
-      start: round3(start),
-      end: round3(end),
+      start,
+      end,
       duration: round3(Math.max(0, end - start)),
       trimmedSeconds: round3(trimmedSeconds),
       status: 'active',
@@ -477,8 +494,8 @@ function resolveAnchorTiming(
     cur.timelineStart < best.timelineStart ? cur : best,
   )
   return {
-    start: round3(start),
-    end: round3(end),
+    start,
+    end,
     duration: round3(Math.max(0, end - start)),
     trimmedSeconds: 0,
     status: 'active',
@@ -488,7 +505,12 @@ function resolveAnchorTiming(
   }
 }
 
-function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
+function overlaps(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): boolean {
   return Math.min(aEnd, bEnd) - Math.max(aStart, bStart) > EPSILON
 }
 
@@ -502,12 +524,18 @@ function buildSceneBranches(
 ): ResolvedStructureBranch[] {
   const branches: ResolvedStructureBranch[] = []
   const hasRange = end - start > EPSILON
+  const interval = (itemStart: number, itemEnd: number) => ({
+    time: round3(Math.max(itemStart, start)),
+    end: round3(Math.min(itemEnd, end)),
+  })
 
   const motions: MotionScene[] = hasRange
     ? (project.motionScenes ?? []).filter((ms) => {
         const msStart = ms.startFrame / MOTION_FPS
         const msEnd = (ms.startFrame + ms.durationFrames) / MOTION_FPS
-        return overlaps(start, end, msStart, msEnd)
+        return (
+          ms.anchor?.status !== 'lost' && overlaps(start, end, msStart, msEnd)
+        )
       })
     : []
   if (motions.length > 0) {
@@ -516,11 +544,16 @@ function buildSceneBranches(
       kind: 'motion',
       label: '动效',
       count: motions.length,
-      summary: motions.map((m) => m.name || m.id).slice(0, 2).join(' · '),
+      summary: motions
+        .map((m) => m.name || m.id)
+        .slice(0, 2)
+        .join(' · '),
       items: motions.map((m) => ({
         id: m.id,
-        time: round3(m.startFrame / MOTION_FPS),
-        end: round3((m.startFrame + m.durationFrames) / MOTION_FPS),
+        ...interval(
+          m.startFrame / MOTION_FPS,
+          (m.startFrame + m.durationFrames) / MOTION_FPS,
+        ),
         title: m.name || '动效场景',
         detail: `${m.objects.length} 个图形元素`,
       })),
@@ -528,7 +561,9 @@ function buildSceneBranches(
   }
 
   const subtitles: SubtitleCue[] = hasRange
-    ? project.subtitles.filter((sub) => overlaps(start, end, sub.start, sub.end))
+    ? project.subtitles.filter((sub) =>
+        overlaps(start, end, sub.start, sub.end),
+      )
     : []
   if (subtitles.length > 0) {
     branches.push({
@@ -539,8 +574,7 @@ function buildSceneBranches(
       summary: subtitles[0]!.text.slice(0, 32),
       items: subtitles.map((sub) => ({
         id: sub.id,
-        time: round3(sub.start),
-        end: round3(sub.end),
+        ...interval(sub.start, sub.end),
         title: sub.text,
       })),
     })
@@ -560,8 +594,7 @@ function buildSceneBranches(
       summary: `${cameras.length} 段景别与运镜`,
       items: cameras.map((cam) => ({
         id: cam.id,
-        time: round3(cam.start),
-        end: round3(cam.end),
+        ...interval(cam.start, cam.end),
         title: `镜头运动（${round3(cam.end - cam.start)}s）`,
       })),
     })
@@ -570,13 +603,20 @@ function buildSceneBranches(
   const sceneClips = hasRange
     ? project.clips
         .filter((clip) =>
-          overlaps(start, end, clip.timelineStart, clip.timelineStart + clipTimelineDuration(clip)),
+          overlaps(
+            start,
+            end,
+            clip.timelineStart,
+            clip.timelineStart + clipTimelineDuration(clip),
+          ),
         )
         .sort((a, b) => a.timelineStart - b.timelineStart)
     : []
   if (sceneClips.length > 0 || trimmedSeconds > 0.05) {
     const trimLabel =
-      trimmedSeconds > 0.05 ? `已精剪 -${round3(trimmedSeconds)}s` : `${sceneClips.length} 段原声与画面`
+      trimmedSeconds > 0.05
+        ? `已精剪 -${round3(trimmedSeconds)}s`
+        : `${sceneClips.length} 段原声与画面`
     branches.push({
       id: `${sceneId}:edit`,
       kind: 'edit',
@@ -588,8 +628,7 @@ function buildSceneBranches(
         const dur = clipTimelineDuration(clip)
         return {
           id: clip.id,
-          time: round3(clip.timelineStart),
-          end: round3(clip.timelineStart + dur),
+          ...interval(clip.timelineStart, clip.timelineStart + dur),
           title: asset?.displayName ?? clip.assetId,
           detail: `原片 ${round3(clip.sourceIn)}s → ${round3(clip.sourceOut)}s${clip.speed !== 1 ? ` · ${clip.speed}×` : ''}`,
         }
@@ -600,10 +639,10 @@ function buildSceneBranches(
   return branches
 }
 
-/** Infer a sensible default structure for legacy or freshly imported projects without explicit `project.structure`. */
-function inferDefaultStructure(project: VideoProject): ProjectStructure {
-  const mainTrack = project.tracks.find((t) => t.index === 0) ?? project.tracks[0]
-  if (!mainTrack) return { chapters: [] }
+function inferFootageGroups(project: VideoProject): VideoClip[][] {
+  const mainTrack =
+    project.tracks.find((t) => t.index === 0) ?? project.tracks[0]
+  if (!mainTrack) return []
 
   const mainClips = project.clips
     .filter((c) => c.trackId === mainTrack.id)
@@ -613,9 +652,6 @@ function inferDefaultStructure(project: VideoProject): ProjectStructure {
       ? mainClips
       : [...project.clips].sort((a, b) => a.timelineStart - b.timelineStart)
 
-  if (targetClips.length === 0) return { chapters: [] }
-
-  const assetsById = new Map(project.assets.map((a) => [a.id, a]))
   const groups: VideoClip[][] = []
   let currentGroup: VideoClip[] = []
   let groupDuration = 0
@@ -641,15 +677,76 @@ function inferDefaultStructure(project: VideoProject): ProjectStructure {
   }
   if (currentGroup.length > 0) groups.push(currentGroup)
 
+  return groups
+}
+
+interface PictureSpan {
+  id: string
+  title: string
+  start: number
+  end: number
+}
+
+/** A stage replaces the picture over its native frames. An overlay never starts a new shot.
+ * The last stage in paint order wins, just as it does in the compositor.
+ */
+function inferCompositionScenes(
+  layers: PictureSpan[],
+): ProjectStructureScene[] {
+  const spans = visiblePictureSpans(layers)
+  const seen = new Set<string>()
+  const ids = new Set(layers.map((layer) => layer.id))
+  return spans.map(({ id, title, start, end }) => {
+    let segmentId = id
+    if (seen.has(id)) {
+      let index = 2
+      while (ids.has(`${id}:part-${index}`)) index++
+      segmentId = `${id}:part-${index}`
+      ids.add(segmentId)
+    }
+    seen.add(id)
+    return {
+      id: segmentId,
+      title,
+      code: '',
+      anchor: { kind: 'timeline_range', start, end },
+    }
+  })
+}
+
+function inferDefaultStructure(project: VideoProject): ProjectStructure {
+  const motion = (project.motionScenes ?? []).filter(
+    (scene) => scene.anchor?.status !== 'lost',
+  )
+  const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]))
+  const groups = inferFootageGroups(
+    motion.length
+      ? {
+          ...project,
+          clips: project.clips.filter(
+            (clip) => assetsById.get(clip.assetId)?.kind !== 'audio',
+          ),
+        }
+      : project,
+  )
   const scenes: ProjectStructureScene[] = groups.map((group, idx) => {
     const first = group[0]!
-    const sameAsset = group.every((c) => c.assetId === first.assetId)
-    const anchor: ProjectSceneAnchor = sameAsset
+    const sourceIn = Math.min(...group.map((c) => c.sourceIn))
+    const sourceOut = Math.max(...group.map((c) => c.sourceOut))
+    const groupIds = new Set(group.map((c) => c.id))
+    // A repeated take can map the same source range to several timeline occurrences.
+    const uniqueSource = !project.clips.some(
+      (c) =>
+        !groupIds.has(c.id) &&
+        c.assetId === first.assetId &&
+        overlaps(sourceIn, sourceOut, c.sourceIn, c.sourceOut),
+    )
+    const anchor: ProjectSceneAnchor = uniqueSource
       ? {
           kind: 'source_range',
           assetId: first.assetId,
-          sourceIn: Math.min(...group.map((c) => c.sourceIn)),
-          sourceOut: Math.max(...group.map((c) => c.sourceOut)),
+          sourceIn,
+          sourceOut,
         }
       : {
           kind: 'clips',
@@ -658,12 +755,74 @@ function inferDefaultStructure(project: VideoProject): ProjectStructure {
     const assetName = assetsById.get(first.assetId)?.displayName ?? '片段'
     const letter = String.fromCharCode(65 + (idx % 26))
     return {
-      id: `inferred-scene-${idx + 1}`,
+      id: `footage:${first.id}`,
       code: `01${letter}`,
       title: groups.length === 1 ? assetName : `${assetName} · 片段 ${idx + 1}`,
       anchor,
     }
   })
+
+  const stages: PictureSpan[] = []
+  const overlays: PictureSpan[] = []
+  for (const scene of motion) {
+    const layer =
+      normalizeMotionMode(scene.mode) === 'overlay' ? overlays : stages
+    layer.push({
+      id: scene.id,
+      title: scene.name,
+      start: scene.startFrame / MOTION_FPS,
+      end: (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+    })
+  }
+  // Without underlying footage, contiguous overlays form one picture. They are
+  // always below footage/stages for inference, regardless of their paint order.
+  const overlayGroups: PictureSpan[] = []
+  for (const overlay of overlays.sort((a, b) => a.start - b.start)) {
+    const previous = overlayGroups.at(-1)
+    if (previous && overlay.start <= previous.end + EPSILON)
+      previous.end = Math.max(previous.end, overlay.end)
+    else overlayGroups.push({ ...overlay })
+  }
+  const footage = groups.map((group, index) => ({
+    id: `footage:${group[0]!.id}`,
+    title: scenes[index]!.title,
+    start: group[0]!.timelineStart,
+    end: Math.max(
+      ...group.map((clip) => clip.timelineStart + clipTimelineDuration(clip)),
+    ),
+  }))
+  const footprint = mergeIntervals(
+    footage.map(({ start, end }) => ({ start, end })),
+  )
+  const onlyFootage =
+    !stages.length &&
+    overlayGroups.every((overlay) =>
+      footprint.some(
+        (shot) =>
+          shot.start <= overlay.start + EPSILON &&
+          shot.end >= overlay.end - EPSILON,
+      ),
+    )
+  if (!onlyFootage) {
+    const pictureScenes = inferCompositionScenes([
+      ...overlayGroups,
+      ...footage,
+      ...stages,
+    ])
+    return {
+      chapters: [
+        {
+          id: 'inferred-picture-chapter',
+          code: '01',
+          title: '画面场景',
+          scenes: pictureScenes.map((scene, i) => ({
+            ...scene,
+            code: String(i + 1).padStart(2, '0'),
+          })),
+        },
+      ],
+    }
+  }
 
   // Group into chapters of at most 3 scenes for clean 4-column readability
   const chapters: ProjectStructureChapter[] = []
@@ -675,9 +834,12 @@ function inferDefaultStructure(project: VideoProject): ProjectStructure {
       code: `${chCode}${String.fromCharCode(65 + localIdx)}`,
     }))
     chapters.push({
-      id: `inferred-chapter-${chIdx}`,
+      id: `inferred-chapter:${chunk[0]!.id}`,
       code: chCode,
-      title: chapters.length === 0 && scenes.length <= 3 ? '自动识别段落' : `段落 ${chCode}`,
+      title:
+        chapters.length === 0 && scenes.length <= 3
+          ? '自动识别段落'
+          : `段落 ${chCode}`,
       scenes: chunk,
     })
   }
@@ -685,297 +847,167 @@ function inferDefaultStructure(project: VideoProject): ProjectStructure {
   return { chapters }
 }
 
-function computeRangeRhythm(
-  start: number,
-  end: number,
-  project: VideoProject,
-  trimmedSeconds: number,
-): FilmStructureRhythm {
-  const bucketCount = 10
-  const span = Math.max(0, end - start)
-  if (span <= EPSILON) {
-    return {
-      buckets: Array.from({ length: bucketCount }, () => 0.18),
-      density: 0,
-      label: '空片段',
-      cutsPerTenSeconds: 0,
-      subtitleCoverage: 0,
-    }
-  }
-
-  const sliceLen = span / bucketCount
-  const raw = new Array<number>(bucketCount).fill(0.14)
-  const videoTrackIds = new Set(
-    project.tracks.filter((t) => t.kind === 'video').map((t) => t.id),
-  )
-
-  // 1. Real clip cuts & shot boundaries inside [start, end]
-  let cutCount = 0
-  for (const clip of project.clips) {
-    if (!videoTrackIds.has(clip.trackId)) continue
-    const cStart = clip.timelineStart
-    const cEnd = cStart + clipTimelineDuration(clip)
-    if (cEnd <= start + EPSILON || cStart >= end - EPSILON) continue
-    if (cStart > start + 0.05 && cStart < end - 0.05) {
-      cutCount++
-      const idx = Math.min(
-        bucketCount - 1,
-        Math.max(0, Math.floor((cStart - start) / sliceLen)),
-      )
-      raw[idx] = (raw[idx] ?? 0) + 0.55
-    }
-    if (cEnd > start + 0.05 && cEnd < end - 0.05) {
-      const idx = Math.min(
-        bucketCount - 1,
-        Math.max(0, Math.floor((cEnd - start) / sliceLen)),
-      )
-      raw[idx] = (raw[idx] ?? 0) + 0.3
-    }
-    // Slight baseline energy where real video content exists
-    const b0 = Math.max(0, Math.floor((Math.max(cStart, start) - start) / sliceLen))
-    const b1 = Math.min(
-      bucketCount - 1,
-      Math.floor((Math.min(cEnd, end) - start - EPSILON) / sliceLen),
-    )
-    for (let i = b0; i <= b1; i++) {
-      raw[i] = (raw[i] ?? 0) + 0.14
-    }
-  }
-
-  // 2. Real subtitle cues & speaking density
-  const subIntervals: Array<{ start: number; end: number }> = []
-  for (const cue of project.subtitles) {
-    const oStart = Math.max(start, cue.start)
-    const oEnd = Math.min(end, cue.end)
-    if (oEnd <= oStart + EPSILON) continue
-    subIntervals.push({ start: oStart, end: oEnd })
-    const charDensity = Math.min(1, (cue.text.trim().length / Math.max(1, cue.end - cue.start)) / 10)
-    const b0 = Math.max(0, Math.floor((oStart - start) / sliceLen))
-    const b1 = Math.min(
-      bucketCount - 1,
-      Math.floor((oEnd - start - EPSILON) / sliceLen),
-    )
-    for (let i = b0; i <= b1; i++) {
-      raw[i] = (raw[i] ?? 0) + 0.22 + charDensity * 0.24
-    }
-  }
-  const mergedSubs = mergeIntervals(subIntervals)
-  const subCovered = mergedSubs.reduce((acc, seg) => acc + (seg.end - seg.start), 0)
-  const subtitleCoverage = round3(Math.min(1, subCovered / span))
-
-  // 3. Real motion scenes
-  for (const scene of project.motionScenes ?? []) {
-    const mStart = scene.startFrame / MOTION_FPS
-    const mEnd = mStart + scene.durationFrames / MOTION_FPS
-    const oStart = Math.max(start, mStart)
-    const oEnd = Math.min(end, mEnd)
-    if (oEnd <= oStart + EPSILON) continue
-    const b0 = Math.max(0, Math.floor((oStart - start) / sliceLen))
-    const b1 = Math.min(
-      bucketCount - 1,
-      Math.floor((oEnd - start - EPSILON) / sliceLen),
-    )
-    for (let i = b0; i <= b1; i++) {
-      raw[i] = (raw[i] ?? 0) + 0.36
-    }
-  }
-
-  // 4. Real camera keyframes / zooms
-  for (const cam of project.cameraClips ?? []) {
-    const oStart = Math.max(start, cam.start)
-    const oEnd = Math.min(end, cam.end)
-    if (oEnd <= oStart + EPSILON) continue
-    const b0 = Math.max(0, Math.floor((oStart - start) / sliceLen))
-    const b1 = Math.min(
-      bucketCount - 1,
-      Math.floor((oEnd - start - EPSILON) / sliceLen),
-    )
-    for (let i = b0; i <= b1; i++) {
-      raw[i] = (raw[i] ?? 0) + 0.32
-    }
-  }
-
-  // 5. Real tightening bonus from trimmed speech/pauses
-  const trimRatio = trimmedSeconds > 0.05 ? Math.min(1, trimmedSeconds / (span + trimmedSeconds)) : 0
-  if (trimRatio > 0) {
-    for (let i = 0; i < bucketCount; i++) {
-      raw[i] = (raw[i] ?? 0) + trimRatio * 0.28
-    }
-  }
-
-  const maxRaw = Math.max(1.0, ...raw)
-  const buckets = raw.map((v) =>
-    round3(Math.min(1, Math.max(0.18, v / maxRaw))),
-  )
-  const meanRaw = raw.reduce((a, b) => a + b, 0) / bucketCount
-  const cutsPerTenSeconds = round3((cutCount / span) * 10)
-  const density = Math.min(
-    100,
-    Math.max(
-      12,
-      Math.round(
-        Math.min(1, meanRaw / 1.15) * 65 +
-          subtitleCoverage * 20 +
-          Math.min(1, cutsPerTenSeconds / 4) * 15,
-      ),
-    ),
-  )
-  const label =
-    density >= 76
-      ? '高能快剪'
-      : density >= 54
-        ? '紧凑推进'
-        : density >= 32
-          ? '稳健讲述'
-          : '舒缓留白'
-
-  return {
-    buckets,
-    density,
-    label,
-    cutsPerTenSeconds,
-    subtitleCoverage,
-  }
+export interface StructureTiming {
+  scenes: Array<{ id: string; chapterId: string; start: number; end: number }>
+  duration: number
 }
 
 /** Resolve the complete live Film Structure Tree from the current VideoProject & optional cover summaries. */
 export function resolveFilmStructureTree(
   project: VideoProject,
   covers: readonly FilmStructureCoverSummary[] = [],
+  timing?: StructureTiming,
 ): ResolvedFilmStructureTree {
   const layout = timelineLayout(project)
   const assetsById = new Map(project.assets.map((a) => [a.id, a]))
-  const inferred = !project.structure
-  const rawStructure = project.structure ?? inferDefaultStructure(project)
+  const inferred = !project.structure?.chapters.length
+  const rawStructure = inferred
+    ? { ...project.structure, ...inferDefaultStructure(project) }
+    : project.structure!
 
-  const chapters: ResolvedStructureChapter[] = rawStructure.chapters.map((chapter) => {
-    const scenes: ResolvedStructureScene[] = chapter.scenes.map((scene) => {
-      const timing = resolveAnchorTiming(scene.anchor, project.clips)
-      const branches = buildSceneBranches(
-        scene.id,
-        timing.start,
-        timing.end,
-        timing.trimmedSeconds,
-        project,
-        assetsById,
-      )
-      const rationaleStale = Boolean(
-        scene.rationale &&
+  if (timing) timing.duration = layout.totalDuration
+  const factScenes = timing?.scenes
+  const chapters: ResolvedStructureChapter[] = rawStructure.chapters.map(
+    (chapter) => {
+      const scenes: ResolvedStructureScene[] = chapter.scenes.map((scene) => {
+        const timing = resolveAnchorTiming(scene.anchor, project.clips)
+        factScenes?.push({
+          id: scene.id,
+          chapterId: chapter.id,
+          start: timing.start,
+          end: timing.end,
+        })
+        const branches = buildSceneBranches(
+          scene.id,
+          timing.start,
+          timing.end,
+          timing.trimmedSeconds,
+          project,
+          assetsById,
+        )
+        const rationaleStale = Boolean(
+          scene.rationale &&
           scene.rationaleRevision !== undefined &&
           project.revision > scene.rationaleRevision,
-      )
-      const rhythm = computeRangeRhythm(
-        timing.start,
-        timing.end,
-        project,
-        timing.trimmedSeconds,
-      )
-      const motionNodes: ResolvedStructureMotionNode[] = (
-        project.motionScenes ?? []
-      )
-        .filter((ms) => {
-          const mStart = ms.startFrame / MOTION_FPS
-          const mEnd = mStart + ms.durationFrames / MOTION_FPS
-          return mEnd > timing.start + EPSILON && mStart < timing.end - EPSILON
-        })
-        .sort((a, b) => a.startFrame - b.startFrame)
-        .map((ms) => ({
-          id: ms.id,
-          name: ms.name || '动效画面',
-          start: round3(ms.startFrame / MOTION_FPS),
-          end: round3((ms.startFrame + ms.durationFrames) / MOTION_FPS),
-          startFrame: ms.startFrame,
-          durationFrames: ms.durationFrames,
-          scene: ms,
-        }))
-      const planStatus: 'thinking' | 'planned' | 'executed' =
-        scene.planStatus ?? (timing.status === 'active' ? 'executed' : 'planned')
+        )
+        const motionNodes: ResolvedStructureMotionNode[] = (
+          project.motionScenes ?? []
+        )
+          .filter((ms) => {
+            const mStart = ms.startFrame / MOTION_FPS
+            const mEnd = mStart + ms.durationFrames / MOTION_FPS
+            return (
+              ms.anchor?.status !== 'lost' &&
+              overlaps(timing.start, timing.end, mStart, mEnd)
+            )
+          })
+          .sort((a, b) => a.startFrame - b.startFrame)
+          .map((ms) => ({
+            id: ms.id,
+            name: ms.name || '动效画面',
+            start: round3(ms.startFrame / MOTION_FPS),
+            end: round3((ms.startFrame + ms.durationFrames) / MOTION_FPS),
+            startFrame: ms.startFrame,
+            durationFrames: ms.durationFrames,
+            scene: ms,
+          }))
+        const planStatus: 'thinking' | 'planned' | 'executed' =
+          scene.planStatus ??
+          (timing.status === 'active' ? 'executed' : 'planned')
+        return {
+          id: scene.id,
+          chapterId: chapter.id,
+          code: scene.code,
+          title: scene.title,
+          anchor: scene.anchor,
+          ...(scene.summary ? { summary: scene.summary } : {}),
+          ...(scene.plan ? { plan: scene.plan } : {}),
+          planStatus,
+          ...(scene.rationale ? { rationale: scene.rationale } : {}),
+          ...(scene.rationaleRevision !== undefined
+            ? { rationaleRevision: scene.rationaleRevision }
+            : {}),
+          rationaleStale,
+          thumbnailTime: scene.thumbnailTime ?? timing.fallbackThumbnailTime,
+          thumbnailAssetId: timing.primaryAssetId,
+          start: round3(timing.start),
+          end: round3(timing.end),
+          duration: round3(timing.duration),
+          trimmedSeconds: timing.trimmedSeconds,
+          status: timing.status,
+          clipIds: timing.clipIds,
+          motionNodes,
+          branches,
+        }
+      })
+
+      const activeScenes = scenes.filter((s) => s.status === 'active')
+      const chStart =
+        activeScenes.length > 0
+          ? Math.min(...activeScenes.map((s) => s.start))
+          : 0
+      const chEnd =
+        activeScenes.length > 0
+          ? Math.max(...activeScenes.map((s) => s.end))
+          : 0
+      const firstSceneWithAnchor = activeScenes[0] ?? scenes[0]
+      const chThumbnailAssetId = firstSceneWithAnchor?.thumbnailAssetId ?? null
+      let chSourceRange: {
+        assetId: string
+        sourceIn: number
+        sourceOut: number
+      } | null = null
+      const firstAnchor = firstSceneWithAnchor?.anchor
+      if (firstAnchor?.kind === 'source_range') {
+        const sameAssetScenes = activeScenes.filter(
+          (s) =>
+            s.anchor.kind === 'source_range' &&
+            s.anchor.assetId === firstAnchor.assetId,
+        )
+        const sourceIns = sameAssetScenes
+          .filter((s) => s.anchor.kind === 'source_range')
+          .map((s) => (s.anchor as { sourceIn: number }).sourceIn)
+        const sourceOuts = sameAssetScenes
+          .filter((s) => s.anchor.kind === 'source_range')
+          .map((s) => (s.anchor as { sourceOut: number }).sourceOut)
+        if (sourceIns.length > 0 && sourceOuts.length > 0) {
+          chSourceRange = {
+            assetId: firstAnchor.assetId,
+            sourceIn: Math.min(...sourceIns),
+            sourceOut: Math.max(...sourceOuts),
+          }
+        }
+      } else if (
+        firstAnchor?.kind === 'clips' &&
+        firstSceneWithAnchor?.clipIds.length
+      ) {
+        const clip = project.clips.find((c) =>
+          firstSceneWithAnchor.clipIds.includes(c.id),
+        )
+        if (clip) {
+          chSourceRange = {
+            assetId: clip.assetId,
+            sourceIn: clip.sourceIn,
+            sourceOut: clip.sourceOut,
+          }
+        }
+      }
+
       return {
-        id: scene.id,
-        chapterId: chapter.id,
-        code: scene.code,
-        title: scene.title,
-        anchor: scene.anchor,
-        ...(scene.summary ? { summary: scene.summary } : {}),
-        ...(scene.plan ? { plan: scene.plan } : {}),
-        planStatus,
-        ...(scene.rationale ? { rationale: scene.rationale } : {}),
-        ...(scene.rationaleRevision !== undefined
-          ? { rationaleRevision: scene.rationaleRevision }
-          : {}),
-        rationaleStale,
-        thumbnailTime: scene.thumbnailTime ?? timing.fallbackThumbnailTime,
-        thumbnailAssetId: timing.primaryAssetId,
-        start: timing.start,
-        end: timing.end,
-        duration: timing.duration,
-        trimmedSeconds: timing.trimmedSeconds,
-        status: timing.status,
-        clipIds: timing.clipIds,
-        rhythm,
-        motionNodes,
-        branches,
+        id: chapter.id,
+        code: chapter.code,
+        title: chapter.title,
+        ...(chapter.summary ? { summary: chapter.summary } : {}),
+        ...(chapter.plan ? { plan: chapter.plan } : {}),
+        start: round3(chStart),
+        end: round3(chEnd),
+        duration: round3(Math.max(0, chEnd - chStart)),
+        thumbnailAssetId: chThumbnailAssetId,
+        sourceRange: chSourceRange,
+        scenes,
       }
-    })
-
-    const activeScenes = scenes.filter((s) => s.status === 'active')
-    const chStart =
-      activeScenes.length > 0 ? Math.min(...activeScenes.map((s) => s.start)) : 0
-    const chEnd =
-      activeScenes.length > 0 ? Math.max(...activeScenes.map((s) => s.end)) : 0
-    const chTrimmed = scenes.reduce((acc, sc) => acc + sc.trimmedSeconds, 0)
-    const firstSceneWithAnchor = activeScenes[0] ?? scenes[0]
-    const chThumbnailAssetId = firstSceneWithAnchor?.thumbnailAssetId ?? null
-    let chSourceRange: { assetId: string; sourceIn: number; sourceOut: number } | null =
-      null
-    const firstAnchor = firstSceneWithAnchor?.anchor
-    if (firstAnchor?.kind === 'source_range') {
-      const sameAssetScenes = activeScenes.filter(
-        (s) =>
-          s.anchor.kind === 'source_range' &&
-          s.anchor.assetId === firstAnchor.assetId,
-      )
-      const sourceIns = sameAssetScenes
-        .filter((s) => s.anchor.kind === 'source_range')
-        .map((s) => (s.anchor as { sourceIn: number }).sourceIn)
-      const sourceOuts = sameAssetScenes
-        .filter((s) => s.anchor.kind === 'source_range')
-        .map((s) => (s.anchor as { sourceOut: number }).sourceOut)
-      if (sourceIns.length > 0 && sourceOuts.length > 0) {
-        chSourceRange = {
-          assetId: firstAnchor.assetId,
-          sourceIn: Math.min(...sourceIns),
-          sourceOut: Math.max(...sourceOuts),
-        }
-      }
-    } else if (firstSceneWithAnchor?.clipIds.length) {
-      const clip = project.clips.find((c) =>
-        firstSceneWithAnchor.clipIds.includes(c.id),
-      )
-      if (clip) {
-        chSourceRange = {
-          assetId: clip.assetId,
-          sourceIn: clip.sourceIn,
-          sourceOut: clip.sourceOut,
-        }
-      }
-    }
-
-    return {
-      id: chapter.id,
-      code: chapter.code,
-      title: chapter.title,
-      ...(chapter.summary ? { summary: chapter.summary } : {}),
-      ...(chapter.plan ? { plan: chapter.plan } : {}),
-      start: round3(chStart),
-      end: round3(chEnd),
-      duration: round3(Math.max(0, chEnd - chStart)),
-      thumbnailAssetId: chThumbnailAssetId,
-      sourceRange: chSourceRange,
-      rhythm: computeRangeRhythm(chStart, chEnd, project, chTrimmed),
-      scenes,
-    }
-  })
+    },
+  )
 
   // Extract inline covers from project generated cover assets if caller did not pass cover summaries
   const resolvedCovers: FilmStructureCoverSummary[] =
@@ -992,11 +1024,6 @@ export function resolveFilmStructureTree(
             primary: idx === 0,
           }))
 
-  const totalTrimmed = chapters.reduce(
-    (sum, ch) => sum + ch.scenes.reduce((s, sc) => s + sc.trimmedSeconds, 0),
-    0,
-  )
-
   return {
     projectId: project.projectId,
     name: project.name,
@@ -1004,12 +1031,11 @@ export function resolveFilmStructureTree(
     inferred,
     thesis:
       rawStructure.thesis ??
-      (project.clips.length > 0
+      (chapters.length > 0
         ? '已按时间线自动生成初始结构树，可随时让 Cutroom Agent 整理章节与精剪。'
-        : '通过右侧对话框附带本地素材或路径，让 Cutroom Agent 从零构建成片结构树。'),
+        : '告诉 Cutroom Agent 你想做什么视频，可从第一幕开始创作，也可以导入已有素材。'),
     ...(rawStructure.outline ? { outline: rawStructure.outline } : {}),
     totalDuration: round3(layout.totalDuration),
-    rhythm: computeRangeRhythm(0, layout.totalDuration, project, totalTrimmed),
     sources: project.assets
       .filter((a) => !a.generation?.cover)
       .map((a) => ({
@@ -1031,6 +1057,14 @@ export function findResolvedScene(
     const found = ch.scenes.find((sc) => sc.id === sceneId)
     if (found) return found
   }
+  // Old chats and timeline references can still carry the previous ordinal ID.
+  if (tree.inferred && tree.chapters[0]?.id.startsWith('inferred-chapter:')) {
+    const ordinal = /^inferred-scene-([1-9]\d*)$/.exec(sceneId)?.[1]
+    if (ordinal)
+      return (
+        tree.chapters.flatMap((ch) => ch.scenes)[Number(ordinal) - 1] ?? null
+      )
+  }
   return null
 }
 
@@ -1038,7 +1072,13 @@ export function findResolvedChapter(
   tree: ResolvedFilmStructureTree,
   chapterId: string,
 ): ResolvedStructureChapter | null {
-  return tree.chapters.find((ch) => ch.id === chapterId) ?? null
+  const found = tree.chapters.find((ch) => ch.id === chapterId)
+  if (found) return found
+  if (tree.inferred && tree.chapters[0]?.id.startsWith('inferred-chapter:')) {
+    const ordinal = /^inferred-chapter-([1-9]\d*)$/.exec(chapterId)?.[1]
+    if (ordinal) return tree.chapters[Number(ordinal) - 1] ?? null
+  }
+  return null
 }
 
 /**
@@ -1103,7 +1143,9 @@ export function diffFilmStructureTrees(
       updatedCount++
       const parts: string[] = []
       if (durChanged) {
-        parts.push(`时长 ${prev.duration.toFixed(1)}s → ${cur.duration.toFixed(1)}s`)
+        parts.push(
+          `时长 ${prev.duration.toFixed(1)}s → ${cur.duration.toFixed(1)}s`,
+        )
       }
       if (trimChanged && trimmedDelta > 0) {
         parts.push(`精剪 -${trimmedDelta.toFixed(1)}s`)
@@ -1158,7 +1200,8 @@ export function diffFilmStructureTrees(
   const summaryParts: string[] = []
   if (addedCount > 0) summaryParts.push(`+${addedCount} 场景`)
   if (updatedCount > 0) summaryParts.push(`${updatedCount} 场景已调整`)
-  if (removedScenes.length > 0) summaryParts.push(`移除 ${removedScenes.length} 场景`)
+  if (removedScenes.length > 0)
+    summaryParts.push(`移除 ${removedScenes.length} 场景`)
   if (Math.abs(totalDurationDelta) > 0.05) {
     summaryParts.push(
       `总时长 ${totalDurationDelta > 0 ? '+' : ''}${totalDurationDelta.toFixed(1)}s`,

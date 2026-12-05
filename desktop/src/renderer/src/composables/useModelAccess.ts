@@ -18,11 +18,7 @@ function readApiFn<K extends keyof typeof modelApi>(
 }
 
 export type ModelAccessPhase =
-  | 'idle'
-  | 'loading'
-  | 'refreshing'
-  | 'ready'
-  | 'error'
+  'idle' | 'loading' | 'refreshing' | 'ready' | 'error'
 
 const CACHE_TTL_MS = 30_000
 const PROVIDER_QUOTA_TTL_MS = 60_000

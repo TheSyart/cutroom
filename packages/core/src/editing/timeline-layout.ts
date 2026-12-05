@@ -1,4 +1,5 @@
 import { EmperorError } from '../errors'
+import { coversOutputFrame } from './timebase'
 import { MOTION_FPS } from './motion-constants'
 import type {
   SubtitleCue,
@@ -17,6 +18,40 @@ const EPSILON = 1e-6
 
 export function clipTimelineDuration(clip: VideoClip): number {
   return (clip.sourceOut - clip.sourceIn) / clip.speed
+}
+
+/** Legacy timelines remain readable and can be repaired one clip at a time. */
+export function assertVideoFrameDurations(
+  project: VideoProject,
+  fps: number,
+  previous?: VideoProject,
+): void {
+  const videos = new Set(
+    project.assets
+      .filter((asset) => asset.kind === 'video')
+      .map((asset) => asset.id),
+  )
+  const originals = new Map(previous?.clips.map((clip) => [clip.id, clip]))
+  for (const clip of project.clips) {
+    if (
+      !videos.has(clip.assetId) ||
+      coversOutputFrame(clipTimelineDuration(clip), fps)
+    )
+      continue
+    const original = originals.get(clip.id)
+    if (
+      original &&
+      original.assetId === clip.assetId &&
+      original.sourceIn === clip.sourceIn &&
+      original.sourceOut === clip.sourceOut &&
+      original.speed === clip.speed
+    )
+      continue
+    throw new EmperorError(
+      `片段「${clip.id}」在 ${fps} fps 下不足一帧。请延长源区间、降低速度或选择更高的输出帧率。`,
+      'invalid_edit',
+    )
+  }
 }
 
 export function trackHasRoom(
@@ -123,13 +158,23 @@ function sortedTracks(tracks: VideoTrack[]): VideoTrack[] {
 }
 
 /** Duration of authored program content, independent of all camera effects. */
-export function programDuration(project: Pick<VideoProject, 'clips' | 'subtitles' | 'annotations' | 'motionScenes'>): number {
+export function programDuration(
+  project: Pick<
+    VideoProject,
+    'clips' | 'subtitles' | 'annotations' | 'motionScenes'
+  >,
+): number {
   let end = 0
-  for (const clip of project.clips) end = Math.max(end, clip.timelineStart + clipTimelineDuration(clip))
+  for (const clip of project.clips)
+    end = Math.max(end, clip.timelineStart + clipTimelineDuration(clip))
   for (const annotation of project.annotations ?? [])
     if (annotation.kind !== 'zoom') end = Math.max(end, annotation.end)
   for (const scene of project.motionScenes ?? [])
-    if (scene.anchor?.status !== 'lost') end = Math.max(end, (scene.startFrame + scene.durationFrames) / MOTION_FPS)
+    if (scene.anchor?.status !== 'lost')
+      end = Math.max(
+        end,
+        (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+      )
   for (const cue of project.subtitles) end = Math.max(end, cue.end)
   return end
 }
@@ -137,7 +182,12 @@ export function programDuration(project: Pick<VideoProject, 'clips' | 'subtitles
 export function timelineLayout(
   project: Pick<
     VideoProject,
-    'tracks' | 'clips' | 'subtitles' | 'annotations' | 'motionScenes' | 'cameraClips'
+    | 'tracks'
+    | 'clips'
+    | 'subtitles'
+    | 'annotations'
+    | 'motionScenes'
+    | 'cameraClips'
   >,
 ): TimelineLayout {
   const tracks = sortedTracks(project.tracks)
@@ -183,7 +233,12 @@ export function motionDurationToProjectEnd(
 export function findClipLayout(
   project: Pick<
     VideoProject,
-    'tracks' | 'clips' | 'subtitles' | 'annotations' | 'motionScenes' | 'cameraClips'
+    | 'tracks'
+    | 'clips'
+    | 'subtitles'
+    | 'annotations'
+    | 'motionScenes'
+    | 'cameraClips'
   >,
   clipId: string,
 ): TimelineClipLayout | null {
@@ -206,7 +261,12 @@ export interface TimelineClipHit {
 export function timelineClipsAt(
   project: Pick<
     VideoProject,
-    'tracks' | 'clips' | 'subtitles' | 'annotations' | 'motionScenes' | 'cameraClips'
+    | 'tracks'
+    | 'clips'
+    | 'subtitles'
+    | 'annotations'
+    | 'motionScenes'
+    | 'cameraClips'
   >,
   time: number,
 ): TimelineClipHit[] {
@@ -234,7 +294,12 @@ export function timelineClipsAt(
 export function timelineClipAt(
   project: Pick<
     VideoProject,
-    'tracks' | 'clips' | 'subtitles' | 'annotations' | 'motionScenes' | 'cameraClips'
+    | 'tracks'
+    | 'clips'
+    | 'subtitles'
+    | 'annotations'
+    | 'motionScenes'
+    | 'cameraClips'
   >,
   time: number,
   clipId?: string,

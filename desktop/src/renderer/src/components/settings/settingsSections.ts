@@ -9,6 +9,7 @@ export const EDITOR_SETTINGS_SECTIONS = {
   skills: 'Skills',
   media: '媒体与转写',
   voice: '语音输入',
+  platforms: '开放平台',
 } as const
 
 export type SettingsModalSection = keyof typeof EDITOR_SETTINGS_SECTIONS
@@ -34,7 +35,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     id: 'environment',
     label: '剪辑环境',
-    sections: ['media', 'voice'],
+    sections: ['media', 'voice', 'platforms'],
   },
 ]
 
@@ -43,6 +44,7 @@ const LEGACY_SECTION_REDIRECTS: Readonly<Record<string, SettingsModalSection>> =
     plans: 'acp',
     model: 'acp',
     coding_plan: 'api_key',
+    douyin: 'platforms',
   }
 
 export function editorSettingsSection(value: unknown): SettingsModalSection {

@@ -57,7 +57,13 @@ describe('project-manifest', () => {
     const updated = mergeProjectSettings(base, {
       resolution: { preset: '9:16', width: 1080, height: 1920 },
       fps: 60,
-      defaultExport: { codec: 'hevc', format: 'mov', exportAudio: true, audioFormat: 'wav', brandOutro: false },
+      defaultExport: {
+        codec: 'hevc',
+        format: 'mov',
+        exportAudio: true,
+        audioFormat: 'wav',
+        brandOutro: false,
+      },
       motionEnabled: true,
     })
     expect(updated).toEqual({
@@ -121,7 +127,9 @@ describe('project-manifest', () => {
     const legacy = JSON.parse(JSON.stringify(manifest))
     delete legacy.settings.defaultExport.brandOutro
     await writeFile(join(root, PROJECT_MANIFEST_FILE), JSON.stringify(legacy))
-    expect((await readProjectManifest(root))?.settings.defaultExport.brandOutro).toBe(true)
+    expect(
+      (await readProjectManifest(root))?.settings.defaultExport.brandOutro,
+    ).toBe(true)
 
     await writeFile(join(root, PROJECT_MANIFEST_FILE), '{invalid json', 'utf8')
     expect(await readProjectManifest(root)).toBeNull()

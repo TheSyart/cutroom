@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CliModelReceipt from '../editing/CliModelReceipt.vue'
 /**
  * ModelPicker — DS-02 v2.9 Dock model selector.
  *
@@ -48,8 +49,16 @@ const motionOptions: ReadonlyArray<{
   description: string
 }> = [
   { value: 'none', label: '无', description: '沿用已有画面，本次不新增动效。' },
-  { value: 'low', label: '低', description: '强调，用克制的局部动作指出重点。' },
-  { value: 'medium', label: '中', description: '解释，用前后状态讲清过程或关系。' },
+  {
+    value: 'low',
+    label: '低',
+    description: '强调，用克制的局部动作指出重点。',
+  },
+  {
+    value: 'medium',
+    label: '中',
+    description: '解释，用前后状态讲清过程或关系。',
+  },
   { value: 'high', label: '高', description: '编排，主次动作配合铺垫与交接。' },
 ]
 
@@ -100,7 +109,9 @@ const activeGroup = computed(() =>
 )
 
 const effectiveReasoningOptions = computed(() =>
-  props.reasoningOptions.filter((opt) => opt.value !== null && opt.value !== ''),
+  props.reasoningOptions.filter(
+    (opt) => opt.value !== null && opt.value !== '',
+  ),
 )
 
 const hasEffort = computed(
@@ -170,9 +181,7 @@ const acpRailItems = computed<RailVendorItem[]>(() =>
 
 const vendorRailItems = computed<RailVendorItem[]>(() => {
   const known: RailVendorItem[] = allGroups.value
-    .filter(
-      (g) => !isOfficialCliGroup(g) && isBuiltInKnownVendor(g.provider),
-    )
+    .filter((g) => !isOfficialCliGroup(g) && isBuiltInKnownVendor(g.provider))
     .map((g) => ({ key: g.provider, label: g.label, iconId: g.iconId }))
   const hasCustom = allGroups.value.some(
     (g) => !isOfficialCliGroup(g) && !isBuiltInKnownVendor(g.provider),
@@ -233,7 +242,7 @@ const dockQuotaSummary = computed<DockQuotaSummary | null>(() => {
   const targetModelId =
     activeEntry.value?.provider === targetProvider
       ? activeEntry.value.modelId
-      : visibleModels.value[0]?.modelId ?? null
+      : (visibleModels.value[0]?.modelId ?? null)
   const groupLabel =
     allGroups.value.find((g) => g.provider === targetProvider)?.label ??
     bridge?.title ??
@@ -247,11 +256,18 @@ const dockQuotaSummary = computed<DockQuotaSummary | null>(() => {
 })
 
 function entryLabel(entry: ModelEntry): string {
-  return entry.effectiveDisplayName || entry.displayName || entry.modelId || '模型'
+  const name =
+    entry.effectiveDisplayName || entry.displayName || entry.modelId || '模型'
+  const slug = entry.cliBridge?.slug
+  // Some CLI catalogs assign several aliases the same server display name.
+  return slug && !name.toLowerCase().includes(slug.toLowerCase())
+    ? `${name} · ${slug}`
+    : name
 }
 
 function railKeyForEntry(entry: ModelEntry | undefined): string {
-  if (!entry) return acpRailItems.value[0]?.key ?? vendorRailItems.value[0]?.key ?? ''
+  if (!entry)
+    return acpRailItems.value[0]?.key ?? vendorRailItems.value[0]?.key ?? ''
   const grp = allGroups.value.find((g) => g.provider === entry.provider)
   if (grp && !isOfficialCliGroup(grp) && !isBuiltInKnownVendor(grp.provider)) {
     return '__custom__'
@@ -325,7 +341,11 @@ function selectMotion(value: MotionIntensity): void {
         />
       </template>
       <span class="trigger-model-name">{{
-        entries.length ? label : '选择模型'
+        entries.length
+          ? activeEntry?.cliBridge
+            ? entryLabel(activeEntry)
+            : label
+          : '选择模型'
       }}</span>
       <span
         v-if="showTriggerEffort"
@@ -475,24 +495,28 @@ function selectMotion(value: MotionIntensity): void {
               :title="entries.length ? '没有匹配的模型' : '还没有配置模型'"
               variant="inline"
             />
-            <Button
-              size="sm"
-              variant="secondary"
-              data-testid="model-picker-add"
-              @click="
-                () => {
-                  open = false
-                  emit('add-model')
-                }
-              "
-            >
-              <Plus :size="14" aria-hidden="true" />
-              添加模型…
-            </Button>
           </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="model-picker-add"
+            @click="
+              () => {
+                open = false
+                emit('add-model')
+              }
+            "
+          >
+            <Plus :size="14" aria-hidden="true" />
+            添加模型…
+          </Button>
         </div>
 
         <!-- Pinned 34px Single-Row Quota / Balance Footer (No background box) -->
+        <CliModelReceipt
+          v-if="activeEntry?.cliBridge && activeId"
+          :providers="[activeId]"
+        />
         <div
           v-if="dockQuotaSummary"
           class="mid-foot"
@@ -502,10 +526,7 @@ function selectMotion(value: MotionIntensity): void {
         >
           <span class="foot-title">{{ dockQuotaSummary.title }}</span>
 
-          <div
-            v-if="dockQuotaSummary.kind === 'windows'"
-            class="foot-metrics"
-          >
+          <div v-if="dockQuotaSummary.kind === 'windows'" class="foot-metrics">
             <template
               v-for="(win, idx) in dockQuotaSummary.windows"
               :key="win.id"
@@ -546,11 +567,7 @@ function selectMotion(value: MotionIntensity): void {
             </template>
           </div>
 
-          <div
-            v-else
-            class="foot-metrics"
-            data-testid="dock-balance-value"
-          >
+          <div v-else class="foot-metrics" data-testid="dock-balance-value">
             <span class="balance-val" :data-tone="dockQuotaSummary.tone">
               {{ dockQuotaSummary.formatted }}
             </span>
@@ -577,11 +594,7 @@ function selectMotion(value: MotionIntensity): void {
 
       <!-- Column 3: 50/50 Split Fixed-Header Panes (思考强度 & 动效强度) -->
       <div v-if="showRightColumn" class="right-col">
-        <div
-          v-if="hasEffort"
-          class="right-pane"
-          data-testid="effort-pane"
-        >
+        <div v-if="hasEffort" class="right-pane" data-testid="effort-pane">
           <div class="pane-header">
             <span class="pane-title">思考强度</span>
             <span class="pane-count"

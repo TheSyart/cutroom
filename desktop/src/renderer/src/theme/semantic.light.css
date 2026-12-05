@@ -54,7 +54,17 @@
   --editor-panel: var(--surface-base);
   --editor-panel-raised: var(--surface-raised);
   --editor-stage: 233 231 226;
+  --editor-preview-matte: var(
+    --ink-100
+  ); /* neutral viewing surface for transparent artwork */
   --editor-line: var(--stroke-solid);
+  --surface-process: 255 224 154;
+  --editor-process-line: 170 106 16;
+  --editor-process-label: 112 64 8;
+  --editor-process-body: 88 68 44;
+  --editor-process-ring-trail: 200 128 22;
+  --editor-process-ring-light: 255 185 46;
+  --editor-process-ring-tip: 255 244 204;
   --editor-accent: var(--accent);
   --editor-accent-soft: var(--accent-soft);
   --editor-audio: 22 140 132;

@@ -1,7 +1,6 @@
+import type { DesktopBridge } from '../shared/bridge-contract'
 import type {
   CoreIpcErrorEnvelope,
-  CoreOperationArgs,
-  CoreOperationKey,
   CoreOperationResult,
 } from '@emperor/core/api'
 import {
@@ -13,17 +12,7 @@ export interface CoreIpcRendererLike {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
-export interface CoreBridge {
-  invokeCore<Key extends CoreOperationKey>(
-    operationKey: Key,
-    ...args: CoreOperationArgs<Key>
-  ): Promise<CoreOperationResult<Key> | CoreIpcErrorEnvelope>
-  /**
-   * The session the renderer shows (null: none, such as a draft). Every
-   * core call carries it, so Core never has to guess (KRN-01).
-   */
-  setViewingSession(sessionId: string | null): void
-}
+export type CoreBridge = Pick<DesktopBridge, 'invokeCore' | 'setViewingSession'>
 
 export function createCoreBridge(ipcRenderer: CoreIpcRendererLike): CoreBridge {
   let viewing: string | null = null

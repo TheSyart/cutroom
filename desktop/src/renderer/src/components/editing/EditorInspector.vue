@@ -17,11 +17,9 @@ import {
 } from '@emperor/core/editing'
 import Button from '../ui/Button.vue'
 import TextField from '../ui/TextField.vue'
-import TextArea from '../ui/TextArea.vue'
 import Select from '../ui/Select.vue'
 import ProjectLoudness from './ProjectLoudness.vue'
 import InspectorNumber from './InspectorNumber.vue'
-import SubtitleStyleControls from './SubtitleStyleControls.vue'
 import ColorInput from '../ui/ColorInput.vue'
 import Switch from '../ui/Switch.vue'
 import { formatTimecode } from './editingViewModel'
@@ -135,32 +133,6 @@ function updateTransform(
 function selectTab(tab: InspectorTab): void {
   workspace.state.activeTab = tab
 }
-function updateSubtitle(patch: {
-  start?: number
-  end?: number
-  text?: string
-}): void {
-  if (!subtitle.value) return
-  run({
-    type: 'updateSubtitle',
-    subtitleId: subtitle.value.id,
-    ...patch,
-  })
-}
-function subtitleTime(event: Event, edge: 'start' | 'end'): void {
-  const value = numberValue(event)
-  if (!Number.isFinite(value)) return
-  updateSubtitle({ [edge]: value })
-}
-function subtitleText(event: Event): void {
-  const value = (event.target as HTMLTextAreaElement).value.trim()
-  if (!value) return
-  updateSubtitle({ text: value })
-}
-function deleteSubtitle(): void {
-  if (!subtitle.value) return
-  run({ type: 'deleteSubtitle', subtitleId: subtitle.value.id })
-}
 </script>
 
 <template>
@@ -255,7 +227,9 @@ function deleteSubtitle(): void {
             <span>分辨率</span
             ><strong>{{ canvasSize.width }} × {{ canvasSize.height }}</strong>
           </div>
-          <div class="readout"><span>帧率</span><strong>{{ MOTION_FPS }} 帧/秒</strong></div>
+          <div class="readout">
+            <span>帧率</span><strong>{{ MOTION_FPS }} 帧/秒</strong>
+          </div>
           <div class="readout">
             <span>时长</span
             ><strong>{{
@@ -476,56 +450,19 @@ function deleteSubtitle(): void {
           </div>
         </DisclosureRow>
       </template>
-      <template v-if="panel === 'subtitle'">
-        <section v-if="subtitle" class="inspector-section">
-          <SubtitleStyleControls :cue="subtitle" />
-          <h3>字幕</h3>
-          <label class="field">
-            <span>文本</span>
-            <TextArea
-              data-field="subtitle-text"
-              :model-value="subtitle.text"
-              :min-rows="3"
-              :max-rows="6"
-              @change="subtitleText"
-            />
-          </label>
-          <div class="field-grid">
-            <label>
-              <span>开始（秒）</span>
-              <TextField
-                data-field="subtitle-start"
-                type="number"
-                min="0"
-                step="0.01"
-                :model-value="String(subtitle.start)"
-                @change="subtitleTime($event, 'start')"
-              />
-            </label>
-            <label>
-              <span>结束（秒）</span>
-              <TextField
-                data-field="subtitle-end"
-                type="number"
-                min="0.05"
-                step="0.01"
-                :model-value="String(subtitle.end)"
-                @change="subtitleTime($event, 'end')"
-              />
-            </label>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            class="full"
-            @click="deleteSubtitle"
+      <section
+        v-if="panel === 'subtitle' && subtitle"
+        class="inspector-section"
+      >
+        <p>{{ subtitle.text }}</p>
+        <div class="readout">
+          <span>出现区间</span>
+          <strong
+            >{{ formatTimecode(subtitle.start) }} –
+            {{ formatTimecode(subtitle.end) }}</strong
           >
-            删除字幕
-          </Button>
-        </section>
-        <p v-else class="empty-copy padded">从字幕轨选择一条字幕后编辑。</p>
-      </template>
+        </div>
+      </section>
     </fieldset>
   </aside>
 </template>
@@ -729,13 +666,6 @@ function deleteSubtitle(): void {
   font-family: var(--font-mono);
   font-size: var(--fs-xxxs);
   text-transform: uppercase;
-}
-.empty-copy {
-  margin: 0;
-  color: rgb(var(--editor-muted));
-  font-size: var(--fs-xxs);
-  line-height: 1.6;
-  text-align: center;
 }
 .padded {
   margin: var(--space-3-5);

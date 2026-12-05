@@ -235,7 +235,8 @@ onMounted(load)
       title="当前未检测到可用的生图引擎"
       data-testid="image-no-engine-notice"
     >
-      生图能力复用本机已登录的 Codex、Antigravity 或 Grok。请先前往「设置 › ACP」完成任一账号授权。
+      生图能力复用本机已登录的 Codex、Antigravity 或 Grok。请先前往「设置 ›
+      ACP」完成任一账号授权。
       <template #actions>
         <LinkButton @click="settings.selectSection('acp')">
           前往 ACP 登录 →

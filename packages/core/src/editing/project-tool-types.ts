@@ -7,7 +7,6 @@ import type { SubscriptionImageProvider } from '../media/image-gen/types'
 export interface EditingImageGenerator {
   service: Pick<ImageGenerationService, 'generate'>
   currentProvider(agent: Agent): SubscriptionImageProvider | undefined
-  onImported?(sessionId: string, assetId: string): Promise<void>
 }
 
 export type VideoProjectToolEvent =
@@ -20,25 +19,81 @@ export type VideoProjectToolEvent =
     }
   | {
       event: 'video_project_focus'
-        previewQuality?: import('./preview-quality').PreviewQuality
-        runId?: string
-        generation?: number
-        cameraId?: string
-        subtitleId?: string
-        sceneId?: string
-        panel?: 'subtitles' | 'params'
-        auditionEnd?: number
+      useId?: string
+      assetId?: string
+      projectId?: string
+      revision?: number
+      end?: number
+      motionSceneId?: string
+      objectId?: string
+      previewQuality?: import('./preview-quality').PreviewQuality
+      runId?: string
+      generation?: number
+      cameraId?: string
+      subtitleId?: string
+      sceneId?: string
+      panel?: 'subtitles' | 'params'
+      auditionEnd?: number
       session_id: string
       clipId?: string
       time?: number
     }
 
 export interface VideoProjectToolDeps {
+  resourceLibrary?: import('../media/resource-library').GeneratedResourceLibrary
+  resourceCandidates?: import('../media/resource-candidates').ResourceCandidates
+  resourceScan?: Pick<
+    import('../media/resource-library-scan').ResourceLibraryScan,
+    'ensure' | 'collect' | 'placements'
+  >
+  videoGenerator?: Pick<
+    import('../media-gen/video-gen-service').VideoGenService,
+    'testInvoke' | 'getPublicConfig' | 'awaitResult'
+  >
+  activeExternalMediaCalls?(sessionId: string): ReadonlySet<string>
+  onMediaStage?(
+    context: import('../harness/tools/definition').ToolRunContext,
+    stage: 'generating' | 'registering' | 'placing',
+  ): void
+  commitGeneratedAsset?<T extends import('./types').VideoProjectResult>(
+    sessionId: string,
+    target: import('./generation-location').GenerationScope | undefined,
+    write: (revision?: number) => Promise<T>,
+  ): Promise<T>
   protectedStateRoot?: string
-  withLiveProjectImport?<T>(sessionId: string, write: () => Promise<T>): Promise<T>
-  narrativeQuestions?: Pick<import('../harness/questions/service').UserQuestionService, 'ask'>
-  focusDraft?(agent: Agent): Promise<{project: import('./types').VideoProject; runId: string; generation: number} | undefined>
+  withLiveProjectImport?<T>(
+    sessionId: string,
+    write: () => Promise<T>,
+  ): Promise<T>
+  narrativeQuestions?: Pick<
+    import('../harness/questions/service').UserQuestionService,
+    'ask'
+  >
+  generationDraft?(
+    agent: Agent,
+    expected?: import('./generation-location').GenerationScope,
+  ): Promise<
+    | {
+        project: import('./types').VideoProject
+        runId: string
+        generation: number
+      }
+    | null
+    | undefined
+  >
+  focusDraft?(agent: Agent): Promise<
+    | {
+        project: import('./types').VideoProject
+        runId: string
+        generation: number
+      }
+    | undefined
+  >
   covers?: import('./cover-service').ProjectCoverService
+  soundGenerator?: Pick<
+    import('../media-gen/audio-gen-service').AudioGenService,
+    'testSynthesize'
+  >
   imageGenerator?: EditingImageGenerator
   service: Pick<
     VideoProjectService,
@@ -54,6 +109,8 @@ export interface VideoProjectToolDeps {
     | 'inspectFrames'
     | 'generateVoiceover'
   > & {
+    addLibraryAsset?: VideoProjectService['addLibraryAsset']
+    removeLibraryAsset?: VideoProjectService['removeLibraryAsset']
     mutateBatch?: VideoProjectService['mutateBatch']
     importAssets?: VideoProjectService['importAssets']
     reconnectLinkedVideos?: VideoProjectService['reconnectLinkedVideos']

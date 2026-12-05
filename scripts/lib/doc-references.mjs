@@ -167,15 +167,41 @@ export function settingsPathProblems(source, navigation, file = '') {
 
 /** The keys of CORE_OPERATION_REGISTRY, read from the source. */
 export function coreOperations(root) {
-  const source = readFileSync(join(root, OPERATIONS_FILE), 'utf8')
-  const body = source.match(
-    /export const CORE_OPERATION_REGISTRY = \{\n([\s\S]*?)\n\}/,
-  )
+  const file = join(root, OPERATIONS_FILE)
+  const source = readFileSync(file, 'utf8')
+  const tableBody = (text, name) => {
+    const match = text.match(
+      new RegExp(`export const ${name} = \\{\\n([\\s\\S]*?)\\n\\}`),
+    )
+    if (!match) throw new Error(`没有读到 Core 操作表 ${name}`)
+    return match[1]
+  }
+  const registry = tableBody(source, 'CORE_OPERATION_REGISTRY')
   const keys = new Set()
-  for (const match of (body?.[1] ?? '').matchAll(
-    /^ {2}'?([a-zA-Z]+(?:\.[a-zA-Z]+)+)'?\s*:/gm,
-  ))
-    keys.add(match[1])
+  const collect = (body) => {
+    for (const [, key] of body.matchAll(
+      /^ {2}'?([a-zA-Z]+(?:\.[a-zA-Z]+)*)'?\s*:/gm,
+    ))
+      keys.add(key)
+  }
+  collect(registry)
+  const imports = new Map(
+    [
+      ...source.matchAll(
+        /import\s*\{\s*(\w+)\s*\}\s*from\s*['"](\.\/operations\/[\w-]+)['"]/g,
+      ),
+    ].map(([, name, path]) => [name, path]),
+  )
+  for (const [, name] of registry.matchAll(/^\s*\.\.\.(\w+),?$/gm)) {
+    const modulePath = imports.get(name)
+    if (!modulePath) throw new Error(`找不到 Core 操作表 ${name} 的来源`)
+    collect(
+      tableBody(
+        readFileSync(join(dirname(file), modulePath + '.ts'), 'utf8'),
+        name,
+      ),
+    )
+  }
   if (!keys.size) throw new Error('没有读到公开 Core 操作')
   return keys
 }

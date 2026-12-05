@@ -71,6 +71,7 @@ describe('settings paths in the docs (test 2)', () => {
       'Skills',
       '媒体与转写',
       '语音输入',
+      '开放平台',
     ])
     const media = navigation.sections.get('媒体与转写')!
     for (const name of [
@@ -85,6 +86,7 @@ describe('settings paths in the docs (test 2)', () => {
   it('accepts paths that exist and skips macOS 系统设置', () => {
     const doc = [
       '在「设置 › 媒体与转写 › 媒体缓存 › 清理缓存」里打开。',
+      '「设置 › 开放平台 › 抖音」',
       '「设置 › ACP」',
       '「设置 › API Key」',
       '「设置 › 媒体与转写 › 语音与转写」',

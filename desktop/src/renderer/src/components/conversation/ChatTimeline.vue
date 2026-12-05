@@ -75,7 +75,11 @@ import {
   type TimelineRow,
 } from './processModel'
 import type { TimelineAgents } from './subagentRows'
-import type { AttachmentRef, MessageReference, ProvisionalPrompt } from '../../types'
+import type {
+  AttachmentRef,
+  MessageReference,
+  ProvisionalPrompt,
+} from '../../types'
 import { editTaskSummaries } from './editTaskSummary'
 import { isAtBottom, turnStatusLabel } from './timelineModel'
 
@@ -92,7 +96,12 @@ const props = withDefaults(
     /** Messages inserted into the running turn, not in the log yet (BUG-07). */
     provisional?: ProvisionalPrompt[]
   }>(),
-  { store: undefined, rootSessionId: undefined, provisional: () => [], missingImageIds: () => [] },
+  {
+    store: undefined,
+    rootSessionId: undefined,
+    provisional: () => [],
+    missingImageIds: () => [],
+  },
 )
 const emit = defineEmits<{
   inspect: [callId: string]
@@ -161,7 +170,10 @@ provideChatContext({
   sessionId: () => props.sessionId,
   rootSessionId: () => props.rootSessionId ?? props.sessionId,
   hoverTurn: () => hoverTurn.value,
-  editorTask: () => ({ enabled: props.imageProject != null, summaries: editorSummaries.value }),
+  editorTask: () => ({
+    enabled: props.imageProject != null,
+    summaries: editorSummaries.value,
+  }),
   agentRows: {
     observe: observeAgents,
     highlighted: () => highlightedAgents.value,
@@ -190,9 +202,11 @@ onBeforeUnmount(() => scope?.stop())
 
 const order = computed(() => handle.value?.order.value ?? [])
 const snapshot = computed(() => handle.value?.snapshot.value)
-const editorSummaries = computed(() => props.imageProject && snapshot.value
-  ? editTaskSummaries(snapshot.value, !!props.editTaskBusy, props.editRun)
-  : new Map<number, number>())
+const editorSummaries = computed(() =>
+  props.imageProject && snapshot.value
+    ? editTaskSummaries(snapshot.value, !!props.editTaskBusy, props.editRun)
+    : new Map<number, number>(),
+)
 const windowState = computed(() => handle.value?.window.value)
 
 // Rows are rebuilt per published snapshot (one pass over the order) and
@@ -204,7 +218,10 @@ const rows = computed<readonly TimelineRow[]>(() => {
   if (current === undefined) return (previousRows = [])
   previousRows = timelineRowsOf(
     current,
-    { showSystemSteps: preferences.value.showSystemSteps, inlineImages: !!props.imageProject },
+    {
+      showSystemSteps: preferences.value.showSystemSteps,
+      inlineImages: !!props.imageProject,
+    },
     previousRows,
   )
   return previousRows
@@ -215,7 +232,10 @@ const renderedRows = computed<readonly TimelineRow[]>(() =>
     const node = snapshot.value?.nodes.get(row.id)
     // Omit empty turn tails so DynamicScroller never reserves min-item-size ghost gaps.
     if (node?.kind !== 'turnTail') return true
-    return node.data.closingText !== null && (!props.imageProject || editorSummaries.value.has(node.data.turn))
+    return (
+      node.data.closingText !== null &&
+      (!props.imageProject || editorSummaries.value.has(node.data.turn))
+    )
   }),
 )
 const rowIndex = computed(() => rowIndexOf(renderedRows.value))
@@ -241,13 +261,19 @@ watch(
   { immediate: true },
 )
 const running = computed(() => handle.value?.running.value === true)
-const imageGenerating = computed(() => rows.value.some((row) =>
-  row.kind === 'images' && row.members.some((key) => {
-    const node = snapshot.value?.nodes.get(key)
-    return node?.kind === 'tool' && node.data.status === 'running'
-  }),
-))
-watch(imageGenerating, (active) => emit('image-generating', active), { immediate: true })
+const imageGenerating = computed(() =>
+  rows.value.some(
+    (row) =>
+      row.kind === 'images' &&
+      row.members.some((key) => {
+        const node = snapshot.value?.nodes.get(key)
+        return node?.kind === 'tool' && node.data.status === 'running'
+      }),
+  ),
+)
+watch(imageGenerating, (active) => emit('image-generating', active), {
+  immediate: true,
+})
 const liveProcess = computed(() =>
   rows.value.some((row) => row.kind === 'process' && row.live),
 )
@@ -639,8 +665,12 @@ defineExpose({ scrollToBottom, scrollToKey, revealCall, revealAgents })
                 />
                 <GeneratedImageReply
                   v-else-if="item.row.kind === 'images' && imageProject"
-                  :handle="handle" :row="item.row" :session-id="sessionId"
-                  :project="imageProject" :missing="missingImageIds" :retry-disabled="!!imageRetryDisabled"
+                  :handle="handle"
+                  :row="item.row"
+                  :session-id="sessionId"
+                  :project="imageProject"
+                  :missing="missingImageIds"
+                  :retry-disabled="!!imageRetryDisabled"
                   @retry="emit('retry-images', $event)"
                 />
                 <ChatNodeSeat

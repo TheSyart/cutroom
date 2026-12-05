@@ -65,6 +65,7 @@ import ComposerEditor from './editor/ComposerEditor.vue'
 
 const props = defineProps<
   ComposerControllerProps & {
+    editing?: boolean
     hero?: boolean
     dictationChat?: string | null
     captureFrame?: () => Promise<File>
@@ -220,7 +221,8 @@ const placeholder = computed(() =>
     ? props.unavailableReason
     : props.busy
       ? '输入消息，按 Enter 加入队列'
-      : props.sendBlockedReason || '输入剪辑要求，/ 调用 Skill',
+      : props.sendBlockedReason ||
+        (props.editing ? '告诉 Agent 怎么剪…' : '输入剪辑要求，/ 调用 Skill'),
 )
 
 function focusCard(event: MouseEvent): void {
@@ -416,7 +418,9 @@ function addModel(): void {
         >
           <DsPlus :size="16" />
         </IconButton>
+        <slot v-if="editing" name="editing-permission" />
         <PermissionChip
+          v-else
           :options="modeOptions"
           :current="currentMode"
           :disabled="unavailable || props.busy"
@@ -425,6 +429,7 @@ function addModel(): void {
           @select="selectMode"
         />
         <PlanChip
+          v-if="!editing"
           :mode="unavailable ? null : (props.lifecycleMode ?? null)"
           :busy="props.busy"
           @dismiss="emit('dismiss-lifecycle')"
@@ -535,8 +540,9 @@ function addModel(): void {
         <template #icon><Camera :size="16" :stroke-width="1.5" /></template>
         截取当前帧
       </MenuItem>
-      <MenuItem variant="separator" />
+      <MenuItem v-if="!editing" variant="separator" />
       <MenuItem
+        v-if="!editing"
         :disabled="props.busy || props.lifecycleMode === 'plan'"
         description="先规划，确认后再执行"
         @select="emit('activate-plan')"

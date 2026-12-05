@@ -122,7 +122,9 @@ it.each([
     expect(el.querySelector('input[type=password]')).toBeNull()
     expect(button('测试生图').disabled).toBe(!(gpt || gemini))
     if (!gpt && !gemini) {
-      expect(el.querySelector('[data-testid="image-no-engine-notice"]')).not.toBeNull()
+      expect(
+        el.querySelector('[data-testid="image-no-engine-notice"]'),
+      ).not.toBeNull()
     }
     button('前往 ACP 管理授权 →').click()
     await flush()

@@ -92,7 +92,11 @@ export interface AssistantChatData {
   readonly time: number
   readonly messageId?: string
   readonly usage?: TokenUsage
-  readonly provenance?: { readonly provider: string; readonly model: string }
+  readonly provenance?: {
+    readonly provider: string
+    readonly model: string
+    readonly cliModel?: import('@emperor/core/api').CliModelSelection
+  }
   readonly timing?: AssistantTiming
 }
 

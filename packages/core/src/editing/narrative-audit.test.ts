@@ -96,10 +96,30 @@ describe('auditTimelineNarrative', () => {
       ],
       subtitles: [
         { id: 's1', start: 0, end: 1.7, text: '完全是交给 Agent 进行运行的。' },
-        { id: 's2', start: 1.76, end: 2.12, text: '但是，战神入职的那家公司，' },
-        { id: 's3', start: 2.15, end: 4.0, text: '接的模型，是在他们公司服务器上部署的一个' },
-        { id: 's4', start: 4.05, end: 5.5, text: '接的模型，是在他们公司服务器上部署的一个' },
-        { id: 's5', start: 7.4, end: 9.8, text: '这种空想呢，只能在不同程度上实现。' },
+        {
+          id: 's2',
+          start: 1.76,
+          end: 2.12,
+          text: '但是，战神入职的那家公司，',
+        },
+        {
+          id: 's3',
+          start: 2.15,
+          end: 4.0,
+          text: '接的模型，是在他们公司服务器上部署的一个',
+        },
+        {
+          id: 's4',
+          start: 4.05,
+          end: 5.5,
+          text: '接的模型，是在他们公司服务器上部署的一个',
+        },
+        {
+          id: 's5',
+          start: 7.4,
+          end: 9.8,
+          text: '这种空想呢，只能在不同程度上实现。',
+        },
       ],
     })
 
@@ -142,8 +162,18 @@ describe('auditTimelineNarrative', () => {
         },
       ],
       subtitles: [
-        { id: 's1', start: 0, end: 4.4, text: '大家见过的 Agent 的落地到底是什么样的？' },
-        { id: 's2', start: 4.5, end: 8.9, text: '上周末我坐高铁去南京拜访了大学室友。' },
+        {
+          id: 's1',
+          start: 0,
+          end: 4.4,
+          text: '大家见过的 Agent 的落地到底是什么样的？',
+        },
+        {
+          id: 's2',
+          start: 4.5,
+          end: 8.9,
+          text: '上周末我坐高铁去南京拜访了大学室友。',
+        },
       ],
     })
     const report = auditTimelineNarrative(project)

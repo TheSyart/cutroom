@@ -14,6 +14,14 @@ export function localMotionPosition(
   )
 }
 
+/** Local source frame sampled by the painter, including trimmed and retimed scenes. */
+export function sampledMotionFrame(
+  scene: MotionScene,
+  projectFrame: number,
+): number {
+  return Math.floor(localMotionPosition(scene, projectFrame) + EPS)
+}
+
 /** Half-open project interval. Playback, scrubbing and export sample the same local frame. */
 export function motionFrameAt(
   scene: MotionScene,
@@ -31,7 +39,7 @@ export function motionFrameAt(
     frame >= scene.startFrame + scene.durationFrames
   )
     return null
-  return Math.floor(localMotionPosition(scene, frame) + EPS)
+  return sampledMotionFrame(scene, frame)
 }
 
 /** Project frame at which the playhead first reaches a marker, including skipped frames at high speeds. */

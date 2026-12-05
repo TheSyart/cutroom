@@ -149,9 +149,7 @@ const provider = computed(() =>
 /** A DeepSeek entry on the official host can pick its interface. */
 const interfaceChoice = computed(() => deepseekInterface(props.entry) !== null)
 const effortHint = computed(() => reasoningHint(props.entry))
-const canEditAddress = computed(
-  () => entryAuthMode(props.entry) === 'api_key',
-)
+const canEditAddress = computed(() => entryAuthMode(props.entry) === 'api_key')
 const connection = computed(() =>
   [
     providerDisplayName(props.entry.provider, provider.value),

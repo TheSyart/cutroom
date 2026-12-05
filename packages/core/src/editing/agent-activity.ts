@@ -1,3 +1,5 @@
+import type { ProjectOperationCommit } from './mcp-operation'
+
 export type VideoAgentActivityTargetKind =
   | 'sources'
   | 'outline'
@@ -6,6 +8,11 @@ export type VideoAgentActivityTargetKind =
   | 'chapter'
   | 'scene'
   | 'motion'
+  | 'object'
+  | 'part'
+  | 'asset'
+  | 'track'
+  | 'annotation'
   | 'subtitle'
   | 'camera'
   | 'clip'
@@ -13,6 +20,9 @@ export type VideoAgentActivityTargetKind =
 export interface VideoAgentActivityDescriptor {
   actionLabel: string
   targetKind: VideoAgentActivityTargetKind
+  sceneId?: string
+  objectId?: string
+  partId?: string
   targetId?: string
   time?: number
   diffKind?: 'added' | 'updated'
@@ -22,9 +32,22 @@ export interface VideoAgentActivityEvent {
   event: 'video_agent_activity'
   session_id: string
   toolName: string
+  callId?: string
+  projectId?: string | null
+  turn?: number | null
+  turnId?: string
+  source?: string
+  status?: 'succeeded' | 'failed' | 'cancelled'
+  revisionBefore?: number | null
+  revisionAfter?: number | null
+  mutated?: boolean
+  commits?: ProjectOperationCommit[]
   agentLabel: string
   actionLabel: string
   targetKind: VideoAgentActivityTargetKind
+  sceneId?: string
+  objectId?: string
+  partId?: string
   targetId?: string
   time?: number
   phase: 'start' | 'done'
@@ -61,10 +84,24 @@ export function describeVideoToolActivity(
     case 'video_tree_read':
       return { actionLabel: '读取成片结构树', targetKind: 'root' }
     case 'video_project_read':
+      if (
+        Array.isArray(args?.clipIds) &&
+        args.clipIds.length === 1 &&
+        typeof args.clipIds[0] === 'string'
+      )
+        return {
+          actionLabel: '读取画面片段',
+          targetKind: 'clip',
+          targetId: args.clipIds[0],
+        }
       return { actionLabel: '检查工程状态', targetKind: 'root' }
     case 'video_import_assets':
     case 'video_reconnect_assets':
-      return { actionLabel: '引入本地素材', targetKind: 'sources', diffKind: 'updated' }
+      return {
+        actionLabel: '引入本地素材',
+        targetKind: 'sources',
+        diffKind: 'updated',
+      }
     case 'video_transcribe':
       return { actionLabel: '转写原片口播', targetKind: 'root' }
     case 'video_speech_audit':
@@ -82,13 +119,48 @@ export function describeVideoToolActivity(
         targetKind: 'cover',
         diffKind: str(args?.action) === 'get' ? undefined : 'updated',
       }
+    case 'video_resource_search':
+      return { actionLabel: '搜索资源库', targetKind: 'sources' }
+    case 'video_resource_read':
+      return { actionLabel: '读取资源来源', targetKind: 'sources' }
+    case 'video_resource_use':
+      return {
+        actionLabel: '引用资源库原件',
+        targetKind: 'sources',
+        diffKind: 'added',
+      }
+    case 'video_resource_collect':
+      return { actionLabel: '收藏生成原件', targetKind: 'sources' }
+    case 'video_resource_remove':
+      return {
+        actionLabel: '移除素材引用',
+        targetKind: 'sources',
+        diffKind: 'updated',
+      }
+    case 'video_resource_generate':
+      return { actionLabel: '查库并准备素材', targetKind: 'sources' }
     case 'video_generate_image':
-      return { actionLabel: '生成配图素材', targetKind: 'root', diffKind: 'added' }
+      return {
+        actionLabel: '生成配图素材',
+        targetKind: 'root',
+        diffKind: 'added',
+      }
+    case 'video_generate_sound':
+      return {
+        actionLabel: '生成局部音效',
+        targetKind: 'sources',
+        diffKind: 'added',
+      }
     case 'video_synthesize_speech':
-      return { actionLabel: '合成旁白配音', targetKind: 'root', diffKind: 'added' }
+      return {
+        actionLabel: '合成旁白配音',
+        targetKind: 'root',
+        diffKind: 'added',
+      }
     case 'video_edit_history':
       return {
-        actionLabel: str(args?.action) === 'redo' ? '重做剪辑变更' : '撤销剪辑变更',
+        actionLabel:
+          str(args?.action) === 'redo' ? '重做剪辑变更' : '撤销剪辑变更',
         targetKind: 'root',
         diffKind: 'updated',
       }
@@ -184,9 +256,26 @@ export function describeVideoToolActivity(
     }
     case 'video_edit_preview':
     case 'video_edit_apply': {
-      const cmd = asRecord(args?.command)
+      const commands = Array.isArray(args?.commands) ? args.commands : []
+      const cmd = asRecord(args?.command ?? commands.at(-1))
       const cmdType = str(cmd?.type)
       const isApply = toolName === 'video_edit_apply'
+      if (str(cmd?.sceneId)) {
+        return {
+          actionLabel: isApply ? '调整动效' : '预演动效调整',
+          targetKind: str(cmd?.partId)
+            ? 'part'
+            : str(cmd?.objectId)
+              ? 'object'
+              : 'motion',
+          targetId: str(cmd?.partId) ?? str(cmd?.objectId) ?? str(cmd?.sceneId),
+          ...(str(cmd?.partId)
+            ? { partId: str(cmd?.partId), objectId: str(cmd?.objectId) }
+            : {}),
+          sceneId: str(cmd?.sceneId),
+          ...(isApply ? { diffKind: 'updated' } : {}),
+        }
+      }
       if (cmdType === 'cutSourceRanges' || cmdType === 'rippleDeleteRange') {
         return {
           actionLabel: isApply ? '精剪口癖与停顿' : '预演删减停顿',
@@ -245,6 +334,25 @@ export function describeVideoToolActivity(
         diffKind: isApply ? 'updated' : undefined,
       }
     }
+    case 'video_motion_part_read':
+    case 'video_motion_part_set': {
+      const partId = str(args?.partId)
+      const objectId = str(args?.objectId)
+      return {
+        actionLabel:
+          toolName === 'video_motion_part_set'
+            ? '调整动效部件'
+            : '读取动效部件',
+        targetKind: partId ? 'part' : 'object',
+        targetId: partId ?? objectId,
+        sceneId: str(args?.sceneId),
+        objectId,
+        partId,
+        ...(toolName === 'video_motion_part_set'
+          ? { diffKind: 'updated' as const }
+          : {}),
+      }
+    }
     case 'video_motion_propose':
     case 'video_motion_begin':
     case 'video_motion_object':
@@ -265,8 +373,15 @@ export function describeVideoToolActivity(
       }
       return {
         actionLabel: labelByTool[toolName] ?? '处理动效',
-        targetKind: 'motion',
-        targetId: str(args?.sceneId),
+        targetKind:
+          str(args?.objectId) || str(asRecord(args?.object)?.id)
+            ? 'object'
+            : 'motion',
+        targetId:
+          str(args?.objectId) ??
+          str(asRecord(args?.object)?.id) ??
+          str(args?.sceneId),
+        sceneId: str(args?.sceneId),
         diffKind: toolName === 'video_motion_finish' ? 'added' : 'updated',
       }
     }

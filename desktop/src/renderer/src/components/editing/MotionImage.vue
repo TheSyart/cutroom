@@ -110,8 +110,14 @@ async function draw(): Promise<void> {
     // During playback prefer a newer queued frame over a stale bitmap.
     // Occasionally publish the newest completed frame during sustained load.
     const now = performance.now()
-    if (props.playing && seq === undefined && source.value &&
-        props.frame - frame > 3 && now - lastPublishedAt < 133) return
+    if (
+      props.playing &&
+      seq === undefined &&
+      source.value &&
+      props.frame - frame > 3 &&
+      now - lastPublishedAt < 133
+    )
+      return
     lastPublishedAt = now
     failed.value = ''
     // A repeated bitmap can represent a new (identical) version or frame.

@@ -1110,9 +1110,7 @@ describe('ModelSection › Unified Official Agent & Fallback Kernel', () => {
     expect(
       container!.querySelector('[data-testid="model-entries"]')?.textContent,
     ).toContain('API Key 供应商')
-    expect(
-      container!.querySelector('[data-provider="codex_cli"]'),
-    ).toBeNull()
+    expect(container!.querySelector('[data-provider="codex_cli"]')).toBeNull()
 
     app!.unmount()
     container!.remove()

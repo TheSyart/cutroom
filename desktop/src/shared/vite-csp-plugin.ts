@@ -11,6 +11,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   CSP_REPORT_PATH,
   rendererContentSecurityPolicy,
@@ -40,6 +41,20 @@ export function rendererCspPlugin(options: CspPluginOptions = {}) {
   let serve = false
   return {
     name: 'emperor-renderer-csp',
+    config() {
+      return {
+        resolve: {
+          alias: [
+            {
+              find: /^zod$/,
+              replacement: fileURLToPath(
+                new URL('../renderer/src/csp-zod.ts', import.meta.url),
+              ),
+            },
+          ],
+        },
+      }
+    },
     configResolved(config: { command: string }) {
       serve = config.command === 'serve'
     },

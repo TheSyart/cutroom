@@ -1,3 +1,13 @@
+import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import type { WireSessionEvent } from '@emperor/core/runtime-contract'
+import type { createCoreBridge } from '../../src/preload/core-ipc'
+import type { DesktopBridge } from '../../src/shared/bridge-contract'
+import type {
+  DictationEvent,
+  DictationStatus,
+  SessionEventBatch,
+} from '../../src/shared/ipc-contract'
 import type { Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { showcaseScenario } from '../../src/renderer/src/components/conversation/gallery/scenarios'
@@ -13,90 +23,82 @@ type VisualProjectInfo = {
 
 type VisualCoreListener = (event: unknown) => void
 
-/** `emperor:open-path` targets (shared/ipc-contract.ts OpenPathTarget). */
-type VisualOpenPathTarget =
-  | { kind: 'diagnostic'; rowId: string }
-  | { kind: 'skill'; name: string; sessionId?: string | null }
-  | { kind: 'invalid-skill'; path: string; sessionId?: string | null }
-
-type VisualBridge = {
-  /** REL-05: main's app.getVersion() over the preload bridge. */
-  appVersion: () => Promise<string>
-  platform: string
-  selectDirectory: () => Promise<string>
-  getPathForFile: (file: File) => string
-  selectFile?: (input?: unknown) => Promise<string | null>
-  openSkillsFolder?: (input: {
-    scope?: string
-  }) => Promise<{ ok: boolean; path?: string }>
-  openPath?: (target: VisualOpenPathTarget) => Promise<{ ok: boolean }>
-  onCoreEvent: (listener: VisualCoreListener) => () => void
-  onTerminalEvent: (listener: VisualCoreListener) => () => void
-  onSessionEvents: (listener: VisualCoreListener) => () => void
-  invokeCore: (operationKey: string, ...args: unknown[]) => Promise<unknown>
-  openBrowserUrl?: (url: string) => Promise<unknown>
-  browserBounds?: (bounds: unknown) => void
-  browserAction?: (action: string) => void
-  browserClose?: () => void
-  onBrowserState?: (listener: VisualCoreListener) => () => void
-  agentPreviewStart?: (targetId: string) => Promise<unknown>
-  agentPreviewStop?: (targetId: string) => void
-  onAgentPreviewFrame?: (listener: VisualCoreListener) => () => void
-  onAgentPreviewPointer?: (listener: VisualCoreListener) => () => void
-  dictationStatus?: () => Promise<unknown>
-  dictationOpenPrivacy?: (pane: string) => Promise<{ opened: boolean }>
-  dictationStart?: () => Promise<unknown>
-  dictationStop?: () => Promise<{ ok: boolean }>
-  dictationCancel?: () => Promise<{ ok: boolean }>
-  onDictationEvent?: (listener: VisualCoreListener) => () => void
-  vaultStatus?: () => Promise<unknown>
-  vaultSave?: (draft: Record<string, unknown>) => Promise<unknown>
-  vaultRemove?: (handleId: string) => Promise<{ ok: boolean }>
-  vaultUnlock?: (password: string) => Promise<unknown>
-  vaultLock?: () => Promise<{ ok: boolean }>
-  vaultSetMaster?: (password: string | null) => Promise<{ ok: boolean }>
-  vaultReveal?: (handleId: string) => Promise<{ password: string }>
-  vaultReset?: () => Promise<{ ok: boolean }>
-  clearBrowserData?: () => Promise<{ ok: boolean }>
-  macHelperStatus?: () => Promise<unknown>
-  macHelperRequestPermission?: (permission: string) => Promise<unknown>
-  macHelperResetPermission?: (permission: string) => Promise<unknown>
-  macHelperReconnect?: () => Promise<unknown>
-  browserPairings?: () => Promise<unknown>
-  approveBrowserPairing?: (pairingId: string) => Promise<boolean>
-  denyBrowserPairing?: (pairingId: string) => Promise<boolean>
-  revokeBrowserPairing?: (pairingId: string) => Promise<boolean>
-  browserExtensionStatus?: () => Promise<unknown>
-  installBrowserExtension?: () => Promise<unknown>
-  revealBrowserExtension?: () => Promise<{ ok: boolean }>
-  removeBrowserExtension?: () => Promise<unknown>
-  onBrowserPairingRequest?: (listener: () => void) => () => void
-  browserDownloads?: () => Promise<unknown>
-  openBrowserDownload?: (id: string) => Promise<unknown>
-  revealBrowserDownload?: (id: string) => Promise<unknown>
-  removeBrowserDownload?: (id: string) => Promise<unknown>
-  chooseDownloadFolder?: () => Promise<string | null>
-  browserImportSources?: () => Promise<unknown>
-  runBrowserImport?: (request: Record<string, unknown>) => Promise<unknown>
-  onBrowserDownload?: (listener: VisualCoreListener) => () => void
-  agentDownloadReveal?: (id: string) => Promise<unknown>
-  agentDownloadMove?: (id: string) => Promise<unknown>
-  agentDownloadSaveAs?: (id: string) => Promise<unknown>
-  prepareDiagnosticsBundle?: () => Promise<unknown>
-  exportDiagnosticsBundle?: (id: string) => Promise<unknown>
-  revealDiagnosticsBundle?: (id: string) => Promise<unknown>
-  discardDiagnosticsBundle?: (id: string) => Promise<unknown>
-  planHomeBackup?: () => Promise<unknown>
-  exportHomeBackup?: (input: Record<string, unknown>) => Promise<unknown>
-  revealHomeBackup?: () => Promise<unknown>
-  openHomeBackup?: () => Promise<unknown>
-  restoreHomeBackup?: (id: string, passphrase?: string) => Promise<unknown>
-  discardHomeBackup?: (id: string) => Promise<unknown>
-}
+// The visual harness implements a subset of the desktop surface. The additional
+// methods below serve archived Emperor scenarios only.
+type VisualBridge = Partial<DesktopBridge> &
+  Pick<
+    DesktopBridge,
+    | 'appVersion'
+    | 'platform'
+    | 'selectDirectory'
+    | 'onCoreEvent'
+    | 'onSessionEvents'
+    | 'invokeCore'
+  > & {
+    getPathForFile: (file: File) => string
+    onTerminalEvent: (listener: VisualCoreListener) => () => void
+    openBrowserUrl?: (url: string) => Promise<unknown>
+    browserBounds?: (bounds: unknown) => void
+    browserAction?: (action: string) => void
+    browserClose?: () => void
+    onBrowserState?: (listener: VisualCoreListener) => () => void
+    agentPreviewStart?: (targetId: string) => Promise<unknown>
+    agentPreviewStop?: (targetId: string) => void
+    onAgentPreviewFrame?: (listener: VisualCoreListener) => () => void
+    onAgentPreviewPointer?: (listener: VisualCoreListener) => () => void
+    vaultStatus?: () => Promise<unknown>
+    vaultSave?: (draft: Record<string, unknown>) => Promise<unknown>
+    vaultRemove?: (handleId: string) => Promise<{ ok: boolean }>
+    vaultUnlock?: (password: string) => Promise<unknown>
+    vaultLock?: () => Promise<{ ok: boolean }>
+    vaultSetMaster?: (password: string | null) => Promise<{ ok: boolean }>
+    vaultReveal?: (handleId: string) => Promise<{ password: string }>
+    vaultReset?: () => Promise<{ ok: boolean }>
+    clearBrowserData?: () => Promise<{ ok: boolean }>
+    macHelperStatus?: () => Promise<unknown>
+    macHelperRequestPermission?: (permission: string) => Promise<unknown>
+    macHelperResetPermission?: (permission: string) => Promise<unknown>
+    macHelperReconnect?: () => Promise<unknown>
+    browserPairings?: () => Promise<unknown>
+    approveBrowserPairing?: (pairingId: string) => Promise<boolean>
+    denyBrowserPairing?: (pairingId: string) => Promise<boolean>
+    revokeBrowserPairing?: (pairingId: string) => Promise<boolean>
+    browserExtensionStatus?: () => Promise<unknown>
+    installBrowserExtension?: () => Promise<unknown>
+    revealBrowserExtension?: () => Promise<{ ok: boolean }>
+    removeBrowserExtension?: () => Promise<unknown>
+    onBrowserPairingRequest?: (listener: () => void) => () => void
+    browserDownloads?: () => Promise<unknown>
+    openBrowserDownload?: (id: string) => Promise<unknown>
+    revealBrowserDownload?: (id: string) => Promise<unknown>
+    removeBrowserDownload?: (id: string) => Promise<unknown>
+    chooseDownloadFolder?: () => Promise<string | null>
+    browserImportSources?: () => Promise<unknown>
+    runBrowserImport?: (request: Record<string, unknown>) => Promise<unknown>
+    onBrowserDownload?: (listener: VisualCoreListener) => () => void
+    agentDownloadReveal?: (id: string) => Promise<unknown>
+    agentDownloadMove?: (id: string) => Promise<unknown>
+    agentDownloadSaveAs?: (id: string) => Promise<unknown>
+    prepareDiagnosticsBundle?: () => Promise<unknown>
+    exportDiagnosticsBundle?: (id: string) => Promise<unknown>
+    revealDiagnosticsBundle?: (id: string) => Promise<unknown>
+    discardDiagnosticsBundle?: (id: string) => Promise<unknown>
+    planHomeBackup?: () => Promise<unknown>
+    exportHomeBackup?: (input: Record<string, unknown>) => Promise<unknown>
+    revealHomeBackup?: () => Promise<unknown>
+    openHomeBackup?: () => Promise<unknown>
+    restoreHomeBackup?: (id: string, passphrase?: string) => Promise<unknown>
+    discardHomeBackup?: (id: string) => Promise<unknown>
+  }
 
 declare global {
   interface Window {
     emperor?: VisualBridge
+    CutroomVisualPreload: { createCoreBridge: typeof createCoreBridge }
+    __visualCoreResponse: (
+      operationKey: string,
+      ...args: unknown[]
+    ) => Promise<unknown>
   }
 }
 
@@ -147,7 +149,7 @@ function defaultSessionLogs(): VisualSessionLog[] {
  * Events streamed after a submitted prompt (turn 1 / seq 0 based; the bridge
  * renumbers them): reasoning, a short reply, one read call, a closing line.
  */
-function replyTemplate(): VisualSessionLog['events'] {
+function replyTemplate(): WireSessionEvent[] {
   const log = new ShowcaseLog(FIXTURE_TIME)
   log.stepStart(1, 1)
   log.stream(1, 1, [
@@ -178,7 +180,24 @@ function replyTemplate(): VisualSessionLog['events'] {
   ])
   log.stepEnd(1, 2)
   log.turnEnd(1)
-  return log.events as unknown as VisualSessionLog['events']
+  return log.events
+}
+
+// Exercise the same typed IPC adapter as Electron while the fixture supplies
+// the transport's replies. Playwright serializes init scripts without closures.
+let bundle: Promise<string> | undefined
+function visualPreloadSource() {
+  return (bundle ??= build({
+    entryPoints: [
+      fileURLToPath(new URL('../../src/preload/core-ipc.ts', import.meta.url)),
+    ],
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'CutroomVisualPreload',
+    footer: { js: 'window.CutroomVisualPreload = CutroomVisualPreload;' },
+  }).then((result) => result.outputFiles[0]!.text))
 }
 
 export async function installVisualCoreBridge(
@@ -193,6 +212,7 @@ export async function installVisualCoreBridge(
     delegations?: Record<string, { state: unknown; history: unknown }>
   } = {},
 ) {
+  await page.addInitScript({ content: await visualPreloadSource() })
   await page.addInitScript(
     ({ projectDir, sessionLogs, replyEvents, delegations }) => {
       const now = '2026-06-26T12:00:00.000Z'
@@ -1403,7 +1423,9 @@ export async function installVisualCoreBridge(
       }
       const environmentListeners = new Set<VisualCoreListener>()
       const terminalListeners = new Set<VisualCoreListener>()
-      const sessionEventListeners = new Set<VisualCoreListener>()
+      const sessionEventListeners = new Set<
+        (batch: SessionEventBatch) => void
+      >()
       // Embedded browser stub: the native view cannot render here, so opens,
       // bounds and actions are recorded on window and specs push page states
       // through __visualEmitBrowserState. `…:9` addresses fail to load.
@@ -3232,7 +3254,7 @@ export async function installVisualCoreBridge(
         type: string
         time?: number
         data?: Record<string, unknown>
-        surfaceOp?: string
+        surfaceOp?: unknown
       }
       const rawLogs = new Map<
         string,
@@ -3255,17 +3277,7 @@ export async function installVisualCoreBridge(
           __visualRegisterSessionLog?: typeof registerSessionLog
         }
       ).__visualRegisterSessionLog = registerSessionLog
-      function emitSessionEvents(sessionId: string, events: RawEvent[]) {
-        if (!events.length) return
-        for (const target of sessionEventListeners)
-          target({ sessionId, events })
-      }
-      function appendRaw(
-        sessionId: string,
-        type: string,
-        data: Record<string, unknown>,
-        surfaceOp?: string,
-      ): RawEvent {
+      function appendRaw(sessionId: string, source: WireSessionEvent) {
         let log = rawLogs.get(sessionId)
         if (!log) {
           log = {
@@ -3274,16 +3286,14 @@ export async function installVisualCoreBridge(
           }
           rawLogs.set(sessionId, log)
         }
-        const event: RawEvent = {
+        const event = {
+          ...source,
           seq: (log.events.at(-1)?.seq ?? -1) + 1,
-          type,
           time: Date.now(),
-          data,
-          ...(surfaceOp ? { surfaceOp } : {}),
         }
-        log.events.push(event)
-        emitSessionEvents(sessionId, [event])
-        return event
+        log.events.push({ ...event, data: { ...event.data } })
+        for (const target of sessionEventListeners)
+          target({ sessionId, events: [event] })
       }
       /** Parent session and delegation description of a child id. */
       function parentOf(
@@ -3373,32 +3383,31 @@ export async function installVisualCoreBridge(
             0) + 1
         const turnId = `${sessionId}:${turn}`
         const text = String(input.displayContent || input.content || '')
-        appendRaw(
-          sessionId,
-          'user/message',
-          {
+        appendRaw(sessionId, {
+          type: 'user/message',
+          seq: 0,
+          time: 0,
+          surfaceOp: 'append',
+          data: {
             id: `visual-user-${turn}`,
             role: 'user',
             content: [{ type: 'text', text }],
             source: { kind: 'user' },
           },
-          'append',
-        )
-        appendRaw(sessionId, 'turn/start', { turn })
+        })
+        appendRaw(sessionId, {
+          type: 'turn/start',
+          seq: 0,
+          time: 0,
+          data: { turn },
+        })
         emitVisualRuntime({
           event: 'turn_phase',
           session_id: sessionId,
           turn_id: turnId,
           phase: 'started',
         })
-        const pending = (replyEvents as RawEvent[]).map((event) => ({
-          type: event.type,
-          surfaceOp: event.surfaceOp,
-          data: {
-            ...(event.data ?? {}),
-            ...(typeof event.data?.turn === 'number' ? { turn } : {}),
-          },
-        }))
+        const pending: WireSessionEvent[] = JSON.parse(replyEvents)
         const delay = Number(visualParams.get('visualReplyMs') || 45)
         const timer = setInterval(() => {
           const next = pending.shift()
@@ -3412,7 +3421,9 @@ export async function installVisualCoreBridge(
             })
             return
           }
-          appendRaw(sessionId, next.type, next.data, next.surfaceOp)
+          if ('turn' in next.data && typeof next.data.turn === 'number')
+            next.data.turn = turn
+          appendRaw(sessionId, next)
         }, delay)
         return { turnId }
       }
@@ -4359,9 +4370,12 @@ export async function installVisualCoreBridge(
         return result
       }
 
-      const dictationListeners = new Set<VisualCoreListener>()
+      type VoicePayload<E extends DictationEvent> = E extends DictationEvent
+        ? Omit<E, 'session' | 'seq'>
+        : never
+      const dictationListeners = new Set<(event: DictationEvent) => void>()
       const visualDictation = { session: 'visual-dictation-1', seq: 0 }
-      const emitDictation = (event: Record<string, unknown>) => {
+      const emitDictation = (event: VoicePayload<DictationEvent>) => {
         visualDictation.seq += 1
         const full = {
           ...event,
@@ -4372,9 +4386,9 @@ export async function installVisualCoreBridge(
       }
 
       // Settings › 语音 (VO-02): `?visualDictation=denied|unavailable|unsupported`.
-      const visualDictationStatus = () => {
+      const visualDictationStatus = (): DictationStatus => {
         const mode = visualParams.get('visualDictation')
-        const ready = {
+        const ready: DictationStatus = {
           supported: true,
           available: true,
           engine: 'sf-speech',
@@ -4397,7 +4411,7 @@ export async function installVisualCoreBridge(
           systemLocale: 'zh-Hans-US',
           active: false,
         }
-        const gone = {
+        const gone: Omit<DictationStatus, 'active' | 'supported'> = {
           available: false,
           engine: null,
           devices: [],
@@ -4426,6 +4440,18 @@ export async function installVisualCoreBridge(
         return ready
       }
 
+      let transport: ReturnType<typeof createCoreBridge> | undefined
+      function coreBridge() {
+        // Both init scripts have run by the time the app first uses the bridge.
+        return (transport ??= window.CutroomVisualPreload.createCoreBridge({
+          invoke(channel, _view, ...args) {
+            const key = channel
+              .slice('emperor:core:'.length)
+              .replaceAll(':', '.')
+            return window.__visualCoreResponse(key, ...args)
+          },
+        }))
+      }
       window.emperor = {
         appVersion: async () => '0.2.0-visual',
         // `?visualDictation=live` is a Mac, so the composer shows its mic.
@@ -4621,7 +4647,7 @@ export async function installVisualCoreBridge(
           ).__visualHomeBackupDiscarded ??= []).push(id)
           return { ok: true }
         },
-        openPath: async (target: VisualOpenPathTarget) => {
+        openPath: async (target) => {
           // Main resolves these through Core; the harness records what the
           // renderer asked for (an invalid Skill's folder, a Skill, a row).
           const opened =
@@ -4935,7 +4961,7 @@ export async function installVisualCoreBridge(
               message: '视觉测试里没有听写组件',
             }
           visualDictation.seq = 0
-          const heard = [
+          const heard: VoicePayload<DictationEvent>[] = [
             { type: 'started', locale: 'zh-CN' },
             { type: 'partial', text: '帮我看一下' },
             { type: 'partial', text: '帮我看一下今天的构建为什么失败' },
@@ -4969,7 +4995,7 @@ export async function installVisualCoreBridge(
           emitDictation({ type: 'ended', reason: 'cancelled' })
           return { ok: true }
         },
-        onDictationEvent: (listener: VisualCoreListener) => {
+        onDictationEvent: (listener) => {
           dictationListeners.add(listener)
           return () => dictationListeners.delete(listener)
         },
@@ -4989,10 +5015,10 @@ export async function installVisualCoreBridge(
           terminalListeners.add(listener)
           return () => terminalListeners.delete(listener)
         },
-        onSessionEvents: (listener: VisualCoreListener) => {
+        onSessionEvents: (listener) => {
           ;(
             window as unknown as {
-              __visualEmitSessionEvents?: (batch: unknown) => void
+              __visualEmitSessionEvents?: (batch: SessionEventBatch) => void
             }
           ).__visualEmitSessionEvents = (batch) => {
             for (const target of sessionEventListeners) target(batch)
@@ -5000,7 +5026,15 @@ export async function installVisualCoreBridge(
           sessionEventListeners.add(listener)
           return () => sessionEventListeners.delete(listener)
         },
-        invokeCore: async (operationKey: string, ...args: unknown[]) => {
+        invokeCore: (key, ...args) => coreBridge().invokeCore(key, ...args),
+        setViewingSession: (sessionId) =>
+          coreBridge().setViewingSession(sessionId),
+      }
+      Object.assign(window, {
+        __visualCoreResponse: async function respond(
+          operationKey,
+          ...args
+        ): Promise<unknown> {
           // FIX-05: the workspace panes' Core calls, in order and timed, so
           // specs can count polls and resizes (window.__visualWorkspaceOps).
           if (/^(?:git|terminals|files|workspace)\./.test(operationKey))
@@ -5920,9 +5954,7 @@ export async function installVisualCoreBridge(
                 provider: 'visual',
               })
               if (!wasUsable) {
-                const action = await window.emperor?.invokeCore(
-                  'onboarding.startProfileInterview',
-                )
+                const action = await respond('onboarding.startProfileInterview')
                 return { ...modelConfig, profileOnboarding: action }
               }
               // Real IPC structured-clones results; a fresh copy lets the
@@ -7485,13 +7517,13 @@ export async function installVisualCoreBridge(
               return {}
           }
         },
-      }
+      } satisfies Pick<Window, '__visualCoreResponse'>)
     },
     {
       projectDir: options.projectDir ?? visualProjectDir,
       delegations: options.delegations ?? {},
       sessionLogs: options.sessionLogs ?? defaultSessionLogs(),
-      replyEvents: replyTemplate(),
+      replyEvents: JSON.stringify(replyTemplate()),
     },
   )
 }

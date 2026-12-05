@@ -1,4 +1,4 @@
-import { sanitizeForWire } from '@emperor/core/api'
+import { sanitizeForWire, type WireSessionEvent } from '@emperor/core/api'
 import {
   CORE_EVENT_CHANNEL,
   SESSION_EVENT_CHANNEL,
@@ -68,7 +68,7 @@ export interface SessionEventBridgeOptions {
   /** Whether the renderer watches a session (`sessions.watch`); default none. */
   isWatched?: (sessionId: string) => boolean
   /** Wire preparation applied to each forwarded event (default `sanitizeForWire`). */
-  sanitize?: (event: unknown) => unknown
+  sanitize?: (event: unknown) => WireSessionEvent
   batchMs?: number
 }
 
@@ -80,10 +80,10 @@ export interface SessionEventBridgeOptions {
  */
 export class SessionEventBridge {
   private readonly targets = new Set<WebContentsLike>()
-  private readonly pending = new Map<string, unknown[]>()
+  private readonly pending = new Map<string, WireSessionEvent[]>()
   private timer: ReturnType<typeof setTimeout> | undefined
   private isWatched: (sessionId: string) => boolean
-  private readonly sanitize: (event: unknown) => unknown
+  private readonly sanitize: (event: unknown) => WireSessionEvent
   private readonly batchMs: number
 
   constructor(options: SessionEventBridgeOptions = {}) {

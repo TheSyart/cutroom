@@ -176,18 +176,27 @@ function changes<T extends { id: string }>(
 export function applyDraftCommands(
   base: VideoProject,
   commands: readonly VideoProjectCommand[],
-  remapCaptions?: (before:VideoProject,after:VideoProject) => VideoProject['subtitles'],
+  remapCaptions?: (
+    before: VideoProject,
+    after: VideoProject,
+  ) => VideoProject['subtitles'],
+  fps?: number,
 ) {
   let project = base
   const selected: string[] = []
   let retimeSubtitles: VisualRange[] = []
   for (const command of commands) {
     const before = project
-    const applied = applyVideoProjectCommand(project, command)
+    const applied = applyVideoProjectCommand(project, command, undefined, fps)
     project = applied.project
-    if (remapCaptions && before.subtitles.length && command.type==='assembleRoughCut' &&
-      (!command.trackId || before.tracks.some(t => t.index===0 && t.id===command.trackId))) {
-      project.subtitles=remapCaptions(before,project)
+    if (
+      remapCaptions &&
+      before.subtitles.length &&
+      command.type === 'assembleRoughCut' &&
+      (!command.trackId ||
+        before.tracks.some((t) => t.index === 0 && t.id === command.trackId))
+    ) {
+      project.subtitles = remapCaptions(before, project)
     }
     if (applied.selectedClipId) selected.push(applied.selectedClipId)
     // Earlier deletion coordinates remain valid when the rightmost ripple is applied first.

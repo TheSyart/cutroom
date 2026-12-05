@@ -130,6 +130,7 @@ export function retimeCameraClips(
   if (!(
     'clipId' in command ||
     'sceneId' in command ||
+    command.type === 'retimeNarrationSegment' ||
     command.type === 'rippleDeleteRange' ||
     command.type === 'upsertMotionScene'
   ))

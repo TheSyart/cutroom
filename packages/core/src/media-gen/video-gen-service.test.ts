@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -41,13 +41,16 @@ describe('VideoGenService (standalone video capability plumbing)', () => {
   it('invokes MiniMax H3 submit + status check cleanly', async () => {
     const mockFetch = vi.fn(async (url: string | URL) => {
       const s = String(url)
-      if (s.includes('/v1/video_generation')) {
+      if (s.includes('/v2/video_generation')) {
         return new Response(
-          JSON.stringify({ task_id: 'mm-task-001', base_resp: { status_code: 0 } }),
+          JSON.stringify({
+            task_id: 'mm-task-001',
+            base_resp: { status_code: 0 },
+          }),
           { status: 200 },
         )
       }
-      if (s.includes('/v1/query/video_generation')) {
+      if (s.includes('/v2/query/video_generation')) {
         return new Response(
           JSON.stringify({ task_id: 'mm-task-001', status: 'Processing' }),
           { status: 200 },
@@ -73,6 +76,36 @@ describe('VideoGenService (standalone video capability plumbing)', () => {
     expect(outcome.taskId).toBe('mm-task-001')
     expect(outcome.status).toBe('Processing')
     expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('resumes a submitted H3 job and records the original without another submission', async () => {
+    const bytes = Uint8Array.from([
+      0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109,
+    ])
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          task: {
+            status: 'succeeded',
+            content: { url: 'https://cdn.example/video' },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(bytes))
+    const svc = new VideoGenService(makeRoot(), null, request)
+    svc.saveConfig({ minimax: { apiKey: 'test' } })
+    const result = await svc.awaitResult({
+      provider: 'minimax_h3',
+      taskId: 'ready',
+      prompt: '静止星野',
+    })
+    expect(result.receiptId).toBeTruthy()
+    expect(readFileSync(result.savedPath!)).toEqual(Buffer.from(bytes))
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.minimaxi.com/v2/query/video_generation/ready',
+      'https://cdn.example/video',
+    ])
   })
 
   it('invokes VolcEngine Ark Seedance submit + status check cleanly', async () => {

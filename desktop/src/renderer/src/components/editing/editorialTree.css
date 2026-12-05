@@ -1,0 +1,92 @@
+/* Shared node kinds take their hue from the same token in either theme. */
+:root {
+  --editor-tree-asset: #96b8c2;
+  --editor-tree-direction: #cfad86;
+  --editor-tree-act: #edab87;
+  --editor-tree-scene: #bbc785;
+  --editor-tree-cue: #dfa5bc;
+  --editor-tree-caption: #dbbf79;
+  --editor-tree-camera: #99b4ec;
+  --editor-tree-picture: #88c6ca;
+  --editor-tree-ink: 17%;
+}
+:root[data-theme='light'] {
+  --editor-tree-asset: #536b79;
+  --editor-tree-direction: #8c6336;
+  --editor-tree-act: #a45135;
+  --editor-tree-scene: #617435;
+  --editor-tree-cue: #a34b6f;
+  --editor-tree-caption: #896507;
+  --editor-tree-camera: #445f9c;
+  --editor-tree-picture: #2d747e;
+  --editor-tree-ink: 10%;
+}
+[data-editorial-kind='asset'] {
+  --editor-node-tone: var(--editor-tree-asset);
+}
+[data-editorial-kind='direction'] {
+  --editor-node-tone: var(--editor-tree-direction);
+}
+[data-editorial-kind='film'] {
+  --editor-node-tone: rgb(var(--editor-accent));
+}
+[data-editorial-kind='act'] {
+  --editor-node-tone: var(--editor-tree-act);
+}
+[data-editorial-kind='scene'] {
+  --editor-node-tone: var(--editor-tree-scene);
+}
+[data-editorial-kind='cue'] {
+  --editor-node-tone: var(--editor-tree-cue);
+}
+[data-editorial-kind='caption'] {
+  --editor-node-tone: var(--editor-tree-caption);
+}
+[data-editorial-kind='camera'] {
+  --editor-node-tone: var(--editor-tree-camera);
+}
+[data-editorial-kind='picture'] {
+  --editor-node-tone: var(--editor-tree-picture);
+}
+[data-editorial-kind='audio'] {
+  --editor-node-tone: rgb(var(--editor-audio));
+}
+[data-editorial-kind='motion'] {
+  --editor-node-tone: rgb(var(--editor-motion));
+}
+
+.structure-tree-pane .graph-stage .columns-grid [data-editorial-kind] {
+  --editor-node-label: color-mix(
+    in srgb,
+    var(--editor-node-tone) 80%,
+    rgb(var(--text-1))
+  );
+  color: rgb(var(--text-1));
+  background: color-mix(
+    in srgb,
+    var(--editor-node-tone) var(--editor-tree-ink),
+    rgb(var(--surface-base))
+  );
+  box-shadow:
+    inset 3px 0 var(--editor-node-tone),
+    0 0 0 1px
+      color-mix(in srgb, var(--editor-node-tone) 43%, rgb(var(--surface-base))),
+    var(--elev-1);
+}
+.structure-tree-pane
+  .graph-stage
+  .columns-grid
+  [data-editorial-kind][data-open],
+.structure-tree-pane
+  .graph-stage
+  .columns-grid
+  [data-editorial-kind]:focus-visible {
+  outline: 1.5px solid var(--editor-node-tone);
+}
+.structure-tree-pane
+  .graph-stage
+  .columns-grid
+  [data-editorial-kind]
+  :is(.scene-code, .eyebrow, .sat-title) {
+  color: var(--editor-node-label);
+}

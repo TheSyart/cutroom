@@ -9,6 +9,7 @@ import {
   Globe,
   Image,
   KeyRound,
+  Plug,
   Terminal,
 } from 'lucide-vue-next'
 import {
@@ -31,6 +32,7 @@ const icons = {
   skills: BookOpen,
   media: AudioLines,
   voice: Activity,
+  platforms: Plug,
 } as const
 </script>
 

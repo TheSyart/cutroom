@@ -1,4 +1,5 @@
 import { resolveCanvasSize } from './canvas-size'
+import { firstOutputFrame } from './timebase'
 import type { VideoProject } from './types'
 
 export type ExportResolutionPreset = 'canvas' | '720p' | '1080p' | '2k' | '4k'
@@ -8,11 +9,16 @@ export type ExportQualityPreset = 'standard' | 'recommended' | 'high'
 export type ExportFps = 24 | 25 | 30 | 50 | 60
 export const BRAND_OUTRO_SECONDS = 2
 
-export function finalVideoDuration(bodySeconds: number, fps: number, brandOutro: boolean): number {
-  if (!brandOutro || bodySeconds <= 0) return Math.max(0, bodySeconds)
-  // Land the cut on the first frame boundary after the last body sample.
-  const bodyFrames = Math.ceil(Number((bodySeconds * fps).toFixed(6)))
-  return bodyFrames / fps + BRAND_OUTRO_SECONDS
+export function finalVideoDuration(
+  bodySeconds: number,
+  fps: number,
+  brandOutro: boolean,
+): number {
+  if (bodySeconds <= 0) return 0
+  return (
+    firstOutputFrame(bodySeconds, fps) / fps +
+    (brandOutro ? BRAND_OUTRO_SECONDS : 0)
+  )
 }
 
 function even(n: number): number {
@@ -58,7 +64,9 @@ export function resolveVideoBitrateBps(
     quality === 'high' ? 1.5 : quality === 'standard' ? 0.65 : 1.0
   return Math.max(
     1_500_000,
-    Math.round(10_000_000 * pixelRatio * fpsFactor * codecFactor * qualityFactor),
+    Math.round(
+      10_000_000 * pixelRatio * fpsFactor * codecFactor * qualityFactor,
+    ),
   )
 }
 
@@ -78,7 +86,11 @@ export function estimateExportSizeBytes(
   },
 ): { videoBytes: number; audioBytes: number; totalBytes: number } {
   const dur = Math.max(0, durationSeconds)
-  const videoDuration = finalVideoDuration(dur, opts.fps, opts.brandOutro !== false)
+  const videoDuration = finalVideoDuration(
+    dur,
+    opts.fps,
+    opts.brandOutro !== false,
+  )
   const videoBytes =
     opts.exportVideo !== false
       ? Math.round(

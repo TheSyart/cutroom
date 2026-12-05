@@ -259,8 +259,9 @@ function inferCapabilities(id: string): InferredCapabilities {
   const isGpt5 = GPT5_FAMILY_RE.test(id) || GPT6_PLUS_FAMILY_RE.test(id)
   const isOpenAiOSeries = /(?:^|\/)o(?:1|3|4)(?:[.-]|$)/.test(id)
   const isClaude = /(?:^|[/_-])claude(?:[._-]|$)/.test(id)
-  const isGeminiReasoning =
-    /(?:^|[/_-])gemini[-_.]?(?:2\.5|3(?:\.\d+)?)/.test(id)
+  const isGeminiReasoning = /(?:^|[/_-])gemini[-_.]?(?:2\.5|3(?:\.\d+)?)/.test(
+    id,
+  )
   const isDeepSeekReasoning =
     id.includes('deepseek-reasoner') ||
     id.includes('deepseek-r1') ||

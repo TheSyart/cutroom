@@ -1,13 +1,13 @@
 ---
 name: motion-director
-description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cutroom video projects (overlay callouts, full-canvas stage explainers, and stage_pip talking-head picture-in-picture films). Use whenever planning, proposing, authoring, revising, or inspecting any video motion graphics or animation scenes.
+description: Select, explain, author and revise Cutroom motion graphics. 按二维、三维、镜头及成片风格查设计规范和真实案例，为实录、口播、Vlog、主题成片制作与审看可编辑动效。
 ---
 
 # Cutroom 动效导演（Motion Director）
 
 沉淀自 7 部实战成片工程（《OpenAI 封号风波 v4》《iPhone AI v6》《账号验证风波/与小C书 v06》《Vibe Coding 筑基秘籍》《Kimi 新旧套餐动态收尾 v8》《从零实现 Agent 第十二期》《AI 科普 EP01》）的导演制片体系。目标只有一个：**做出电影感、强因果、手机端一眼清晰的成片级动效，彻底杜绝静态 PPT 幻灯片。**
 
-画布以工程当前分辨率（`video_motion_read` 返回的 `canvas`）为基准，严格 30 fps，**原声 0ms 保持不变**。
+画布以工程当前分辨率（`video_motion_read` 返回的 `canvas`）为基准，严格 30 fps，真人原声以原有停顿和剪口为锚；单独授权重排合成配音时，同步更新相应字幕和切点。
 
 ---
 
@@ -17,11 +17,11 @@ description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cu
 
 **工程强度决定动作怎么导演；覆盖范围决定在哪些时段制作。** 一个长教程可以全片采用低档标注，一支产品片也可以只在结尾五秒做高档编排。合成形式（浮层、全屏、人像小窗等）另按素材与用户选择确定。
 
-| 强度 | 跨项目的导演标准 | 检查结果 |
-|---|---|---|
-| 无 `none` | 默认沿用原片与工程已有内容。用户另行要求制作指定段落时，可走单次分镜授权。 | 读回工程档位与本次授权，核对旧幕及未指定时段。 |
-| 低 `low`｜强调 | 指给观众看。跟随内容在出现重点时描边、指向或标记，原有画面继续承担叙述。 | 观众能立即指出正在说的对象，重点结束后标记退出或安静停留。 |
-| 中 `medium`｜解释 | 用一组相关动作讲清过程、因果或差异。先给观众看起始状态，再呈现触发和结果。可以是实拍部件、数据、空间图解或软件操作。 | 观众能复述发生了什么、前后有何不同。结果留足阅读时间。 |
+| 强度                            | 跨项目的导演标准                                                                                                                             | 检查结果                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 无 `none`                       | 默认沿用原片与工程已有内容。用户另行要求制作指定段落时，可走单次分镜授权。                                                                   | 读回工程档位与本次授权，核对旧幕及未指定时段。                                                       |
+| 低 `low`｜强调                  | 指给观众看。跟随内容在出现重点时描边、指向或标记，原有画面继续承担叙述。                                                                     | 观众能立即指出正在说的对象，重点结束后标记退出或安静停留。                                           |
+| 中 `medium`｜解释               | 用一组相关动作讲清过程、因果或差异。先给观众看起始状态，再呈现触发和结果。可以是实拍部件、数据、空间图解或软件操作。                         | 观众能复述发生了什么、前后有何不同。结果留足阅读时间。                                               |
 | 高 `high`｜有层次、有节奏的编排 | 围绕同一叙事目的安排主次、铺垫、重音与停留。主动作抵达时，相关对象接手，或下一层信息随之显现。镜头与前后景按需配合，阅读或情绪落定时可停住。 | 回看获准区间，能指出重点如何建立、视线如何转移、结果何时落定。各层动作互相回应，重音清楚，停顿有据。 |
 
 在提案中分别记录 `motionIntensity`、`motionCoverage` 和具体起止时间。全片任务覆盖片头、幕间与片尾；局部任务只检查指定区间及其进出边界，区间外原片属于保留内容。精剪方案同时写明各幕 `motionPlan`。参看[跨项目分档与验收示例](references/intensity-direction.md)。
@@ -39,8 +39,9 @@ description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cu
 - 工具未列出、订阅不可用、用户要求使用现有素材，或本任务已拒绝生图时，用现有帧、可编辑 SVG 轮廓或纯色纹理完成，继续审片。不要为了同一缺口重新询问、换订阅或要求用户打开设置。
 
 - 在 `video_motion_begin` 传入 `cues: [{ key, assetId, sourceTime, localTime }]`（或每对象的 `cues`），并在 `draw` 中用 `cm.cue(key)` 读取动作时机，或直接使用声明式 `enter` / `exit` 预设（如 `enter: { kind: "fade-up", at: "vibe_question", duration: 0.4 }`）。这样后续时间线重剪时，幕内节拍会自动随台词重算，不会错位。
+- 三维动效与其他动效共用制作流程。分镜获准后，用 `video_motion_begin` 的 `scene3d` 保存零件层级、材质、相机与灯光；叠加二维文字或图形时再用 `video_motion_object`。用 `video_motion_inspect` 审看同一合成，修正后经 `video_motion_finish` 提交，随后沿工程原有流程导出。零件与场景相机出现在对应场景的「动效嵌套层」里。返修已有三维部件或相机时，先用 `video_scene3d_read` 确认目标与版本，再用 `video_scene3d_edit` 定点修改，并回读同帧结果。
 - 用 `video_motion_object` 的 **`objects: [...]` 批量字段**在 1–2 次调用内提交整幕多层对象（最多 24 个对象），不要再逐个对象串行调 8 次工具。
-- **渐进生长、禁止首帧铺满**：除非是背景底图（`layer: "backdrop"`），所有前景卡片、节点、数据柱必须绑定到对应的 `cue` 或 `enter` 预设，在口播未讲到前保持隐藏（`cm.enter` 会在 `at` 之前自动隐藏），随旁白一步步长出。
+- **按画面逻辑安排首帧**。讲解中新引入的节点、数据或标注通过对应 `cue` 或 `enter` 随台词出现；作为观察起点的实录界面、完整装配、地图、转台主体或跨镜接续物可从第一帧可见。无旁白段按动作或音乐节拍控制。
 - **镜头与人像小窗节奏**：`stage_pip` 默认使用平滑渐变转场；当某幕需要全屏展示复杂信息图或对比时，直接切为 `stage`（自动隐去人像框以扩大舞台），不要每幕死板复用同一人像位置。
 - **连续舞台的接缝**：用户明确要求全片以舞台连续覆盖时，确保上一幕 `startFrame + durationFrames === 下一幕 startFrame`，禁止留下 1–15 帧缝隙闪出底层原视频。
 - **真实品牌与人物形象**：真实品牌 Logo 优先复用用户提供的官方素材；若同一人物/角色跨多张插画或动效反复出现，必须传 `referenceImages` 锁定统一画风。
@@ -49,7 +50,7 @@ description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cu
 
 ## 一、先向用户明确两件事（未明确前绝不擅自开工）
 
-每当用户提出要做动效，或你主动建议加入动效时，若用户尚未明确说明以下两项，**必须先用 `ask_user_question` 交互卡片一次确认**：
+进入实际制作或分镜提案时，若用户尚未明确说明以下两项，**必须先用 `ask_user_question` 交互卡片一次确认**：
 
 1. **动效合成形式**（4 选 1）：
    - `overlay`：**浮层叠加**（不动原视频构图，透明叠加关键词、数据卡、箭头或进度条）
@@ -76,12 +77,32 @@ description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cu
 
 ### 第 2 步 · 选定统一视觉体系（加载参考手册）
 
-- 读取 `references/visual-systems.md`，从 5 套实战视觉体系中选定 **1 套主体系**贯穿全片（严禁每幕换一套配色或杂色混搭）：
-  - **朱批奏折 Editorial Ink**：深墨观点 / 复盘 / 架构拆解首选
-  - **深青新闻 Newsroom Slate**：行业事件 / 深度分析 / 商业故事首选
-  - **蓝黑数据 Data Telemetry**：多维评测 / 数据折线 / 算力额度对比首选
-  - **苹果暖白 Apple Product**：浅色产品实测 / 清晰对比演示首选（必须配矢量图解或产品 UI，严禁空洞白卡贴字）
-  - **知识手账 & 情绪排版 Editorial Paper & Kinetic**：科普白板 / 强情绪吐槽反转首选
+先确定本幕的画面风格、观众应看见的变化、参考作品与借鉴维度，再选一个贯穿片段的色板和字阶。已有品牌、参考片或素材色彩优先。[五套实战视觉体系](references/visual-systems.md) 提供朱批奏折、深青新闻、蓝黑数据、苹果暖白、知识手账等起点；剪纸、低模、像素、三维机械等题材可自定视觉体系。
+
+### 从画面风格查规范与真实事例
+
+用户问“有哪些风格”时，直接列出下表中的相关风格及区别。用户点名一种时，用 `skill` 的 `reference` 读取该文件并加 `#guide`，给出该风格的构图、运动顺序、可单改对象、验收画面以及带出处的实际作品。仅咨询风格时直接回答。比较两种风格时，各选一个例子说明在同一段素材上会怎样拍。
+
+| 编号 | 风格与手册                                              | 可识别的说法                                        |
+| ---- | ------------------------------------------------------- | --------------------------------------------------- |
+| S01  | [低多边形造型与照片贴图](references/style-low-poly.md)  | 低模、Low Poly、低边形、照片拼贴转台、等距小岛      |
+| S02  | [三维结构与拆解](references/style-mechanics.md)         | 爆炸图、等距机械、剖面、装配、3D 模型               |
+| S03  | [三维地图与空间可视化](references/style-geo-space.md)   | 地球航线、流场、地形、点云、地图缩放                |
+| S04  | [分层卡片与空间穿梭](references/style-layered-space.md) | 2.5D、视差、桌面穿梭、卡片栈、纸片立体书            |
+| S05  | [界面演示与焦点引导](references/style-ui-focus.md)      | 产品实录、鼠标、局部放大、界面操作、交互组件        |
+| S06  | [像素与角色动画](references/style-character.md)         | 逐帧精灵、RPG、橡皮管、赛璐璐、角色表演             |
+| S07  | [动态文字排版](references/style-type.md)                | 动态字、字幕新闻、字重、翻牌、卡拉 OK、瑞士网格     |
+| S08  | [手绘板书与逐笔图解](references/style-drawing.md)       | 粉笔、白板、线稿、绘图仪、工程蓝图、水彩            |
+| S09  | [平面图形与数据动画](references/style-data.md)          | 排行、K 线、数学推导、数据流、流程图、二维图形      |
+| S10  | [纸片拼贴与逐格动画](references/style-collage.md)       | 报刊网点、孔版套印、皮影、剪纸、定格 B-roll         |
+| S11  | [真人口播图文包装](references/style-presenter.md)       | 下三分之一、人名条、人像小窗、跟词贴纸、实录 B-roll |
+| S12  | [光影与材质特效](references/style-material.md)          | 棱镜、金属、玻璃、粒子、体积雾、网屏与霓虹          |
+| S13  | [镜头运动与转场](references/style-camera-edit.md)       | 推拉摇移、环绕、遮挡切、匹配切、移轴、J/L cut       |
+| S14  | [综合风格与叙事](references/style-narrative.md)         | 档案调查、默片、蒙太奇、发布短片、品牌叙事、动效墙  |
+
+例如低多边形用 `{"name":"motion-director","reference":"references/style-low-poly.md#guide"}`。省略片段编号会返回本类目录，再按其中的 `#L…` 读取具名风格的设计方法与样片，或按 `#E…` 读取同组作品、分镜、组件或配方。CLI 可以直接打开对应 Markdown。案例标签区分成片与交互演示、源码、静帧、文字指导；后几种用来核对实现或构图。14 类附有 99 种 Lemo 具名风格，来源均随案例列出。
+
+实际制片时，把主风格和选中的参考维度写在分镜的 `look` 与 `intent` 中，自主精剪写入 `motionPlan`；把起势、落点、停读落实到 `designBrief.beats/holds` 与对象 ID。参考片只学运镜时沿用本片的材质、文字和色板；只学字幕时提取字组、入场/退出和跟词规律；学整体节奏时记录切点间隔、信息密度与声音重音。素材或文稿已有事实证据时优先复用；只给主题时可以编排示意场景，标清真实画面与解释性重建。示例里使用的第三方库是观察来源；在 Cutroom 使用随工程可用的对象、素材与宿主运行时重新实现。对多部件、转台和相机运动，见[可编辑三维与素材取景](references/spatial-authoring.md)。
 
 ### 从叙事目的选动作
 
@@ -105,10 +126,10 @@ description: Direct and author studio-grade HTML/SVG/GSAP motion graphics for Cu
   - `background`（`stage` / `stage_pip` 必传与色板底色完全一致的不透明十六进制色，**根治切幕黑闪与露出底层人物**）；
   - `style`（抽离共享字体、面板、数字 `tabular-nums`、描边等 CSS 类，不要把几百字内联样式抄 20 遍）；
   - `defs`（共享渐变、发光滤镜、箭头标记）。
-- 严格遵循 **三面空间纵深** 调用 `video_motion_object`（参考 `references/motion-grammar.md` 与 `references/recipes-data-and-ui.md`）：
-  1. `layer: 'backdrop'`：提供空间参照的底幕（细腻网格 / 柔光场 / 地平线），不透明铺满画布；
-  2. `layer: 'stage'`：至少拆分为 **2–5 个语义对象**（主标题/坐标轴、核心 SVG 因果图解或真实产品界面、数据条/曲线/状态机、结论卡），用 `cm` + `gsap` 编写确定性因果动画；
-  3. `layer: 'foreground'`：朱笔圈注、落章、跨区指引箭头（在 `stage_pip` 模式下位于人像卡之上但严禁侵入 `cm.stage.pipZone`）。
+- 按画面需要用 `video_motion_object` 组织底幕、主体、前景。分层的单位是可独立返修的语义对象（参见 `references/motion-grammar.md` 与 `references/recipes-data-and-ui.md`）。
+  1. `layer: 'backdrop'` 可作网格、纸底、地平线或光场。`stage` / `stage_pip` 有不透明舞台底色；实录上的 `overlay` 保持透明，让原画可见。
+  2. `layer: 'stage'` 放主体，如字符组、角色、机械零件、笔迹、数据线或界面。把要单改的主体与辅助信息分开；需统一计算遮挡的三维几何按具名部件建模。
+  3. `layer: 'foreground'` 可放指向、遮挡物、选区或光效。使用人像小窗时核对 `cm.stage.pipZone`。
 - **善用 `cm` 内置电影原语**（不要再手写 `const s=(a,d)=>...`）：
   - `cm.localTime`（始终为本幕 `0..duration` 局部秒数，禁止混用工程全局时间！）
   - `cm.segment(t, start, dur, ease)` / `cm.stagger(t, i, start, step, dur, ease)`

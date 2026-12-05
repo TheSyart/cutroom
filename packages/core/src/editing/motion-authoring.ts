@@ -1,5 +1,10 @@
+import { scene3dSchema } from './motion-3d-schema'
 import { inspectMotionContinuity } from './motion-continuity'
-import { motionIntensitySchema, motionIntensityLabels, type MotionIntensity } from './motion-intensity'
+import {
+  motionIntensitySchema,
+  motionIntensityLabels,
+  type MotionIntensity,
+} from './motion-intensity'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { EmperorError } from '../errors'
@@ -109,13 +114,19 @@ export const motionBeginSchema = z
     startFrame: motionFrameSchema,
     durationFrames: motionFrameSchema.min(1),
     extendToProjectEnd: z.boolean().optional(),
+    scene3d: scene3dSchema.optional(),
     sourceInFrame: motionFrameSchema.optional(),
     mode: motionModeSchema,
     pip: motionPipSchema.optional(),
     style: z.string().max(64_000).optional(),
     defs: z.string().max(64_000).optional(),
     background: z.string().trim().min(1).max(512).optional(),
-    hideProjectCaptions: z.boolean().optional().describe('Change project caption visibility only if the user separately requests it. Omit to retain the existing visibility. Motion intensity and composition do not authorize a change.'),
+    hideProjectCaptions: z
+      .boolean()
+      .optional()
+      .describe(
+        'Change project caption visibility only if the user separately requests it. Omit to retain the existing visibility. Motion intensity and composition do not authorize a change.',
+      ),
     assets: z.array(motionAssetRefSchema).max(32).optional(),
     cues: z.array(motionCueSchema).max(128).optional(),
     designBrief: motionDesignBriefSchema.optional(),
@@ -146,6 +157,14 @@ export const motionBeginSchema = z
     '请指定时间线 revision，或精剪 runId 与 generation。',
   )
 
+export const motionPartTargetSchema = z
+  .object({
+    expectedRevision: version.optional(),
+    expectedGeneration: version.optional(),
+    runId: z.string().uuid().optional(),
+  })
+  .strict()
+
 export const motionStepSchema = z
   .object({ workId: z.string().uuid(), expectedSeq: version })
   .strict()
@@ -174,6 +193,8 @@ export type MotionContext = {
   scope: string
   turn: number
   precisionTurn?: boolean
+  /** A local external MCP client: its 0600 credential already authorizes work. */
+  external?: boolean
   signal: AbortSignal
 }
 
@@ -253,20 +274,33 @@ export interface MotionInspectionCaption {
   style: ReturnType<typeof resolveCaptionStyle>
 }
 
-export function motionInspectionCaptions(project: VideoProject, scene: MotionScene, probes: MotionBeatProbe[]) {
+export function motionInspectionCaptions(
+  project: VideoProject,
+  scene: MotionScene,
+  probes: MotionBeatProbe[],
+) {
   const canvas = resolveCanvasSize(project.canvas)
   const captionAt = (frame: number): MotionInspectionCaption | null => {
     const time = frame / MOTION_FPS
-    const hidden = scene.hideProjectCaptions || project.motionScenes?.some(
-      other => other.id !== scene.id && other.hideProjectCaptions && motionFrameAt(other, time) !== null,
-    )
+    const hidden =
+      scene.hideProjectCaptions ||
+      project.motionScenes?.some(
+        (other) =>
+          other.id !== scene.id &&
+          other.hideProjectCaptions &&
+          motionFrameAt(other, time) !== null,
+      )
     const cue = !hidden && subtitleCueAt(project, time)
     if (!cue) return null
     const style = resolveCaptionStyle(project.captionStyle, cue.style)
-    return { cueId: cue.id, layout: captionLayout(cue.text, style, canvas), style }
+    return {
+      cueId: cue.id,
+      layout: captionLayout(cue.text, style, canvas),
+      style,
+    }
   }
   const readingCaptions: Record<number, MotionInspectionCaption> = {}
-  for (const probe of probes.filter(p => p.hold)) {
+  for (const probe of probes.filter((p) => p.hold)) {
     for (const localFrame of probe.frames) {
       const projectFrame = motionTimelineFrame(scene, localFrame)
       const cue = projectFrame === null ? null : captionAt(projectFrame)
@@ -444,8 +478,13 @@ export function formatMotionProposalMarkdown(
     custom: '自定义人像窗',
   }
   const lines = [`动效建议：${proposal.summary}`]
-  if (proposal.motionIntensity) lines.push('动效强度：' + motionIntensityLabels[proposal.motionIntensity])
-  if (proposal.motionCoverage) lines.push('覆盖范围：' + (proposal.motionCoverage === 'full' ? '全片' : '指定重点段'))
+  if (proposal.motionIntensity)
+    lines.push('动效强度：' + motionIntensityLabels[proposal.motionIntensity])
+  if (proposal.motionCoverage)
+    lines.push(
+      '覆盖范围：' +
+        (proposal.motionCoverage === 'full' ? '全片' : '指定重点段'),
+    )
   if (proposal.canvasChange) {
     const fromRatio = currentCanvas?.aspectRatio ?? '16:9'
     const backdropText =
@@ -666,6 +705,9 @@ export class MotionAuthoring {
           ? {}
           : { posterFrame: prior.posterFrame }),
         objects: prior?.objects ?? [],
+        ...((args.scene3d ?? prior?.scene3d)
+          ? { scene3d: args.scene3d ?? prior?.scene3d }
+          : {}),
         ...(prior?.playback ? { playback: prior.playback } : {}),
         ...(args.anchor === null
           ? {}
@@ -840,7 +882,10 @@ export class MotionAuthoring {
         endFrame,
         message:
           incoming.length > 1
-            ? `正在批量绘制 ${incoming.length} 个对象（${incoming.map((o) => o.name).join('、').slice(0, 60)}）。`
+            ? `正在批量绘制 ${incoming.length} 个对象（${incoming
+                .map((o) => o.name)
+                .join('、')
+                .slice(0, 60)}）。`
             : '正在绘制「' + lastObj.name + '」。',
       })
     })
@@ -856,7 +901,7 @@ export class MotionAuthoring {
     args: z.infer<typeof motionInspectStepSchema>,
   ) {
     return this.change(ctx, args, 'inspect', async (entry, signal) => {
-      if (!entry.candidate.objects.length)
+      if (!entry.candidate.objects.length && !entry.candidate.scene3d)
         fail('请先绘制至少一个动效对象再审片。', 'motion_scene_empty')
       const scene = this.checkedScene(entry.target.project, entry.candidate)
       const plan = planMotionInspection(scene)
@@ -884,7 +929,11 @@ export class MotionAuthoring {
         : undefined
       let result: MotionInspectionResult
       if (this.options.inspectScene) {
-        const { captionAt, readingCaptions } = motionInspectionCaptions(entry.target.project, scene, plan.probes)
+        const { captionAt, readingCaptions } = motionInspectionCaptions(
+          entry.target.project,
+          scene,
+          plan.probes,
+        )
         result = await this.options.inspectScene(scene, {
           captions: projectFrames.map(captionAt),
           readingCaptions,
@@ -901,7 +950,10 @@ export class MotionAuthoring {
         let measuredPixels = 0
         let measuredHashes = 0
         let nonEmpty = 0
-        const framesToCheck = new Set([...projectFrames, ...plan.verificationFrames])
+        const framesToCheck = new Set([
+          ...projectFrames,
+          ...plan.verificationFrames,
+        ])
         for (const projectFrame of framesToCheck) {
           const check = await this.sample(
             ctx,
@@ -924,29 +976,51 @@ export class MotionAuthoring {
         result = {
           frames: localFrames,
           issues,
-          motionChanged: hashes.size > 1 ? true : measuredHashes >= 2 ? false : undefined,
-          staticDetected: measuredHashes === framesToCheck.size && measuredHashes >= 2
-            ? scene.durationFrames >= 15 && hashes.size === 1
-            : undefined,
-          emptyDetected: nonEmpty > 0 ? false : measuredPixels === framesToCheck.size ? true : undefined,
+          motionChanged:
+            hashes.size > 1 ? true : measuredHashes >= 2 ? false : undefined,
+          staticDetected:
+            measuredHashes === framesToCheck.size && measuredHashes >= 2
+              ? scene.durationFrames >= 15 && hashes.size === 1
+              : undefined,
+          emptyDetected:
+            nonEmpty > 0
+              ? false
+              : measuredPixels === framesToCheck.size
+                ? true
+                : undefined,
         }
       }
       if (scene.motionIntensity === 'high') {
         const painter = this.options.inspectScene
         const continuity = await inspectMotionContinuity(
-          [scene], (scene.startFrame + scene.durationFrames) / MOTION_FPS,
-          painter ? async (candidate, probes) => {
-            const { readingCaptions } = motionInspectionCaptions(entry.target.project, candidate, probes)
-            const audit = await painter(candidate, {
-              readingCaptions, canvas, frames: [probes[0]!.frame], probes, assets, signal, includeMobileCheck: false,
-            })
-            return audit.subjectChecks
-          } : undefined,
+          [scene],
+          (scene.startFrame + scene.durationFrames) / MOTION_FPS,
+          painter
+            ? async (candidate, probes) => {
+                const { readingCaptions } = motionInspectionCaptions(
+                  entry.target.project,
+                  candidate,
+                  probes,
+                )
+                const audit = await painter(candidate, {
+                  readingCaptions,
+                  canvas,
+                  frames: [probes[0]!.frame],
+                  probes,
+                  assets,
+                  signal,
+                  includeMobileCheck: false,
+                })
+                return audit.subjectChecks
+              }
+            : undefined,
           { startFrame: scene.startFrame, signal },
         )
         result.highIntensitySamples = {
-          scope: 'scene', sampleIntervalSeconds: 1,
-          samples: continuity.samples, passed: continuity.passed,
+          scope: 'scene',
+          sampleIntervalSeconds: 1,
+          samples: continuity.samples,
+          passed: continuity.passed,
         }
       }
       const craftIssues = checkSceneCraft(scene, {

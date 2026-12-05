@@ -51,6 +51,8 @@ describe('AntigravityCliAdapter ACP runtime', () => {
     const workspaceDir = makeTempDir()
     const skillsDir = join(workspaceDir, 'skills-src')
     const spawnedArgs: string[][] = []
+    const methods: string[] = []
+    let rejectSet = false
     const permissionDecisions: Array<{
       id: number | string
       optionId: string
@@ -70,6 +72,7 @@ describe('AntigravityCliAdapter ACP runtime', () => {
           idx = buffer.indexOf('\n')
           if (!line) continue
           const msg = JSON.parse(line) as Record<string, unknown>
+          methods.push(String(msg.method))
           if (msg.method === 'initialize') {
             child.stdout.write(
               `${JSON.stringify({
@@ -86,8 +89,54 @@ describe('AntigravityCliAdapter ACP runtime', () => {
               `${JSON.stringify({
                 jsonrpc: '2.0',
                 id: msg.id,
-                result: { sessionId: 'acp-sess-1' },
+                result: {
+                  sessionId: 'acp-sess-1',
+                  configOptions: [
+                    {
+                      id: 'selected-model',
+                      category: 'model',
+                      type: 'select',
+                      currentValue: 'other',
+                      options: [
+                        {
+                          group: 'g',
+                          options: [
+                            { value: 'gemini-3.1-pro', name: 'Gemini' },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
               })}\n`,
+            )
+          } else if (msg.method === 'session/set_config_option') {
+            expect(msg.params).toMatchObject({
+              configId: 'selected-model',
+              value: 'gemini-3.1-pro',
+            })
+            child.stdout.write(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                ...(rejectSet
+                  ? {
+                      error: { code: -1, message: 'model no longer available' },
+                    }
+                  : {
+                      result: {
+                        configOptions: [
+                          {
+                            id: 'selected-model',
+                            category: 'model',
+                            type: 'select',
+                            currentValue: 'gemini-3.1-pro',
+                            options: [],
+                          },
+                        ],
+                      },
+                    }),
+              }) + '\n',
             )
           } else if (msg.method === 'session/set_model') {
             child.stdout.write(
@@ -194,20 +243,27 @@ describe('AntigravityCliAdapter ACP runtime', () => {
 
     const events: CliBridgeStreamEvent[] = []
     const controller = new AbortController()
-    const outcome = await adapter.runTurn({
+    const input = {
       sessionId: 'sess-1',
       workspaceDir,
       mcpLauncherPath: '/tmp/cutroom-mcp',
       skillsSourceDir: skillsDir,
       modelSlug: 'gemini-3.1-pro',
-      reasoningEffort: 'medium',
+      reasoningEffort: null,
       prompt: '读取项目信息',
       signal: controller.signal,
-      onEvent: (e) => events.push(e),
+      onEvent: (e: CliBridgeStreamEvent) => events.push(e),
       onPermissionRequest,
-    })
+    }
+    const outcome = await adapter.runTurn(input)
 
     expect(outcome).toMatchObject({
+      modelSelection: {
+        selected: 'gemini-3.1-pro',
+        sent: 'gemini-3.1-pro',
+        confirmed: 'gemini-3.1-pro',
+        source: 'session/set_config_option',
+      },
       reply: '已读取工程',
       conversationId: 'acp-sess-1',
       aborted: false,
@@ -246,6 +302,17 @@ describe('AntigravityCliAdapter ACP runtime', () => {
       localStats: { turnsToday: 1, imagesToday: 0 },
     })
 
+    rejectSet = true
+    await expect(
+      adapter.runTurn({ ...input, sessionId: 'retry' }),
+    ).resolves.toMatchObject({
+      error: expect.stringContaining('model no longer available'),
+    })
+    expect(methods.filter((m) => m === 'session/prompt')).toHaveLength(1)
+    await expect(
+      adapter.runTurn({ ...input, sessionId: 'stale', modelSlug: 'removed' }),
+    ).resolves.toMatchObject({ error: expect.stringContaining('removed') })
+    expect(methods.filter((m) => m === 'session/prompt')).toHaveLength(1)
     adapter.disposeAll()
   })
 
@@ -395,5 +462,41 @@ describe('AntigravityCliAdapter ACP runtime', () => {
     const fast = await adapter.detectStatus({ mode: 'fast' })
     expect(fast.quota?.mode).toBe('exact')
     expect(usageCalls).toBe(1)
+  })
+})
+
+describe('ACP session model readback', () => {
+  it('uses the actual legacy model IDs and keeps an empty acknowledgement distinct from model readback', async () => {
+    const { acpModelState, selectAcpModel } =
+      await import('./antigravity-models')
+    const { cliModelSelection } = await import('./types')
+    const setup = acpModelState({
+      models: {
+        currentModelId: 'family-high',
+        availableModels: [
+          { modelId: 'family-high', name: 'Family' },
+          { modelId: 'family-low', name: 'Family' },
+        ],
+      },
+    })
+    const selection = cliModelSelection('family-high')
+    const request = vi.fn(async () => ({}))
+    await selectAcpModel(setup, selection, 'low', request)
+    expect(request).toHaveBeenCalledWith('session/set_model', {
+      modelId: 'family-low',
+    })
+    expect(selection).toMatchObject({ sent: 'family-low', confirmed: null })
+    const changed = cliModelSelection('family-high')
+    await expect(
+      selectAcpModel(setup, changed, 'low', async () => ({
+        models: { currentModelId: 'family-high' },
+      })),
+    ).rejects.toThrow('family-high')
+    const rejected = cliModelSelection('family-low')
+    await expect(
+      selectAcpModel(setup, rejected, null, async () => {
+        throw new Error('rejected')
+      }),
+    ).rejects.toThrow('rejected')
   })
 })

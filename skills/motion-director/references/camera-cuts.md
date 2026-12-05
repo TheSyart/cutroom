@@ -279,9 +279,23 @@ ffmpeg -n -ss 4 -t 2.5 -i "A.mp4" -ss 6 -t 2.7 -i "B.mp4" \
 **实剪命令**　用本章共用的已静音画面 A/B，将这两段同期声首尾相接放到同一音轨。
 
 ```js
-[
-  {type:'addClip', assetId:aAudioId, trackId:audioTrackId, sourceIn:4, sourceOut:5.5, timelineStart:0},
-  {type:'addClip', assetId:bAudioId, trackId:audioTrackId, sourceIn:7.5, sourceOut:10, timelineStart:1.5}
+;[
+  {
+    type: 'addClip',
+    assetId: aAudioId,
+    trackId: audioTrackId,
+    sourceIn: 4,
+    sourceOut: 5.5,
+    timelineStart: 0,
+  },
+  {
+    type: 'addClip',
+    assetId: bAudioId,
+    trackId: audioTrackId,
+    sourceIn: 7.5,
+    sourceOut: 10,
+    timelineStart: 1.5,
+  },
 ]
 ```
 
@@ -326,9 +340,23 @@ ffmpeg -n -ss 4 -t 2.5 -i "A.mp4" -ss 6 -t 2.7 -i "B.mp4" \
 **实剪命令**　用本章共用的已静音画面 A/B，确认 A 原声长于其画面结束点，将两段声音添加到独立音轨。
 
 ```js
-[
-  {type:'addClip', assetId:aAudioId, trackId:audioTrackId, sourceIn:4, sourceOut:6.5, timelineStart:0},
-  {type:'addClip', assetId:bAudioId, trackId:audioTrackId, sourceIn:8.5, sourceOut:10, timelineStart:2.5}
+;[
+  {
+    type: 'addClip',
+    assetId: aAudioId,
+    trackId: audioTrackId,
+    sourceIn: 4,
+    sourceOut: 6.5,
+    timelineStart: 0,
+  },
+  {
+    type: 'addClip',
+    assetId: bAudioId,
+    trackId: audioTrackId,
+    sourceIn: 8.5,
+    sourceOut: 10,
+    timelineStart: 2.5,
+  },
 ]
 ```
 

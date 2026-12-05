@@ -13,6 +13,7 @@ import {
 } from './analysis/media-process'
 import type { MasterAudioCalibration } from './master-audio'
 import { renderVideoProject } from './export'
+import { parseFrameRate } from './timebase'
 import { maxEvidenceFrames } from './analysis/evidence-sheets'
 import { reviewCaptionFrames, type CaptionReview } from './caption-review'
 import type { DraftReviewIssue, VideoProjectResult } from './types'
@@ -187,7 +188,17 @@ export async function reviewEditDraft(
   }
   for (const { start, end } of black.values(completeDecode))
     if (end > start) add('black', start, end, 'warning', '画面接近全黑。')
+  const audibleSources = new Set(
+    snapshot.project.assets
+      .filter((asset) => asset.kind !== 'image')
+      .map((asset) => asset.id),
+  )
+  const expectsAudio = snapshot.project.clips.some(
+    (clip) =>
+      !clip.muted && clip.volume > 0 && audibleSources.has(clip.assetId),
+  )
   for (const { start, end } of silence.values(completeDecode)) {
+    if (!expectsAudio) continue
     if (end <= start) continue
     const nearlyEntire = completeDecode && start < 0.12 && end > duration - 0.12
     add(
@@ -218,6 +229,7 @@ export async function reviewEditDraft(
         rendered.path,
         ffmpegPath,
         signal,
+        parseFrameRate(media.video?.avg_frame_rate),
       )
       issues.push(...captions.issues)
     } catch (error) {

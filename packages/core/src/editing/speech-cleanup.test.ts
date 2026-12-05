@@ -228,8 +228,15 @@ describe('speech-cleanup 5-class deterministic detection', () => {
 })
 
 describe('shipped built-in editing skills validation', () => {
-  it('validates shipped editing, motion and cover skills with zero errors or broken references', () => {
-    for (const skillName of ['motion-director', 'precision-editing', 'video-cover']) {
+  it('validates shipped editing, motion, cover and director skills with zero errors or broken references', () => {
+    const expectedReferences: Record<string, number> = {
+      'motion-director': 2,
+      'precision-editing': 2,
+      'video-cover': 2,
+      'editorial-director': 2,
+      'audio-designer': 1,
+    }
+    for (const [skillName, minimum] of Object.entries(expectedReferences)) {
       const folder = resolve(REPO_ROOT, 'skills', skillName)
       const result = checkSkillFolder(folder, { folderName: skillName })
       expect(result.valid, `${skillName}: ${result.errors.join('; ')}`).toBe(
@@ -237,7 +244,7 @@ describe('shipped built-in editing skills validation', () => {
       )
       expect(result.errors).toEqual([])
       expect(result.warnings).toEqual([])
-      expect(result.references.length).toBeGreaterThanOrEqual(2)
+      expect(result.references.length).toBeGreaterThanOrEqual(minimum)
     }
   })
 })

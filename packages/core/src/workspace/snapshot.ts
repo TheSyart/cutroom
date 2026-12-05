@@ -1,4 +1,4 @@
-import type { OwnedProcessReceipt } from '../processes/runtime'
+import type { OwnedProcessReceipt } from './process-receipt'
 import type { GitStatusResult } from './git'
 import type { GitOperationReceipt } from './git-receipts'
 import type { GitWorktreeSummary } from './git-worktrees'

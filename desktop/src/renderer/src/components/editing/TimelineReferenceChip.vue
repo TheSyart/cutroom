@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Captions, Clock3, Film, Layers2, Spline, Video, X } from 'lucide-vue-next'
+import {
+  Captions,
+  Clock3,
+  Film,
+  Layers2,
+  Spline,
+  Video,
+  X,
+} from 'lucide-vue-next'
 import { motionFrameAt, type TimelineChip } from '@emperor/core/editing'
 import { formatTimecode } from './editingViewModel'
 import IconButton from '../ui/IconButton.vue'

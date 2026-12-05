@@ -892,72 +892,117 @@ export class VideoAnalysisService {
     try {
       const root = await realpath(projectRoot)
       const source = await this.assetFile(root, asset, true)
-      const identity = await fileSignature(source)
-      const directory = await this.mediaCache.directory(root, 'waveforms')
-      const file = join(
-        directory,
-        cacheKey([detail === 'timeline' ? 'timeline-peaks-v1' : 'peaks-v1', asset.id, identity]) + '.json',
+      return await this.cachedWaveform(
+        root,
+        source,
+        asset.id,
+        ffmpeg,
+        detail,
+        asset.duration,
+        signal,
       )
-      if ((await lstat(file).catch(() => null))?.isFile()) {
-        const data = z
-          .array(z.number().min(0).max(1))
-          .max(detail === 'timeline' ? 36000 : 400)
-          .safeParse(JSON.parse(await readFile(file, 'utf8')))
-        if (data.success) return data.data
-      }
-      let pending = this.waveformJobs.get(file)
-      if (!pending) {
-        const finish = this.mediaCache.begin(file)
-        pending = (async () => {
-          const probe = await probeMedia(ffmpeg, source, signal)
-          const values: number[] = []
-          if (probe.audio && (probe.duration ?? asset.duration)) {
-            const duration = (probe.duration ?? asset.duration)!
-            const buckets = detail === 'timeline' ? Math.min(36000, Math.ceil(duration * 20)) : 400
-            const collector = collectPcmPeaks(duration * 8000, buckets)
-            await this.run(
-              ffmpeg,
-              [
-                '-v',
-                'error',
-                '-protocol_whitelist',
-                'file,pipe',
-                '-i',
-                source,
-                '-map',
-                '0:a:0',
-                '-vn',
-                '-ac',
-                '1',
-                '-ar',
-                '8000',
-                '-f',
-                's16le',
-                'pipe:1',
-              ],
-              {
-                signal,
-                failure: 'waveform_failed',
-                timeoutMs: 15 * 60_000,
-                onStdout: collector.push,
-              },
-            )
-            values.push(...collector.values())
-          }
-          if ((await fileSignature(source)) !== identity) return []
-          await writeJsonAtomic(file, values, { mode: 0o600, signal })
-          return values
-        })().finally(() => {
-          finish()
-          this.waveformJobs.delete(file)
-        })
-        this.waveformJobs.set(file, pending)
-      }
-      return await pending
     } catch {
       checkCancelled(signal)
       return []
     }
+  }
+
+  /** Whole-original overview for the global catalogue, independent of any project. */
+  async originalWaveform(source: string, digest: string): Promise<number[]> {
+    try {
+      const config = await this.config.read()
+      const ffmpeg = findExecutable('ffmpeg', config.ffmpegPath)
+      if (!ffmpeg) return []
+      return await this.cachedWaveform(
+        this.options.stateRoot,
+        source,
+        digest,
+        ffmpeg,
+        'overview',
+      )
+    } catch {
+      return []
+    }
+  }
+
+  private async cachedWaveform(
+    cacheRoot: string,
+    source: string,
+    id: string,
+    ffmpeg: string,
+    detail: 'overview' | 'timeline',
+    fallbackDuration?: number | null,
+    signal?: AbortSignal,
+  ): Promise<number[]> {
+    const identity = await fileSignature(source)
+    const directory = await this.mediaCache.directory(cacheRoot, 'waveforms')
+    const file = join(
+      directory,
+      cacheKey([
+        detail === 'timeline' ? 'timeline-peaks-v1' : 'peaks-v1',
+        id,
+        identity,
+      ]) + '.json',
+    )
+    if ((await lstat(file).catch(() => null))?.isFile()) {
+      const data = z
+        .array(z.number().min(0).max(1))
+        .max(detail === 'timeline' ? 36000 : 400)
+        .safeParse(JSON.parse(await readFile(file, 'utf8')))
+      if (data.success) return data.data
+    }
+    let pending = this.waveformJobs.get(file)
+    if (!pending) {
+      const finish = this.mediaCache.begin(file)
+      pending = (async () => {
+        const probe = await probeMedia(ffmpeg, source, signal)
+        let values: number[] = []
+        const duration = probe.duration ?? fallbackDuration
+        if (probe.audio && duration) {
+          const buckets =
+            detail === 'timeline'
+              ? Math.min(36000, Math.ceil(duration * 20))
+              : 400
+          const collector = collectPcmPeaks(duration * 8000, buckets)
+          await this.run(
+            ffmpeg,
+            [
+              '-v',
+              'error',
+              '-protocol_whitelist',
+              'file,pipe',
+              '-i',
+              source,
+              '-map',
+              '0:a:0',
+              '-vn',
+              '-ac',
+              '1',
+              '-ar',
+              '8000',
+              '-f',
+              's16le',
+              'pipe:1',
+            ],
+            {
+              signal,
+              failure: 'waveform_failed',
+              timeoutMs: 15 * 60_000,
+              onStdout: collector.push,
+            },
+          )
+          values = collector.values()
+        }
+        if ((await fileSignature(source)) !== identity) return []
+        await writeJsonAtomic(file, values, { mode: 0o600, signal })
+        return values
+      })().finally(() => {
+        finish()
+        this.waveformJobs.delete(file)
+      })
+      this.waveformJobs.set(file, pending)
+    }
+    return pending
   }
 
   async readTranscript(

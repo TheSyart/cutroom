@@ -1,8 +1,5 @@
 import { offloadMessageImages } from '../../llm/content'
-import {
-  estimateTextTokens,
-  type ImagePricing,
-} from '../../llm/token-estimate'
+import { estimateTextTokens, type ImagePricing } from '../../llm/token-estimate'
 import type { ContentBlock, Message } from '../../llm/types'
 import type { Session } from '../../session-log/session'
 import { deriveEventMessage } from '../../session-log/surface'
@@ -44,10 +41,7 @@ export interface ContextLastUsageSummary {
 }
 
 export type ContextCompactDisabledReason =
-  | 'empty'
-  | 'too_short'
-  | 'external_cli'
-  | 'compacting'
+  'empty' | 'too_short' | 'external_cli' | 'compacting'
 
 export interface SessionContextBreakdown {
   sessionId: string
@@ -72,7 +66,8 @@ function countLiveImages(blocks: readonly ContentBlock[]): number {
   let count = 0
   for (const block of blocks) {
     if (block.type === 'image') count += 1
-    else if (block.type === 'tool-result') count += countLiveImages(block.content)
+    else if (block.type === 'tool-result')
+      count += countLiveImages(block.content)
   }
   return count
 }

@@ -49,6 +49,8 @@ export interface WorkspaceMediaInventory {
 export async function workspaceInputs(
   root: string,
   limit = 1000,
+  accepts: (extension: string) => boolean = (ext) =>
+    kinds.has(ext) || referenceExts.has(ext),
 ): Promise<string[]> {
   const files: string[] = []
   const pending = [{ path: '', depth: 0 }]
@@ -67,7 +69,7 @@ export async function workspaceInputs(
         pending.push({ path: relative, depth: depth + 1 })
       if (!entry.isFile()) continue
       const ext = extname(entry.name).toLowerCase()
-      if (kinds.has(ext) || referenceExts.has(ext)) files.push(relative)
+      if (accepts(ext)) files.push(relative)
     }
   }
   return files
@@ -327,6 +329,8 @@ export async function discoverWorkspaceMedia(
             kind,
             path,
             displayName,
+            origin: { kind: 'imported' },
+            ...(kind === 'video' && { hasAudio: Boolean(media.audio) }),
             duration: kind === 'image' ? null : media.duration,
             width: media.video?.width ?? null,
             height: media.video?.height ?? null,

@@ -1,3 +1,5 @@
+import { partAnimationSchema, partEventStarts } from './motion-part-animation'
+import { scene3dSchema } from './motion-3d-schema'
 import { motionIntensitySchema } from './motion-intensity'
 import { z } from 'zod'
 
@@ -85,6 +87,27 @@ export const motionExitPresetSchema = z
   .strict()
 export type MotionExitPreset = z.infer<typeof motionExitPresetSchema>
 
+// A component is bound to one stable SVG group or HTML element inside its object.
+export const motionPartRotationSchema = finite.min(-36_000).max(36_000)
+export const motionPartSchema = z
+  .object({
+    id,
+    name,
+    selector: z
+      .string()
+      .regex(
+        /^(?:[.#][\p{L}_][\p{L}\p{N}_-]{0,126}|\[(?:id|data-motion-part|aria-label)="[\p{L}\p{N}_. -]{1,127}"\])$/u,
+      ),
+    ...partAnimationSchema.shape,
+    rotationDegrees: motionPartRotationSchema,
+    durationFrames: motionFrameSchema.min(1),
+    originX: finite,
+    originY: finite,
+    previewBounds: bounds.optional(),
+  })
+  .strict()
+export type MotionVisualPart = z.infer<typeof motionPartSchema>
+
 export const motionObjectSchema = z
   .object({
     id,
@@ -92,6 +115,16 @@ export const motionObjectSchema = z
     html: z.string().max(512_000),
     draw: z.string().max(512_000).default(''),
     bounds,
+    parts: z
+      .array(motionPartSchema)
+      .max(128)
+      .refine(
+        (parts) =>
+          new Set(parts.map((part) => part.id)).size === parts.length &&
+          new Set(parts.map((part) => part.selector)).size === parts.length,
+        '同一对象内的部件 ID 与选择器必须唯一。',
+      )
+      .optional(),
     layer: motionObjectLayerSchema.optional(),
     cues: z.array(motionCueSchema).max(128).optional(),
     enter: motionEnterPresetSchema.optional(),
@@ -279,7 +312,8 @@ export const motionSceneSchema = z
     version: z.number().int().positive(),
     mode: motionModeSchema,
     motionIntensity: motionIntensitySchema.optional(),
-    objects: z.array(motionObjectSchema).min(1).max(256),
+    objects: z.array(motionObjectSchema).max(256),
+    scene3d: scene3dSchema.optional(),
     story: z.string().max(32_768),
     anchor: anchorSchema.optional(),
     playback: playbackSchema.optional(),
@@ -294,6 +328,31 @@ export const motionSceneSchema = z
   })
   .strict()
   .superRefine((scene, ctx) => {
+    if (scene.objects.some((o) => o.parts?.some((p) => p.dependsOn))) {
+      try {
+        partEventStarts(scene.objects)
+      } catch (e) {
+        ctx.addIssue({ code: 'custom', path: ['objects'], message: String(e) })
+      }
+    }
+
+    if (!scene.objects.length && !scene.scene3d)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['objects'],
+        message: '场景需要至少一个画面对象或 3D 图层。',
+      })
+    const assetKeys = new Set(scene.assets?.map((a) => a.key))
+    for (const part of scene.scene3d?.parts ?? []) {
+      const key = part.material?.textureAssetKey
+      if (key && !assetKeys.has(key))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['scene3d', 'parts'],
+          message: '贴图尚未绑定到场景素材 ' + key,
+        })
+    }
+
     if (scene.startFrame + scene.durationFrames > MAX_MOTION_FRAME)
       ctx.addIssue({
         code: 'custom',

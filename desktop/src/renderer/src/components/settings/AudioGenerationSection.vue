@@ -2,7 +2,6 @@
 /**
  * Settings › 音频 — Standalone capability plumbing for Alibaba DashScope
  * Qwen-TTS / CosyVoice and ByteDance VolcEngine Doubao TTS v3 / Seed Audio 1.5.
- * Intentionally NOT integrated into Cutroom Agent.
  */
 import { onMounted, ref } from 'vue'
 import {
@@ -41,7 +40,6 @@ const config = ref<AudioGenConfigPublic | null>(null)
 const aliyunKeyInput = ref('')
 const volcTokenInput = ref('')
 const volcArkKeyInput = ref('')
-const sampleText = ref('你好，这是 Cutroom 音频合成通道试听测试。')
 const saving = ref<Record<string, boolean>>({})
 const testing = ref<Record<string, boolean>>({})
 const outcomes = ref<Partial<Record<AudioGenProviderId, AudioGenTestOutcome>>>(
@@ -117,7 +115,7 @@ async function runTest(provider: AudioGenProviderId) {
   testing.value = { ...testing.value, [provider]: true }
   errorText.value = ''
   try {
-    const res = await testAudioGen({ provider, text: sampleText.value })
+    const res = await testAudioGen({ provider })
     outcomes.value = { ...outcomes.value, [provider]: res }
   } catch (cause) {
     errorText.value = cause instanceof Error ? cause.message : String(cause)
@@ -131,10 +129,10 @@ onMounted(load)
 
 <template>
   <SettingsSection
-    intro="独立打通语音合成调用验证（阿里云百炼 Qwen-TTS / CosyVoice 与火山引擎豆包语音 v3 / Seed Audio 1.5）。此通道当前不接入 Cutroom Agent。"
+    intro="配置并试听阿里云百炼语音、火山引擎豆包语音和 Seed Audio 1.5 音效。"
   >
-    <Notice tone="info" title="独立能力通道 · 暂不融入 Agent">
-      支持单 Key 快捷接入（阿里云百炼推荐首选）与火山引擎豆包语音 v3 / Seed Audio 1.5 合成验证。
+    <Notice tone="info" title="工程音效">
+      Agent 会先查资源库，需要新音效时使用这里配置的 Seed Audio 1.5。
     </Notice>
     <p v-if="notice" class="status-ok" role="status">{{ notice }}</p>
     <Notice v-if="errorText" tone="error" :title="errorText" />
@@ -146,7 +144,12 @@ onMounted(load)
         description="单 DashScope API Key 即可调用 qwen-tts / qwen3-tts-flash / cosyvoice-v3。"
       >
         <template #leading>
-          <Avatar kind="logo" icon-id="dashscope" label="DashScope" :size="28" />
+          <Avatar
+            kind="logo"
+            icon-id="dashscope"
+            label="DashScope"
+            :size="28"
+          />
         </template>
         <template #meta>
           <Badge
@@ -220,7 +223,7 @@ onMounted(load)
       <SettingsCard
         variant="default"
         title="火山引擎 · 豆包语音 / Seed Audio 1.5"
-        description="支持豆包语音 v3 流式 HTTP 合成与火山方舟 Seed Audio 1.5 接口。"
+        description="豆包语音 v3 用于语音合成。Seed Audio 1.5 使用方舟 API Key 生成一声确认音，需在火山方舟开通模型。"
       >
         <template #leading>
           <Avatar
@@ -264,8 +267,7 @@ onMounted(load)
               @change="
                 (v) =>
                   (config!.volcengine.mode = v as
-                    | 'doubao_tts_v3'
-                    | 'seed_audio_1_5')
+                    'doubao_tts_v3' | 'seed_audio_1_5')
               "
             />
           </Field>
@@ -316,7 +318,7 @@ onMounted(load)
               <TextField
                 v-model="config.volcengine.seedAudioModel"
                 monospace
-                placeholder="doubao-seed-audio-1-5"
+                placeholder="doubao-seed-audio-1-5-261128"
               />
             </Field>
           </div>
@@ -335,7 +337,8 @@ onMounted(load)
               variant="secondary"
               :disabled="
                 config.volcengine.mode === 'doubao_tts_v3'
-                  ? !config.volcengine.hasAccessToken || !config.volcengine.appId
+                  ? !config.volcengine.hasAccessToken ||
+                    !config.volcengine.appId
                   : !config.volcengine.hasArkApiKey
               "
               :loading="
@@ -355,7 +358,11 @@ onMounted(load)
                 )
               "
             >
-              试听合成测试
+              {{
+                config.volcengine.mode === 'seed_audio_1_5'
+                  ? '生成测试音效'
+                  : '试听合成测试'
+              }}
             </Button>
           </div>
           <p

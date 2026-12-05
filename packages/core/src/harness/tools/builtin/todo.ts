@@ -69,6 +69,7 @@ function latestBoard(
 ): TodoBoardPayload | undefined {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i]
+    if (event?.type === 'turn/start') break
     if (
       event?.type === 'todo/write' &&
       event.data &&

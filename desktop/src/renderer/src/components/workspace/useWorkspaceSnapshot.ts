@@ -32,13 +32,13 @@ import {
   type Ref,
   type ShallowRef,
 } from 'vue'
-import { core } from '../../api/http'
 import { isGitStatus, type WorkspaceSnapshot } from './workspaceTypes'
 
 export const WORKSPACE_POLL_MS = 5_000
 export const WORKSPACE_REFRESH_DEBOUNCE_MS = 280
 
 export interface WorkspaceSnapshotSource {
+  readSnapshot(sessionId: string): Promise<WorkspaceSnapshot>
   /** Session whose workspace is polled (drafts never are). */
   sessionId: () => string
   /** Its bound project root ('' for plain chats). */
@@ -104,7 +104,8 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined
 let binding: EffectScope | null = null
 
 async function refresh(options: { force?: boolean } = {}): Promise<void> {
-  if (!hasProject.value) {
+  const bound = source.value
+  if (!hasProject.value || !bound) {
     generation += 1
     refreshingSession = ''
     loading.value = false
@@ -119,7 +120,7 @@ async function refresh(options: { force?: boolean } = {}): Promise<void> {
   error.value = ''
   const stale = () => owner !== sessionId.value || current !== generation
   try {
-    const result = await core('workspace.snapshot', { sessionId: owner })
+    const result = await bound.readSnapshot(owner)
     if (stale()) return
     snapshot.value = result
   } catch (cause) {

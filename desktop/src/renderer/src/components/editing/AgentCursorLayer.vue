@@ -8,9 +8,7 @@ const props = defineProps<{
   canvasWidth: number
 }>()
 
-const visible = computed(
-  () => Boolean(props.activity && props.activity.phase === 'start' && props.targetRect),
-)
+const visible = computed(() => Boolean(props.activity && props.targetRect))
 
 const cursorStyle = computed(() => {
   const rect = props.targetRect
@@ -26,7 +24,11 @@ const cursorStyle = computed(() => {
 </script>
 
 <template>
-  <div class="agent-cursor-layer" aria-hidden="true" data-testid="agent-cursor-layer">
+  <div
+    class="agent-cursor-layer"
+    aria-hidden="true"
+    data-testid="agent-cursor-layer"
+  >
     <div
       class="ai-cursor"
       :data-visible="visible || undefined"
@@ -44,7 +46,18 @@ const cursorStyle = computed(() => {
       </svg>
       <div v-if="activity" class="ai-cursor-pill">
         <span class="ai-cursor-name">{{ activity.agentLabel }}</span>
-        <span class="ai-cursor-action">{{ activity.actionLabel }}</span>
+        <span class="ai-cursor-action"
+          >{{ activity.actionLabel
+          }}{{
+            activity.phase === 'done'
+              ? activity.status === 'cancelled'
+                ? ' · 已取消'
+                : activity.isError
+                  ? ' · 失败'
+                  : ' · 完成'
+              : ''
+          }}</span
+        >
       </div>
     </div>
   </div>

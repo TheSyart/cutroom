@@ -283,6 +283,26 @@ export async function compareNarrative(
       .filter((t) => t.index === 0 || t.kind === 'audio')
       .map((t) => t.id),
   )
+  // Pure mix edits on an explicitly marked background track do not remove a
+  // passage. Use the same candidate IDs on both sides so adding a role by
+  // itself cannot manufacture a removal. Explicitly protected ranges still count.
+  const speechCandidateIds = new Set(
+    [...context.before.clips, ...context.after.clips]
+      .filter(
+        (clip) =>
+          !['music', 'soundEffect', 'ambience'].includes(
+            clip.audioUsage?.role ?? '',
+          ) ||
+          context.protectedSections?.some((section) =>
+            intersects(section, {
+              assetId: clip.assetId,
+              start: clip.sourceIn,
+              end: clip.sourceOut,
+            }),
+          ),
+      )
+      .map((clip) => clip.id),
+  )
   const forTrack = (project: VideoProject, id: string): VideoProject => ({
     ...project,
     tracks: project.tracks
@@ -292,7 +312,7 @@ export async function compareNarrative(
       (c) =>
         c.trackId === id &&
         (project.tracks.find((t) => t.id === id)?.kind !== 'audio' ||
-          (!c.muted && c.volume > 0)),
+          (speechCandidateIds.has(c.id) && !c.muted && c.volume > 0)),
     ),
   })
   const reviews: NarrativeReview[] = []

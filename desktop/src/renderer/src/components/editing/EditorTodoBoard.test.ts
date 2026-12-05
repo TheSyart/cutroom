@@ -14,10 +14,7 @@ afterEach(() => {
   root = null
 })
 
-function mount(
-  board: TodoBoardPayload,
-  opts: { hasSubtitles?: boolean; compactByDefault?: boolean } = {},
-) {
+function mount(board: TodoBoardPayload, opts: { hasSubtitles?: boolean } = {}) {
   const onOpenSubtitles = vi.fn()
   root = document.createElement('div')
   document.body.append(root)
@@ -26,7 +23,6 @@ function mount(
       h(EditorTodoBoard, {
         board,
         hasSubtitles: opts.hasSubtitles ?? false,
-        ...(opts.compactByDefault === undefined ? {} : { compactByDefault: opts.compactByDefault }),
         onOpenSubtitles,
       }),
   })
@@ -48,7 +44,6 @@ describe('EditorTodoBoard minimalist workflow strip', () => {
   it('renders overall approach, step progress, and opens subtitle modal from captions step', async () => {
     const { root: el, onOpenSubtitles } = mount(sampleBoard, {
       hasSubtitles: true,
-      compactByDefault: false,
     })
     await nextTick()
 
@@ -64,18 +59,15 @@ describe('EditorTodoBoard minimalist workflow strip', () => {
     expect(onOpenSubtitles).toHaveBeenCalledTimes(1)
   })
 
-  it('starts compact and still surfaces the subtitle shortcut', async () => {
-    const { root: el, onOpenSubtitles } = mount(sampleBoard, {
-      hasSubtitles: true,
-    })
+  it('keeps every step visible after completion without a collapse control', async () => {
+    const completed = sampleBoard.todos.map((step) => ({
+      ...step,
+      status: 'completed' as const,
+    }))
+    const { root: el } = mount({ ...sampleBoard, todos: completed })
     await nextTick()
-
-    expect(el.querySelector('.todo-list')).toBeNull()
-    const compactBtn = el.querySelector<HTMLButtonElement>(
-      '[data-testid="todo-compact-subtitle-btn"]',
-    )
-    expect(compactBtn).not.toBeNull()
-    compactBtn!.click()
-    expect(onOpenSubtitles).toHaveBeenCalledTimes(1)
+    expect(el.textContent).toContain('3/3')
+    expect(el.querySelectorAll('.todo-item')).toHaveLength(3)
+    expect(el.querySelector('[aria-expanded]')).toBeNull()
   })
 })

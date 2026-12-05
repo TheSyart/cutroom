@@ -15,6 +15,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { cliModelSelection } from './types'
 import { createInterface } from 'node:readline'
 import {
   cliSearchPath,
@@ -33,29 +35,123 @@ import type {
   CliDetectOptions,
 } from './types'
 
-export const CLAUDE_CODE_DEFAULT_MODELS: readonly CliBridgeModel[] = [
-  {
-    slug: '',
-    name: 'CLI 默认模型',
-    description: '跟随本机 Claude Code 账号默认模型',
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    defaultEffort: 'high',
-  },
-  {
-    slug: 'sonnet',
-    name: 'Claude Sonnet',
-    description: '兼顾速度与工具调用精度，适合日常剪辑与字幕整理',
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    defaultEffort: 'high',
-  },
-  {
-    slug: 'opus',
-    name: 'Claude Opus',
-    description: '旗舰推理模型，适合长片精剪规划与复杂动效编排',
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    defaultEffort: 'high',
-  },
-]
+const defaultModel: CliBridgeModel = {
+  slug: '',
+  name: 'CLI 默认模型',
+  description: '跟随本机 Claude Code 账号默认模型',
+  efforts: [],
+  defaultEffort: null,
+}
+
+function claudeModels(rows: unknown): CliBridgeModel[] {
+  if (!Array.isArray(rows)) throw new Error('Claude initialize 未返回模型目录')
+  const seen = new Set<string>()
+  return rows.flatMap((row) => {
+    if (typeof row?.value !== 'string' || !row.value.trim()) return []
+    const slug = row.value === 'default' ? '' : row.value.trim()
+    if (seen.has(slug)) return []
+    seen.add(slug)
+    return [
+      {
+        slug,
+        name: row.displayName?.trim() || row.value,
+        description: row.description || '',
+        ...(typeof row.resolvedModel === 'string'
+          ? { resolvedModel: row.resolvedModel }
+          : {}),
+        efforts: Array.isArray(row.supportedEffortLevels)
+          ? row.supportedEffortLevels.filter(
+              (level: unknown) => typeof level === 'string',
+            )
+          : [],
+        defaultEffort: null,
+      },
+    ]
+  })
+}
+
+function discoverClaudeModels(
+  executable: string,
+  spawner: typeof spawn,
+): Promise<CliBridgeModel[]> {
+  return new Promise((resolve, reject) => {
+    const requestId = randomUUID()
+    const child = spawner(
+      executable,
+      [
+        '--print',
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--strict-mcp-config',
+        '--no-session-persistence',
+      ],
+      {
+        cwd: tmpdir(),
+        stdio: ['pipe', 'pipe', 'ignore'],
+        env: {
+          ...process.env,
+          PATH: cliSearchPath(),
+          DISABLE_AUTOUPDATER: '1',
+        },
+      },
+    )
+    const reader = createInterface({
+      input: child.stdout!,
+      crlfDelay: Infinity,
+    })
+    const finish = (models?: CliBridgeModel[], error?: Error) => {
+      clearTimeout(timer)
+      reader.close()
+      terminateChildProcess(child)
+      if (models) resolve(models)
+      else reject(error)
+    }
+    const timer = setTimeout(
+      () => finish(undefined, new Error('Claude initialize 模型探测超时')),
+      10_000,
+    )
+    child.on('error', (error) => finish(undefined, error))
+    child.stdin?.on('error', (error) => finish(undefined, error))
+    child.once('close', (code) =>
+      finish(undefined, new Error(`Claude initialize 提前退出 (${code})`)),
+    )
+    reader.on('line', (line) => {
+      let msg
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        return
+      }
+      if (
+        msg.type !== 'control_response' ||
+        msg.response?.request_id !== requestId
+      )
+        return
+      try {
+        if (msg.response.subtype !== 'success')
+          throw new Error(
+            String(msg.response.error || 'Claude initialize 失败'),
+          )
+        finish(claudeModels(msg.response.response?.models))
+      } catch (error) {
+        finish(
+          undefined,
+          error instanceof Error ? error : new Error(String(error)),
+        )
+      }
+    })
+    child.stdin?.write(
+      JSON.stringify({
+        type: 'control_request',
+        request_id: requestId,
+        request: { subtype: 'initialize' },
+      }) + '\n',
+    )
+  })
+}
 
 interface WarmClaudeSession {
   key: string
@@ -213,11 +309,24 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
 
     const { loggedIn, accountLabel } = parseClaudeAuthStatus(authRes.stdout)
     const explicitlyOut =
-      authRes.stdout.includes('"loggedIn":false') ||
+      /"loggedIn"\s*:\s*false/.test(authRes.stdout) ||
       /not\s*logged\s*in|unauthenticated/i.test(
         `${authRes.stdout} ${authRes.stderr}`,
       )
 
+    let catalogError: string | null = null
+    if (options.mode !== 'fast' && !explicitlyOut) {
+      try {
+        this.cachedModels = await discoverClaudeModels(
+          executablePath,
+          this.deps.spawnProcess ?? spawn,
+        )
+      } catch (error) {
+        this.cachedModels = null
+        catalogError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    if (explicitlyOut) this.cachedModels = null
     this.bumpDateCounters()
     return {
       id: this.id,
@@ -234,7 +343,7 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
           : 'unknown',
       accountLabel,
       supportsNativeImageGen: false,
-      models: this.cachedModels ?? [...CLAUDE_CODE_DEFAULT_MODELS],
+      models: this.cachedModels ?? [defaultModel],
       quota: loggedIn
         ? {
             mode: 'passive',
@@ -271,7 +380,9 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
             updatedAt: this.passiveQuota.updatedAt,
           }
         : null,
-      error: explicitlyOut ? '请在终端运行 claude auth login 完成登录。' : null,
+      error: explicitlyOut
+        ? '请在终端运行 claude auth login 完成登录。'
+        : catalogError,
     }
   }
 
@@ -435,9 +546,11 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
   }
 
   async runTurn(input: CliBridgeTurnInput): Promise<CliBridgeTurnOutcome> {
+    const modelSelection = cliModelSelection(input.modelSlug)
     const executablePath = this.findExecutable()
     if (!executablePath) {
       return {
+        modelSelection,
         reply: '',
         conversationId: null,
         aborted: false,
@@ -452,6 +565,7 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
     syncWorkspaceSkills(input.workspaceDir, this.id, input.skillsSourceDir)
 
     const key = [
+      input.mcpLauncherPath,
       input.workspaceDir,
       input.modelSlug,
       input.reasoningEffort ?? '',
@@ -473,6 +587,7 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
           input,
         )
 
+    modelSelection.sent = input.modelSlug || null
     this.bumpDateCounters()
     this.turnsToday += 1
     warm.busy = true
@@ -490,7 +605,7 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
         warm.onMessage = null
         warm.onExit = null
         input.signal.removeEventListener('abort', onAbort)
-        resolve(outcome)
+        resolve({ ...outcome, modelSelection })
       }
 
       const onAbort = () => {
@@ -683,6 +798,15 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
             msg.message && typeof msg.message === 'object'
               ? (msg.message as Record<string, unknown>)
               : null
+          if (
+            typeof message?.model === 'string' &&
+            message.model &&
+            message.model !== '<synthetic>' &&
+            !msg.error
+          ) {
+            modelSelection.confirmed = message.model
+            modelSelection.source = 'assistant.message.model'
+          }
           const content = Array.isArray(message?.content) ? message.content : []
           for (const rawBlock of content) {
             if (!rawBlock || typeof rawBlock !== 'object') continue
