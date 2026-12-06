@@ -1,26 +1,22 @@
-/* Shared node kinds take their hue from the same token in either theme. */
+/* DS-03 Monochrome Studio Tree Cards + Diffused Ambient Aurora Border Glow */
 :root {
-  --editor-tree-asset: #96b8c2;
-  --editor-tree-direction: #cfad86;
-  --editor-tree-act: #edab87;
-  --editor-tree-scene: #bbc785;
-  --editor-tree-cue: #dfa5bc;
-  --editor-tree-caption: #dbbf79;
-  --editor-tree-camera: #99b4ec;
-  --editor-tree-picture: #88c6ca;
-  --editor-tree-ink: 17%;
+  --editor-tree-asset: rgb(var(--text-2));
+  --editor-tree-direction: rgb(var(--text-2));
+  --editor-tree-act: rgb(var(--text-2));
+  --editor-tree-scene: rgb(var(--text-2));
+  --editor-tree-cue: rgb(var(--text-2));
+  --editor-tree-caption: rgb(var(--text-2));
+  --editor-tree-camera: rgb(var(--text-2));
+  --editor-tree-picture: rgb(var(--text-2));
+  --editor-tree-ink: 0%;
+  --aurora-outer-opacity: 0.72;
+  --aurora-edge-opacity: 0.64;
 }
 :root[data-theme='light'] {
-  --editor-tree-asset: #536b79;
-  --editor-tree-direction: #8c6336;
-  --editor-tree-act: #a45135;
-  --editor-tree-scene: #617435;
-  --editor-tree-cue: #a34b6f;
-  --editor-tree-caption: #896507;
-  --editor-tree-camera: #445f9c;
-  --editor-tree-picture: #2d747e;
-  --editor-tree-ink: 10%;
+  --aurora-outer-opacity: 0.42;
+  --aurora-edge-opacity: 0.5;
 }
+
 [data-editorial-kind='asset'] {
   --editor-node-tone: var(--editor-tree-asset);
 }
@@ -28,7 +24,7 @@
   --editor-node-tone: var(--editor-tree-direction);
 }
 [data-editorial-kind='film'] {
-  --editor-node-tone: rgb(var(--editor-accent));
+  --editor-node-tone: rgb(var(--text-1));
 }
 [data-editorial-kind='act'] {
   --editor-node-tone: var(--editor-tree-act);
@@ -56,22 +52,18 @@
 }
 
 .structure-tree-pane .graph-stage .columns-grid [data-editorial-kind] {
-  --editor-node-label: color-mix(
-    in srgb,
-    var(--editor-node-tone) 80%,
-    rgb(var(--text-1))
-  );
+  --editor-node-label: rgb(var(--text-2));
   color: rgb(var(--text-1));
-  background: color-mix(
-    in srgb,
-    var(--editor-node-tone) var(--editor-tree-ink),
-    rgb(var(--surface-base))
-  );
+  background: rgb(var(--surface-base));
   box-shadow:
-    inset 3px 0 var(--editor-node-tone),
-    0 0 0 1px
-      color-mix(in srgb, var(--editor-node-tone) 43%, rgb(var(--surface-base))),
+    inset 0 0 0 1px var(--stroke-2),
     var(--elev-1);
+}
+.structure-tree-pane .graph-stage .columns-grid [data-editorial-kind='motion'] {
+  --editor-node-label: rgb(var(--editor-motion));
+}
+.structure-tree-pane .graph-stage .columns-grid [data-editorial-kind='audio'] {
+  --editor-node-label: rgb(var(--editor-audio));
 }
 .structure-tree-pane
   .graph-stage
@@ -81,7 +73,7 @@
   .graph-stage
   .columns-grid
   [data-editorial-kind]:focus-visible {
-  outline: 1.5px solid var(--editor-node-tone);
+  outline: 1.5px solid rgb(var(--text-1) / 0.42);
 }
 .structure-tree-pane
   .graph-stage
@@ -89,4 +81,107 @@
   [data-editorial-kind]
   :is(.scene-code, .eyebrow, .sat-title) {
   color: var(--editor-node-label);
+}
+
+/* ═══ Diffused Ambient Aurora Border Glow (四周涣散彩光) ═══ */
+@keyframes cutroom-aurora-spin {
+  to {
+    --aurora-angle: 360deg;
+  }
+}
+@keyframes cutroom-aurora-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: var(--aurora-outer-opacity);
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: calc(var(--aurora-outer-opacity) + 0.14);
+  }
+}
+@keyframes cutroom-scan-beam {
+  to {
+    left: 112%;
+  }
+}
+
+.structure-tree-pane [data-agent-target],
+.structure-tree-pane [data-ai-fx] {
+  position: relative;
+  overflow: visible !important;
+  isolation: isolate;
+  z-index: var(--z-raised);
+}
+.structure-tree-pane [data-agent-target]::before,
+.structure-tree-pane [data-ai-fx]::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: calc(var(--r-md) + 6px);
+  z-index: var(--z-backdrop);
+  pointer-events: none;
+  filter: blur(var(--aurora-blur));
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live)) 0deg,
+    rgb(var(--ai-live-2)) 95deg,
+    rgb(var(--ai-live-rose)) 185deg,
+    rgb(var(--ai-live-cyan)) 275deg,
+    rgb(var(--ai-live)) 360deg
+  );
+  animation:
+    cutroom-aurora-spin 5.5s linear infinite,
+    cutroom-aurora-breathe 3s ease-in-out infinite;
+}
+.structure-tree-pane [data-agent-target]::after,
+.structure-tree-pane [data-ai-fx]::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: calc(var(--r-md) + 1.5px);
+  z-index: var(--z-under);
+  pointer-events: none;
+  filter: blur(var(--aurora-edge-blur));
+  opacity: var(--aurora-edge-opacity);
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live)) 0deg,
+    rgb(var(--ai-live-2)) 95deg,
+    rgb(var(--ai-live-rose)) 185deg,
+    rgb(var(--ai-live-cyan)) 275deg,
+    rgb(var(--ai-live)) 360deg
+  );
+  animation: cutroom-aurora-spin 5.5s linear infinite;
+}
+.structure-tree-pane [data-ai-fx='thinking']::before,
+.structure-tree-pane [data-ai-fx='thinking']::after {
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live) / 0.85) 0deg,
+    rgb(var(--ai-live-2) / 0.95) 140deg,
+    rgb(var(--ai-live-cyan) / 0.65) 250deg,
+    rgb(var(--ai-live) / 0.85) 360deg
+  );
+  animation-duration: 7.5s, 3.6s;
+}
+.structure-tree-pane [data-ai-fx='listen_audio']::before,
+.structure-tree-pane [data-ai-fx='listen_audio']::after {
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--editor-audio)) 0deg,
+    rgb(var(--ai-live-cyan)) 130deg,
+    rgb(var(--ai-live) / 0.7) 250deg,
+    rgb(var(--editor-audio)) 360deg
+  );
+}
+.structure-tree-pane [data-ai-fx='scan_frames']::before,
+.structure-tree-pane [data-ai-fx='scan_frames']::after {
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live-cyan)) 0deg,
+    rgb(var(--ai-live)) 160deg,
+    rgb(var(--ai-live-2) / 0.7) 260deg,
+    rgb(var(--ai-live-cyan)) 360deg
+  );
 }

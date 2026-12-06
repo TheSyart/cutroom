@@ -17,9 +17,20 @@ export type VideoAgentActivityTargetKind =
   | 'camera'
   | 'clip'
 
+export type VideoAgentVisualEffect =
+  | 'thinking'
+  | 'scan_frames'
+  | 'listen_audio'
+  | 'edit_cut'
+  | 'draw_motion'
+  | 'write_caption'
+  | 'search_asset'
+  | 'export_render'
+
 export interface VideoAgentActivityDescriptor {
   actionLabel: string
   targetKind: VideoAgentActivityTargetKind
+  visualEffect: VideoAgentVisualEffect
   sceneId?: string
   objectId?: string
   partId?: string
@@ -37,6 +48,7 @@ export interface VideoAgentActivityEvent {
   turn?: number | null
   turnId?: string
   source?: string
+  origin?: 'in_app' | 'external_mcp'
   status?: 'succeeded' | 'failed' | 'cancelled'
   revisionBefore?: number | null
   revisionAfter?: number | null
@@ -45,6 +57,7 @@ export interface VideoAgentActivityEvent {
   agentLabel: string
   actionLabel: string
   targetKind: VideoAgentActivityTargetKind
+  visualEffect?: VideoAgentVisualEffect
   sceneId?: string
   objectId?: string
   partId?: string
@@ -82,7 +95,41 @@ export function describeVideoToolActivity(
 
   switch (toolName) {
     case 'video_tree_read':
-      return { actionLabel: '读取成片结构树', targetKind: 'root' }
+      return {
+        actionLabel: '读取成片结构树',
+        targetKind: 'root',
+        visualEffect: 'thinking',
+      }
+    case 'video_handoff_read':
+      return {
+        actionLabel:
+          str(args?.view) === 'notes'
+            ? '读取导演交接备忘录'
+            : '读取跨端交接上下文',
+        targetKind: 'outline',
+        visualEffect: 'thinking',
+      }
+    case 'video_handoff_note':
+      return {
+        actionLabel: '写入导演交接备忘录',
+        targetKind: 'outline',
+        visualEffect: 'thinking',
+        diffKind: 'updated',
+      }
+    case 'video_export':
+      return {
+        actionLabel:
+          str(args?.action) === 'start' ? '渲染导出成片' : '检查导出交付记录',
+        targetKind: 'root',
+        visualEffect: 'export_render',
+      }
+    case 'video_export_settings':
+      return {
+        actionLabel:
+          str(args?.action) === 'get' ? '读取导出交付偏好' : '更新导出交付偏好',
+        targetKind: 'root',
+        visualEffect: 'export_render',
+      }
     case 'video_project_read':
       if (
         Array.isArray(args?.clipIds) &&
@@ -92,24 +139,39 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '读取画面片段',
           targetKind: 'clip',
+          visualEffect: 'scan_frames',
           targetId: args.clipIds[0],
         }
-      return { actionLabel: '检查工程状态', targetKind: 'root' }
+      return {
+        actionLabel: '检查工程状态',
+        targetKind: 'root',
+        visualEffect: 'thinking',
+      }
     case 'video_import_assets':
     case 'video_reconnect_assets':
       return {
         actionLabel: '引入本地素材',
         targetKind: 'sources',
+        visualEffect: 'search_asset',
         diffKind: 'updated',
       }
     case 'video_transcribe':
-      return { actionLabel: '转写原片口播', targetKind: 'root' }
+      return {
+        actionLabel: '转写原片口播',
+        targetKind: 'root',
+        visualEffect: 'listen_audio',
+      }
     case 'video_speech_audit':
-      return { actionLabel: '核查口播停顿与字幕', targetKind: 'root' }
+      return {
+        actionLabel: '核查口播停顿与字幕',
+        targetKind: 'root',
+        visualEffect: 'listen_audio',
+      }
     case 'video_inspect_frames':
       return {
         actionLabel: '抽帧检查画面',
         targetKind: 'root',
+        visualEffect: 'scan_frames',
         time: num(args?.time),
       }
     case 'video_cover':
@@ -117,44 +179,66 @@ export function describeVideoToolActivity(
         actionLabel:
           str(args?.action) === 'get' ? '查看封面方案' : '生成/更新封面',
         targetKind: 'cover',
+        visualEffect: 'draw_motion',
         diffKind: str(args?.action) === 'get' ? undefined : 'updated',
       }
     case 'video_resource_search':
-      return { actionLabel: '搜索资源库', targetKind: 'sources' }
+      return {
+        actionLabel: '搜索资源库',
+        targetKind: 'sources',
+        visualEffect: 'search_asset',
+      }
     case 'video_resource_read':
-      return { actionLabel: '读取资源来源', targetKind: 'sources' }
+      return {
+        actionLabel: '读取资源来源',
+        targetKind: 'sources',
+        visualEffect: 'search_asset',
+      }
     case 'video_resource_use':
       return {
         actionLabel: '引用资源库原件',
         targetKind: 'sources',
+        visualEffect: 'search_asset',
         diffKind: 'added',
       }
     case 'video_resource_collect':
-      return { actionLabel: '收藏生成原件', targetKind: 'sources' }
+      return {
+        actionLabel: '收藏生成原件',
+        targetKind: 'sources',
+        visualEffect: 'search_asset',
+      }
     case 'video_resource_remove':
       return {
         actionLabel: '移除素材引用',
         targetKind: 'sources',
+        visualEffect: 'search_asset',
         diffKind: 'updated',
       }
     case 'video_resource_generate':
-      return { actionLabel: '查库并准备素材', targetKind: 'sources' }
+      return {
+        actionLabel: '查库并准备素材',
+        targetKind: 'sources',
+        visualEffect: 'search_asset',
+      }
     case 'video_generate_image':
       return {
         actionLabel: '生成配图素材',
         targetKind: 'root',
+        visualEffect: 'draw_motion',
         diffKind: 'added',
       }
     case 'video_generate_sound':
       return {
         actionLabel: '生成局部音效',
         targetKind: 'sources',
+        visualEffect: 'listen_audio',
         diffKind: 'added',
       }
     case 'video_synthesize_speech':
       return {
         actionLabel: '合成旁白配音',
         targetKind: 'root',
+        visualEffect: 'listen_audio',
         diffKind: 'added',
       }
     case 'video_edit_history':
@@ -162,6 +246,7 @@ export function describeVideoToolActivity(
         actionLabel:
           str(args?.action) === 'redo' ? '重做剪辑变更' : '撤销剪辑变更',
         targetKind: 'root',
+        visualEffect: 'edit_cut',
         diffKind: 'updated',
       }
     case 'video_structure_apply': {
@@ -172,6 +257,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '更新全局大纲与思路',
           targetKind: 'outline',
+          visualEffect: 'thinking',
           diffKind: 'updated',
         }
       }
@@ -180,6 +266,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: `更新场景 ${str(scene?.code) ?? ''}`.trim(),
           targetKind: 'scene',
+          visualEffect: 'edit_cut',
           targetId: str(scene?.id),
           diffKind: 'updated',
         }
@@ -188,6 +275,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '移除结构树场景',
           targetKind: 'scene',
+          visualEffect: 'edit_cut',
           targetId: str(lastOp?.sceneId),
           diffKind: 'updated',
         }
@@ -197,6 +285,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: `规划章节 ${str(chapter?.code) ?? ''}`.trim(),
           targetKind: 'chapter',
+          visualEffect: 'thinking',
           targetId: str(chapter?.id),
           diffKind: 'updated',
         }
@@ -205,6 +294,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '移除结构树章节',
           targetKind: 'chapter',
+          visualEffect: 'edit_cut',
           targetId: str(lastOp?.chapterId),
           diffKind: 'updated',
         }
@@ -212,6 +302,7 @@ export function describeVideoToolActivity(
       return {
         actionLabel: '编排成片结构树',
         targetKind: 'root',
+        visualEffect: 'thinking',
         diffKind: 'updated',
       }
     }
@@ -220,6 +311,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '定位场景预览',
           targetKind: 'scene',
+          visualEffect: 'scan_frames',
           targetId: str(args?.sceneId),
           time: num(args?.time),
         }
@@ -228,6 +320,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '定位字幕',
           targetKind: 'subtitle',
+          visualEffect: 'write_caption',
           targetId: str(args?.subtitleId),
           time: num(args?.time),
         }
@@ -236,6 +329,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '定位镜头',
           targetKind: 'camera',
+          visualEffect: 'scan_frames',
           targetId: str(args?.cameraId),
           time: num(args?.time),
         }
@@ -244,6 +338,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: '定位片段',
           targetKind: 'clip',
+          visualEffect: 'scan_frames',
           targetId: str(args?.clipId),
           time: num(args?.time),
         }
@@ -251,6 +346,7 @@ export function describeVideoToolActivity(
       return {
         actionLabel: '跳转预览位置',
         targetKind: 'root',
+        visualEffect: 'scan_frames',
         time: num(args?.time),
       }
     }
@@ -268,6 +364,7 @@ export function describeVideoToolActivity(
             : str(cmd?.objectId)
               ? 'object'
               : 'motion',
+          visualEffect: 'draw_motion',
           targetId: str(cmd?.partId) ?? str(cmd?.objectId) ?? str(cmd?.sceneId),
           ...(str(cmd?.partId)
             ? { partId: str(cmd?.partId), objectId: str(cmd?.objectId) }
@@ -280,6 +377,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: isApply ? '精剪口癖与停顿' : '预演删减停顿',
           targetKind: 'clip',
+          visualEffect: 'edit_cut',
           time: num(cmd?.start),
           diffKind: isApply ? 'updated' : undefined,
         }
@@ -288,6 +386,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: isApply ? '组装初剪结构' : '预演初剪方案',
           targetKind: 'root',
+          visualEffect: 'edit_cut',
           diffKind: isApply ? 'updated' : undefined,
         }
       }
@@ -301,6 +400,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: isApply ? '更新字幕内容' : '预演字幕调整',
           targetKind: 'subtitle',
+          visualEffect: 'write_caption',
           targetId: str(cmd?.subtitleId),
           time: num(cmd?.start),
           diffKind: isApply ? 'updated' : undefined,
@@ -314,6 +414,7 @@ export function describeVideoToolActivity(
         return {
           actionLabel: isApply ? '调整景别与运镜' : '预演镜头调整',
           targetKind: 'camera',
+          visualEffect: 'edit_cut',
           targetId: str(cmd?.cameraId),
           time: num(cmd?.start),
           diffKind: isApply ? 'updated' : undefined,
@@ -323,12 +424,14 @@ export function describeVideoToolActivity(
         return {
           actionLabel: isApply ? '更新成片结构树' : '预演结构调整',
           targetKind: 'root',
+          visualEffect: 'thinking',
           diffKind: isApply ? 'updated' : undefined,
         }
       }
       return {
         actionLabel: isApply ? '应用剪辑变更' : '预演剪辑方案',
         targetKind: 'clip',
+        visualEffect: 'edit_cut',
         targetId: str(cmd?.clipId),
         time: num(cmd?.timelineStart),
         diffKind: isApply ? 'updated' : undefined,
@@ -344,6 +447,7 @@ export function describeVideoToolActivity(
             ? '调整动效部件'
             : '读取动效部件',
         targetKind: partId ? 'part' : 'object',
+        visualEffect: 'draw_motion',
         targetId: partId ?? objectId,
         sceneId: str(args?.sceneId),
         objectId,
@@ -377,6 +481,8 @@ export function describeVideoToolActivity(
           str(args?.objectId) || str(asRecord(args?.object)?.id)
             ? 'object'
             : 'motion',
+        visualEffect:
+          toolName === 'video_motion_inspect' ? 'scan_frames' : 'draw_motion',
         targetId:
           str(args?.objectId) ??
           str(asRecord(args?.object)?.id) ??

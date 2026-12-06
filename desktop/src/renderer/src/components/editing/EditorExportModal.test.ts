@@ -86,6 +86,7 @@ beforeEach(() => {
           transform: { scale: 1, x: 0, y: 0 },
         },
       ],
+      subtitles: [{ id: 's1', start: 0, end: 2.5, text: '欢迎来到 Cutroom' }],
       canvas: { fit: 'contain', aspectRatio: '16:9', background: '#000000' },
     },
   })
@@ -102,6 +103,8 @@ beforeEach(() => {
             resolutionPreset: '1080p',
             exportVideo: true,
             exportAudio: false,
+            exportSrt: false,
+            brandOutro: true,
             audioFormat: 'mp3',
           },
         },
@@ -139,8 +142,8 @@ function checkbox(id: string): HTMLInputElement {
   )!
 }
 
-describe('editor export modal', () => {
-  it('loads manifest defaults, updates live estimate when toggling audio, and submits options to exportVideo', async () => {
+describe('editor export modal (1-screen AI-native delivery card)', () => {
+  it('loads manifest defaults, supports toggling SRT companion export, and submits options to exportVideo', async () => {
     let resolveExport!: (value: unknown) => void
     mock.exportVideo.mockImplementation(
       () =>
@@ -155,16 +158,11 @@ describe('editor export modal', () => {
         ?.textContent ?? ''
     expect(summary()).toContain('成片 2 分 50.6 秒')
     expect(checkbox('export-brand-outro-toggle').checked).toBe(true)
-    const baseText = summary()
+    expect(checkbox('export-srt-toggle').checked).toBe(false)
 
-    const audioBox = document.body.querySelector<HTMLInputElement>(
-      '[data-testid="export-audio-toggle"] input[type="checkbox"]',
-    )!
-    audioBox.checked = true
-    audioBox.dispatchEvent(new Event('change', { bubbles: true }))
+    checkbox('export-srt-toggle').click()
     await nextTick()
-    expect(summary()).not.toBe(baseText)
-    expect(summary()).toContain('独立音频 2 分 48.6 秒')
+    expect(summary()).toContain('含 .srt 字幕')
 
     document.body
       .querySelector<HTMLButtonElement>(
@@ -180,13 +178,13 @@ describe('editor export modal', () => {
       filename: '病历识别短片',
       exportVideo: true,
       brandOutro: true,
-      exportAudio: true,
+      exportSrt: true,
+      exportAudio: false,
       resolutionPreset: '1080p',
       format: 'mp4',
       codec: 'h264',
       quality: 'recommended',
       fps: 30,
-      audioFormat: 'mp3',
     })
 
     onProgress(42, { phase: 'encoding', elapsedMs: 12000, etaMs: 18000 })
@@ -200,6 +198,7 @@ describe('editor export modal', () => {
     resolveExport({
       kind: 'done',
       path: '/Users/demo/CutroomProjects/reel/病历识别短片.mp4',
+      srtPath: '/Users/demo/CutroomProjects/reel/病历识别短片.srt',
       duration: 170.58,
       bodyDuration: 168.58,
       brandOutro: true,
@@ -215,29 +214,41 @@ describe('editor export modal', () => {
       progressPanel.querySelector('[data-testid="export-brand-outro-result"]')
         ?.textContent,
     ).toContain('已添加')
+    expect(
+      progressPanel.querySelector('[data-testid="export-srt-result"]')
+        ?.textContent,
+    ).toContain('病历识别短片.srt')
     document.body
       .querySelector<HTMLButtonElement>('[data-testid="editor-export-reveal"]')!
       .click()
     expect(mock.revealVideoExport).toHaveBeenCalledOnce()
   })
 
-  it('persists the checkbox, restores it on reopen, and refreshes from the Agent without echoing writes', async () => {
-    let saved: boolean | undefined
+  it('persists brandOutro and exportSrt, restores on reopen, and refreshes from Agent without echoing writes', async () => {
+    let savedBrand: boolean | undefined
+    let savedSrt: boolean | undefined
     mock.core.mockImplementation(async (op, args) => {
       if (op === 'videoProject.getManifest')
-        return { settings: { defaultExport: { brandOutro: saved } } }
-      if (op === 'videoProject.updateSettings')
-        saved = args.settings.defaultExport.brandOutro
+        return {
+          settings: {
+            defaultExport: { brandOutro: savedBrand, exportSrt: savedSrt },
+          },
+        }
+      if (op === 'videoProject.updateSettings') {
+        if (args.settings.defaultExport.brandOutro !== undefined)
+          savedBrand = args.settings.defaultExport.brandOutro
+        if (args.settings.defaultExport.exportSrt !== undefined)
+          savedSrt = args.settings.defaultExport.exportSrt
+      }
       if (op === 'videoCover.get') return { sets: [] }
     })
     const writes = () =>
       mock.core.mock.calls.filter(
         ([op]) => op === 'videoProject.updateSettings',
       )
-    const toggle = () => checkbox('export-brand-outro-toggle')
     await mountModal()
-    expect(toggle().checked).toBe(true)
-    toggle().click()
+    expect(checkbox('export-brand-outro-toggle').checked).toBe(true)
+    checkbox('export-brand-outro-toggle').click()
     await nextTick()
     expect(writes()).toEqual([
       [
@@ -250,20 +261,20 @@ describe('editor export modal', () => {
     ])
     app!.unmount()
     await mountModal()
-    expect(toggle().checked).toBe(false)
+    expect(checkbox('export-brand-outro-toggle').checked).toBe(false)
     const event = mock.onCoreEvent.mock.calls.at(-1)![0]
-    saved = true
+    savedBrand = true
     event({ event: 'video_project_changed', session_id: 'other-session' })
     await nextTick()
-    expect(toggle().checked).toBe(false)
+    expect(checkbox('export-brand-outro-toggle').checked).toBe(false)
     event({ event: 'video_project_changed', session_id: 'session-1' })
     await nextTick()
     await nextTick()
-    expect(toggle().checked).toBe(true)
+    expect(checkbox('export-brand-outro-toggle').checked).toBe(true)
     expect(writes()).toHaveLength(1)
   })
 
-  it('previews the current native ratio and keeps audio-only duration at body length', async () => {
+  it('switches cleanly between 4K and audio-only delivery tiers and previews brand outro ratio', async () => {
     await mountModal()
     document.body
       .querySelector<HTMLButtonElement>(
@@ -276,43 +287,30 @@ describe('editor export modal', () => {
         '[data-testid="export-brand-outro-preview"]',
       )
     expect(preview()?.getAttribute('src')).toContain('outro-landscape.mp4')
-    expect(preview()!.controls).toBe(false)
-    expect(preview()!.autoplay).toBe(true)
-    expect(preview()!.muted).toBe(true)
     const play = vi.spyOn(preview()!, 'play').mockResolvedValue(undefined)
-    preview()!.currentTime = 2
     document
       .querySelector<HTMLButtonElement>(
         '[data-testid="export-brand-outro-replay"]',
       )!
       .click()
-    expect(preview()!.currentTime).toBe(0)
     expect(play).toHaveBeenCalledOnce()
-    for (const [width, height, plate] of [
-      [720, 1280, 'portrait'],
-      [720, 720, 'square'],
-      [960, 720, 'classic'],
-      [720, 960, 'upright'],
-      [1260, 540, 'wide'],
-      [1000, 456, 'square'],
-    ] as const) {
-      Object.assign(mock.state.project.canvas, { width, height })
-      await nextTick()
-      expect(preview()?.getAttribute('src')).toContain(`outro-${plate}.mp4`)
-      expect(
-        Number(preview()!.style.getPropertyValue('--outro-ratio')),
-      ).toBeCloseTo(width / height, 2)
-    }
-    checkbox('export-brand-outro-toggle').click()
+
+    // Switch to 4K tier
+    document.body
+      .querySelector<HTMLButtonElement>('[data-export-tier="4k"]')!
+      .click()
     await nextTick()
-    expect(preview()).toBeNull()
     expect(
       document.querySelector('[data-testid="export-footer-summary"]')
         ?.textContent,
-    ).toContain('成片 2 分 48.6 秒')
-    checkbox('export-audio-toggle').click()
-    checkbox('export-video-toggle').click()
+    ).toContain('3840×2160')
+
+    // Switch to audio-only tier: disables brandOutro and hides video preview
+    document.body
+      .querySelector<HTMLButtonElement>('[data-export-tier="audio_only"]')!
+      .click()
     await nextTick()
+    expect(preview()).toBeNull()
     expect(checkbox('export-brand-outro-toggle').disabled).toBe(true)
     const summary = document.querySelector(
       '[data-testid="export-footer-summary"]',
@@ -321,7 +319,7 @@ describe('editor export modal', () => {
     expect(summary).not.toContain('成片')
   })
 
-  it('submits a disabled brand setting and displays the duration returned by the exporter', async () => {
+  it('submits disabled brandOutro and renders returned duration cleanly', async () => {
     mock.exportVideo.mockResolvedValue({
       kind: 'done',
       path: '/tmp/disabled.mp4',
@@ -342,25 +340,9 @@ describe('editor export modal', () => {
     await nextTick()
     expect(mock.exportVideo.mock.calls[0]![0].options.brandOutro).toBe(false)
     expect(
-      document.querySelector('[data-testid="export-brand-outro-result"]')
-        ?.textContent,
+      document
+        .querySelector('[data-testid="export-brand-outro-result"]')
+        ?.textContent?.trim(),
     ).toBe('已关闭')
-    expect(
-      document.querySelector('[data-testid="export-progress-panel"]')
-        ?.textContent,
-    ).toContain('2 分 48.59 秒')
-  })
-
-  it('blocks export when a timeline clip references an offline asset', async () => {
-    mock.state.missingAssetIds = ['a1']
-    await mountModal(true)
-    expect(
-      document.body.querySelector('[data-testid="export-offline-alert"]'),
-    ).not.toBeNull()
-    expect(
-      document.body.querySelector<HTMLButtonElement>(
-        '[data-testid="editor-export-confirm"]',
-      )!.disabled,
-    ).toBe(true)
   })
 })

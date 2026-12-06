@@ -4,17 +4,29 @@ import { extname, isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { handoffHistory } from '../bridge/handoff-history'
 import { defineTool, ToolError } from '../harness/tools/definition'
+import { appendDirectorNote, readDirectorNotes } from './director-notes'
+import { projectOperation } from './mcp-operation'
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { safeWorkspaceFile, workspaceInputs } from './workspace-inputs'
 
 const input = z
   .object({
-    view: z.enum(['history', 'documents', 'document']),
+    view: z.enum(['history', 'documents', 'document', 'notes']),
     query: z.string().trim().min(1).max(200).optional(),
     fromSeq: z.number().int().nonnegative().optional(),
     seq: z.number().int().nonnegative().optional(),
     path: z.string().min(1).max(4096).optional(),
     offset: z.number().int().nonnegative().optional(),
+  })
+  .strict()
+
+const noteInput = z
+  .object({
+    summary: z.string().trim().min(1).max(600),
+    nextFocus: z.string().trim().min(1).max(400).optional(),
+    goal: z.string().trim().max(400).optional(),
+    styleDirective: z.string().trim().max(400).optional(),
+    author: z.string().trim().min(1).max(120).optional(),
   })
   .strict()
 const pageSize = 12_000
@@ -116,6 +128,10 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
         return JSON.stringify({ ...identity, rows, nextSeq })
       }
       const root = await realpath(snapshot.projectPath)
+      if (args.view === 'notes') {
+        const directorNotes = await readDirectorNotes(root)
+        return JSON.stringify({ ...identity, directorNotes })
+      }
       if (args.view === 'document') {
         const page = await readDocument(root, args.path, offset)
         return JSON.stringify({ ...identity, ...page })
@@ -129,6 +145,48 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
         paths: paths.slice(offset, offset + 40),
         indexAtLimit: documents.length === 1000,
         nextOffset: offset + 40 < paths.length ? offset + 40 : null,
+      })
+    },
+  })
+}
+
+export function createDirectorNoteTool(
+  deps: Pick<VideoProjectToolDeps, 'service'>,
+) {
+  return defineTool({
+    name: 'video_handoff_note',
+    description:
+      'Record a concise shared director note (.cutroom/director-notes.json) so both the in-app Cutroom Agent and external MCP Agents (Codex, Claude Code, Cursor, etc.) stay aligned on creative direction, completed milestones, and the next editing focus.',
+    input: noteInput,
+    category: 'editing',
+    isConcurrencySafe: () => false,
+    execute: async (args, context) => {
+      if (!context.agent)
+        throw new ToolError('需要一个已绑定的工程会话。', 'agent_required')
+      const session = context.agent.session
+      const snapshot = await deps.service.inspect(session.id)
+      const op = projectOperation.getStore()
+      const isExternal = op?.source === 'external_mcp'
+      const defaultAuthor = isExternal ? 'External MCP Agent' : 'Cutroom Agent'
+      const { document, entry } = await appendDirectorNote(
+        snapshot.projectPath,
+        {
+          author: args.author ?? defaultAuthor,
+          source: isExternal ? 'external_mcp' : 'in_app',
+          summary: args.summary,
+          nextFocus: args.nextFocus,
+          revision: snapshot.project.revision,
+          goal: args.goal,
+          styleDirective: args.styleDirective,
+        },
+      )
+      return JSON.stringify({
+        projectId: snapshot.project.projectId,
+        revision: snapshot.project.revision,
+        entry,
+        totalNotes: document.notes.length,
+        goal: document.goal ?? null,
+        styleDirective: document.styleDirective ?? null,
       })
     },
   })

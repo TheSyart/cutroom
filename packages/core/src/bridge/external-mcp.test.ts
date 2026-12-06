@@ -170,11 +170,27 @@ it('lets a local HTTP/stdio client create, edit, undo, animate and read without 
         ?.thesis,
     ).toBe('外部直连测试')
 
-    // Resources are bound to the selected project.
+    // Resources are bound to the selected project (tree, transcripts, exports, handoff).
+    const noteWritten = await call('video_handoff_note', {
+      summary: '外部 MCP 已完成首轮主旨核对',
+      nextFocus: '回到 Cutroom 面板继续精调字幕预设',
+      goal: '保持极简快节奏',
+    })
+    expect(noteWritten.isError, JSON.stringify(noteWritten)).not.toBe(true)
     const firstUris = (await client.listResources()).resources.map((r) => r.uri)
-    expect(firstUris).toHaveLength(3)
-    for (const uri of firstUris)
-      expect((await client.readResource({ uri })).contents[0]?.uri).toBe(uri)
+    expect(firstUris).toHaveLength(4)
+    for (const uri of firstUris) {
+      const resource = await client.readResource({ uri })
+      expect(resource.contents[0]?.uri).toBe(uri)
+      if (uri.endsWith('/handoff')) {
+        const entry = resource.contents[0]
+        const handoff = JSON.parse(entry && 'text' in entry ? entry.text : '{}')
+        expect(handoff.directorNotes?.goal).toBe('保持极简快节奏')
+        expect(handoff.directorNotes?.notes?.at(-1)?.summary).toBe(
+          '外部 MCP 已完成首轮主旨核对',
+        )
+      }
+    }
 
     // Retrying with the same operation id returns the recorded result.
     const keyedEdit = () =>
@@ -495,6 +511,144 @@ it.skipIf(
       )
       expect(snap.project.projectId).toBe(job.projectId)
       expect(approvalAsks(api, created.sessionId)).toBe(0)
+    } finally {
+      await client.close()
+      await api.close()
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  },
+  60000,
+)
+
+it.skipIf(
+  spawnSync('ffmpeg', ['-version']).status !== 0 ||
+    spawnSync('ffprobe', ['-version']).status !== 0,
+)(
+  'verifies caption presets + undo, companion .srt export, and bidirectional MCP handoff on a real project',
+  async () => {
+    const { api, root } = await makeApi()
+    const projectsDir = join(root, 'projects')
+    vi.stubEnv('CUTROOM_PROJECTS_DIR', projectsDir)
+    const client = new Client({ name: 'Codex MCP Acceptance', version: '1.0' })
+    try {
+      const { launcherPath } = await api.cliBridge.mcpHost.ensureStarted()
+      await client.connect(
+        new StdioClientTransport({ command: launcherPath, args: [] }),
+      )
+      const call = (name: string, args: Record<string, unknown>) =>
+        client.callTool({ name, arguments: args })
+      const created = parse(
+        await call('cutroom_project', {
+          action: 'create',
+          name: 'DualPathAcceptance',
+        }),
+      ) as { sessionId: string; projectId: string }
+
+      const file = join(root, 'clip.mp4')
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=160x90:r=30:d=1.2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=1.2',
+        '-c:v',
+        'libx264',
+        '-c:a',
+        'aac',
+        '-shortest',
+        file,
+      ])
+      const added = await api.videoProject.importAssets({
+        sessionId: created.sessionId,
+        sourcePaths: [file],
+      })
+
+      // 1. Add clip + subtitle + switch caption preset via MCP, read back, undo, and re-apply
+      const applyClipAndSub = await call('video_edit_apply', {
+        commands: [
+          { type: 'addClip', assetId: added.project.assets[0]!.id },
+          {
+            type: 'addSubtitle',
+            start: 0.1,
+            end: 1.0,
+            text: 'Cutroom 双端协同实测字幕',
+          },
+          { type: 'setCaptionStyle', preset: 'dark_card' },
+        ],
+      })
+      expect(applyClipAndSub.isError, JSON.stringify(applyClipAndSub)).not.toBe(
+        true,
+      )
+      const readAfterPreset = parse(await call('video_project_read', {}))
+      expect(readAfterPreset.project.captionPresetId).toBe('dark_card')
+      expect(readAfterPreset.project.captionStyle.backgroundOpacity).toBe(0.78)
+
+      // Undo preset change and verify rollback, then redo back to dark_card
+      const undone = await call('video_edit_history', { action: 'undo' })
+      expect(undone.isError, JSON.stringify(undone)).not.toBe(true)
+      const redone = await call('video_edit_history', { action: 'redo' })
+      expect(redone.isError, JSON.stringify(redone)).not.toBe(true)
+      expect(
+        parse(await call('video_project_read', {})).project.captionPresetId,
+      ).toBe('dark_card')
+
+      // 2. Write shared director note from external MCP and verify both MCP resource & in-app handoffBrief see it
+      const noteRes = await call('video_handoff_note', {
+        goal: '全片保持极简高效口播节奏',
+        styleDirective: '暖黑底卡字幕 + 1080P 推荐成片',
+        summary: '已完成 S01 字幕与暖黑底卡样式配置',
+        nextFocus: '回到 Cutroom 面板核对封面并一键交付',
+      })
+      expect(noteRes.isError, JSON.stringify(noteRes)).not.toBe(true)
+      const notesRead = parse(
+        await call('video_handoff_read', { view: 'notes' }),
+      )
+      expect(notesRead.directorNotes.goal).toBe('全片保持极简高效口播节奏')
+      const handoffUri = (await client.listResources()).resources.find((r) =>
+        r.uri.endsWith('/handoff'),
+      )?.uri
+      expect(handoffUri).toBeTruthy()
+      const handoffEntry = (await client.readResource({ uri: handoffUri! }))
+        .contents[0]
+      const handoffDoc = JSON.parse(
+        handoffEntry && 'text' in handoffEntry ? handoffEntry.text : '{}',
+      )
+      expect(handoffDoc.directorNotes.notes.at(-1).summary).toBe(
+        '已完成 S01 字幕与暖黑底卡样式配置',
+      )
+      const bridgeVersion = await api.host.bridgeProjectVersion(
+        created.sessionId,
+      )
+      expect(bridgeVersion?.directorNotesSummary).toContain(
+        '已完成 S01 字幕与暖黑底卡样式配置',
+      )
+
+      // 3. Export with preset=recommended & exportSrt=true and verify both MP4 and UTF-8 .srt on disk
+      await api.videoProject.updateProjectSettings({
+        sessionId: created.sessionId,
+        settings: { defaultExport: { brandOutro: false } },
+      })
+      const exp = await call('video_export', {
+        action: 'start',
+        preset: 'recommended',
+        exportSrt: true,
+        filename: 'dual-path-delivery',
+      })
+      expect(exp.isError, JSON.stringify(exp)).not.toBe(true)
+      const job = parse(exp)
+      expect(job.status).toBe('succeeded')
+      expect(existsSync(job.output.path)).toBe(true)
+      expect(job.srtPath).toBeTruthy()
+      expect(existsSync(job.srtPath)).toBe(true)
+      const srtText = readFileSync(job.srtPath, 'utf8')
+      expect(srtText).toContain('00:00:00,100 --> 00:00:01,000')
+      expect(srtText).toContain('Cutroom 双端协同实测字幕')
     } finally {
       await client.close()
       await api.close()

@@ -18,7 +18,12 @@ import { createGenerateSoundTool } from './sound-generation-tool'
 import { createGenerateImageTool } from './image-generation-tool'
 import { createVideoImportTool } from './agent-import-tool'
 import { createVideoReconnectTool } from './agent-reconnect-tool'
-import { createHandoffTool } from './handoff-tool'
+import { createDirectorNoteTool, createHandoffTool } from './handoff-tool'
+import {
+  getCaptionStylePreset,
+  matchCaptionPresetId,
+  type CaptionPresetId,
+} from './caption-presets'
 import { createStructureTools } from './structure-tools'
 import { findResolvedScene, resolveFilmStructureTree } from './structure-tree'
 import { resolveFilmStructureTreeWithFacts } from './structure-facts'
@@ -168,6 +173,7 @@ const exportSettingsInput = z
       .enum(['canvas', '720p', '1080p', '2k', '4k'])
       .optional(),
     brandOutro: z.boolean().optional(),
+    exportSrt: z.boolean().optional(),
     exportVideo: z.boolean().optional(),
     exportAudio: z.boolean().optional(),
     audioFormat: z.enum(['mp3', 'wav', 'm4a']).optional(),
@@ -283,6 +289,7 @@ type ProjectView = Omit<TimelineView, 'tracks' | 'totalDuration'> & {
     masterLoudness: VideoProject['masterLoudness'] | null
     canvas: VideoProject['canvas']
     captionStyle: ReturnType<typeof resolveCaptionStyle>
+    captionPresetId: CaptionPresetId | null
     totalDuration: number
     tracks: TimelineView['tracks']
     canUndo: boolean
@@ -465,7 +472,9 @@ function commandSummary(
         ? `设置主输出响度为 ${command.settings.targetLufs} LUFS`
         : '恢复原始混音响度'
     case 'setCaptionStyle':
-      return '修改字幕样式'
+      return command.preset
+        ? `切换字幕预设「${getCaptionStylePreset(command.preset).name}」`
+        : '修改字幕样式'
     case 'addAnnotation':
       return '添加画面强调'
     case 'updateAnnotation':
@@ -572,6 +581,7 @@ function projectView(
       masterLoudness: result.project.masterLoudness ?? null,
       canvas: result.project.canvas,
       captionStyle: resolveCaptionStyle(result.project.captionStyle),
+      captionPresetId: matchCaptionPresetId(result.project.captionStyle),
       totalDuration,
       tracks,
       canUndo: result.canUndo,
@@ -1680,7 +1690,8 @@ export function createVideoProjectTools(
         args.exportVideo !== undefined ||
         args.exportAudio !== undefined ||
         args.audioFormat !== undefined ||
-        args.brandOutro !== undefined
+        args.brandOutro !== undefined ||
+        args.exportSrt !== undefined
       if (args.action === 'get' || (args.action !== 'update' && !hasPatch)) {
         if (!deps.service.getProjectManifest)
           throw new ToolError(
@@ -1702,6 +1713,7 @@ export function createVideoProjectTools(
         ...(args.brandOutro !== undefined
           ? { brandOutro: args.brandOutro }
           : {}),
+        ...(args.exportSrt !== undefined ? { exportSrt: args.exportSrt } : {}),
         ...(args.format !== undefined ? { format: args.format } : {}),
         ...(args.codec !== undefined ? { codec: args.codec } : {}),
         ...(args.quality !== undefined ? { quality: args.quality } : {}),
@@ -1755,6 +1767,7 @@ export function createVideoProjectTools(
     ...createStructureTools(deps),
     ...createResourceTools(deps),
     createHandoffTool(deps),
+    createDirectorNoteTool(deps),
     ...(deps.service.importAssets
       ? [
           createVideoImportTool(

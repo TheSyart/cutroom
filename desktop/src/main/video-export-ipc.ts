@@ -115,6 +115,11 @@ export function registerVideoExportIpc(
           typeof exportOpts.brandOutro !== 'boolean'
         )
           return { kind: 'failed', message: '品牌片尾设置无效。' }
+        if (
+          exportOpts?.exportSrt !== undefined &&
+          typeof exportOpts.exportSrt !== 'boolean'
+        )
+          return { kind: 'failed', message: '字幕导出设置无效。' }
         const format = exportOpts?.format === 'mov' ? 'mov' : 'mp4'
         const audioFormat =
           exportOpts?.audioFormat === 'wav' || exportOpts?.audioFormat === 'm4a'
@@ -169,6 +174,7 @@ export function registerVideoExportIpc(
           deliveryFolder: exportVideo,
           exportVideo,
           brandOutro: exportOpts?.brandOutro,
+          exportSrt: exportOpts?.exportSrt,
           brandOutroDirectory: brandOutroDirectory(mainDir),
           ...(exportOpts?.resolutionPreset
             ? { resolutionPreset: exportOpts.resolutionPreset }

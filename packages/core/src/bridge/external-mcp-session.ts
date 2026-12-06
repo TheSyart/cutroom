@@ -11,6 +11,8 @@ import { sameBinding } from './external-mcp-projects'
 const productionTools = new Set([
   'video_project_read',
   'video_tree_read',
+  'video_handoff_read',
+  'video_handoff_note',
   'video_structure_apply',
   'video_import_assets',
   'video_edit_preview',
@@ -22,6 +24,7 @@ const productionTools = new Set([
   'video_speech_audit',
   'video_scene3d_read',
   'video_scene3d_edit',
+  'video_motion_set_intensity',
   'video_motion_read',
   'video_motion_begin',
   'video_motion_object',
@@ -55,6 +58,7 @@ const resources = [
   ['tree', '成片结构树'],
   ['transcripts', '已缓存的原片转写'],
   ['exports', '工程导出记录'],
+  ['handoff', '工程交接上下文与导演备忘录'],
 ] as const
 const prompts = [
   {
@@ -83,6 +87,7 @@ function access(
 ): McpConsent['kind'] | null {
   switch (name) {
     case 'video_tree_read':
+    case 'video_handoff_read':
     case 'video_edit_preview':
     case 'video_scene3d_read':
     case 'video_motion_read':
@@ -487,6 +492,39 @@ export class ExternalMcpSession {
         ],
       }
     }
+    if (uri === this.uri(binding, 'handoff')) {
+      const [notesResult, historyResult] = await Promise.all([
+        this.call('video_handoff_read', { view: 'notes' }, signal),
+        this.call('video_handoff_read', { view: 'history' }, signal),
+      ])
+      await this.check(binding, signal)
+      if ('isError' in notesResult && notesResult.isError)
+        throw new Error(notesResult.content[0]?.text ?? '读取导演备忘录失败。')
+      const notesPayload = JSON.parse(
+        notesResult.content[0]?.text ?? '{}',
+      ) as Record<string, unknown>
+      const historyPayload =
+        'isError' in historyResult && historyResult.isError
+          ? { rows: [] }
+          : (JSON.parse(historyResult.content[0]?.text ?? '{}') as Record<
+              string,
+              unknown
+            >)
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: 'application/json',
+            text: JSON.stringify({
+              projectId: notesPayload.projectId ?? binding.projectId,
+              revision: notesPayload.revision ?? null,
+              directorNotes: notesPayload.directorNotes ?? null,
+              recentHistory: historyPayload.rows ?? [],
+            }),
+          },
+        ],
+      }
+    }
     const tree = uri === this.uri(binding, 'tree')
     const result = await this.call(
       tree ? 'video_tree_read' : 'video_export',
@@ -536,9 +574,11 @@ export class ExternalMcpSession {
               JSON.stringify(binding.name) +
               '。读取 ' +
               this.uri(binding, 'tree') +
-              ' 和 ' +
+              '、' +
               this.uri(binding, 'transcripts') +
-              '，按工程版本执行剪辑，读回实际修改，并用 video_export 查询交付记录。',
+              ' 和 ' +
+              this.uri(binding, 'handoff') +
+              '，按工程版本执行剪辑，读回实际修改，必要时用 video_handoff_note 留下导演交接备忘，并用 video_export 查询交付记录。',
           },
         },
       ],

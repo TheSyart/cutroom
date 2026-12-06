@@ -34,6 +34,8 @@ export * from './export-presets'
 export * from './motion-pip'
 export * from './motion-parts'
 export * from './caption-layout'
+export * from './caption-presets'
+export * from './srt'
 export * from './structure-tree'
 export type { ActionSound } from './audio-action'
 /** The structure canvas loads the author-code parser only when it needs media uses. */

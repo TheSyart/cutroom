@@ -21,22 +21,6 @@ const labels = {
     :data-scope="node.scope"
   >
     <div class="process-front">
-      <svg
-        v-if="node.state === 'working'"
-        class="process-ring"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <rect
-          v-for="layer in ['track', 'trail', 'light', 'tip']"
-          :key="layer"
-          :class="'ring-' + layer"
-          width="100%"
-          height="100%"
-          rx="14"
-          pathLength="100"
-        />
-      </svg>
       <div class="process-face">
         <small>{{
           node.media && node.state === 'waiting' ? '等待中' : labels[node.state]
@@ -70,6 +54,45 @@ const labels = {
 
 .process-front {
   position: relative;
+  isolation: isolate;
+}
+.process-card[data-state='working'] .process-front::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-1-5) * -1);
+  border-radius: calc(var(--r-md) + var(--space-1-5));
+  z-index: var(--z-backdrop);
+  pointer-events: none;
+  filter: blur(var(--aurora-blur));
+  opacity: 0.68;
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live)) 0deg,
+    rgb(var(--ai-live-2)) 95deg,
+    rgb(var(--ai-live-rose)) 185deg,
+    rgb(var(--ai-live-cyan)) 275deg,
+    rgb(var(--ai-live)) 360deg
+  );
+  animation: process-aurora-spin 5.5s linear infinite;
+}
+.process-card[data-state='working'] .process-front::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: calc(var(--r-md) + 1.5px);
+  z-index: var(--z-under);
+  pointer-events: none;
+  filter: blur(var(--aurora-edge-blur));
+  opacity: 0.6;
+  background: conic-gradient(
+    from var(--aurora-angle),
+    rgb(var(--ai-live)) 0deg,
+    rgb(var(--ai-live-2)) 95deg,
+    rgb(var(--ai-live-rose)) 185deg,
+    rgb(var(--ai-live-cyan)) 275deg,
+    rgb(var(--ai-live)) 360deg
+  );
+  animation: process-aurora-spin 5.5s linear infinite;
 }
 .process-face,
 .process-issue {
@@ -77,25 +100,21 @@ const labels = {
   display: grid;
   gap: var(--space-1-5);
   padding: var(--space-2-5) var(--space-3);
-  border: var(--process-outline-width) solid rgb(var(--editor-process-line));
+  border: var(--process-outline-width) solid var(--stroke-2);
   border-radius: var(--r-md);
-  background: rgb(var(--surface-process));
-  color: rgb(var(--editor-process-body));
+  background: rgb(var(--surface-base));
+  color: rgb(var(--text-1));
   overflow-wrap: anywhere;
+}
+.process-card[data-state='working'] .process-face {
+  border-color: transparent;
 }
 .process-face {
   overflow: hidden;
 }
-.process-face::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: rgb(var(--editor-process-line));
-}
 .process-face small {
   font-size: var(--fs-xxxs);
-  color: rgb(var(--editor-process-label));
+  color: rgb(var(--ai-live));
 }
 .process-card strong {
   font-size: var(--fs-xs);
@@ -104,11 +123,12 @@ const labels = {
   margin: 0;
   font-size: var(--fs-xxs);
   line-height: var(--leading-body);
+  color: rgb(var(--text-2));
 }
 .process-card button {
   justify-self: start;
   font-size: var(--fs-xxs);
-  color: rgb(var(--editor-accent));
+  color: rgb(var(--ai-live));
 }
 .process-card:is([data-state='done'], [data-state='stopped']) .process-face {
   background: rgb(var(--surface-base));
@@ -120,13 +140,10 @@ const labels = {
   small {
   color: rgb(var(--text-3));
 }
-.process-card:is([data-state='done'], [data-state='stopped'])
-  .process-face::before {
-  display: none;
-}
 .process-issue {
   margin: var(--space-3) 0 0 var(--space-3);
   background: rgb(var(--surface-raised));
+  border-color: rgb(var(--warn) / 0.45);
   color: rgb(var(--text-1));
 }
 .process-issue::before {
@@ -135,8 +152,7 @@ const labels = {
   left: var(--space-3);
   bottom: 100%;
   height: var(--space-3);
-  border-left: var(--process-outline-width) solid
-    rgb(var(--editor-process-line));
+  border-left: var(--process-outline-width) solid rgb(var(--warn) / 0.65);
 }
 .process-card[data-scope='scene'] .process-issue {
   position: absolute;
@@ -151,53 +167,11 @@ const labels = {
   bottom: 50%;
   width: 42px;
   height: 0;
-  border-top: var(--process-outline-width) solid rgb(var(--editor-process-line));
+  border-top: var(--process-outline-width) solid rgb(var(--warn) / 0.65);
 }
-.process-ring {
-  position: absolute;
-  inset: calc(var(--space-1-5) / -2);
-  width: calc(100% + var(--space-1-5));
-  height: calc(100% + var(--space-1-5));
-  overflow: visible;
-  pointer-events: none;
-  fill: none;
-  stroke-linecap: round;
-}
-.ring-track {
-  stroke: rgb(var(--editor-process-line));
-  stroke-width: 1.25px;
-  opacity: 0.62;
-}
-.ring-trail,
-.ring-light,
-.ring-tip {
-  animation: process-perimeter 2.8s linear infinite;
-}
-.ring-trail {
-  --ring-start: 0px;
-  stroke: rgb(var(--editor-process-ring-trail));
-  stroke-width: 3px;
-  stroke-dasharray: 24 76;
-}
-.ring-light {
-  --ring-start: -12px;
-  stroke: rgb(var(--editor-process-ring-light));
-  stroke-width: 4px;
-  stroke-dasharray: 12 88;
-  filter: drop-shadow(0 0 3px rgb(var(--editor-process-ring-light)));
-}
-.ring-tip {
-  --ring-start: -20px;
-  stroke: rgb(var(--editor-process-ring-tip));
-  stroke-width: 2.5px;
-  stroke-dasharray: 4 96;
-}
-@keyframes process-perimeter {
-  from {
-    stroke-dashoffset: var(--ring-start);
-  }
+@keyframes process-aurora-spin {
   to {
-    stroke-dashoffset: calc(var(--ring-start) - 100px);
+    --aurora-angle: 360deg;
   }
 }
 </style>

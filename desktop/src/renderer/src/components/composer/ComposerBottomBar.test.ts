@@ -303,11 +303,7 @@ describe('the composer bottom bar', () => {
     )
     expect(panel).not.toBeNull()
     expect(panel!.querySelector('[aria-label="上下文用量"]')).toBeNull()
-    expect(
-      panel!
-        .querySelector('[data-testid="model-picker-add"]')
-        ?.textContent?.trim(),
-    ).toBe('添加模型…')
+    expect(panel!.querySelector('[data-testid="model-picker-add"]')).toBeNull()
   })
 
   it('has no context ring when the context window is unknown', async () => {

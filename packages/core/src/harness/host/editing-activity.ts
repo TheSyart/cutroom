@@ -40,8 +40,10 @@ export function installEditingActivity({
       agentLabel: call.callId.startsWith('mcp-')
         ? 'MCP Agent'
         : 'Cutroom Agent',
+      origin: call.callId.startsWith('mcp-') ? 'external_mcp' : 'in_app',
       actionLabel: desc.actionLabel,
       targetKind: desc.targetKind,
+      visualEffect: desc.visualEffect,
       ...(desc.targetId ? { targetId: desc.targetId } : {}),
       ...(desc.time !== undefined ? { time: desc.time } : {}),
       phase,

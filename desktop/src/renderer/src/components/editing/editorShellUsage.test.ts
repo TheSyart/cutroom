@@ -18,6 +18,7 @@ describe('editor shell usage', () => {
     const page = read('components/editing/EditorPage.vue')
     for (const part of [
       'EditorTopBar',
+      'AgentActivityIsland',
       'ProjectHome',
       'FilmStructureTree',
       'EditorAgentDock',
@@ -29,25 +30,22 @@ describe('editor shell usage', () => {
       'EditorToolRail',
       'ProjectPanel',
       'SceneWorkbench',
+      'EditorTodoBoard',
+      'EditorDraftBar',
       'sidebar',
     ])
       expect(page).not.toContain(removed)
     expect(page).toContain('editor-chat-panel')
     expect(page).not.toContain('editor-side-panel')
-    expect(
-      existsSync(resolve(root, 'components/editing/EditorToolRail.vue')),
-    ).toBe(false)
-    expect(
-      existsSync(resolve(root, 'components/editing/ProjectPanel.vue')),
-    ).toBe(false)
-  })
-
-  it('keeps only implemented inspector tabs', () => {
-    const inspector = read('components/editing/EditorInspector.vue')
-    for (const tab of ['canvas', 'speed', 'audio'])
-      expect(inspector).toContain(`id: '${tab}'`)
-    expect(inspector).not.toContain("id: 'assets'")
-    for (const unsupported of ['动画', 'AI 效果', '抠像', '蒙版', '美颜'])
-      expect(inspector).not.toContain(unsupported)
+    for (const deadFile of [
+      'components/editing/EditorToolRail.vue',
+      'components/editing/ProjectPanel.vue',
+      'components/editing/EditorInspector.vue',
+      'components/editing/AssetLibraryPanel.vue',
+      'components/editing/SceneWorkbench.vue',
+      'components/editing/MotionNodeCard.vue',
+    ]) {
+      expect(existsSync(resolve(root, deadFile))).toBe(false)
+    }
   })
 })

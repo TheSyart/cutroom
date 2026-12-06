@@ -53,6 +53,7 @@ export const projectBaseSettingsSchema = z
           .default('canvas'),
         exportVideo: z.boolean().default(true),
         brandOutro: z.boolean().default(true),
+        exportSrt: z.boolean().default(false),
         exportAudio: z.boolean().default(false),
         audioFormat: z.enum(['mp3', 'wav', 'm4a']).default('mp3'),
       })
@@ -146,6 +147,7 @@ export function defaultProjectSettings(
       resolutionPreset: patch?.defaultExport?.resolutionPreset ?? 'canvas',
       exportVideo: patch?.defaultExport?.exportVideo ?? true,
       brandOutro: patch?.defaultExport?.brandOutro ?? true,
+      exportSrt: patch?.defaultExport?.exportSrt ?? false,
       exportAudio: patch?.defaultExport?.exportAudio ?? false,
       audioFormat: patch?.defaultExport?.audioFormat ?? 'mp3',
     },

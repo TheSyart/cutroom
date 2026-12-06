@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：Cutroom 开发者、测试人员<br>
-> 最后核验：2026-12-05<br>
+> 最后核验：2026-12-06<br>
 > 事实源：[剪辑工具](../../packages/core/src/editing/)、[宿主注册与门控](../../packages/core/src/harness/host/host.ts)、[订阅生图服务](../../packages/core/src/media/image-gen/)及[桌面设置](../../desktop/src/renderer/src/components/settings/)
 
 - **文档日期**：2026-11-25
@@ -315,7 +315,7 @@ flowchart LR
 ### 2. Desktop 测试（`npm --prefix desktop run test`）
 
 - 动效画板用例比较字符串缓动与对应函数的结果，并核对审片帧合成活动字幕、缓存预览时区分有无字幕的画面。[motion-validated-frame.test.ts](../../desktop/src/main/motion-validated-frame.test.ts)
-- 生图设置用例覆盖四种订阅就绪组合、开关、首选订阅、默认画质、无工程预览及工程内测试图入口。素材库用例覆盖卡片菜单中的重绘操作。[ImageGenerationSection.test.ts](../../desktop/src/renderer/src/components/settings/ImageGenerationSection.test.ts) · [AssetLibraryPanel.test.ts](../../desktop/src/renderer/src/components/editing/AssetLibraryPanel.test.ts)
+- 生图设置用例覆盖四种订阅就绪组合、开关、首选订阅、默认画质、无工程预览及工程内测试图入口。[ImageGenerationSection.test.ts](../../desktop/src/renderer/src/components/settings/ImageGenerationSection.test.ts)（历史 `AssetLibraryPanel.test.ts` 已随 DS-03 退役移除）
 
 ### 3. 真机端到端冒烟验收（2026-11-28 通过）
 

@@ -53,6 +53,7 @@ const projectSettingsPatchSchema = z
           .optional(),
         exportVideo: z.boolean().optional(),
         brandOutro: z.boolean().optional(),
+        exportSrt: z.boolean().optional(),
         exportAudio: z.boolean().optional(),
         audioFormat: z.enum(['mp3', 'wav', 'm4a']).optional(),
       })

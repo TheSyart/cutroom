@@ -159,7 +159,7 @@ describe('token layers (DS-01)', () => {
   })
 
   it('lets component tokens reference only semantic or other component tokens and scales', () => {
-    const colourPrimitive = /^--(?:nb|ink|paper|gold)-/
+    const colourPrimitive = /^--(?:nb|ink|paper|ai)-/
     for (const [key, value] of components)
       for (const ref of references(value)) {
         expect(colourPrimitive.test(ref), `${key} → ${ref}`).toBe(false)
@@ -171,7 +171,7 @@ describe('token layers (DS-01)', () => {
   })
 
   it('renames retired names only onto semantic tokens, component tokens or scales', () => {
-    const colourPrimitive = /^--(?:ink|paper|gold)-/
+    const colourPrimitive = /^--(?:ink|paper|ai)-/
     for (const [key, next] of Object.entries(renames)) {
       expect(colourPrimitive.test(next), `${key} → ${next}`).toBe(false)
       expect(
@@ -190,10 +190,10 @@ describe('token layers (DS-01)', () => {
     }
   })
 
-  it('keeps the target palette and scales in primitives', () => {
-    expect(primitives.get('--ink-50')).toBe('20 20 19')
-    expect(primitives.get('--gold-500')).toBe('212 170 94')
-    expect(primitives.get('--paper-50')).toBe('246 245 242')
+  it('keeps the DS-03 neutral and live AI palette and scales in primitives', () => {
+    expect(primitives.get('--ink-50')).toBe('11 11 13')
+    expect(primitives.get('--ai-500')).toBe('79 140 255')
+    expect(primitives.get('--paper-50')).toBe('245 245 247')
     expect(primitives.get('--r-md')).toBe('12px')
     expect(primitives.get('--type-body')).toBe('15px / 26px')
     expect(primitives.get('--motion-base')).toBe('200ms')
@@ -279,11 +279,11 @@ describe('colour primitives stay out of component CSS (DS-01 test 6)', () => {
     })
   }
 
-  it('never uses the target ink / paper / gold primitives outside theme/', () => {
+  it('never uses the target ink / paper / ai primitives outside theme/', () => {
     const offenders = files(root)
       .filter((path) => !relative(root, path).startsWith('theme/'))
       .filter((path) =>
-        /var\(\s*--(?:ink|paper|gold)-\d+/.test(readFileSync(path, 'utf8')),
+        /var\(\s*--(?:ink|paper|ai)-\d+/.test(readFileSync(path, 'utf8')),
       )
       .map((path) => relative(root, path))
     expect(offenders).toEqual([])

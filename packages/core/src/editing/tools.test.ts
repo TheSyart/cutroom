@@ -133,6 +133,7 @@ describe('video project agent tools', () => {
       'video_edit_history',
       'video_edit_preview',
       'video_export_settings',
+      'video_handoff_note',
       'video_handoff_read',
       'video_import_assets',
       'video_inspect_frames',

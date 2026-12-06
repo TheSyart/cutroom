@@ -233,7 +233,7 @@ const disabledReason = computed(() => {
   if (!modelUsable.value)
     return (
       ctx.boot.value?.modelConfig?.availability?.message ||
-      '还没有可用的剪辑模型，请先配置 DeepSeek。'
+      '尚未配置剪辑模型或 Agent 套餐，请前往设置连接任意模型或本地 CLI。'
     )
   return ''
 })

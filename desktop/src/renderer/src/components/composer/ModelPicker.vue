@@ -15,7 +15,7 @@ import CliModelReceipt from '../editing/CliModelReceipt.vue'
  * zero double-stacked Antigravity pools.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { Brain, Check, Plug, Plus } from 'lucide-vue-next'
+import { Brain, Check, Plug } from 'lucide-vue-next'
 import type { MotionIntensity } from '@emperor/core/api'
 import type {
   CliBridgeStatus,
@@ -496,20 +496,6 @@ function selectMotion(value: MotionIntensity): void {
               variant="inline"
             />
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            data-testid="model-picker-add"
-            @click="
-              () => {
-                open = false
-                emit('add-model')
-              }
-            "
-          >
-            <Plus :size="14" aria-hidden="true" />
-            添加模型…
-          </Button>
         </div>
 
         <!-- Pinned 34px Single-Row Quota / Balance Footer (No background box) -->

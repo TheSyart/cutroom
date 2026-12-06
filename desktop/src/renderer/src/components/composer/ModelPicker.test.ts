@@ -62,8 +62,7 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     ).toContain('中')
   })
 
-  it('offers 添加模型… in empty state and emits add-model', async () => {
-    const onAddModel = vi.fn()
+  it('keeps the model list clean without an inline 添加模型… button', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     app = createApp(() =>
@@ -75,7 +74,6 @@ describe('ModelPicker (DS-02 v2.9)', () => {
         reasoningValue: '',
         reasoningOptions: [],
         providerOptions: [],
-        onAddModel,
       }),
     )
     app.mount(host)
@@ -84,13 +82,9 @@ describe('ModelPicker (DS-02 v2.9)', () => {
       .querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!
       .click()
     await flush()
-    const add = document.querySelector<HTMLButtonElement>(
-      '[data-testid="model-picker-add"]',
-    )!
-    expect(add.textContent).toContain('添加模型…')
-    add.click()
-    await flush()
-    expect(onAddModel).toHaveBeenCalledOnce()
+    expect(
+      document.querySelector('[data-testid="model-picker-add"]'),
+    ).toBeNull()
   })
 
   it('renders 50/50 split 思考强度 & 动效强度 panes and updates each independently', async () => {

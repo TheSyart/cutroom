@@ -11,6 +11,8 @@ import {
   remapCaptionTiming,
   validCaptionHighlight,
 } from './caption-highlight'
+import { resolveCaptionStyle } from './caption-layout'
+import { resolveCaptionPresetStyle } from './caption-presets'
 import { setVisualPart } from './motion-part-edit'
 import {
   retimeCameraClips,
@@ -840,7 +842,11 @@ function applyCommand(
     return { project }
   }
   if (command.type === 'setCaptionStyle') {
-    project.captionStyle = command.style
+    if (!command.style && !command.preset)
+      invalid('请提供字幕样式或选择字幕预设。')
+    project.captionStyle = command.preset
+      ? resolveCaptionPresetStyle(command.preset, command.style)
+      : resolveCaptionStyle(project.captionStyle, command.style)
     return { project }
   }
   if (command.type === 'addAnnotation') {

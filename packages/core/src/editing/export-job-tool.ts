@@ -53,7 +53,9 @@ export function createExportJobTool(
           .max(100)
           .regex(/^[^/\\:\p{Cc}]+$/u)
           .optional(),
+        preset: z.enum(['recommended', '4k', 'audio_only']).optional(),
         resolutionPreset: exportPresetFields.resolutionPreset.optional(),
+        exportSrt: z.boolean().optional(),
         background: z.boolean().optional(),
       })
       .strict(),
@@ -108,8 +110,30 @@ export function createExportJobTool(
       const stem =
         (args.filename ?? snapshot.project.name)
           .replace(/[\\/:\p{Cc}]/gu, '_')
-          .replace(/\.mp4$/i, '')
+          .replace(/\.(mp4|mov|mp3|wav|m4a)$/i, '')
           .slice(0, 100) || '成片'
+      const audioOnly = args.preset === 'audio_only'
+      const resolvedResolutionPreset =
+        args.resolutionPreset ??
+        (args.preset === '4k'
+          ? '4k'
+          : args.preset === 'recommended'
+            ? '1080p'
+            : settings.defaultExport.resolutionPreset)
+      const resolvedCodec =
+        args.preset === '4k'
+          ? 'hevc'
+          : args.preset === 'recommended'
+            ? 'h264'
+            : settings.defaultExport.codec
+      const resolvedQuality =
+        args.preset === '4k'
+          ? 'high'
+          : args.preset === 'recommended'
+            ? 'recommended'
+            : settings.defaultExport.quality
+      const resolvedExportSrt =
+        args.exportSrt ?? settings.defaultExport.exportSrt ?? false
       const report = (job: {
         jobId: string
         status:
@@ -145,16 +169,20 @@ export function createExportJobTool(
           })
         },
         ffmpegPath,
-        destination: join(directory, stem + '.mp4'),
+        destination: join(directory, stem + (audioOnly ? '.mp3' : '.mp4')),
+        exportVideo: !audioOnly,
+        ...(audioOnly
+          ? { audioExport: { enabled: true, format: 'mp3' as const } }
+          : {}),
         format: 'mp4',
         fps: settings.fps,
-        resolutionPreset:
-          args.resolutionPreset ?? settings.defaultExport.resolutionPreset,
-        codec: settings.defaultExport.codec,
-        quality: settings.defaultExport.quality,
-        brandOutro: settings.defaultExport.brandOutro,
+        resolutionPreset: resolvedResolutionPreset,
+        codec: resolvedCodec,
+        quality: resolvedQuality,
+        brandOutro: audioOnly ? false : settings.defaultExport.brandOutro,
+        exportSrt: resolvedExportSrt,
         recordWorkspaceOutput: true,
-        deliveryFolder: true,
+        deliveryFolder: !audioOnly,
         resolveMotionAssets: (scene, signal) =>
           projects.resolveMotionAssets(
             sessionId,

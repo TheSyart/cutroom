@@ -13,11 +13,13 @@ import {
 } from '@emperor/core/editing'
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
-  ChevronDown,
   Film,
   FolderOpen,
-  Pencil,
+  Headphones,
+  Sparkles,
+  Subtitles,
 } from 'lucide-vue-next'
 import type { VideoExportOptions } from '../../../../shared/ipc-contract'
 import {
@@ -28,10 +30,8 @@ import {
 import { core } from '../../api/http'
 import Button from '../ui/Button.vue'
 import Checkbox from '../ui/Checkbox.vue'
-import IconButton from '../ui/IconButton.vue'
 import LinkButton from '../ui/LinkButton.vue'
 import Modal from '../ui/Modal.vue'
-import Select from '../ui/Select.vue'
 import TextField from '../ui/TextField.vue'
 import AssetThumbnail from './AssetThumbnail.vue'
 import CoverImage from './CoverImage.vue'
@@ -45,6 +45,35 @@ import { useEditingWorkspace } from './editingStore'
 
 type Gallery = CoreOperationResult<'videoCover.get'>
 type CoverVariant = Gallery['sets'][number]['variants'][number]
+type DeliveryTierId = 'recommended' | '4k' | 'audio_only'
+
+interface DeliveryTier {
+  id: DeliveryTierId
+  title: string
+  spec: string
+  hint: string
+}
+
+const DELIVERY_TIERS: readonly DeliveryTier[] = [
+  {
+    id: 'recommended',
+    title: '推荐成片',
+    spec: '1080P · MP4',
+    hint: '画质与体积均衡，适合抖音 / B 站 / 微信视频号等主流平台',
+  },
+  {
+    id: '4k',
+    title: '4K 超清',
+    spec: '2160P · MP4',
+    hint: '高动态细节更稳，适合大屏演示、归档与高码率发布',
+  },
+  {
+    id: 'audio_only',
+    title: '仅导出音频',
+    spec: 'MP3 · 320 kbps',
+    hint: '提取完整混音音轨，适合播客、配音复核或二次剪辑',
+  },
+] as const
 
 const props = defineProps<{
   projectName: string
@@ -61,93 +90,40 @@ const workspace = useEditingWorkspace()
 
 const title = ref('')
 const directory = ref('')
-const exportVideo = ref(true)
-const resolutionPreset = ref<ExportResolutionPreset>('1080p')
-const codec = ref<'h264' | 'hevc'>('h264')
-const quality = ref<ExportQualityPreset>('recommended')
-const format = ref<ExportContainerFormat>('mp4')
+const deliveryTier = ref<DeliveryTierId>('recommended')
 const fps = ref<ExportFps>(30)
 const brandOutro = ref(true)
+const exportSrt = ref(false)
 const outroPreviewOpen = ref(false)
 const outroPlayer = ref<HTMLVideoElement | null>(null)
-const exportAudio = ref(false)
-const audioFormat = ref<ExportAudioFormat>('mp3')
-
-const videoExpanded = ref(true)
-const audioExpanded = ref(true)
-const editingCover = ref(false)
-const coverSource = ref<'auto' | 'gallery'>('auto')
 const selectedGalleryVariant = ref<CoverVariant | null>(null)
-function openCoverChat() {
-  open.value = false
-  emit('cover-chat')
-}
-
-function selectGalleryCover(variant: CoverVariant) {
-  selectedGalleryVariant.value = variant
-  coverSource.value = 'gallery'
-}
-
 const coverGallery = ref<Gallery | null>(null)
 const copiedPath = ref(false)
 const actionError = ref('')
+const loadingDefaults = ref(false)
+
 let hydrating = false
 let settingsRead = 0
 let pendingSave: Promise<void> | undefined
-const loadingDefaults = ref(false)
-
-const resolutionOptions = [
-  {
-    value: 'canvas' as const,
-    label: '原始',
-    description: '按工程画布尺寸导出',
-  },
-  { value: '720p' as const, label: '720P', description: '轻量分享画质' },
-  { value: '1080p' as const, label: '1080P', description: '全高清标准' },
-  { value: '2k' as const, label: '2K', description: '超清桌面画质' },
-  { value: '4k' as const, label: '4K', description: '超高清画质' },
-]
-
-const codecOptions = [
-  { value: 'h264' as const, label: 'H.264', description: '通用兼容性最好' },
-  { value: 'hevc' as const, label: 'HEVC', description: '同画质体积更小' },
-]
-
-const qualityOptions = [
-  {
-    value: 'recommended' as const,
-    label: '推荐',
-    description: '画质与体积均衡',
-  },
-  { value: 'high' as const, label: '更高', description: '高动态画面细节更稳' },
-  {
-    value: 'standard' as const,
-    label: '标准',
-    description: '适合快速审片与传输',
-  },
-]
-
-const formatOptions = [
-  { value: 'mp4' as const, label: 'MP4', description: '通用容器格式' },
-  { value: 'mov' as const, label: 'MOV', description: '高清剪辑容器格式' },
-]
-
-const fpsOptions = [
-  { value: 24 as const, label: '24 帧/秒' },
-  { value: 25 as const, label: '25 帧/秒' },
-  { value: 30 as const, label: '30 帧/秒' },
-  { value: 50 as const, label: '50 帧/秒' },
-  { value: 60 as const, label: '60 帧/秒' },
-]
-
-const audioFormatOptions = [
-  { value: 'mp3' as const, label: 'MP3', description: '320 kbps 通用音频' },
-  { value: 'wav' as const, label: 'WAV', description: '48 kHz 无损线性音频' },
-  { value: 'm4a' as const, label: 'M4A', description: '192 kbps 兼容音频' },
-]
 
 const project = computed(() => workspace.state.project)
 const totalDuration = computed(() => workspace.layout.value.totalDuration)
+const subtitleCount = computed(() => project.value?.subtitles?.length ?? 0)
+
+const isAudioOnly = computed(() => deliveryTier.value === 'audio_only')
+const exportVideo = computed(() => !isAudioOnly.value)
+const exportAudio = computed(() => isAudioOnly.value)
+const resolutionPreset = computed<ExportResolutionPreset>(() =>
+  deliveryTier.value === '4k' ? '4k' : '1080p',
+)
+const codec = computed<'h264' | 'hevc'>(() =>
+  deliveryTier.value === '4k' ? 'hevc' : 'h264',
+)
+const quality = computed<ExportQualityPreset>(() =>
+  deliveryTier.value === '4k' ? 'high' : 'recommended',
+)
+const format: ExportContainerFormat = 'mp4'
+const audioFormat: ExportAudioFormat = 'mp3'
 
 const offlineTimelineAssets = computed(() => {
   const current = project.value
@@ -177,17 +153,6 @@ const firstVisualPoster = computed(() => {
   return null
 })
 
-const readyGalleryVariants = computed(() =>
-  (coverGallery.value?.sets ?? []).flatMap((set) =>
-    set.variants
-      .filter((variant) => variant.status === 'ready' && variant.path)
-      .map((variant) => ({
-        setTitle: set.brief.title,
-        variant,
-      })),
-  ),
-)
-
 const outputDimensions = computed(() =>
   resolveExportDimensions(
     project.value?.canvas ?? { fit: 'contain', background: 'black' },
@@ -195,7 +160,6 @@ const outputDimensions = computed(() =>
   ),
 )
 
-// These native clips are encoded with the same offline graph as the export.
 const outroClips = import.meta.glob<string>('../../assets/brand-outro/*.mp4', {
   eager: true,
   import: 'default',
@@ -220,8 +184,7 @@ const previewSource = computed(() => {
     `../../assets/brand-outro/outro-${match?.[1] ?? 'square'}.mp4`
   ]
 })
-// On a custom canvas the square plate scales with its short edge, just as in
-// the exporter. Sample its matte after decoding so the surrounding area matches.
+
 function matchPreviewMatte(event: Event): void {
   const video = event.currentTarget as HTMLVideoElement
   if (!video.videoWidth) return
@@ -234,7 +197,7 @@ function matchPreviewMatte(event: Event): void {
     const [r, g, b] = context.getImageData(0, 0, 1, 1).data
     video.style.backgroundColor = `rgb(${r}, ${g}, ${b})`
   } catch {
-    // Keep the media surface fallback when the host restricts pixel access.
+    // Keep default matte surface.
   }
 }
 
@@ -253,14 +216,14 @@ async function replayOutro(): Promise<void> {
 const sizeEstimate = computed(() =>
   estimateExportSizeBytes(totalDuration.value, {
     exportVideo: exportVideo.value,
-    brandOutro: brandOutro.value,
+    brandOutro: exportVideo.value && brandOutro.value,
     width: outputDimensions.value.width,
     height: outputDimensions.value.height,
     fps: fps.value,
     codec: codec.value,
     quality: quality.value,
     exportAudio: exportAudio.value,
-    audioFormat: audioFormat.value,
+    audioFormat,
   }),
 )
 
@@ -291,7 +254,7 @@ function formatClock(ms?: number | null): string {
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`
 }
 
-const formattedDuration = computed(() =>
+const formattedBodyDuration = computed(() =>
   formatChineseDuration(totalDuration.value),
 )
 const formattedVideoDuration = computed(() =>
@@ -300,16 +263,22 @@ const formattedVideoDuration = computed(() =>
   ),
 )
 const estimatedSizeLabel = computed(() =>
-  exportVideo.value || exportAudio.value
-    ? formatByteEstimate(sizeEstimate.value.totalBytes)
-    : '请至少选择视频或音频导出',
+  formatByteEstimate(sizeEstimate.value.totalBytes),
 )
 
-const resolutionHelperText = computed(() => {
-  const { width, height } = outputDimensions.value
-  return resolutionPreset.value === 'canvas'
-    ? `以工程尺寸 (${width}×${height}) 导出`
-    : `按画布比例等比缩放字幕与动效 (${width}×${height})`
+const deliveryFilePreview = computed(() => {
+  const stem = title.value.trim() || props.projectName || '成片'
+  const primary = isAudioOnly.value ? `${stem}.mp3` : `${stem}.mp4`
+  const list = [primary]
+  if (exportSrt.value) list.push(`${stem}.srt`)
+  return list
+})
+
+const footerSummaryText = computed(() => {
+  if (isAudioOnly.value) {
+    return `音频 ${formattedBodyDuration.value} · ${estimatedSizeLabel.value}${exportSrt.value ? ' · 含 .srt 字幕' : ''}`
+  }
+  return `成片 ${formattedVideoDuration.value} · ${outputDimensions.value.width}×${outputDimensions.value.height} · ${estimatedSizeLabel.value}${exportSrt.value ? ' · 含 .srt 字幕' : ''}`
 })
 
 const currentExport = computed(() => {
@@ -328,51 +297,22 @@ const isProgressView = computed(() => Boolean(currentExport.value))
 const activeSpec = computed(() => {
   const opts = currentExport.value?.options
   const vEnabled = opts ? opts.exportVideo !== false : exportVideo.value
-  const res = opts?.resolutionPreset ?? resolutionPreset.value
-  const dims = resolveExportDimensions(
-    project.value?.canvas ?? { fit: 'contain', background: 'black' },
-    res,
-  )
-  const usedCodec = opts?.codec ?? codec.value
-  const usedQuality = opts?.quality ?? quality.value
-  const usedFps = opts?.fps ?? fps.value
-  const usedFormat = opts?.format ?? format.value
-  const usedAudioFmt = opts?.audioFormat ?? audioFormat.value
-  const usedTitle = (opts?.filename ?? title.value).trim() || props.projectName
-  const resText =
-    res === 'canvas'
-      ? `原始 (${dims.width}×${dims.height})`
-      : `${res.toUpperCase()} (${dims.width}×${dims.height})`
-  const qualityText =
-    usedQuality === 'high'
-      ? '更高'
-      : usedQuality === 'standard'
-        ? '标准'
-        : '推荐'
   const done =
     exportResult.value?.kind === 'done' ? exportResult.value : undefined
   const plannedOutro = opts?.brandOutro ?? brandOutro.value
+  const usedFps = opts?.fps ?? fps.value
   const plannedDuration = vEnabled
     ? finalVideoDuration(totalDuration.value, usedFps, plannedOutro)
     : totalDuration.value
   return {
-    title: usedTitle,
+    title: (opts?.filename ?? title.value).trim() || props.projectName,
     video: vEnabled,
-    audio: opts?.exportAudio ?? exportAudio.value,
     brandOutro: vEnabled && (done?.brandOutro ?? plannedOutro),
     outputDuration: formatChineseDuration(done?.duration ?? plannedDuration),
     bodyDuration: formatChineseDuration(
       done?.bodyDuration ?? totalDuration.value,
     ),
-    resolution: vEnabled ? resText : '仅导出音频',
-    quality: vEnabled ? qualityText : '—',
-    codec: vEnabled
-      ? usedCodec === 'hevc'
-        ? 'HEVC'
-        : 'H.264'
-      : usedAudioFmt.toUpperCase(),
-    format: vEnabled ? usedFormat.toUpperCase() : usedAudioFmt.toUpperCase(),
-    fps: vEnabled ? `${usedFps} 帧/秒` : '—',
+    srtPath: done?.srtPath,
   }
 })
 
@@ -406,12 +346,18 @@ const progressPercentLabel = computed(() => {
 })
 
 const cannotStartExport = computed(
-  () =>
-    loadingDefaults.value ||
-    Boolean(props.exportBlock) ||
-    offlineTimelineAssets.value.length > 0 ||
-    (!exportVideo.value && !exportAudio.value),
+  () => Boolean(props.exportBlock) || offlineTimelineAssets.value.length > 0,
 )
+
+function tierFromSaved(saved?: {
+  exportVideo?: boolean
+  exportAudio?: boolean
+  resolutionPreset?: ExportResolutionPreset
+}): DeliveryTierId {
+  if (saved?.exportVideo === false && saved?.exportAudio) return 'audio_only'
+  if (saved?.resolutionPreset === '4k') return '4k'
+  return 'recommended'
+}
 
 async function refreshExportDefaults(sessionId: string): Promise<void> {
   const request = ++settingsRead
@@ -426,14 +372,9 @@ async function refreshExportDefaults(sessionId: string): Promise<void> {
       return
     const saved = manifest?.settings?.defaultExport
     hydrating = true
-    codec.value = saved?.codec ?? 'h264'
-    quality.value = saved?.quality ?? 'recommended'
-    format.value = saved?.format ?? 'mp4'
-    resolutionPreset.value = saved?.resolutionPreset ?? 'canvas'
-    exportVideo.value = saved?.exportVideo ?? true
-    exportAudio.value = saved?.exportAudio ?? false
-    audioFormat.value = saved?.audioFormat ?? 'mp3'
+    deliveryTier.value = tierFromSaved(saved)
     brandOutro.value = saved?.brandOutro ?? true
+    exportSrt.value = saved?.exportSrt ?? false
     fps.value = manifest?.settings?.fps ?? 30
   } catch (error) {
     if (request === settingsRead)
@@ -450,7 +391,6 @@ async function loadDefaultsAndCover(): Promise<void> {
   if (!sessionId || !currentProject) return
   loadingDefaults.value = true
   actionError.value = ''
-  editingCover.value = false
   outroPreviewOpen.value = false
   if (!title.value || title.value === props.projectName) {
     title.value = currentProject.name || props.projectName
@@ -467,15 +407,10 @@ async function loadDefaultsAndCover(): Promise<void> {
     const ready = gallery.sets
       .flatMap((set) => set.variants)
       .find((variant) => variant.status === 'ready' && variant.path)
-    if (ready) {
-      selectedGalleryVariant.value = ready
-      coverSource.value = 'gallery'
-    } else {
-      selectedGalleryVariant.value = null
-      coverSource.value = 'auto'
-    }
+    selectedGalleryVariant.value = ready ?? null
   } catch {
     coverGallery.value = null
+    selectedGalleryVariant.value = null
   }
 }
 
@@ -491,16 +426,18 @@ watch(
 const savedExportOptions = computed(() => ({
   codec: codec.value,
   quality: quality.value,
-  format: format.value,
+  format,
   resolutionPreset: resolutionPreset.value,
   exportVideo: exportVideo.value,
   exportAudio: exportAudio.value,
-  audioFormat: audioFormat.value,
+  audioFormat,
   brandOutro: brandOutro.value,
+  exportSrt: exportSrt.value,
 }))
+
 watch(
-  [savedExportOptions, fps],
-  ([next, nextFps], [previous, previousFps]) => {
+  savedExportOptions,
+  (next, previous) => {
     const sessionId = workspace.state.sessionId
     if (hydrating || !open.value || !sessionId) return
     ++settingsRead
@@ -510,13 +447,13 @@ watch(
         ([key, value]) => previous[key as keyof typeof next] !== value,
       ),
     )
-    const settings = {
-      ...(nextFps !== previousFps ? { fps: nextFps } : {}),
-      ...(Object.keys(changed).length ? { defaultExport: changed } : {}),
-    }
+    if (!Object.keys(changed).length) return
     const save = async () => {
       try {
-        await core('videoProject.updateSettings', { sessionId, settings })
+        await core('videoProject.updateSettings', {
+          sessionId,
+          settings: { defaultExport: changed },
+        })
       } catch (error) {
         if (workspace.state.sessionId === sessionId)
           actionError.value =
@@ -547,6 +484,11 @@ const unsubscribe = onCoreEvent((event) => {
 })
 onUnmounted(unsubscribe)
 
+function openCoverChat(): void {
+  open.value = false
+  emit('cover-chat')
+}
+
 async function pickDirectory(): Promise<void> {
   const chosen = await selectDirectory({
     title: '选择导出位置',
@@ -560,14 +502,15 @@ function buildOptions(): VideoExportOptions {
     ...(directory.value.trim() ? { directory: directory.value.trim() } : {}),
     ...(title.value.trim() ? { filename: title.value.trim() } : {}),
     exportVideo: exportVideo.value,
-    brandOutro: brandOutro.value,
+    brandOutro: exportVideo.value ? brandOutro.value : false,
+    exportSrt: exportSrt.value,
     resolutionPreset: resolutionPreset.value,
-    format: format.value,
+    format,
     codec: codec.value,
     quality: quality.value,
     fps: fps.value,
     exportAudio: exportAudio.value,
-    audioFormat: audioFormat.value,
+    audioFormat,
   }
 }
 
@@ -618,575 +561,390 @@ async function copyOutputPath(): Promise<void> {
   }
 }
 
-function backToConfig(): void {
+function resetFinishedExport(): void {
   if (currentExport.value?.result)
     clearFinishedEditorExport(currentExport.value.owner)
-}
-
-function closeDone(): void {
-  if (currentExport.value?.result)
-    clearFinishedEditorExport(currentExport.value.owner)
-  open.value = false
-}
-
-function focusOfflineAsset(): void {
-  const target = offlineTimelineAssets.value[0]
-  if (!target) return
-  workspace.selectAsset(target.id)
-  open.value = false
-  emit('focus-offline', target.id)
 }
 </script>
 
 <template>
-  <Modal
-    v-model:open="open"
-    :title="`导出 - ${projectName || '未命名工程'}`"
-    :width="680"
-  >
-    <div class="export-grid" data-testid="editor-export-modal">
-      <!-- Left Column: Cover Preview & Offline Pre-flight -->
-      <div class="cover-col">
-        <div class="cover-box">
-          <div
-            v-if="offlineTimelineAssets.length"
-            class="cover-offline"
-            role="alert"
-            data-testid="export-offline-alert"
-          >
-            <strong>媒体丢失</strong>
-            <span>{{ offlineTimelineAssets[0]!.displayName }} 离线</span>
-          </div>
-          <template v-else>
-            <CoverImage
-              v-if="
-                coverSource === 'gallery' &&
-                selectedGalleryVariant?.path &&
-                workspace.state.sessionId
-              "
-              class="cover-img"
-              :session-id="workspace.state.sessionId"
-              :path="selectedGalleryVariant.path"
-              :alt="`${projectName} 封面`"
-            />
-            <AssetThumbnail
-              v-else-if="firstVisualPoster && workspace.state.sessionId"
-              class="cover-img"
-              :asset="firstVisualPoster.asset"
-              :session-id="workspace.state.sessionId"
-              :poster-time="firstVisualPoster.posterTime"
-            />
-            <div v-else class="cover-fallback">
-              <strong>{{ projectName }}</strong>
-              <span
-                >{{ outputDimensions.width }} ×
-                {{ outputDimensions.height }}</span
-              >
-            </div>
-            <Button
-              v-if="!isProgressView"
-              type="button"
-              size="sm"
-              variant="secondary"
-              class="edit-cover-btn"
-              @click="editingCover = !editingCover"
-            >
-              <Pencil :size="12" />
-              <span>编辑封面</span>
-            </Button>
-          </template>
-        </div>
-
-        <div
-          class="cover-caption"
-          :data-error="offlineTimelineAssets.length > 0 || undefined"
-        >
-          <template v-if="offlineTimelineAssets.length">
-            <span
-              >存在
-              {{ offlineTimelineAssets.length }} 段离线片段，无法导出</span
-            >
-            <LinkButton type="button" @click="focusOfflineAsset"
-              >去重连</LinkButton
-            >
-          </template>
-          <template v-else>
-            <span
-              >封面：{{
-                coverSource === 'gallery' ? '工程封面' : '首帧画面'
-              }}</span
-            >
-            <LinkButton
-              v-if="!isProgressView"
-              type="button"
-              @click="editingCover = !editingCover"
-            >
-              {{ editingCover ? '收起' : '修改封面' }}
-            </LinkButton>
-          </template>
-        </div>
-
-        <div
-          v-if="
-            editingCover && !isProgressView && !offlineTimelineAssets.length
-          "
-          class="cover-picker"
-        >
-          <div class="cover-picker-head">
-            <span>选择封面</span>
-            <LinkButton type="button" @click="openCoverChat">
-              生成封面
-            </LinkButton>
-          </div>
-          <div class="cover-options">
-            <Button
-              type="button"
-              size="sm"
-              :variant="coverSource === 'auto' ? 'secondary' : 'ghost'"
-              @click="coverSource = 'auto'"
-            >
-              首帧画面
-            </Button>
-            <Button
-              v-for="item in readyGalleryVariants.slice(0, 2)"
-              :key="item.variant.id"
-              type="button"
-              size="sm"
-              :variant="
-                coverSource === 'gallery' &&
-                selectedGalleryVariant?.id === item.variant.id
-                  ? 'secondary'
-                  : 'ghost'
-              "
-              @click="selectGalleryCover(item.variant)"
-            >
-              {{ item.variant.ratio }} 封面
-            </Button>
-          </div>
-        </div>
-        <div
-          v-if="
-            outroPreviewOpen && exportVideo && brandOutro && !isProgressView
-          "
-          class="outro-preview"
-        >
-          <div class="outro-preview-head">
-            <span
-              >片尾预览 · {{ outputDimensions.width }} ×
-              {{ outputDimensions.height }}</span
-            >
-            <LinkButton
-              data-testid="export-brand-outro-replay"
-              @click="replayOutro"
-              >重播</LinkButton
-            >
-          </div>
-          <video
-            :key="previewSource"
-            ref="outroPlayer"
-            class="outro-player"
-            :style="{
-              '--outro-ratio': String(previewRatio),
-              maxWidth: `${210 * previewRatio}px`,
-            }"
-            :src="previewSource"
-            data-testid="export-brand-outro-preview"
-            aria-label="Cutroom 品牌片尾预览"
-            autoplay
-            muted
-            playsinline
-            @loadeddata="matchPreviewMatte"
-          />
-        </div>
-      </div>
-
-      <!-- Right Column A: Pre-Export Configuration -->
-      <div
-        v-if="!isProgressView"
-        class="form-col"
-        :inert="loadingDefaults"
-        data-testid="export-config-form"
-      >
-        <div class="form-stack">
-          <div class="form-row">
-            <span class="form-label">导出时间线</span>
-            <span class="form-static">主时间线 ({{ formattedDuration }})</span>
-          </div>
-          <div class="form-row">
-            <label class="form-label" for="export-title-input">标题</label>
-            <TextField
-              id="export-title-input"
-              v-model="title"
-              aria-label="导出标题"
-              placeholder="输入导出名称"
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">导出至</span>
-            <div class="path-row">
-              <TextField
-                :model-value="directory || workspace.state.projectPath"
-                readonly
-                monospace
-                aria-label="导出目录"
-              />
-              <IconButton
-                class="dir-btn"
-                label="更改导出目录"
-                @click="pickDirectory"
-              >
-                <FolderOpen :size="16" />
-              </IconButton>
-            </div>
-          </div>
-        </div>
-
-        <div class="form-divider" />
-
-        <div class="section-header-row">
-          <Checkbox
-            v-model="exportVideo"
-            data-testid="export-video-toggle"
-            aria-label="启用视频导出"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="section-disclosure"
-            :aria-expanded="videoExpanded"
-            @click="videoExpanded = !videoExpanded"
-          >
-            <span>视频导出</span>
-            <ChevronDown
-              :size="14"
-              class="disclosure-chevron"
-              :data-collapsed="!videoExpanded || undefined"
-            />
-          </Button>
-        </div>
-
-        <div
-          v-show="videoExpanded"
-          class="form-stack"
-          :data-disabled="!exportVideo || undefined"
-        >
-          <div class="form-row">
-            <span class="form-label">分辨率</span>
-            <Select
-              v-model="resolutionPreset"
-              block
-              aria-label="分辨率"
-              :disabled="!exportVideo"
-              :options="resolutionOptions"
-            />
-          </div>
-          <div class="form-row helper-row">
-            <span class="field-helper" data-testid="export-res-helper">
-              {{ resolutionHelperText }}
-            </span>
-          </div>
-          <div class="form-row">
-            <span class="form-label">编码</span>
-            <Select
-              v-model="codec"
-              block
-              aria-label="视频编码"
-              :disabled="!exportVideo"
-              :options="codecOptions"
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">码率</span>
-            <Select
-              v-model="quality"
-              block
-              aria-label="视频码率"
-              :disabled="!exportVideo"
-              :options="qualityOptions"
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">格式</span>
-            <Select
-              v-model="format"
-              block
-              aria-label="视频格式"
-              :disabled="!exportVideo"
-              :options="formatOptions"
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">帧率</span>
-            <Select
-              v-model="fps"
-              block
-              aria-label="视频帧率"
-              :disabled="!exportVideo"
-              :options="fpsOptions"
-            />
-          </div>
-          <div class="form-row">
-            <span class="form-label">品牌片尾</span>
-            <Checkbox
-              v-model="brandOutro"
-              :disabled="!exportVideo || loadingDefaults"
-              label="添加 Cutroom 片尾"
-              data-testid="export-brand-outro-toggle"
-            />
-          </div>
-          <div class="form-row helper-row">
-            <div class="field-helper outro-helper">
-              <span>2 秒 · 静音</span>
-              <LinkButton
-                :disabled="!brandOutro || !exportVideo"
-                :aria-expanded="outroPreviewOpen && brandOutro && exportVideo"
-                data-testid="export-brand-outro-preview-toggle"
-                @click="outroPreviewOpen = !outroPreviewOpen"
-                >{{
-                  outroPreviewOpen && brandOutro && exportVideo
-                    ? '收起预览'
-                    : '预览片尾'
-                }}</LinkButton
-              >
-            </div>
-          </div>
-        </div>
-
-        <div class="form-divider" />
-
-        <div class="section-header-row">
-          <Checkbox
-            v-model="exportAudio"
-            data-testid="export-audio-toggle"
-            aria-label="启用音频导出"
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="section-disclosure"
-            :aria-expanded="audioExpanded"
-            @click="audioExpanded = !audioExpanded"
-          >
-            <span>音频导出</span>
-            <ChevronDown
-              :size="14"
-              class="disclosure-chevron"
-              :data-collapsed="!audioExpanded || undefined"
-            />
-          </Button>
-        </div>
-
-        <div
-          v-show="audioExpanded"
-          class="form-stack"
-          :data-disabled="!exportAudio || undefined"
-        >
-          <div class="form-row">
-            <span class="form-label">格式</span>
-            <Select
-              v-model="audioFormat"
-              block
-              aria-label="音频格式"
-              :disabled="!exportAudio"
-              :options="audioFormatOptions"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- Right Column B: Exporting / Done / Failed Spec Summary -->
-      <div v-else class="form-col" data-testid="export-progress-panel">
-        <div class="spec-card">
-          <div
-            class="spec-card-head"
-            :data-status="exportResult?.kind ?? 'running'"
-          >
-            <CheckCircle2
-              v-if="exportResult?.kind === 'done'"
-              :size="16"
-              class="done-icon"
-            />
-            <AlertCircle
-              v-else-if="exportResult?.kind === 'failed'"
-              :size="16"
-              class="error-icon"
-            />
-            <strong>{{
-              exportResult?.kind === 'done'
-                ? '导出已完成'
-                : exportResult?.kind === 'failed'
-                  ? '导出失败'
-                  : exportResult?.kind === 'cancelled'
-                    ? '导出已取消'
-                    : '正在导出'
-            }}</strong>
-          </div>
-
-          <div class="spec-grid">
-            <span class="spec-k">作品名称：</span>
-            <span class="spec-v">{{ activeSpec.title }}</span>
-            <span class="spec-k">{{
-              activeSpec.video ? '成片时长' : '音频时长'
-            }}</span>
-            <span class="spec-v">{{ activeSpec.outputDuration }}</span>
-            <template v-if="activeSpec.video">
-              <span class="spec-k">品牌片尾</span>
-              <span class="spec-v" data-testid="export-brand-outro-result">{{
-                activeSpec.brandOutro ? '已添加 · 2 秒 · 静音' : '已关闭'
-              }}</span>
-            </template>
-            <template v-if="activeSpec.audio && activeSpec.video">
-              <span class="spec-k">独立音频</span>
-              <span class="spec-v">{{ activeSpec.bodyDuration }}</span>
-            </template>
-            <span class="spec-k">大小：</span>
-            <span class="spec-v">{{
-              exportResult?.kind === 'done' && exportResult.sizeBytes
-                ? formatByteEstimate(exportResult.sizeBytes)
-                : estimatedSizeLabel
-            }}</span>
-            <span class="spec-k">分辨率：</span>
-            <span class="spec-v">{{ activeSpec.resolution }}</span>
-            <span class="spec-k">码率：</span>
-            <span class="spec-v">{{ activeSpec.quality }}</span>
-            <span class="spec-k">编码：</span>
-            <span class="spec-v">{{ activeSpec.codec }}</span>
-            <span class="spec-k">格式：</span>
-            <span class="spec-v">{{ activeSpec.format }}</span>
-            <span class="spec-k">色彩空间：</span>
-            <span class="spec-v"><code>Rec.709 SDR</code></span>
-            <span class="spec-k">帧率：</span>
-            <span class="spec-v">{{ activeSpec.fps }}</span>
-          </div>
-
-          <div v-if="exportResult?.kind === 'done'" class="spec-stage">
-            <code class="done-path">{{ exportResult.path }}</code>
-          </div>
-          <p
-            v-else-if="exportResult?.kind === 'failed'"
-            class="spec-stage is-error"
-            role="alert"
-          >
-            {{ exportResult.message }}
-          </p>
-          <div v-else class="spec-stage">
-            <span>{{ phaseLabel }}</span>
-            <span v-if="currentExport?.etaMs">
-              预计剩余 {{ formatClock(currentExport.etaMs) }}
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <p v-if="actionError" class="action-error" role="alert">
-      {{ actionError }}
-    </p>
-
+  <Modal v-model:open="open" title="导出成片" :width="720">
+    <!-- Progress / Result View -->
     <div
-      v-if="exporting || exportResult?.kind === 'done'"
-      class="progress-strip"
+      v-if="isProgressView"
+      class="progress-view"
+      data-testid="export-progress-panel"
     >
-      <div class="progress-meta">
-        <span>{{ progressPercentLabel }}</span>
-        <span v-if="currentExport?.elapsedMs !== undefined">
-          已用时 {{ formatClock(currentExport.elapsedMs) }}
-        </span>
+      <div class="progress-head">
+        <div class="progress-title-row">
+          <CheckCircle2
+            v-if="exportResult?.kind === 'done'"
+            :size="16"
+            class="icon-ok"
+            aria-hidden="true"
+          />
+          <AlertCircle
+            v-else-if="exportResult?.kind === 'failed'"
+            :size="16"
+            class="icon-err"
+            aria-hidden="true"
+          />
+          <Film v-else :size="16" class="icon-live" aria-hidden="true" />
+          <strong>{{
+            exportResult?.kind === 'done'
+              ? '导出已完成'
+              : exportResult?.kind === 'failed'
+                ? '导出未完成'
+                : exportResult?.kind === 'cancelled'
+                  ? '导出已取消'
+                  : phaseLabel
+          }}</strong>
+        </div>
+        <span class="progress-pct">{{ progressPercentLabel }}</span>
       </div>
-      <div class="progress-track" aria-hidden="true">
+
+      <div
+        class="progress-track"
+        role="progressbar"
+        :aria-valuenow="Math.round(progressRatio * 100)"
+      >
         <div
           class="progress-fill"
           :data-done="exportResult?.kind === 'done' || undefined"
           :style="{ transform: `scaleX(${progressRatio})` }"
         />
       </div>
+
+      <div
+        v-if="exporting && (currentExport?.elapsedMs || currentExport?.etaMs)"
+        class="progress-timing"
+      >
+        <span v-if="currentExport?.elapsedMs">
+          已用时 {{ formatClock(currentExport.elapsedMs) }}
+        </span>
+        <span v-if="currentExport?.etaMs">
+          预计剩余 {{ formatClock(currentExport.etaMs) }}
+        </span>
+      </div>
+
+      <div class="receipt-grid">
+        <div class="receipt-row">
+          <span class="receipt-key">成片标题</span>
+          <span class="receipt-val">{{ activeSpec.title }}</span>
+        </div>
+        <div class="receipt-row">
+          <span class="receipt-key">{{
+            activeSpec.video ? '成片时长' : '音频时长'
+          }}</span>
+          <span class="receipt-val">
+            {{ activeSpec.outputDuration }}
+            <span
+              v-if="activeSpec.video && activeSpec.brandOutro"
+              class="receipt-sub"
+            >
+              （正文 {{ activeSpec.bodyDuration }}）
+            </span>
+          </span>
+        </div>
+        <div v-if="activeSpec.video" class="receipt-row">
+          <span class="receipt-key">Cutroom 片尾</span>
+          <span class="receipt-val" data-testid="export-brand-outro-result">
+            {{ activeSpec.brandOutro ? '已添加' : '已关闭' }}
+          </span>
+        </div>
+        <div v-if="exportResult?.kind === 'done'" class="receipt-row">
+          <span class="receipt-key">输出文件</span>
+          <span class="receipt-path">{{ exportResult.path }}</span>
+        </div>
+        <div
+          v-if="exportResult?.kind === 'done' && activeSpec.srtPath"
+          class="receipt-row"
+          data-testid="export-srt-result"
+        >
+          <span class="receipt-key">字幕文件</span>
+          <span class="receipt-path">{{ activeSpec.srtPath }}</span>
+        </div>
+      </div>
+
+      <p
+        v-if="exportResult?.kind === 'failed'"
+        class="export-error"
+        role="alert"
+      >
+        {{ exportResult.message }}
+      </p>
+    </div>
+
+    <!-- Minimal 1-Screen Delivery Card -->
+    <div v-else class="delivery-grid" data-testid="export-delivery-card">
+      <!-- Left: Visual Preview & Delivery Manifest -->
+      <aside class="delivery-preview">
+        <div class="cover-frame">
+          <CoverImage
+            v-if="selectedGalleryVariant?.path && workspace.state.sessionId"
+            :session-id="workspace.state.sessionId"
+            :path="selectedGalleryVariant.path"
+            :alt="title || projectName"
+          />
+          <AssetThumbnail
+            v-else-if="firstVisualPoster && workspace.state.sessionId"
+            :session-id="workspace.state.sessionId"
+            :asset="firstVisualPoster.asset"
+            :poster-time="firstVisualPoster.posterTime"
+            fit="cover"
+          />
+          <div v-else class="cover-empty">
+            <Film :size="16" aria-hidden="true" />
+            <span>暂无画面封面</span>
+          </div>
+          <span class="cover-spec-pill">
+            {{
+              isAudioOnly
+                ? 'MP3 音频'
+                : `${outputDimensions.width}×${outputDimensions.height}`
+            }}
+          </span>
+        </div>
+
+        <Button
+          size="sm"
+          variant="ghost"
+          class="cover-agent-btn"
+          @click="openCoverChat"
+        >
+          <Sparkles :size="12" aria-hidden="true" />
+          让 Agent 生成或微调封面
+        </Button>
+
+        <div class="manifest-box">
+          <div class="manifest-title">本次交付清单</div>
+          <ul class="manifest-files">
+            <li v-for="file in deliveryFilePreview" :key="file">{{ file }}</li>
+          </ul>
+          <div class="manifest-note">
+            Cutroom 已按素材原生规格自动匹配最优编码与帧率，无需手动调参。
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right: Clean Delivery Choices -->
+      <div class="delivery-form">
+        <div
+          v-if="offlineTimelineAssets.length"
+          class="offline-alert"
+          role="alert"
+        >
+          <span
+            >有
+            {{ offlineTimelineAssets.length }} 个素材离线，请先重新定位。</span
+          >
+        </div>
+        <p v-if="actionError" class="export-error" role="alert">
+          {{ actionError }}
+        </p>
+
+        <div class="field-group">
+          <label class="field-label" for="export-title-input">成片标题</label>
+          <TextField
+            id="export-title-input"
+            v-model="title"
+            size="sm"
+            placeholder="输入导出文件名"
+            data-testid="export-title-input"
+          />
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">导出位置</span>
+          <div class="dir-row">
+            <span class="dir-path" :title="directory">{{
+              directory || '默认导出到当前工程目录'
+            }}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid="export-pick-dir"
+              @click="pickDirectory"
+            >
+              <FolderOpen :size="12" aria-hidden="true" />
+              更改
+            </Button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">交付规格</span>
+          <div class="tier-list" role="radiogroup" aria-label="交付规格">
+            <Button
+              v-for="tier in DELIVERY_TIERS"
+              :key="tier.id"
+              variant="ghost"
+              size="sm"
+              class="tier-card"
+              :class="{ 'is-selected': deliveryTier === tier.id }"
+              role="radio"
+              :aria-checked="deliveryTier === tier.id"
+              :data-export-tier="tier.id"
+              @click="deliveryTier = tier.id"
+            >
+              <span class="tier-head">
+                <span class="tier-name">
+                  <Headphones
+                    v-if="tier.id === 'audio_only'"
+                    :size="14"
+                    aria-hidden="true"
+                  />
+                  <Film v-else :size="14" aria-hidden="true" />
+                  <span>{{ tier.title }}</span>
+                  <span class="tier-spec">{{ tier.spec }}</span>
+                </span>
+                <Check
+                  v-if="deliveryTier === tier.id"
+                  :size="14"
+                  class="tier-check"
+                  aria-hidden="true"
+                />
+              </span>
+              <span class="tier-hint">{{ tier.hint }}</span>
+            </Button>
+          </div>
+        </div>
+
+        <div class="toggles-box">
+          <div class="toggle-row">
+            <Checkbox v-model="exportSrt" data-testid="export-srt-toggle">
+              <span class="toggle-text">
+                <Subtitles :size="14" aria-hidden="true" />
+                <span>同时导出 .srt 字幕文件</span>
+              </span>
+            </Checkbox>
+            <span class="toggle-meta">
+              {{
+                subtitleCount > 0
+                  ? `${subtitleCount} 条字幕`
+                  : '有字幕时自动生成'
+              }}
+            </span>
+          </div>
+
+          <div class="toggle-row">
+            <Checkbox
+              v-model="brandOutro"
+              :disabled="isAudioOnly"
+              data-testid="export-brand-outro-toggle"
+            >
+              <span class="toggle-text"
+                >添加 Cutroom 品牌片尾（2 秒 · 静音）</span
+              >
+            </Checkbox>
+            <LinkButton
+              v-if="brandOutro && !isAudioOnly && previewSource"
+              class="outro-link"
+              data-testid="export-brand-outro-preview-toggle"
+              @click="outroPreviewOpen = !outroPreviewOpen"
+            >
+              {{ outroPreviewOpen ? '收起预览' : '预览片尾' }}
+            </LinkButton>
+          </div>
+
+          <div
+            v-if="
+              outroPreviewOpen && brandOutro && !isAudioOnly && previewSource
+            "
+            class="outro-preview-wrap"
+          >
+            <video
+              ref="outroPlayer"
+              class="outro-video"
+              :src="previewSource"
+              :style="{ '--outro-ratio': String(previewRatio) }"
+              autoplay
+              muted
+              playsinline
+              data-testid="export-brand-outro-preview"
+              @loadeddata="matchPreviewMatte"
+            />
+            <LinkButton
+              data-testid="export-brand-outro-replay"
+              @click="replayOutro"
+            >
+              重播片尾
+            </LinkButton>
+          </div>
+        </div>
+      </div>
     </div>
 
     <template #footer>
-      <div class="modal-footer-inner">
-        <div
+      <div class="modal-footer-bar">
+        <span
           v-if="!isProgressView"
-          class="foot-summary"
+          class="footer-summary"
           data-testid="export-footer-summary"
         >
-          <Film :size="14" />
-          <span v-if="exportVideo">成片 {{ formattedVideoDuration }}</span>
-          <span v-if="exportAudio"
-            >{{ exportVideo ? '独立音频' : '音频' }}
-            {{ formattedDuration }}</span
-          >
-          <span
-            v-if="exportVideo || exportAudio"
-            class="foot-sep"
-            aria-hidden="true"
-            >|</span
-          >
-          <span>{{ estimatedSizeLabel }}</span>
-        </div>
+          {{ footerSummaryText }}
+        </span>
+        <span v-else class="footer-summary">
+          {{
+            exportResult?.kind === 'done'
+              ? '交付文件已写入本地磁盘'
+              : '导出任务进行中'
+          }}
+        </span>
 
-        <div class="foot-actions">
-          <template v-if="!isProgressView">
-            <Button type="button" variant="secondary" @click="open = false">
-              取消
-            </Button>
+        <div class="footer-actions">
+          <template v-if="isProgressView">
             <Button
-              type="button"
-              variant="primary"
-              data-testid="editor-export-confirm"
-              :disabled="cannotStartExport"
-              @click="confirmStartExport"
-            >
-              导出
-            </Button>
-          </template>
-          <template v-else-if="exporting">
-            <Button
-              type="button"
+              v-if="exporting"
+              size="sm"
               variant="secondary"
-              data-testid="editor-export-modal-cancel"
               :disabled="currentExport?.cancelling"
               @click="onCancelExport"
             >
               取消导出
             </Button>
-            <Button
-              type="button"
-              variant="primary"
-              data-testid="editor-export-collapse"
-              @click="open = false"
-            >
-              收起至顶栏
-            </Button>
-          </template>
-          <template v-else-if="exportResult?.kind === 'done'">
-            <Button type="button" variant="ghost" @click="copyOutputPath">
-              {{ copiedPath ? '已复制' : '复制路径' }}
-            </Button>
-            <Button type="button" variant="secondary" @click="closeDone">
-              关闭
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              data-testid="editor-export-reveal"
-              @click="onRevealExport"
-            >
-              在访达中显示
-            </Button>
+            <template v-else-if="exportResult?.kind === 'done'">
+              <Button size="sm" variant="ghost" @click="copyOutputPath">
+                {{ copiedPath ? '已复制路径' : '复制路径' }}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                @click="resetFinishedExport"
+              >
+                再次导出
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                data-testid="editor-export-reveal"
+                @click="onRevealExport"
+              >
+                在访达中显示
+              </Button>
+            </template>
+            <template v-else>
+              <Button
+                size="sm"
+                variant="secondary"
+                @click="resetFinishedExport"
+              >
+                返回修改
+              </Button>
+            </template>
           </template>
           <template v-else>
-            <Button type="button" variant="secondary" @click="backToConfig">
-              返回修改
+            <Button size="sm" variant="ghost" @click="open = false">
+              取消
             </Button>
             <Button
-              type="button"
+              size="sm"
               variant="primary"
+              data-testid="editor-export-confirm"
               :disabled="cannotStartExport"
               @click="confirmStartExport"
             >
-              重新导出
+              {{ isAudioOnly ? '导出音频' : '立即导出' }}
             </Button>
           </template>
         </div>
@@ -1196,348 +954,395 @@ function focusOfflineAsset(): void {
 </template>
 
 <style scoped>
-.export-grid {
+.delivery-grid {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  column-gap: var(--space-6);
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: var(--space-4);
   align-items: start;
 }
-.cover-col {
-  display: flex;
-  flex-direction: column;
-}
-.cover-box {
-  position: relative;
-  width: 248px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border-radius: var(--r-sm);
-  background: rgb(var(--surface-sunken));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-}
-.cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.cover-fallback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  width: 100%;
-  height: 100%;
-  padding: var(--space-4);
-  background: rgb(var(--editor-stage));
-  color: rgb(var(--text-1));
-  text-align: center;
-}
-.cover-fallback strong {
-  font-size: var(--fs-s);
-  font-weight: var(--weight-semibold);
-}
-.cover-fallback span {
-  color: rgb(var(--text-3));
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
-}
-.cover-offline {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  width: 100%;
-  height: 100%;
-  padding: var(--space-3);
-  background: rgb(var(--error-soft));
-  color: rgb(var(--error));
-  text-align: center;
-}
-.cover-offline strong {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-}
-.cover-offline span {
-  font-size: var(--fs-xxxs);
-}
-.edit-cover-btn {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--r-sm);
-  background: rgb(var(--media-overlay-bg) / 0.72);
-  color: rgb(var(--media-overlay-fg));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-3);
-}
-.edit-cover-btn:hover:not(:disabled) {
-  background: rgb(var(--media-overlay-bg) / 0.88);
-}
-.cover-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-2-5);
-  color: rgb(var(--text-3));
-  font-size: var(--fs-xxs);
-}
-.cover-caption[data-error] {
-  color: rgb(var(--error));
-}
-.cover-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2-5);
-  padding: var(--space-2-5);
-  border-radius: var(--r-sm);
-  background: rgb(var(--surface-base));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-}
-.cover-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--fs-xxs);
-  font-weight: var(--weight-medium);
-}
-.outro-preview {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-  color: rgb(var(--text-3));
-  font-size: var(--fs-xxs);
-}
-.outro-player {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-inline: auto;
-  border-radius: var(--r-sm);
-  background-color: rgb(var(--media-overlay-bg));
-  object-fit: contain;
-  aspect-ratio: var(--outro-ratio);
-}
-.outro-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.outro-helper {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-.cover-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
-}
 
-.form-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.form-stack {
+.delivery-preview {
   display: flex;
   flex-direction: column;
   gap: var(--space-2-5);
 }
-.form-stack[data-disabled] {
-  opacity: 0.42;
-  pointer-events: none;
-}
-.form-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  column-gap: var(--space-3);
-  align-items: center;
-  min-height: var(--field-h);
-}
-.helper-row {
-  min-height: 0;
-}
-.form-label {
-  color: rgb(var(--text-2));
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-}
-.form-static {
-  color: rgb(var(--text-1));
-  font-size: var(--fs-xs);
-}
-.path-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  min-width: 0;
-}
-.dir-btn {
-  flex: none;
-  width: var(--field-h);
-  height: var(--field-h);
-  border-radius: var(--r-sm);
-  background: rgb(var(--field-fill));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-3);
-  color: rgb(var(--text-2));
-}
-.field-helper {
-  grid-column: 2;
-  margin-top: calc(var(--space-1) * -1);
-  color: rgb(var(--text-3));
-  font-size: var(--fs-xxs);
-  line-height: 18px;
-}
-.form-divider {
-  height: 0.5px;
-  margin: var(--space-3-5) 0 var(--space-3);
-  background: var(--hairline);
-}
-.section-header-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: var(--control-sm);
-  margin-bottom: var(--space-2);
-}
-.section-disclosure {
-  padding-inline: var(--space-1-5);
-  font-weight: var(--weight-medium);
-}
-.disclosure-chevron {
-  color: rgb(var(--text-3));
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-.disclosure-chevron[data-collapsed] {
-  transform: rotate(-90deg);
+
+.cover-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: rgb(var(--editor-canvas));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
 }
 
-.spec-card {
+.cover-empty {
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4);
-  border-radius: var(--r-md);
-  background: rgb(var(--surface-base));
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-}
-.spec-card-head {
-  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-s);
-}
-.spec-card-head strong {
-  font-weight: var(--weight-semibold);
-}
-.done-icon {
-  color: rgb(var(--ok));
-}
-.error-icon {
-  color: rgb(var(--error));
-}
-.spec-grid {
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  row-gap: var(--space-1-5);
-  column-gap: var(--space-3);
-  font-size: var(--fs-xxs);
-}
-.spec-k {
+  justify-content: center;
+  gap: var(--space-1);
   color: rgb(var(--text-3));
-}
-.spec-v {
-  overflow: hidden;
-  color: rgb(var(--text-1));
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.spec-stage {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin: 0;
-  padding-top: var(--space-2-5);
-  box-shadow: 0 -0.5px 0 var(--stroke-1);
-  color: rgb(var(--text-2));
   font-size: var(--fs-xxs);
 }
-.spec-stage.is-error {
-  color: rgb(var(--error));
-}
-.done-path {
-  overflow-wrap: anywhere;
+
+.cover-spec-pill {
+  position: absolute;
+  right: var(--space-1-5);
+  bottom: var(--space-1-5);
+  padding: 2px var(--space-1-5);
+  border-radius: var(--r-full);
+  background: rgb(var(--surface-overlay) / 0.92);
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
+  color: rgb(var(--text-1));
   font-family: var(--font-mono);
   font-size: var(--fs-xxxs);
 }
-.action-error {
-  margin: var(--space-2) 0 0;
-  color: rgb(var(--error));
-  font-size: var(--fs-xxs);
+
+.cover-agent-btn {
+  width: 100%;
+  justify-content: center;
 }
-.progress-strip {
+
+.manifest-box {
+  padding: var(--space-2-5);
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-raised));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-1-5);
-  margin-top: var(--space-4);
 }
-.progress-meta {
+
+.manifest-title {
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-2));
+}
+
+.manifest-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-1));
+  overflow-wrap: anywhere;
+}
+
+.manifest-note {
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+  line-height: 1.45;
+}
+
+.delivery-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field-label {
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-2));
+}
+
+.dir-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface-raised));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
+}
+
+.dir-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxs);
+  color: rgb(var(--text-2));
+}
+
+.tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.tier-card {
+  height: auto;
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-0-5);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--r-md);
+  border: 0.5px solid var(--stroke-1);
+  background: rgb(var(--surface-raised));
+  text-align: left;
+}
+
+.tier-card.is-selected {
+  border-color: rgb(var(--editor-accent));
+  background: var(--surface-active);
+}
+
+.tier-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tier-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: rgb(var(--text-1));
+}
+
+.tier-spec {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-medium);
   color: rgb(var(--text-2));
-  font-size: var(--fs-xxs);
-  font-variant-numeric: tabular-nums;
-}
-.progress-track {
-  height: var(--space-1);
-  overflow: hidden;
+  padding: 0 var(--space-1-5);
   border-radius: var(--r-full);
-  background: var(--surface-active);
+  background: rgb(var(--surface-overlay));
 }
+
+.tier-check {
+  color: rgb(var(--editor-accent));
+  flex: none;
+}
+
+.tier-hint {
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.toggles-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 0.5px solid var(--stroke-1);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.toggle-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-1));
+}
+
+.toggle-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+  white-space: nowrap;
+}
+
+.outro-link {
+  font-size: var(--fs-xxs);
+}
+
+.outro-preview-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface-raised));
+}
+
+.outro-video {
+  height: 72px;
+  aspect-ratio: var(--outro-ratio, 1.777);
+  border-radius: var(--r-xs);
+  background: rgb(var(--editor-canvas));
+}
+
+.offline-alert {
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--r-sm);
+  background: rgb(var(--error-soft));
+  color: rgb(var(--error));
+  font-size: var(--fs-xxs);
+}
+
+.export-error {
+  margin: 0;
+  color: rgb(var(--error));
+  font-size: var(--fs-xxs);
+}
+
+/* Progress / Result View */
+.progress-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.progress-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-base);
+  color: rgb(var(--text-1));
+}
+
+.icon-ok {
+  color: rgb(var(--status-ok));
+}
+
+.icon-err {
+  color: rgb(var(--status-error));
+}
+
+.icon-live {
+  color: rgb(var(--ai-live));
+}
+
+.progress-pct {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: rgb(var(--text-2));
+}
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: rgb(var(--surface-raised));
+  overflow: hidden;
+}
+
 .progress-fill {
   width: 100%;
   height: 100%;
-  background: rgb(var(--accent));
   transform-origin: left center;
-  transition: transform var(--motion-base) var(--ease-standard);
-}
-.progress-fill[data-done] {
-  background: rgb(var(--ok));
+  background: linear-gradient(
+    90deg,
+    rgb(var(--ai-live)),
+    rgb(var(--ai-live-2))
+  );
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
-.modal-footer-inner {
+.progress-fill[data-done] {
+  background: rgb(var(--status-ok));
+}
+
+.progress-timing {
+  display: flex;
+  gap: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-3));
+}
+
+.receipt-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-raised));
+  box-shadow: inset 0 0 0 0.5px var(--stroke-1);
+}
+
+.receipt-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--fs-xs);
+}
+
+.receipt-key {
+  color: rgb(var(--text-3));
+  flex: none;
+}
+
+.receipt-val,
+.receipt-path {
+  color: rgb(var(--text-1));
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.receipt-path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxs);
+}
+
+.receipt-sub {
+  color: rgb(var(--text-3));
+  font-size: var(--fs-xxs);
+}
+
+.modal-footer-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   width: 100%;
 }
-.foot-summary {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  color: rgb(var(--text-2));
+
+.footer-summary {
   font-size: var(--fs-xxs);
+  color: rgb(var(--text-2));
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-.foot-sep {
-  opacity: 0.4;
-}
-.foot-actions {
+
+.footer-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
+  gap: var(--space-1-5);
+}
+
+@media (max-width: 680px) {
+  .delivery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

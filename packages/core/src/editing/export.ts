@@ -57,6 +57,7 @@ import {
 import { appendCameraFilters, appendPresenterCamera } from './camera-export'
 import { fittedPictureRect } from './camera-render'
 import { captionAss } from './caption-layout'
+import { serializeSubtitlesToSrt } from './srt'
 import { resolveCanvasSize, type VideoProjectResult } from './types'
 import { recordWorkspaceOutput } from './workspace-inputs'
 import {
@@ -110,6 +111,8 @@ export interface RenderVideoOptions {
   deliveryFolder?: boolean
   exportVideo?: boolean
   brandOutro?: boolean
+  /** Write a companion SubRip (.srt) subtitle file alongside the exported media when subtitles exist. */
+  exportSrt?: boolean
   /** Trusted host resource directory, never taken from a project or an IPC payload. */
   brandOutroDirectory?: string
   resolutionPreset?: ExportResolutionPreset
@@ -132,6 +135,7 @@ export interface VideoExportResult {
   brandOutro: boolean
   revision: number
   audioPath?: string
+  srtPath?: string
   sizeBytes?: number
   width?: number
   height?: number
@@ -515,10 +519,14 @@ async function renderVideoDelivery(
     }
     const path = join(folder, videoName)
     const audioPath = audioName ? join(folder, audioName) : undefined
+    const srtPath = result.srtPath
+      ? join(folder, basename(result.srtPath))
+      : undefined
     if (options.recordWorkspaceOutput) {
       for (const file of [
         path,
         audioPath,
+        srtPath,
         coverName && join(folder, coverName),
       ]) {
         if (!file) continue
@@ -537,6 +545,7 @@ async function renderVideoDelivery(
       path,
       deliveryFolder: folder,
       ...(audioPath ? { audioPath } : {}),
+      ...(srtPath ? { srtPath } : {}),
     }
   } finally {
     await staging.close()
@@ -622,10 +631,22 @@ async function renderVideoFiles(
       audioOpt.format,
       startedAt,
     )
+    const srtPath = await writeSrtCompanion(snapshot, audioRes.path, options)
+    if (options.recordWorkspaceOutput) {
+      for (const file of [audioRes.path, srtPath]) {
+        if (!file) continue
+        await recordWorkspaceOutput(snapshot, file).catch((error: unknown) => {
+          logger.warn('Video export receipt could not be saved', {
+            code: (error as NodeJS.ErrnoException).code,
+          })
+        })
+      }
+    }
     emitProgress(100, 'audio')
     return {
       path: audioRes.path,
       audioPath: audioRes.path,
+      ...(srtPath ? { srtPath } : {}),
       sizeBytes: audioRes.sizeBytes,
       duration: layout.totalDuration,
       bodyDuration: layout.totalDuration,
@@ -1608,14 +1629,16 @@ async function renderVideoFiles(
     )
     audioPath = audioRes.path
   }
+  const srtPath = await writeSrtCompanion(snapshot, destination, options)
   if (options.recordWorkspaceOutput) {
-    await recordWorkspaceOutput(snapshot, destination).catch(
-      (error: unknown) => {
+    for (const file of [destination, srtPath]) {
+      if (!file) continue
+      await recordWorkspaceOutput(snapshot, file).catch((error: unknown) => {
         logger.warn('Video export receipt could not be saved', {
           code: (error as NodeJS.ErrnoException).code,
         })
-      },
-    )
+      })
+    }
   }
   emitProgress(100, 'encoding')
   return {
@@ -1628,6 +1651,29 @@ async function renderVideoFiles(
     width: WIDTH,
     height: HEIGHT,
     ...(audioPath ? { audioPath } : {}),
+    ...(srtPath ? { srtPath } : {}),
     ...(masterAudio && { masterAudio }),
+  }
+}
+
+async function writeSrtCompanion(
+  snapshot: VideoProjectResult,
+  mediaPath: string,
+  options: RenderVideoOptions,
+): Promise<string | undefined> {
+  if (!options.exportSrt || options.picturePreview) return undefined
+  const srt = serializeSubtitlesToSrt(snapshot.project.subtitles)
+  if (!srt) return undefined
+  const stem = basename(mediaPath, extname(mediaPath)) || 'subtitles'
+  const srtDest = join(dirname(mediaPath), `${stem}.srt`)
+  const target = await destinationPath(snapshot, srtDest, ['.srt'])
+  const staging = await createEditingStaging(dirname(target.path))
+  try {
+    const temp = join(staging.path, 'subtitles.srt')
+    await writeFile(temp, srt, 'utf8')
+    await atomicPlaceOutput(temp, target.path, target.identity)
+    return target.path
+  } finally {
+    await staging.close()
   }
 }

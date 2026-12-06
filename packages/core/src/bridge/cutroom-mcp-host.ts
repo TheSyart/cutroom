@@ -33,6 +33,7 @@ export const CUTROOM_CLI_TURN_TOOLS: ReadonlySet<string> = new Set([
   'platform_list',
   'platform_publish',
   'video_handoff_read',
+  'video_handoff_note',
   'video_structure_apply',
   'video_import_assets',
   'video_resource_search',

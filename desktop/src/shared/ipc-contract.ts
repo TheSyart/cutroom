@@ -283,6 +283,7 @@ export interface VideoExportOptions {
   filename?: string
   exportVideo?: boolean
   brandOutro?: boolean
+  exportSrt?: boolean
   resolutionPreset?: 'canvas' | '720p' | '1080p' | '2k' | '4k'
   format?: 'mp4' | 'mov'
   codec?: 'h264' | 'hevc'
@@ -309,6 +310,7 @@ export type VideoExportResponse =
       brandOutro?: boolean
       revision: number
       audioPath?: string
+      srtPath?: string
       sizeBytes?: number
     }
   | { kind: 'cancelled' }

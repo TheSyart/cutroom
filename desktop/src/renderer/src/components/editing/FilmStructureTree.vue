@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   AtSign,
   ChevronRight,
+  Eye,
   GitCompare,
   Image as ImageIcon,
   Minus,
@@ -39,6 +40,7 @@ import FilmAssetTree from './FilmAssetTree.vue'
 import MediaProcessBranch from './MediaProcessBranch.vue'
 import ActionSoundBranch from './ActionSoundBranch.vue'
 import PictureBoundaryNode from './PictureBoundaryNode.vue'
+import StyleTweakPopover from './StyleTweakPopover.vue'
 
 import FilmTreeWires from './filmTree/FilmTreeWires.vue'
 import FilmTreeNodeCard from './filmTree/FilmTreeNodeCard.vue'
@@ -79,6 +81,7 @@ const emit = defineEmits<{
   'refresh-rationale': [scene: ResolvedStructureScene]
   'undo-diff': []
   'import-media': []
+  'cover-chat': []
   'slot-rect-change': [rect: ActivePlayerSlotRect | null]
 }>()
 
@@ -95,6 +98,7 @@ const lightboxCover = ref<{
 } | null>(null)
 
 const showOutlineHistory = ref(false)
+const xrayMode = ref(false)
 const model = useFilmTreeModel(workspace, props)
 const {
   tree,
@@ -319,6 +323,26 @@ watch(
   },
 )
 
+function sceneLayerBadges(sc: ResolvedStructureScene): string[] {
+  const badges: string[] = []
+  const subCount =
+    project.value?.subtitles.filter(
+      (cue) => cue.end > sc.start && cue.start < sc.end,
+    ).length ?? 0
+  if (subCount > 0) badges.push(`字幕 ${subCount}`)
+  if (sc.motionNodes.length > 0) badges.push(`动效 ${sc.motionNodes.length}`)
+  const soundCount = actionGroups.value.get(sc.id)?.size ?? 0
+  if (soundCount > 0) badges.push(`音效 ${soundCount}`)
+  return badges
+}
+
+function activeFxFor(nodeId: string): string | undefined {
+  return props.activity?.phase === 'start' &&
+    activeTargetNodeId.value === nodeId
+    ? (props.activity.visualEffect ?? 'thinking')
+    : undefined
+}
+
 function connectNodes(addWire: AddWire) {
   const current = tree.value
   if (!current) return
@@ -329,9 +353,11 @@ function connectNodes(addWire: AddWire) {
   for (const group of actionGroups.value.get('root')?.values() ?? []) {
     addWire('root', 'effect-' + group[0]!.clipId, 'satellite', true)
   }
-  for (const cut of sceneBoundaries.value.get(undefined) ?? []) {
-    addWire('root', cut.id, 'satellite', true)
-    addWire(cut.id, 'detail-' + cut.id, 'satellite')
+  if (xrayMode.value) {
+    for (const cut of sceneBoundaries.value.get(undefined) ?? []) {
+      addWire('root', cut.id, 'satellite', true)
+      addWire(cut.id, 'detail-' + cut.id, 'satellite')
+    }
   }
 
   // Center Hub -> Cover Branch (vertical)
@@ -350,13 +376,15 @@ function connectNodes(addWire: AddWire) {
         addWire(ch.id, sc.id, 'main')
         for (const id of editorialScenes.value.get(sc.id)?.children ?? [])
           addWire(sc.id, id, 'main')
-        for (const cut of sceneBoundaries.value.get(sc.id) ?? []) {
-          addWire(sc.id, cut.id, 'satellite', true)
-          addWire(cut.id, 'detail-' + cut.id, 'satellite')
-          const next = visibleScenes.value.find(
-            (s) => s.id !== sc.id && Math.abs(s.start - cut.time) < 0.001,
-          )
-          if (next) addWire(cut.id, next.id, 'satellite', true)
+        if (xrayMode.value) {
+          for (const cut of sceneBoundaries.value.get(sc.id) ?? []) {
+            addWire(sc.id, cut.id, 'satellite', true)
+            addWire(cut.id, 'detail-' + cut.id, 'satellite')
+            const next = visibleScenes.value.find(
+              (s) => s.id !== sc.id && Math.abs(s.start - cut.time) < 0.001,
+            )
+            if (next) addWire(cut.id, next.id, 'satellite', true)
+          }
         }
       }
     }
@@ -396,6 +424,7 @@ watch(
     () => openChapters.size,
     playingContext,
     activeDiff,
+    xrayMode,
   ],
   () => {
     void nextTick(() => scheduleLayout())
@@ -481,6 +510,14 @@ function referenceLightboxCover() {
       </div>
 
       <div class="toolbar-actions">
+        <StyleTweakPopover
+          v-if="project"
+          :covers="tree?.covers ?? []"
+          :cover-urls="coverUrls"
+          @cover-chat="emit('cover-chat')"
+          @open-cover="openCoverLightbox"
+        />
+
         <Button
           size="sm"
           variant="ghost"
@@ -588,6 +625,7 @@ function referenceLightboxCover() {
                     activeTargetNodeId === 'sources') ||
                   undefined
                 "
+                :data-ai-fx="activeFxFor('sources')"
               >
                 <FilmAssetTree
                   :work="mediaAt('generated-library')"
@@ -637,6 +675,7 @@ function referenceLightboxCover() {
                     activeTargetNodeId === 'outline') ||
                   undefined
                 "
+                :data-ai-fx="activeFxFor('outline')"
                 data-testid="tree-node-outline"
               >
                 <div class="sat-head">
@@ -723,6 +762,7 @@ function referenceLightboxCover() {
                     activeTargetNodeId === 'root') ||
                   undefined
                 "
+                :data-ai-fx="activeFxFor('root')"
                 data-testid="tree-node-root"
               >
                 <div
@@ -777,27 +817,29 @@ function referenceLightboxCover() {
                 :node="n"
               />
 
-              <div
-                v-for="cut in sceneBoundaries.get(undefined)"
-                :key="cut.id"
-                class="boundary-row unscoped-boundary"
-                data-interactive-card
-              >
-                <PictureBoundaryNode
-                  :ref="(el) => bindNodeRef(cut.id, el)"
-                  :boundary="cut"
-                  :selected="selectedBoundary === cut.id"
-                  @select="showBoundary"
-                />
-                <PictureBoundaryNode
-                  v-if="selectedBoundary === cut.id"
-                  :ref="(el) => bindNodeRef('detail-' + cut.id, el)"
-                  :boundary="cut"
-                  detail
-                  :before-title="pictureTitle(cut.before)"
-                  :after-title="pictureTitle(cut.after)"
-                />
-              </div>
+              <template v-if="xrayMode">
+                <div
+                  v-for="cut in sceneBoundaries.get(undefined)"
+                  :key="cut.id"
+                  class="boundary-row unscoped-boundary"
+                  data-interactive-card
+                >
+                  <PictureBoundaryNode
+                    :ref="(el) => bindNodeRef(cut.id, el)"
+                    :boundary="cut"
+                    :selected="selectedBoundary === cut.id"
+                    @select="showBoundary"
+                  />
+                  <PictureBoundaryNode
+                    v-if="selectedBoundary === cut.id"
+                    :ref="(el) => bindNodeRef('detail-' + cut.id, el)"
+                    :boundary="cut"
+                    detail
+                    :before-title="pictureTitle(cut.before)"
+                    :after-title="pictureTitle(cut.after)"
+                  />
+                </div>
+              </template>
               <ActionSoundBranch
                 v-for="[key, sounds] in actionGroups.get('root') ?? []"
                 :key="key"
@@ -911,6 +953,7 @@ function referenceLightboxCover() {
                         activeTargetNodeId === ch.id) ||
                       undefined
                     "
+                    :data-ai-fx="activeFxFor(ch.id)"
                     :data-testid="`tree-chapter-${ch.id}`"
                   >
                     <div class="act-body">
@@ -1065,6 +1108,7 @@ function referenceLightboxCover() {
                         activeTargetNodeId === sc.id) ||
                       undefined
                     "
+                    :data-ai-fx="activeFxFor(sc.id)"
                     :data-diff="sceneDiffFor(sc.id)?.kind || undefined"
                     :data-testid="`tree-scene-${sc.id}`"
                   >
@@ -1098,6 +1142,18 @@ function referenceLightboxCover() {
                         >
                         <span v-if="sc.trimmedSeconds > 0.05" class="trim-pill">
                           已精剪 -{{ sc.trimmedSeconds.toFixed(1) }}s
+                        </span>
+                      </div>
+                      <div
+                        v-if="sceneLayerBadges(sc).length"
+                        class="scene-layer-badges"
+                      >
+                        <span
+                          v-for="badge in sceneLayerBadges(sc)"
+                          :key="badge"
+                          class="layer-pill"
+                        >
+                          {{ badge }}
                         </span>
                       </div>
                       <div
@@ -1144,19 +1200,21 @@ function referenceLightboxCover() {
                       </div>
                     </div>
                   </FilmTreeNodeCard>
-                  <div
-                    v-for="cut in sceneBoundaries.get(sc.id)"
-                    :key="cut.id"
-                    :ref="(el) => bindNodeRef(cut.id, el)"
-                    class="boundary-row"
-                    data-interactive-card
-                  >
-                    <PictureBoundaryNode
-                      :boundary="cut"
-                      :selected="selectedBoundary === cut.id"
-                      @select="showBoundary"
-                    />
-                  </div>
+                  <template v-if="xrayMode">
+                    <div
+                      v-for="cut in sceneBoundaries.get(sc.id)"
+                      :key="cut.id"
+                      :ref="(el) => bindNodeRef(cut.id, el)"
+                      class="boundary-row"
+                      data-interactive-card
+                    >
+                      <PictureBoundaryNode
+                        :boundary="cut"
+                        :selected="selectedBoundary === cut.id"
+                        @select="showBoundary"
+                      />
+                    </div>
+                  </template>
                 </div>
               </div>
             </div>
@@ -1241,6 +1299,7 @@ function referenceLightboxCover() {
                     :ref="(el) => bindSceneBranch(sc.id, el)"
                     :tree="editorial"
                     :boundaries="facts?.pictureBoundaries"
+                    :xray-mode="xrayMode"
                     @navigate="navigateEditorialNode"
                     :scene-node="editorialScenes.get(sc.id)!"
                     :project="project"
@@ -1257,18 +1316,20 @@ function referenceLightboxCover() {
                     @click="returnToUse"
                     >返回素材用量</LinkButton
                   >
-                  <template
-                    v-for="cut in sceneBoundaries.get(sc.id)"
-                    :key="cut.id"
-                  >
-                    <PictureBoundaryNode
-                      v-if="selectedBoundary === cut.id"
-                      :ref="(el) => bindNodeRef('detail-' + cut.id, el)"
-                      :boundary="cut"
-                      detail
-                      :before-title="pictureTitle(cut.before)"
-                      :after-title="pictureTitle(cut.after)"
-                    />
+                  <template v-if="xrayMode">
+                    <template
+                      v-for="cut in sceneBoundaries.get(sc.id)"
+                      :key="cut.id"
+                    >
+                      <PictureBoundaryNode
+                        v-if="selectedBoundary === cut.id"
+                        :ref="(el) => bindNodeRef('detail-' + cut.id, el)"
+                        :boundary="cut"
+                        detail
+                        :before-title="pictureTitle(cut.before)"
+                        :after-title="pictureTitle(cut.after)"
+                      />
+                    </template>
                   </template>
                 </div>
               </div>
@@ -1320,6 +1381,20 @@ function referenceLightboxCover() {
           @click="fitCanvasView"
         >
           适配居中
+        </Button>
+        <span class="hud-sep" aria-hidden="true" />
+        <Button
+          size="sm"
+          variant="ghost"
+          class="xray-toggle"
+          :class="{ 'is-active': xrayMode }"
+          :aria-pressed="xrayMode"
+          title="切换结构透视，查看底层帧交界与原子片段"
+          data-testid="tree-xray-toggle"
+          @click="xrayMode = !xrayMode"
+        >
+          <Eye :size="12" aria-hidden="true" />
+          <span>结构透视</span>
         </Button>
       </div>
 

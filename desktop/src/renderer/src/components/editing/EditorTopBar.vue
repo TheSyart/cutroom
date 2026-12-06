@@ -239,6 +239,10 @@ async function cancelExport(): Promise<void> {
       </div>
     </div>
 
+    <div v-if="hasProject" class="topbar-center">
+      <slot name="center" />
+    </div>
+
     <div class="topbar-actions">
       <template v-if="hasProject">
         <IconButton
@@ -348,16 +352,26 @@ async function cancelExport(): Promise<void> {
 
 <style scoped>
 .editor-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   flex: none;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
   height: var(--editor-topbar-h);
   padding: 0 var(--space-3);
   border-bottom: 0;
   background: rgb(var(--editor-canvas));
   color: rgb(var(--editor-text));
+}
+.editor-topbar:not([data-project-open]) {
+  display: flex;
+  justify-content: flex-end;
+}
+.topbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
 }
 .topbar-left,
 .topbar-actions {

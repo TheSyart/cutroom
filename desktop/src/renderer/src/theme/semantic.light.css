@@ -1,96 +1,95 @@
-/* ── L2 semantic tokens, light ──
-   The colours components mean: surfaces, text, lines, accent, status,
-   elevation. Key set must equal the other theme (tokens.test.ts).
-   Values follow the 0.2 target (warm neutrals, restrained gold; see
-   docs/design/color.md). */
+/* ── L2 semantic tokens, light (DS-03 Monochrome + Live AI Aurora) ──
+   Key set must equal semantic.dark.css (tokens.test.ts). */
 :root[data-theme='light'] {
   color-scheme: light;
 
   /* ── Surfaces ── */
   --surface-canvas: var(--paper-50); /* window background */
   --surface-base: var(--paper-0); /* panels and cards */
-  --surface-raised: 247 246 243; /* raised fills inside a panel */
+  --surface-raised: 242 242 245; /* raised fills inside a panel */
   --surface-overlay: var(--paper-0); /* menus and popovers */
-  --surface-sunken: var(--paper-50); /* code blocks, wells */
+  --surface-sunken: var(--paper-100); /* code blocks, wells */
   --surface-selected: var(--paper-150); /* selected row */
   --surface-strong: var(--ink-500); /* strong neutral fill */
-  --surface-hover: rgb(28 27 25 / 0.045); /* hover overlay (full colour) */
-  --surface-active: rgb(28 27 25 / 0.08); /* pressed overlay (full colour) */
-  --surface-hover-strong: rgb(28 27 25 / 0.14); /* strong hover overlay */
-  --surface-hover-danger: rgb(217 48 48 / 0.1); /* destructive hover overlay */
+  --surface-hover: rgb(0 0 0 / 0.04); /* hover overlay */
+  --surface-active: rgb(0 0 0 / 0.075); /* pressed overlay */
+  --surface-hover-strong: rgb(0 0 0 / 0.13); /* strong hover overlay */
+  --surface-hover-danger: rgb(220 53 69 / 0.1); /* destructive hover */
   --surface-hover-solid: var(--paper-100); /* opaque hover fill */
 
   /* ── Text ── */
-  --text-1: 28 27 25; /* primary text */
-  --text-2: 95 93 88; /* secondary text */
-  --text-3: 117 115 109; /* tertiary text, metadata */
-  --text-4: 179 177 171; /* captions, placeholders */
-  --text-disabled: 179 177 171; /* disabled text */
+  --text-1: 18 18 20; /* primary text */
+  --text-2: 86 86 96; /* secondary text */
+  --text-3: 102 102 112; /* tertiary text, metadata (>=4.9:1 on raised) */
+  --text-4: 162 162 172; /* captions, placeholders */
+  --text-disabled: 168 168 178; /* disabled text */
   --text-inverted: var(--paper-0); /* text on inverted fills */
-  --text-link: var(--gold-800); /* links and inline references */
-  --text-accent-muted: 126 98 52; /* muted gold: settings nav group labels */
-  --text-on-accent: 255 255 255; /* text on the accent fill */
+  --text-link: var(--ai-600); /* links and inline references (>=4.7:1) */
+  --text-accent-muted: 88 88 96; /* muted neutral section labels */
+  --text-on-accent: 255 255 255; /* text on the jet-black accent */
 
-  /* ── Strokes (full colours; drawn as 0.5px box-shadow from DS-02 on) ── */
-  --stroke-1: rgb(0 0 0 / 0.06); /* faint separator */
-  --stroke-2: rgb(0 0 0 / 0.12); /* default hairline */
-  --stroke-3: rgb(0 0 0 / 0.16); /* strong hairline */
-  --stroke-4: rgb(0 0 0 / 0.22); /* strongest hairline */
-  --stroke-inverted: rgb(255 255 255 / 0.12); /* hairline on inverted fills */
-  --stroke-solid: 216 216 213; /* opaque border (triplet) */
-  --stroke-solid-strong: 197 196 194; /* opaque strong border (triplet) */
-  --hairline: var(--stroke-2); /* the default 0.5px line */
+  /* ── Strokes ── */
+  --stroke-1: rgb(0 0 0 / 0.06);
+  --stroke-2: rgb(0 0 0 / 0.11);
+  --stroke-3: rgb(0 0 0 / 0.16);
+  --stroke-4: rgb(0 0 0 / 0.22);
+  --stroke-inverted: rgb(255 255 255 / 0.14);
+  --stroke-solid: 218 218 224;
+  --stroke-solid-strong: 194 194 202;
+  --hairline: var(--stroke-2);
 
-  /* ── Accent (Emperor gold, used sparingly: see docs/design/color.md) ── */
-  --accent: var(--gold-700); /* send, the one primary button, selected switch */
-  --accent-hover: var(--gold-600); /* accent hover */
-  --accent-soft: 245 241 233; /* selected / tertiary accent fill */
-  --brand: var(--gold-700); /* brand mark */
-  --focus-ring: var(--gold-700); /* focus ring colour (triplet) */
-  --bubble-user: 247 239 224; /* user message bubble */
+  /* ── High-Contrast Monochrome Accent + Live AI Aurora Accent ── */
+  --accent: 18 18 20; /* pure jet black primary CTA on crisp white */
+  --accent-hover: 44 44 48;
+  --accent-soft: 236 236 241;
+  --brand: 18 18 20;
+  --focus-ring: var(--ai-600);
+  --bubble-user: 238 238 242;
 
-  /* ── Editor workspace (unified warm paper and warm film gold) ── */
+  /* ── Live AI Aurora ── */
+  --ai-live: var(--ai-600);
+  --ai-live-2: var(--ai-violet-600);
+  --ai-live-cyan: var(--ai-cyan-600);
+  --ai-live-rose: var(--ai-rose-600);
+  --ai-live-soft: 235 242 255;
+
+  /* ── Editor workspace (DS-03 crisp studio paper) ── */
   --editor-canvas: var(--surface-canvas);
   --editor-panel: var(--surface-base);
   --editor-panel-raised: var(--surface-raised);
-  --editor-stage: 233 231 226;
-  --editor-preview-matte: var(
-    --ink-100
-  ); /* neutral viewing surface for transparent artwork */
+  --editor-stage: 232 232 237;
+  --editor-preview-matte: var(--ink-100);
   --editor-line: var(--stroke-solid);
-  --surface-process: 255 224 154;
-  --editor-process-line: 170 106 16;
-  --editor-process-label: 112 64 8;
-  --editor-process-body: 88 68 44;
-  --editor-process-ring-trail: 200 128 22;
-  --editor-process-ring-light: 255 185 46;
-  --editor-process-ring-tip: 255 244 204;
-  --editor-accent: var(--accent);
-  --editor-accent-soft: var(--accent-soft);
-  --editor-audio: 22 140 132;
-  --editor-motion: 124 88 214;
+  --surface-process: 235 242 255;
+  --editor-process-line: var(--ai-600);
+  --editor-process-label: var(--ai-700);
+  --editor-process-body: 38 46 66;
+  --editor-process-ring-trail: var(--ai-600);
+  --editor-process-ring-light: var(--ai-violet-600);
+  --editor-process-ring-tip: var(--ai-cyan-600);
+  --editor-accent: var(--ai-live);
+  --editor-accent-soft: var(--ai-live-soft);
+  --editor-audio: 16 163 111;
+  --editor-motion: 124 77 255;
   --editor-text: var(--text-1);
   --editor-muted: var(--text-2);
 
   /* ── Status ── */
-  --ok: 31 157 85; /* success */
-  --warn: 181 96 11; /* warning */
-  --error: 217 48 48; /* error, destructive */
-  --attention: 194 87 12; /* approvals and plans waiting for the user */
-  --ok-soft: 233 245 238; /* success fill */
-  --warn-soft: 248 239 231; /* warning fill */
-  --error-soft: 251 234 234; /* error fill */
-  --attention-soft: 249 238 231; /* attention fill */
-  --info: 47 111 224; /* information, neutral notices */
-  --info-soft: 234 241 252; /* information fill */
+  --ok: 16 163 111;
+  --warn: 181 96 11;
+  --error: 217 48 48;
+  --attention: 194 87 12;
+  --ok-soft: 232 248 241;
+  --warn-soft: 254 244 226;
+  --error-soft: 253 236 238;
+  --attention-soft: 254 244 226;
+  --info: 43 108 246;
+  --info-soft: 235 242 255;
 
   /* ── Elevation and scrim ── */
-  --elev-1:
-    0 0 0 0.5px rgb(0 0 0 / 0.08), 0 8px 24px -12px rgb(0 0 0 / 0.12); /* cards */
-  --elev-2:
-    0 0 0 0.5px rgb(0 0 0 / 0.1), 0 16px 40px -12px rgb(0 0 0 / 0.18); /* popovers */
-  --elev-3:
-    0 0 0 0.5px rgb(0 0 0 / 0.08), 0 32px 80px -24px rgb(0 0 0 / 0.25); /* dialogs */
-  --scrim: rgb(0 0 0 / 0.24); /* modal backdrop (full colour) */
-  --scrim-soft: rgb(0 0 0 / 0.12); /* light backdrop (full colour) */
+  --elev-1: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 8px 20px -10px rgb(0 0 0 / 0.08);
+  --elev-2: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 18px 40px -12px rgb(0 0 0 / 0.14);
+  --elev-3: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 32px 80px -24px rgb(0 0 0 / 0.22);
+  --scrim: rgb(0 0 0 / 0.24);
+  --scrim-soft: rgb(0 0 0 / 0.12);
 }

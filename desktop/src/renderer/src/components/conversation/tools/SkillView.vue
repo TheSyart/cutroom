@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /** SkillView — loaded skill (name, source) with its instructions preview. */
 import { computed } from 'vue'
+import { useUiPreferences } from '../../../composables/useUiPreferences'
 import type { ToolChatData } from '../../../conversation/types'
 import Badge from '../../ui/Badge.vue'
 import IoBlock from '../../ui/IoBlock.vue'
 import { metaOf, resultText } from './toolModel'
 
 const props = defineProps<{ data: ToolChatData }>()
+const { preferences } = useUiPreferences()
 const meta = computed(() => metaOf(props.data))
 </script>
 
@@ -15,7 +17,9 @@ const meta = computed(() => metaOf(props.data))
     <div v-if="meta" class="facts">
       <Badge>{{ meta.name }}</Badge>
       <span v-if="meta.source" class="source">{{ meta.source }}</span>
-      <span v-if="meta.root" class="root">{{ meta.root }}</span>
+      <span v-if="meta.root && preferences.showTrajectory" class="root">{{
+        meta.root
+      }}</span>
     </div>
     <IoBlock
       v-if="data.result"

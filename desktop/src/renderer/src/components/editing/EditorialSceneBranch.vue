@@ -24,6 +24,7 @@ const props = defineProps<{
   project: VideoProject
   sessionId: string
   draft: boolean
+  xrayMode?: boolean
 }>()
 const emit = defineEmits<{
   navigate: [nodeId: string]
@@ -35,13 +36,29 @@ const emit = defineEmits<{
 }>()
 const host = ref<HTMLElement>()
 const selected = ref<string[]>([])
+function isDirectorLayerNode(node: EditorialTreeNode): boolean {
+  if (node.target?.boundaryId) return false
+  if (node.type === 'camera') return false
+  if (node.kind.includes('无字幕') || node.kind.includes('交界')) return false
+  return ['motion', 'subtitle', 'cue', 'audio', 'direction'].includes(node.type)
+}
+
 const columns = computed(() => {
   const out: EditorialTreeNode[][] = []
   let parent: EditorialTreeNode | undefined = props.sceneNode
   while (parent) {
-    const children: EditorialTreeNode[] = parent.children
+    const rawChildren: EditorialTreeNode[] = parent.children
       .map((id) => props.tree.nodes[id])
       .filter((n): n is EditorialTreeNode => Boolean(n))
+    const children =
+      props.xrayMode || out.length > 0
+        ? rawChildren
+        : (() => {
+            const clean = rawChildren.filter(isDirectorLayerNode)
+            return clean.length > 0
+              ? clean
+              : rawChildren.filter((n) => !n.target?.boundaryId)
+          })()
     if (!children.length) break
     out.push(children)
     parent = children.find((n) => n.id === selected.value[out.length - 1])

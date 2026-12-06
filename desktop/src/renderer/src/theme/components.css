@@ -58,10 +58,12 @@
   --editor-topbar-h: 44px;
   --editor-pane-header-h: 38px;
 
-  /* Backdrops: the blur behind scrims, the lightbox and floating menus */
+  /* Backdrops & ambient aurora blur */
   --mask-blur: 2px;
   --backdrop-blur: 12px;
   --backdrop-blur-strong: 24px;
+  --aurora-blur: 16px;
+  --aurora-edge-blur: 2.5px;
 
   /* Theme-invariant fills: the white plate behind site icons and favicons,
      the computer-use pointer drawn over screenshots, and dark media plates */
@@ -83,13 +85,13 @@
   --monitor-fs-muted: 174 172 166;
   --monitor-fs-text-3: 142 140 134;
   --monitor-fs-text-4: 96 94 89;
-  --monitor-fs-accent: 212 170 94;
-  --monitor-fs-accent-hover: 221 184 120;
-  --monitor-fs-accent-soft: 54 47 35;
-  --monitor-fs-on-accent: 24 18 7;
+  --monitor-fs-accent: 245 245 247;
+  --monitor-fs-accent-hover: 224 224 228;
+  --monitor-fs-accent-soft: 38 38 44;
+  --monitor-fs-on-accent: 12 12 14;
   --monitor-fs-stroke: rgb(255 255 255 / 0.14);
   --monitor-fs-scrubber-track: rgb(255 255 255 / 0.18);
-  --monitor-fs-scrubber-hover: rgb(212 170 94 / 0.34);
+  --monitor-fs-scrubber-hover: rgb(79 140 255 / 0.34);
   --monitor-fs-top-scrim: linear-gradient(
     180deg,
     rgb(6 6 5 / 0.82) 0%,
@@ -106,11 +108,11 @@
   --monitor-fs-pill-shadow:
     inset 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 6px 18px rgb(0 0 0 / 0.42);
   --monitor-fs-pill-shadow-hover:
-    inset 0 0 0 0.5px rgb(212 170 94 / 0.6), 0 8px 22px rgb(0 0 0 / 0.52);
+    inset 0 0 0 0.5px rgb(79 140 255 / 0.55), 0 8px 22px rgb(0 0 0 / 0.52);
   --monitor-fs-thumb-shadow:
     0 0 0 2.5px rgb(24 24 22), 0 2px 6px rgb(0 0 0 / 0.5);
   --monitor-fs-thumb-shadow-active:
-    0 0 0 2.5px rgb(24 24 22), 0 0 0 4.5px rgb(212 170 94 / 0.28),
+    0 0 0 2.5px rgb(24 24 22), 0 0 0 4.5px rgb(79 140 255 / 0.28),
     0 3px 10px rgb(0 0 0 / 0.55);
 }
 
@@ -131,8 +133,8 @@
   --scrollbar-thumb: 48 48 46;
   --scrollbar-thumb-hover: 58 58 55;
   --skeleton-bg: rgb(255 255 255 / 0.06);
-  --accent-soft-strong: 63 55 39;
-  --accent-glare: 230 200 142;
+  --accent-soft-strong: 48 48 56;
+  --accent-glare: 147 188 255;
   --approval-line: 200 112 52;
   --state-ok-soft: var(--ok-soft);
   --state-ok-label: 118 214 166;
@@ -185,16 +187,16 @@
   --monitor-stage-inner: 23 23 21;
   --monitor-stage-outer: 13 13 12;
   --monitor-scrubber-track: rgb(255 255 255 / 0.14);
-  --monitor-scrubber-hover: rgb(212 170 94 / 0.26);
+  --monitor-scrubber-hover: rgb(79 140 255 / 0.28);
   --monitor-canvas-edge:
     0 0 0 0.5px rgb(255 255 255 / 0.1), 0 22px 52px -16px rgb(0 0 0 / 0.78),
     0 6px 16px -4px rgb(0 0 0 / 0.5);
   --monitor-play-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.32),
-    0 4px 16px -2px rgb(212 170 94 / 0.36), 0 2px 6px rgb(0 0 0 / 0.45);
+    inset 0 1px 0 rgb(255 255 255 / 0.32), 0 4px 16px -2px rgb(0 0 0 / 0.45),
+    0 2px 6px rgb(0 0 0 / 0.45);
   --monitor-play-shadow-hover:
     inset 0 1px 0 rgb(255 255 255 / 0.42),
-    0 6px 22px -2px rgb(221 184 120 / 0.48), 0 3px 8px rgb(0 0 0 / 0.55);
+    0 6px 22px -2px rgb(79 140 255 / 0.38), 0 3px 8px rgb(0 0 0 / 0.55);
   --monitor-thumb-shadow:
     0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(0 0 0 / 0.44);
   --monitor-thumb-shadow-active:
@@ -218,8 +220,8 @@
   --scrollbar-thumb: 214 212 207;
   --scrollbar-thumb-hover: 190 188 183;
   --skeleton-bg: rgb(0 0 0 / 0.05);
-  --accent-soft-strong: 239 232 220;
-  --accent-glare: 221 184 120;
+  --accent-soft-strong: 228 228 234;
+  --accent-glare: 79 140 255;
   --approval-line: 194 87 12;
   --state-ok-soft: var(--ok-soft);
   --state-ok-label: 22 120 64;
@@ -273,16 +275,16 @@
   --monitor-stage-inner: 237 235 230;
   --monitor-stage-outer: 225 222 216;
   --monitor-scrubber-track: rgb(28 27 25 / 0.11);
-  --monitor-scrubber-hover: rgb(156 111 36 / 0.2);
+  --monitor-scrubber-hover: rgb(43 108 246 / 0.22);
   --monitor-canvas-edge:
     0 0 0 0.5px rgb(0 0 0 / 0.14), 0 18px 42px -18px rgb(28 27 25 / 0.34),
     0 4px 12px -4px rgb(28 27 25 / 0.14);
   --monitor-play-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.28),
-    0 4px 12px -3px rgb(156 111 36 / 0.45), 0 1px 2px rgb(0 0 0 / 0.16);
+    inset 0 1px 0 rgb(255 255 255 / 0.28), 0 4px 12px -3px rgb(0 0 0 / 0.28),
+    0 1px 2px rgb(0 0 0 / 0.16);
   --monitor-play-shadow-hover:
     inset 0 1px 0 rgb(255 255 255 / 0.34),
-    0 6px 16px -2px rgb(156 111 36 / 0.55), 0 2px 4px rgb(0 0 0 / 0.18);
+    0 6px 16px -2px rgb(43 108 246 / 0.32), 0 2px 4px rgb(0 0 0 / 0.18);
   --monitor-thumb-shadow:
     0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(28 27 25 / 0.28);
   --monitor-thumb-shadow-active:

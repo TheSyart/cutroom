@@ -19,7 +19,6 @@ import type { ResourcePlacement } from '@emperor/core/api'
 import { Unlink } from 'lucide-vue-next'
 import Modal from '../ui/Modal.vue'
 import { useEditingProcessTree } from './useEditingProcessTree'
-import EditorTodoBoard from './EditorTodoBoard.vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import {
   editingMediaTarget,
@@ -27,9 +26,12 @@ import {
 } from '../workspace/useFileAddress'
 import Button from '../ui/Button.vue'
 import EditorTopBar from './EditorTopBar.vue'
-import EditorDraftBar from './EditorDraftBar.vue'
+import AgentActivityIsland, {
+  type ActivityFeedEntry,
+} from './AgentActivityIsland.vue'
 import EditorOfflineRelinkDialog from './EditorOfflineRelinkDialog.vue'
 import DisclosureRow from '../ui/DisclosureRow.vue'
+import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { formatTimecode } from './editingViewModel'
 import ProjectHome from './ProjectHome.vue'
 import EditorPreview from './EditorPreview.vue'
@@ -58,6 +60,7 @@ const EditorAgentDock = defineAsyncComponent(
 )
 
 const workspace = useEditingWorkspace()
+const settingsRoute = useSettingsRoute()
 const filmTree = ref<InstanceType<typeof FilmStructureTree> | null>(null)
 const ResourceLibraryPanel = defineAsyncComponent(
   () => import('./ResourceLibraryPanel.vue'),
@@ -174,6 +177,7 @@ const pipTarget = ref<PipTargetPayload | null>(null)
 const activePlayerNodeId = ref<string | null>(null)
 const activeSlotRect = ref<ActivePlayerSlotRect | null>(null)
 const agentActivity = ref<VideoAgentActivityEvent | null>(null)
+const activityFeed = ref<ActivityFeedEntry[]>([])
 let activityClearTimer: ReturnType<typeof setTimeout> | null = null
 
 const landing = ref<HTMLElement | null>(null)
@@ -200,6 +204,7 @@ watch(
     activePlayerNodeId.value = null
     activeSlotRect.value = null
     agentActivity.value = null
+    activityFeed.value = []
     selectedTarget.value = null
     taskBoard.value = null
     delivery.value = null
@@ -539,6 +544,31 @@ function handleCoreEvent(event: unknown): void {
     if (act.phase === 'start' && act.toolName === 'video_transcribe')
       analysisProgress.value = null
     agentActivity.value = act
+    const origin: 'in_app' | 'external_mcp' =
+      act.origin === 'external_mcp' || act.source === 'external_mcp'
+        ? 'external_mcp'
+        : 'in_app'
+    const entryId = act.callId || `${act.toolName}:${act.timestamp}`
+    const nextEntry: ActivityFeedEntry = {
+      id: entryId,
+      agentLabel: act.agentLabel,
+      origin,
+      actionLabel: act.actionLabel,
+      visualEffect: act.visualEffect,
+      phase: act.phase,
+      isError: act.isError,
+      time: act.time,
+      revisionAfter: act.revisionAfter,
+      timestamp: act.timestamp,
+    }
+    const existingIdx = activityFeed.value.findIndex((e) => e.id === entryId)
+    if (existingIdx >= 0) {
+      const updated = [...activityFeed.value]
+      updated[existingIdx] = nextEntry
+      activityFeed.value = updated
+    } else {
+      activityFeed.value = [nextEntry, ...activityFeed.value].slice(0, 16)
+    }
     if (activityClearTimer) clearTimeout(activityClearTimer)
     if (act.phase === 'done') {
       activityClearTimer = setTimeout(() => {
@@ -866,7 +896,24 @@ watch(
       @home="workspace.closeProject"
       @import="importMedia"
       @rename="(name) => void workspace.renameProject({ name })"
-    />
+    >
+      <template #center>
+        <AgentActivityIsland
+          v-if="project"
+          :activity="agentActivity"
+          :feed="activityFeed"
+          :todo-board="taskBoard"
+          :save-label="saveLabel"
+          :can-undo="workspace.state.canUndo && !workspace.readOnly.value"
+          :has-draft="Boolean(workspace.state.draft)"
+          :draft-view="workspace.state.view === 'draft'"
+          @undo="() => void workspace.undo().catch(() => undefined)"
+          @seek="(time) => workspace.applyAgentFocus({ time })"
+          @toggle-view="(view) => workspace.selectView(view)"
+          @open-mcp="settingsRoute.openSettings('model')"
+        />
+      </template>
+    </EditorTopBar>
 
     <section
       v-if="workspace.state.readOnlySnapshot"
@@ -990,14 +1037,6 @@ watch(
 
       <div ref="body" class="editor-body">
         <div class="editor-stage" data-testid="editor-stage">
-          <div
-            v-if="workspace.state.draft"
-            class="draft-banner"
-            data-testid="editor-draft-banner"
-          >
-            <EditorDraftBar />
-          </div>
-
           <div class="workbench-panel tree-panel">
             <FilmStructureTree
               ref="filmTree"
@@ -1017,6 +1056,7 @@ watch(
               @refresh-rationale="refreshSceneRationale"
               @undo-diff="() => void workspace.undo().catch(() => undefined)"
               @import-media="importMedia"
+              @cover-chat="startCoverChat"
               @slot-rect-change="handleSlotRectChange"
             >
               <template #in-node-player>
@@ -1028,9 +1068,6 @@ watch(
                   @close="closePip"
                   @reference="referenceCurrentPipTarget"
                 >
-                  <template #pip-extra>
-                    <EditorDraftBar v-if="workspace.state.draft" />
-                  </template>
                   <EditorPreview
                     ref="preview"
                     :compact="playerMode === 'in-node'"
@@ -1042,19 +1079,6 @@ watch(
           </div>
         </div>
 
-        <aside
-          v-if="taskBoard?.todos.length"
-          class="task-pin"
-          aria-label="本次任务"
-        >
-          <EditorTodoBoard
-            :board="taskBoard"
-            :has-subtitles="
-              Boolean(workspace.displayProject.value?.subtitles?.length)
-            "
-            @open-subtitles="workspace.openSubtitleModal()"
-          />
-        </aside>
         <section
           ref="chatPanel"
           v-show="chatOpen"
@@ -1195,10 +1219,6 @@ watch(
   min-width: 0;
   min-height: 0;
 }
-.draft-banner {
-  flex: none;
-  margin-bottom: var(--space-1-5);
-}
 .workbench-panel {
   min-width: 0;
   min-height: 0;
@@ -1230,27 +1250,5 @@ watch(
   max-height: 68vh;
   object-fit: contain;
   background: rgb(var(--editor-stage));
-}
-.task-pin {
-  position: absolute;
-  z-index: var(--z-raised);
-  top: calc(40px + var(--space-3));
-  right: var(--space-4);
-  width: min(280px, calc(100% - var(--space-8)));
-  max-height: calc(100% - 64px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  border-radius: var(--r-md);
-  background: rgb(var(--surface-base));
-  box-shadow: var(--elev-2);
-}
-.task-pin :deep(.todo-board) {
-  margin: 0;
-}
-@media (max-width: 850px) {
-  .task-pin {
-    width: min(245px, calc(100% - var(--space-6)));
-    right: var(--space-3);
-  }
 }
 </style>

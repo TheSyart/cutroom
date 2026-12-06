@@ -674,6 +674,14 @@ export const setMotionPartSchema = motionPartAddressSchema
     '请指定转动角度或持续帧数。',
   )
 
+export const captionPresetIdSchema = z.enum([
+  'minimal_white',
+  'dark_card',
+  'word_highlight',
+  'cinema_bilingual',
+])
+export type CaptionPresetId = z.infer<typeof captionPresetIdSchema>
+
 export const videoProjectCommandSchema = z.discriminatedUnion('type', [
   z
     .object({
@@ -794,7 +802,11 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z
-    .object({ type: z.literal('setCaptionStyle'), style: captionStyleSchema })
+    .object({
+      type: z.literal('setCaptionStyle'),
+      style: captionStyleSchema.partial().optional(),
+      preset: captionPresetIdSchema.optional(),
+    })
     .strict(),
   z.object({ type: z.literal('addAnnotation'), annotation }).strict(),
   z

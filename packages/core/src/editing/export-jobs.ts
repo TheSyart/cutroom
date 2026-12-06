@@ -33,6 +33,7 @@ const exportOptions = z
     ...exportPresetFields,
     exportVideo: z.boolean(),
     brandOutro: z.boolean(),
+    exportSrt: z.boolean(),
     audioExport: z.object({
       enabled: z.boolean(),
       format: z.enum(['mp3', 'wav', 'm4a']),
@@ -72,6 +73,7 @@ const jobSchema = z.object({
   progress: z.number(),
   output: mediaSchema.optional(),
   audioOutput: mediaSchema.optional(),
+  srtPath: z.string().optional(),
   error: z.string().optional(),
 })
 type Job = z.infer<typeof jobSchema>
@@ -220,6 +222,8 @@ export class ExportJobService {
       supplied.exportVideo === false
         ? false
         : (supplied.brandOutro ?? settings?.defaultExport.brandOutro ?? true)
+    const exportSrt =
+      supplied.exportSrt ?? settings?.defaultExport.exportSrt ?? false
     const job: Job = {
       jobId: randomUUID(),
       projectId: snapshot.project.projectId,
@@ -234,6 +238,7 @@ export class ExportJobService {
         fps,
         format,
         brandOutro,
+        exportSrt,
         exportVideo: supplied.exportVideo ?? true,
         resolutionPreset: supplied.resolutionPreset ?? 'canvas',
         codec: supplied.codec ?? 'h264',
@@ -265,6 +270,7 @@ export class ExportJobService {
           ...options,
           fps,
           brandOutro,
+          exportSrt,
           signal,
           onProgress: (percent, meta) => {
             job.progress = Math.min(99, percent)
@@ -278,6 +284,8 @@ export class ExportJobService {
             result.audioPath,
             options.ffmpegPath,
           )
+        if (result.srtPath)
+          job.srtPath = portablePath(root, await realpath(result.srtPath))
         job.progress = 100
         job.status = 'succeeded'
         return result
@@ -400,6 +408,9 @@ export class ExportJobService {
     if (view.audioOutput) {
       view.audioOutput.path = resolve(root, view.audioOutput.path)
       view.audioAvailability = await availability(view.audioOutput)
+    }
+    if (view.srtPath) {
+      view.srtPath = resolve(root, view.srtPath)
     }
     return view
   }

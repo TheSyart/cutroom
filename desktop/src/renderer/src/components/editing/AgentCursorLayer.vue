@@ -98,8 +98,8 @@ const cursorStyle = computed(() => {
 }
 
 .ai-cursor-arrow {
-  fill: rgb(var(--editor-accent));
-  stroke: rgb(var(--text-on-accent));
+  fill: rgb(var(--ai-live));
+  stroke: rgb(var(--ai-live-ink));
 }
 
 .ai-cursor-pill {
@@ -109,12 +109,18 @@ const cursorStyle = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  background: rgb(var(--editor-accent));
-  color: rgb(var(--text-on-accent));
+  background: linear-gradient(
+    135deg,
+    rgb(var(--ai-live)),
+    rgb(var(--ai-live-2))
+  );
+  color: rgb(var(--ai-live-ink));
   font-size: var(--fs-xxxs);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
-  box-shadow: var(--elev-2);
+  box-shadow:
+    0 4px 16px rgb(var(--ai-live) / 0.35),
+    var(--elev-2);
 }
 
 .ai-cursor-action {
@@ -130,7 +136,7 @@ const cursorStyle = computed(() => {
   width: 20px;
   height: 20px;
   border-radius: var(--r-full);
-  box-shadow: inset 0 0 0 1.5px rgb(var(--editor-accent));
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ai-live));
   opacity: 0;
 }
 

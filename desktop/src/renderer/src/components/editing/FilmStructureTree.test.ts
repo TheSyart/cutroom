@@ -349,12 +349,12 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
     await vi.waitFor(() => {
       expect(
         root.querySelector(
-          '.asset-branch [data-media-call-id="call-a"] .process-ring',
+          '.asset-branch [data-media-call-id="call-a"] .process-card[data-state="working"]',
         ),
       ).toBeTruthy()
       expect(
         root.querySelector(
-          '[data-content-row="sc-1"] [data-media-call-id="call-b"] .process-ring',
+          '[data-content-row="sc-1"] [data-media-call-id="call-b"] .process-card[data-state="working"]',
         ),
       ).toBeTruthy()
     })
@@ -382,10 +382,14 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
         '[data-media-call-id="call-a"][data-media-state="product"] [data-use-count="0"]',
       ),
     ).toBeTruthy()
-    expect(root.querySelectorAll('.process-ring')).toHaveLength(1)
+    expect(
+      root.querySelectorAll('.process-card[data-state="working"]'),
+    ).toHaveLength(1)
     process.nodes[1]!.state = 'stopped'
     await nextTick()
-    expect(root.querySelectorAll('.process-ring')).toHaveLength(0)
+    expect(
+      root.querySelectorAll('.process-card[data-state="working"]'),
+    ).toHaveLength(0)
   })
 
   it('keeps a real cut accessible when the authored storyboard covers only part of the project', async () => {
@@ -399,6 +403,16 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
     }
     mock.state.project = p
     await mountTree()
+    // Default Director mode hides raw frame-boundary engineering nodes until 结构透视 is enabled.
+    expect(
+      root.querySelector('.unscoped-boundary button[data-kind="cut"]'),
+    ).toBeNull()
+    const xrayToggle = root.querySelector<HTMLButtonElement>(
+      '[data-testid="tree-xray-toggle"]',
+    )!
+    expect(xrayToggle).toBeTruthy()
+    xrayToggle.click()
+    await nextTick()
     const button = await vi.waitFor(() => {
       const target = root.querySelector<HTMLButtonElement>(
         '.unscoped-boundary button[data-kind="cut"]',
@@ -449,7 +463,9 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
     expect(
       root.querySelectorAll('[data-testid^="process-board-"]'),
     ).toHaveLength(6)
-    expect(root.querySelectorAll('.process-ring')).toHaveLength(1)
+    expect(
+      root.querySelectorAll('.process-card[data-state="working"]'),
+    ).toHaveLength(1)
     expect(
       root
         .querySelector('[data-process-id="motion:third"]')

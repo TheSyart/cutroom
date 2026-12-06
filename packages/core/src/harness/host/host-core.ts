@@ -74,6 +74,10 @@ import {
   projectOperation,
   type ProjectOperationCommit,
 } from '../../editing/mcp-operation'
+import {
+  formatDirectorNotesSummary,
+  readDirectorNotes,
+} from '../../editing/director-notes'
 import { describeVideoToolActivity } from '../../editing/agent-activity'
 import {
   VIDEO_PROJECT_MANIFEST_FILES,
@@ -641,7 +645,18 @@ export abstract class HarnessHostCore {
     const snapshot = await this.motionService?.inspect(sessionId)
     if (!snapshot) return undefined
     const { projectId, revision, lastMutation } = snapshot.project
-    return { projectId, revision, lastMutation: lastMutation?.summary }
+    const directorNotes = await readDirectorNotes(snapshot.projectPath).catch(
+      () => undefined,
+    )
+    const directorNotesSummary = directorNotes
+      ? formatDirectorNotesSummary(directorNotes)
+      : undefined
+    return {
+      projectId,
+      revision,
+      lastMutation: lastMutation?.summary,
+      ...(directorNotesSummary ? { directorNotesSummary } : {}),
+    }
   }
 
   /** Read an image attachment stored by an allowlisted bridge tool call. */
@@ -722,11 +737,13 @@ export abstract class HarnessHostCore {
               ? execution.clientInfo.name + ' ' + execution.clientInfo.version
               : 'MCP Agent'
             : source,
+          origin: external ? 'external_mcp' : 'in_app',
           ...(external && execution.clientInfo
             ? { clientInfo: execution.clientInfo }
             : {}),
           actionLabel: desc.actionLabel,
           targetKind: desc.targetKind,
+          visualEffect: desc.visualEffect,
           ...(desc.objectId ? { objectId: desc.objectId } : {}),
           ...(desc.partId ? { partId: desc.partId } : {}),
           ...(requested?.id ? { targetId: requested.id } : {}),
