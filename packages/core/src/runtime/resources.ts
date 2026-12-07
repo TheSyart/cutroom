@@ -204,7 +204,7 @@ const legacySkillMigrationReceiptSchema = z
   .strict()
 
 /** Keep retired built-ins out of personal Skills during old runtime migration. */
-const RETIRED_BUILTIN_SKILLS = ['computer-use']
+const RETIRED_BUILTIN_SKILLS = ['computer-use', 'skill-creator']
 
 export function migrateLegacyRuntimeSkills(
   opts: MigrateLegacyRuntimeSkillsOptions,

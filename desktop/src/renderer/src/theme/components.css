@@ -75,45 +75,51 @@
   --monitor-accent-hover: var(--accent-hover);
 
   /* Cinema fullscreen theater overlay (theme-invariant dark obsidian) */
-  --monitor-fs-backdrop-inner: 22 21 19;
-  --monitor-fs-backdrop-outer: 8 8 7;
-  --monitor-fs-panel: 24 24 22;
-  --monitor-fs-panel-raised: 34 34 32;
-  --monitor-fs-sunken: 17 17 16;
-  --monitor-fs-selected: 48 48 45;
-  --monitor-fs-text: 238 238 235;
-  --monitor-fs-muted: 174 172 166;
-  --monitor-fs-text-3: 142 140 134;
-  --monitor-fs-text-4: 96 94 89;
-  --monitor-fs-accent: 245 245 247;
-  --monitor-fs-accent-hover: 224 224 228;
+  --monitor-fs-backdrop-inner: 14 15 19;
+  --monitor-fs-backdrop-outer: 5 6 8;
+  --monitor-fs-panel: 18 18 22;
+  --monitor-fs-panel-raised: 28 28 33;
+  --monitor-fs-sunken: 12 12 15;
+  --monitor-fs-selected: 42 42 48;
+  --monitor-fs-text: 244 244 246;
+  --monitor-fs-muted: 168 168 178;
+  --monitor-fs-text-3: 132 132 142;
+  --monitor-fs-text-4: 94 94 104;
+  --monitor-fs-accent: 255 255 255;
+  --monitor-fs-accent-hover: 232 232 236;
   --monitor-fs-accent-soft: 38 38 44;
-  --monitor-fs-on-accent: 12 12 14;
+  --monitor-fs-on-accent: 11 11 13;
   --monitor-fs-stroke: rgb(255 255 255 / 0.14);
   --monitor-fs-scrubber-track: rgb(255 255 255 / 0.18);
-  --monitor-fs-scrubber-hover: rgb(79 140 255 / 0.34);
+  --monitor-fs-scrubber-hover: rgb(255 255 255 / 0.32);
   --monitor-fs-top-scrim: linear-gradient(
     180deg,
-    rgb(6 6 5 / 0.82) 0%,
-    rgb(6 6 5 / 0.36) 62%,
-    rgb(6 6 5 / 0) 100%
+    rgb(5 6 8 / 0.88) 0%,
+    rgb(5 6 8 / 0.42) 64%,
+    rgb(5 6 8 / 0) 100%
   );
   --monitor-fs-canvas-edge:
     0 0 0 0.5px rgb(255 255 255 / 0.1), 0 28px 80px -16px rgb(0 0 0 / 0.88);
-  --monitor-fs-dock-bg: rgb(22 22 20 / 0.82);
+  --monitor-fs-dock-bg: rgb(16 16 20 / 0.86);
   --monitor-fs-dock-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 20px 56px -12px rgb(0 0 0 / 0.74);
-  --monitor-fs-pill-bg: rgb(26 26 24 / 0.78);
-  --monitor-fs-pill-hover: rgb(42 40 36 / 0.92);
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 20px 56px -12px rgb(0 0 0 / 0.78);
+  --monitor-fs-pill-bg: rgb(255 255 255 / 0.08);
+  --monitor-fs-pill-hover: rgb(255 255 255 / 0.16);
   --monitor-fs-pill-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 6px 18px rgb(0 0 0 / 0.42);
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 6px 18px rgb(0 0 0 / 0.36);
   --monitor-fs-pill-shadow-hover:
-    inset 0 0 0 0.5px rgb(79 140 255 / 0.55), 0 8px 22px rgb(0 0 0 / 0.52);
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.32), 0 8px 22px rgb(0 0 0 / 0.48);
   --monitor-fs-thumb-shadow:
-    0 0 0 2.5px rgb(24 24 22), 0 2px 6px rgb(0 0 0 / 0.5);
+    0 0 0 2.5px rgb(16 16 20), 0 2px 6px rgb(0 0 0 / 0.5);
   --monitor-fs-thumb-shadow-active:
-    0 0 0 2.5px rgb(24 24 22), 0 0 0 4.5px rgb(79 140 255 / 0.28),
+    0 0 0 2.5px rgb(16 16 20), 0 0 0 4.5px rgb(255 255 255 / 0.24),
     0 3px 10px rgb(0 0 0 / 0.55);
+  /* First-run fullscreen spotlight tour cutout shadow */
+  --tour-spotlight-shadow:
+    0 0 0 9999px rgb(5 6 8 / 0.74),
+    0 0 0 1.5px rgb(var(--editor-process-ring-trail) / 0.78),
+    0 0 28px 6px rgb(var(--editor-process-ring-trail) / 0.3),
+    0 0 42px 12px rgb(var(--editor-process-ring-light) / 0.16);
 }
 
 :root,
@@ -184,10 +190,10 @@
   --home-card-badge-border: rgb(255 255 255 / 0.14);
   --home-card-hover-border: rgb(var(--editor-accent) / 0.44);
   /* Program monitor studio tokens (dark) */
-  --monitor-stage-inner: 23 23 21;
-  --monitor-stage-outer: 13 13 12;
-  --monitor-scrubber-track: rgb(255 255 255 / 0.14);
-  --monitor-scrubber-hover: rgb(79 140 255 / 0.28);
+  --monitor-stage-inner: 14 14 16;
+  --monitor-stage-outer: 6 6 8;
+  --monitor-scrubber-track: rgb(255 255 255 / 0.16);
+  --monitor-scrubber-hover: rgb(255 255 255 / 0.3);
   --monitor-canvas-edge:
     0 0 0 0.5px rgb(255 255 255 / 0.1), 0 22px 52px -16px rgb(0 0 0 / 0.78),
     0 6px 16px -4px rgb(0 0 0 / 0.5);
@@ -195,13 +201,19 @@
     inset 0 1px 0 rgb(255 255 255 / 0.32), 0 4px 16px -2px rgb(0 0 0 / 0.45),
     0 2px 6px rgb(0 0 0 / 0.45);
   --monitor-play-shadow-hover:
-    inset 0 1px 0 rgb(255 255 255 / 0.42),
-    0 6px 22px -2px rgb(79 140 255 / 0.38), 0 3px 8px rgb(0 0 0 / 0.55);
+    inset 0 1px 0 rgb(255 255 255 / 0.42), 0 6px 22px -2px rgb(0 0 0 / 0.52),
+    0 3px 8px rgb(0 0 0 / 0.55);
   --monitor-thumb-shadow:
     0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(0 0 0 / 0.44);
   --monitor-thumb-shadow-active:
     0 0 0 2.5px rgb(var(--editor-panel)),
     0 0 0 4.5px rgb(var(--editor-accent) / 0.28), 0 3px 10px rgb(0 0 0 / 0.5);
+  --readiness-hero-scrim: linear-gradient(
+    90deg,
+    rgb(19 19 22) 0%,
+    rgb(19 19 22 / 0.76) 44%,
+    rgb(19 19 22 / 0) 74%
+  );
 }
 
 :root[data-theme='light'] {
@@ -272,10 +284,10 @@
   --home-card-badge-border: rgb(255 255 255 / 0.18);
   --home-card-hover-border: rgb(var(--editor-accent) / 0.48);
   /* Program monitor studio tokens (light) */
-  --monitor-stage-inner: 237 235 230;
-  --monitor-stage-outer: 225 222 216;
-  --monitor-scrubber-track: rgb(28 27 25 / 0.11);
-  --monitor-scrubber-hover: rgb(43 108 246 / 0.22);
+  --monitor-stage-inner: 16 16 19;
+  --monitor-stage-outer: 8 8 10;
+  --monitor-scrubber-track: rgb(18 18 20 / 0.12);
+  --monitor-scrubber-hover: rgb(18 18 20 / 0.24);
   --monitor-canvas-edge:
     0 0 0 0.5px rgb(0 0 0 / 0.14), 0 18px 42px -18px rgb(28 27 25 / 0.34),
     0 4px 12px -4px rgb(28 27 25 / 0.14);
@@ -283,11 +295,17 @@
     inset 0 1px 0 rgb(255 255 255 / 0.28), 0 4px 12px -3px rgb(0 0 0 / 0.28),
     0 1px 2px rgb(0 0 0 / 0.16);
   --monitor-play-shadow-hover:
-    inset 0 1px 0 rgb(255 255 255 / 0.34),
-    0 6px 16px -2px rgb(43 108 246 / 0.32), 0 2px 4px rgb(0 0 0 / 0.18);
+    inset 0 1px 0 rgb(255 255 255 / 0.34), 0 6px 16px -2px rgb(0 0 0 / 0.34),
+    0 2px 4px rgb(0 0 0 / 0.18);
   --monitor-thumb-shadow:
     0 0 0 2.5px rgb(var(--editor-panel)), 0 2px 6px rgb(28 27 25 / 0.28);
   --monitor-thumb-shadow-active:
     0 0 0 2.5px rgb(var(--editor-panel)),
     0 0 0 4.5px rgb(var(--editor-accent) / 0.22), 0 3px 8px rgb(28 27 25 / 0.32);
+  --readiness-hero-scrim: linear-gradient(
+    90deg,
+    rgb(255 255 255) 0%,
+    rgb(255 255 255 / 0.82) 44%,
+    rgb(255 255 255 / 0) 74%
+  );
 }

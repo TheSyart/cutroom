@@ -27,6 +27,10 @@ const mock = vi.hoisted(() => ({
   togglePlayback: vi.fn(),
   restoreFilm: vi.fn(),
   refreshRecentProjects: vi.fn(async () => undefined),
+  openRecent: vi.fn(async () => false),
+  removeRecentProject: vi.fn(),
+  deleteRecentProject: vi.fn(async () => undefined),
+  closeProject: vi.fn(),
   createProject: vi.fn(),
   openFolder: vi.fn(),
   pickWorkspace: vi.fn(),
@@ -48,7 +52,7 @@ vi.mock('./EditorPreview.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: { compact: Boolean },
+      props: { compact: Boolean, cinemaHosted: Boolean },
       emits: ['open-cinema'],
       setup(props, { expose }) {
         expose({ togglePlayback: mock.togglePlayback })
@@ -56,6 +60,7 @@ vi.mock('./EditorPreview.vue', async () => {
           h('div', {
             'data-testid': 'preview',
             'data-compact': props.compact ? 'true' : 'false',
+            'data-cinema': props.cinemaHosted ? 'true' : 'false',
           })
       },
     }),
@@ -69,14 +74,14 @@ vi.mock('./FilmStructureTree.vue', async () => {
       props: {
         activity: Object,
         activePlayerNodeId: String,
-        pipActiveNodeId: String,
+        fullscreenActiveNodeId: String,
         coverRevision: Number,
       },
       emits: [
         'play-root',
         'play-chapter',
         'play-scene',
-        'open-pip',
+        'open-fullscreen',
         'add-reference',
         'refresh-rationale',
         'undo-diff',
@@ -90,7 +95,7 @@ vi.mock('./FilmStructureTree.vue', async () => {
             {
               'data-testid': 'film-structure-tree',
               'data-active-node': props.activePlayerNodeId ?? '',
-              'data-pip-node': props.pipActiveNodeId ?? '',
+              'data-fullscreen-node': props.fullscreenActiveNodeId ?? '',
               'data-activity-tool': props.activity?.toolName ?? '',
               'data-activity-phase': props.activity?.phase ?? '',
             },
@@ -118,9 +123,9 @@ vi.mock('./FilmStructureTree.vue', async () => {
                 'button',
                 {
                   type: 'button',
-                  'data-testid': 'trigger-open-pip',
+                  'data-testid': 'trigger-open-fullscreen',
                   onClick: () => {
-                    emit('open-pip', {
+                    emit('open-fullscreen', {
                       id: 'root',
                       title: '成片总览',
                       start: 0,
@@ -128,7 +133,7 @@ vi.mock('./FilmStructureTree.vue', async () => {
                     })
                   },
                 },
-                'open pip',
+                'open fullscreen',
               ),
               slots['in-node-player']?.(),
             ],
@@ -223,10 +228,12 @@ beforeEach(() => {
   viewport(1440)
   mock.layout.value.totalDuration = 20
   localStorage.clear()
+  localStorage.setItem('cutroom:onboarding-tour-v1', 'done')
   mock.state = reactive({
     project: null,
     sessionId: '',
     projectPath: '',
+    recentProjects: [],
     selectedClipId: null,
     selectedAssetId: null,
     activeTab: 'assets',
@@ -239,6 +246,7 @@ beforeEach(() => {
     canUndo: false,
     canRedo: false,
   })
+  mock.openRecent.mockResolvedValue(false)
   mock.restore.mockResolvedValue(true)
   mock.createProject.mockResolvedValue(true)
   mock.openFolder.mockResolvedValue(true)
@@ -300,14 +308,74 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
   })
 
-  it('shows the two initial project choices and no Agent dock without a project', async () => {
+  it('lands directly on the blank workspace with readiness card and no legacy ProjectHome when zero projects exist', async () => {
     await mount()
-    expect(root.querySelector('[data-testid="new-project"]')).not.toBeNull()
-    expect(root.querySelector('[data-testid="open-folder"]')).not.toBeNull()
-    expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
-    expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
+    expect(
+      root.querySelector('[data-testid="workspace-readiness-card"]'),
+    ).not.toBeNull()
+    expect(
+      root.querySelector('[data-testid="blank-workspace-composer"]'),
+    ).not.toBeNull()
+    expect(
+      root.querySelector('[data-testid="project-switcher-trigger"]'),
+    ).not.toBeNull()
     expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
-    expect(root.textContent).toContain('剪辑工作台')
+    expect(root.querySelector('[data-testid="agent-dock"]')).toBeNull()
+    expect(root.textContent).toContain('未命名新项目')
+    expect(root.textContent).toContain('工作台初始化检查')
+  })
+
+  it('auto-opens the most recently opened valid local project on startup', async () => {
+    mock.state.recentProjects = [
+      {
+        projectPath: '/tmp/missing',
+        name: 'Missing',
+        sessionId: 's-missing',
+        openedAt: '2026-12-07T02:00:00.000Z',
+        missing: true,
+      },
+      {
+        projectPath: '/tmp/latest',
+        name: 'Latest Film',
+        sessionId: 's-latest',
+        openedAt: '2026-12-07T01:00:00.000Z',
+        missing: false,
+      },
+      {
+        projectPath: '/tmp/older',
+        name: 'Older Film',
+        sessionId: 's-older',
+        openedAt: '2026-12-06T01:00:00.000Z',
+        missing: false,
+      },
+    ]
+    mock.openRecent.mockResolvedValueOnce(true)
+    await mount()
+    await vi.waitFor(() => {
+      expect(mock.openRecent).toHaveBeenCalledWith(
+        expect.objectContaining({ projectPath: '/tmp/latest' }),
+      )
+    })
+  })
+
+  it('shows the 4-step fullscreen onboarding tour on first launch and remembers dismissal', async () => {
+    localStorage.removeItem('cutroom:onboarding-tour-v1')
+    await mount()
+    expect(
+      document.body.querySelector('[data-testid="workspace-onboarding-tour"]'),
+    ).not.toBeNull()
+    expect(
+      document.body.querySelector('[data-testid="workspace-tour-step"]')
+        ?.textContent,
+    ).toContain('1 / 4')
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="workspace-tour-skip"]')!
+      .click()
+    await nextTick()
+    expect(
+      document.body.querySelector('[data-testid="workspace-onboarding-tour"]'),
+    ).toBeNull()
+    expect(localStorage.getItem('cutroom:onboarding-tour-v1')).toBe('done')
   })
 
   it('handles project events including video_agent_activity and focus', async () => {
@@ -384,29 +452,30 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     expect(previewEl.dataset.compact).toBe('true')
     expect(mock.auditionRange).toHaveBeenCalledWith(5, 15)
 
-    // Pop out draggable/resizable PiP floating player
-    element('[data-testid="trigger-open-pip"]').click()
+    // Enter single-entry immersive fullscreen cinema player (no PiP)
+    element('[data-testid="trigger-open-fullscreen"]').click()
     await nextTick()
-    expect(host.dataset.mode).toBe('pip')
-    expect(element('[data-testid="pip-window-header"]').textContent).toContain(
-      '成片总览',
-    )
-    expect(element('[data-testid="pip-resize-handle"]')).not.toBeNull()
+    expect(host.dataset.mode).toBe('fullscreen')
+    expect(
+      element('[data-testid="fullscreen-window-header"]').textContent,
+    ).toContain('成片总览')
+    expect(root.querySelector('[data-testid="pip-resize-handle"]')).toBeNull()
     expect(root.querySelectorAll('[data-testid="preview"]')).toHaveLength(1)
     expect(element('[data-testid="preview"]')).toBe(previewEl)
     expect(previewEl.dataset.compact).toBe('false')
+    expect(previewEl.dataset.cinema).toBe('true')
 
-    // Switching scenes in PiP keeps the same player and updates its range.
+    // Switching scenes in fullscreen keeps the same player and updates its range.
     element('[data-testid="trigger-play-scene"]').click()
     await nextTick()
-    expect(host.dataset.mode).toBe('pip')
-    expect(element('[data-testid="pip-window-header"]').textContent).toContain(
-      '开场结论',
-    )
+    expect(host.dataset.mode).toBe('fullscreen')
+    expect(
+      element('[data-testid="fullscreen-window-header"]').textContent,
+    ).toContain('开场结论')
     expect(mock.auditionRange).toHaveBeenLastCalledWith(5, 15)
     expect(element('[data-testid="preview"]')).toBe(previewEl)
 
-    // Close PiP with Escape
+    // Exit fullscreen with Escape
     key(window, 'Escape')
     await nextTick()
     expect(host.dataset.mode).toBe('hidden')
@@ -422,15 +491,19 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
       openProject()
       mock.layout.value.totalDuration = duration
       await mount()
-      element('[data-testid="trigger-open-pip"]').click()
+      element('[data-testid="trigger-open-fullscreen"]').click()
       await nextTick()
       mock.state.playhead = at
-      element('[data-testid="pip-ref-scene"]').click()
+      element('[data-testid="fullscreen-ref-scene"]').click()
       expect(mock.timelineReference).toHaveBeenCalledWith({
         kind: 'range',
         start,
         end: duration,
       })
+      await nextTick()
+      expect(element('[data-testid="single-player-host"]').dataset.mode).toBe(
+        'hidden',
+      )
     },
   )
 
@@ -526,10 +599,14 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     ).toBe('root')
   })
 
-  it('calls create and open separately', async () => {
+  it('creates and opens folders from the project switcher and readiness card', async () => {
     await mount()
-    element('[data-testid="new-project"]').click()
-    element('[data-testid="open-folder"]').click()
+    element('[data-testid="project-switcher-trigger"]').click()
+    await nextTick()
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="switcher-new-project"]')!
+      .click()
+    element('[data-testid="readiness-open-folder"]').click()
     expect(mock.createProject).toHaveBeenCalledOnce()
     expect(mock.openFolder).toHaveBeenCalledOnce()
   })

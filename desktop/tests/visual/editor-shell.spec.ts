@@ -41,6 +41,9 @@ async function shot(page: Page, name: string) {
 
 for (const theme of ['dark', 'light'] as const) {
   test(`editor start shell (${theme}) @baseline`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('cutroom:onboarding-tour-v1', 'done')
+    })
     await open(page, '/editor', { theme })
     const topbar = page.locator('.editor-topbar')
     await expect(topbar).toBeVisible()
@@ -49,13 +52,10 @@ for (const theme of ['dark', 'light'] as const) {
       page.getByRole('button', { name: '设置', exact: true }),
     ).toBeVisible()
     await expect(page.getByTestId('editor-theme-toggle')).toBeVisible()
-    await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
-    await expect(page.getByTestId('new-project')).toBeVisible()
-    await expect(page.getByTestId('open-folder')).toBeVisible()
-    await expect(page.locator('.project-home')).toContainText('本地项目')
+    await expect(page.getByTestId('project-switcher-trigger')).toBeVisible()
+    await expect(page.getByTestId('workspace-readiness-card')).toBeVisible()
     await expect(page.locator('.sidebar-root')).toHaveCount(0)
     await expect(page.locator('.sidebar-rail')).toHaveCount(0)
-    await expect(page.locator('.agent-dock')).toHaveCount(0)
     await shot(page, `start-${theme}`)
     await expectBaseline(page, 'shell', `editor-start-${theme}`)
 
@@ -67,17 +67,17 @@ for (const theme of ['dark', 'light'] as const) {
   })
 
   test(`editor start shell narrow (${theme}) @baseline`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('cutroom:onboarding-tour-v1', 'done')
+    })
     await open(page, '/editor', { theme, width: 560, height: 480 })
     await expect(page.getByTestId('app-brand')).toHaveCount(0)
     await expect(
       page.getByRole('button', { name: '设置', exact: true }),
     ).toBeVisible()
-    await expect(page.getByRole('region', { name: '项目首页' })).toBeVisible()
-    await expect(page.getByTestId('new-project')).toBeVisible()
+    await expect(page.getByTestId('project-switcher-trigger')).toBeVisible()
+    await expect(page.getByTestId('workspace-readiness-card')).toBeVisible()
     await expect(page.locator('.sidebar-root')).toHaveCount(0)
-    await expect(page.locator('.agent-dock')).toHaveCount(0)
-    await page.getByTestId('home-view-list').click()
-    await expect(page.getByTestId('home-project-list')).toBeVisible()
     await shot(page, `start-narrow-${theme}`)
     await expectBaseline(page, 'shell', `editor-start-narrow-${theme}`)
   })

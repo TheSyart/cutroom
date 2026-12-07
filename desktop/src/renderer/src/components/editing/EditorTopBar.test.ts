@@ -70,6 +70,7 @@ beforeEach(() => {
     projectPath: '/tmp/edit',
     sessionId: 'session-1',
     missingAssetIds: [],
+    recentProjects: [],
     project: {
       name: 'Launch film',
       projectId: 'project-1',
@@ -99,7 +100,10 @@ async function mount(props: Record<string, unknown> = {}) {
     undo: vi.fn(),
     redo: vi.fn(),
     toggleAgent: vi.fn(),
-    home: vi.fn(),
+    createProject: vi.fn(),
+    openFolder: vi.fn(),
+    openRecent: vi.fn(),
+    openManager: vi.fn(),
     import: vi.fn(),
     rename: vi.fn(),
   }
@@ -113,7 +117,10 @@ async function mount(props: Record<string, unknown> = {}) {
     onUndo: emitted.undo,
     onRedo: emitted.redo,
     onToggleAgent: emitted.toggleAgent,
-    onHome: emitted.home,
+    onCreateProject: emitted.createProject,
+    onOpenFolder: emitted.openFolder,
+    onOpenRecent: emitted.openRecent,
+    onOpenManager: emitted.openManager,
     onImport: emitted.import,
     onRename: emitted.rename,
   })
@@ -135,21 +142,12 @@ describe('editor top bar', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('keeps back-home, static project title, undo/redo, Agent, import, theme, settings and notifications without Cinema or Theater buttons', async () => {
+  it('renders project switcher (no back-home button), undo/redo, Agent, import, theme, settings and notifications', async () => {
     const emitted = await mount()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
     expect(
-      root.querySelector('[data-testid="editor-inspector-toggle"]'),
-    ).toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-cinema-toggle"]'),
-    ).toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-theater-toggle"]'),
-    ).toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-back-home"]'),
+      root.querySelector('[data-testid="project-switcher-trigger"]'),
     ).not.toBeNull()
     expect(
       root.querySelector('[data-testid="editor-project-name"]')?.textContent,
@@ -161,18 +159,21 @@ describe('editor top bar', () => {
     expect(
       root.querySelector('[data-testid="editor-agent-toggle"]'),
     ).not.toBeNull()
-    expect(
-      root.querySelector('[data-testid="editor-debug-timeline-toggle"]'),
-    ).toBeNull()
     expect(root.querySelector('[data-testid="bell"]')).not.toBeNull()
     root
-      .querySelector<HTMLButtonElement>('[data-testid="editor-back-home"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="project-switcher-trigger"]',
+      )!
+      .click()
+    await nextTick()
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="switcher-manage-all"]')!
       .click()
     root
       .querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')!
       .click()
     await nextTick()
-    expect(emitted.home).toHaveBeenCalledOnce()
+    expect(emitted.openManager).toHaveBeenCalledOnce()
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
   })
 
@@ -260,24 +261,22 @@ describe('editor top bar', () => {
     expect(emitted.toggleAgent).toHaveBeenCalledOnce()
   })
 
-  it('leaves the left side empty on the start page and keeps theme, settings and notifications', async () => {
+  it('keeps full workspace top bar in blank workspace mode with unnamed switcher and disabled export', async () => {
     await mount({
       hasProject: false,
       projectName: '',
-      saveLabel: '',
+      saveLabel: '空白工作台 · 导入后自动建项',
       canUndo: false,
       canRedo: false,
     })
-    expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-project-menu"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-project-name"]')).toBeNull()
-    expect(root.querySelector('[data-testid="editor-agent-toggle"]')).toBeNull()
     expect(
-      root.querySelector('[data-testid="editor-inspector-toggle"]'),
-    ).toBeNull()
-    expect(root.textContent).not.toContain('导入素材')
-    expect(root.textContent).not.toContain('新建或打开剪辑')
+      root.querySelector('[data-testid="editor-project-name"]')?.textContent,
+    ).toContain('未命名新项目')
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-testid="editor-export"]')!
+        .disabled,
+    ).toBe(true)
     expect(
       root.querySelector('[data-testid="editor-theme-toggle"]'),
     ).not.toBeNull()
@@ -294,13 +293,15 @@ describe('editor top bar', () => {
       (button) => button.getAttribute('aria-label') === '设置',
     )!
     settings.click()
-    expect(mock.openSettings).toHaveBeenCalledWith('model')
+    expect(mock.openSettings).toHaveBeenCalledWith('acp')
   })
 
-  it('supports inline project rename on click with Enter to commit and Escape to cancel', async () => {
+  it('supports inline project rename via rename button with Enter to commit and Escape to cancel', async () => {
     const emitted = await mount()
     root
-      .querySelector<HTMLButtonElement>('[data-testid="editor-project-name"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="editor-project-rename"]',
+      )!
       .click()
     await nextTick()
     const input = root.querySelector<HTMLInputElement>(
@@ -321,7 +322,9 @@ describe('editor top bar', () => {
 
     // Enter commits trimmed new name.
     root
-      .querySelector<HTMLButtonElement>('[data-testid="editor-project-name"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="editor-project-rename"]',
+      )!
       .click()
     await nextTick()
     const inputAgain = root.querySelector<HTMLInputElement>(

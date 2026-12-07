@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import {
   Check,
   ChevronDown,
@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Pause,
   Play,
   SkipBack,
@@ -38,6 +39,7 @@ import { useEditingWorkspace } from './editingStore'
 
 const props = defineProps<{
   compact?: boolean
+  cinemaHosted?: boolean
   loopRange?: { start: number; end: number }
   still?: boolean
   paused?: boolean
@@ -75,12 +77,26 @@ const qualityOptions = [
 ] as const
 const qualityAnchor = ref<HTMLElement | null>(null)
 const qualityOpen = ref(false)
+const cinemaOptionsAnchor = ref<HTMLElement | null>(null)
+const cinemaOptionsOpen = ref(false)
 function selectPreviewQuality(
   mode: (typeof qualityOptions)[number]['value'],
 ): void {
   qualityOpen.value = false
+  cinemaOptionsOpen.value = false
   void Promise.resolve(workspace.setPreviewQuality(mode)).catch(() => undefined)
 }
+watch(
+  () => [props.compact, props.cinemaHosted],
+  () => {
+    cinemaOptionsOpen.value = false
+    void nextTick(() => {
+      measureStage()
+      if (typeof requestAnimationFrame === 'function')
+        requestAnimationFrame(measureStage)
+    })
+  },
+)
 
 const composition = usePreviewComposition(
   workspace,
@@ -201,6 +217,7 @@ defineExpose({
     class="program-monitor"
     aria-label="节目预览"
     :data-compact="props.compact || undefined"
+    :data-cinema="props.cinemaHosted || undefined"
     :data-fullscreen="fullscreen || undefined"
     :data-hud-hidden="(fullscreen && hudHidden) || undefined"
     @pointermove="wakeHud"
@@ -218,7 +235,10 @@ defineExpose({
       @seeked="masterAudio.sync"
       @error="masterAudio.onError"
     />
-    <header v-if="!props.compact" class="monitor-heading">
+    <header
+      v-if="!props.compact && !props.cinemaHosted"
+      class="monitor-heading"
+    >
       <div class="monitor-heading-left">
         <span
           class="tally-dot"
@@ -548,30 +568,39 @@ defineExpose({
       class="compact-overlay-hud"
       data-testid="preview-compact-hud"
     >
-      <div class="compact-hud-actions">
-        <IconButton
+      <div class="compact-hud-row">
+        <div class="compact-hud-group">
+          <IconButton
+            size="sm"
+            class="compact-hud-btn"
+            :label="transport.playing ? '暂停' : '播放'"
+            @click.stop="togglePlayback"
+          >
+            <Pause v-if="transport.playing" :size="12" />
+            <Play v-else :size="12" />
+          </IconButton>
+          <IconButton
+            size="sm"
+            class="compact-hud-btn"
+            :label="monitorMuted ? '取消静音' : '静音'"
+            @click.stop="monitorMuted = !monitorMuted"
+          >
+            <VolumeX v-if="monitorMuted" :size="12" />
+            <Volume2 v-else :size="12" />
+          </IconButton>
+        </div>
+        <Button
+          type="button"
           size="sm"
-          :label="transport.playing ? '暂停' : '播放'"
-          @click.stop="togglePlayback"
-        >
-          <Pause v-if="transport.playing" :size="12" />
-          <Play v-else :size="12" />
-        </IconButton>
-        <IconButton
-          size="sm"
-          :label="monitorMuted ? '取消静音' : '静音'"
-          @click.stop="monitorMuted = !monitorMuted"
-        >
-          <VolumeX v-if="monitorMuted" :size="12" />
-          <Volume2 v-else :size="12" />
-        </IconButton>
-        <IconButton
-          size="sm"
-          label="弹出画中画"
+          variant="ghost"
+          class="compact-fs-pill"
+          data-testid="compact-fullscreen-btn"
+          aria-label="全屏观看"
           @click.stop="emit('open-cinema')"
         >
-          <Maximize2 :size="12" />
-        </IconButton>
+          <Maximize2 :size="12" aria-hidden="true" />
+          <span>全屏观看</span>
+        </Button>
       </div>
       <div class="compact-progress-track" aria-hidden="true">
         <div
@@ -703,158 +732,262 @@ defineExpose({
         </div>
 
         <div class="transport-right">
-          <span ref="qualityAnchor" class="ratio-anchor">
-            <Button
-              type="button"
-              variant="ghost"
+          <template v-if="props.cinemaHosted">
+            <IconButton
+              class="monitor-mute"
+              data-testid="preview-monitor-mute"
+              :label="monitorMuted ? '开启监听' : '静音监听'"
+              :aria-pressed="monitorMuted"
               size="sm"
-              class="ratio-trigger"
-              data-testid="preview-quality"
-              aria-label="预览清晰度"
-              aria-haspopup="dialog"
-              :aria-expanded="qualityOpen"
-              @click="qualityOpen = !qualityOpen"
+              @click="monitorMuted = !monitorMuted"
             >
-              <span>{{
-                qualityOptions.find((option) => option.value === previewQuality)
-                  ?.label
-              }}</span>
-              <ChevronDown
-                class="ratio-chevron"
-                :size="12"
-                :data-open="qualityOpen || undefined"
-              />
-            </Button>
-          </span>
-          <Popover
-            v-model:open="qualityOpen"
-            :anchor="qualityAnchor"
-            label="选择预览清晰度"
-            :width="172"
-            placement="top"
-            align="end"
-            :padded="false"
-          >
-            <div class="ratio-menu">
-              <span class="ratio-menu-title">预览清晰度</span>
+              <VolumeX v-if="monitorMuted" :size="16" />
+              <Volume2 v-else :size="16" />
+            </IconButton>
+            <span ref="cinemaOptionsAnchor" class="ratio-anchor">
+              <IconButton
+                class="monitor-mute"
+                data-testid="cinema-options-trigger"
+                label="画面清晰度与比例"
+                aria-haspopup="dialog"
+                :aria-expanded="cinemaOptionsOpen"
+                size="sm"
+                @click="cinemaOptionsOpen = !cinemaOptionsOpen"
+              >
+                <MoreHorizontal :size="16" />
+              </IconButton>
+            </span>
+            <Popover
+              v-model:open="cinemaOptionsOpen"
+              :anchor="cinemaOptionsAnchor"
+              label="预览清晰度与画布比例"
+              :width="228"
+              placement="top"
+              align="end"
+              :padded="false"
+            >
+              <div class="ratio-menu">
+                <span class="ratio-menu-title">预览清晰度</span>
+                <Button
+                  v-for="option in qualityOptions"
+                  :key="option.value"
+                  type="button"
+                  variant="ghost"
+                  class="ratio-option"
+                  :data-quality-option="option.value"
+                  :data-active="previewQuality === option.value || undefined"
+                  :aria-pressed="previewQuality === option.value"
+                  @click="selectPreviewQuality(option.value)"
+                >
+                  <span class="ratio-opt-main">{{ option.label }}</span>
+                  <Check
+                    v-if="previewQuality === option.value"
+                    class="ratio-opt-check"
+                    :size="14"
+                  />
+                </Button>
+                <span class="ratio-menu-divider" aria-hidden="true" />
+                <span class="ratio-menu-title">画布比例</span>
+                <Button
+                  v-for="opt in ASPECT_RATIO_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  variant="ghost"
+                  class="ratio-option"
+                  :disabled="!project || workspace.readOnly.value"
+                  :data-ratio-option="opt.value"
+                  :data-active="
+                    canvasSize.aspectRatio === opt.value || undefined
+                  "
+                  @click="
+                    () => {
+                      cinemaOptionsOpen = false
+                      selectAspectRatio(opt.value)
+                    }
+                  "
+                >
+                  <span class="ratio-glyph-box" aria-hidden="true">
+                    <span
+                      class="ratio-glyph"
+                      :style="{
+                        width: `${opt.glyphWidth}px`,
+                        height: `${opt.glyphHeight}px`,
+                      }"
+                    />
+                  </span>
+                  <span class="ratio-opt-main">
+                    <span class="ratio-opt-label">
+                      <span class="ratio-opt-code">{{ opt.value }}</span>
+                      <span>{{ opt.label }}</span>
+                    </span>
+                    <span class="ratio-opt-dim">{{ opt.dimensions }}</span>
+                  </span>
+                  <Check
+                    v-if="canvasSize.aspectRatio === opt.value"
+                    class="ratio-opt-check"
+                    :size="14"
+                  />
+                </Button>
+              </div>
+            </Popover>
+          </template>
+          <template v-else>
+            <span ref="qualityAnchor" class="ratio-anchor">
               <Button
-                v-for="option in qualityOptions"
-                :key="option.value"
                 type="button"
                 variant="ghost"
-                class="ratio-option"
-                :data-quality-option="option.value"
-                :data-active="previewQuality === option.value || undefined"
-                :aria-pressed="previewQuality === option.value"
-                @click="selectPreviewQuality(option.value)"
+                size="sm"
+                class="ratio-trigger"
+                data-testid="preview-quality"
+                aria-label="预览清晰度"
+                aria-haspopup="dialog"
+                :aria-expanded="qualityOpen"
+                @click="qualityOpen = !qualityOpen"
               >
-                <span class="ratio-opt-main">{{ option.label }}</span>
-                <Check
-                  v-if="previewQuality === option.value"
-                  class="ratio-opt-check"
-                  :size="14"
+                <span>{{
+                  qualityOptions.find(
+                    (option) => option.value === previewQuality,
+                  )?.label
+                }}</span>
+                <ChevronDown
+                  class="ratio-chevron"
+                  :size="12"
+                  :data-open="qualityOpen || undefined"
                 />
               </Button>
-            </div>
-          </Popover>
-          <IconButton
-            class="monitor-mute"
-            data-testid="preview-monitor-mute"
-            :label="monitorMuted ? '开启监听' : '静音监听'"
-            :aria-pressed="monitorMuted"
-            size="sm"
-            @click="monitorMuted = !monitorMuted"
-          >
-            <VolumeX v-if="monitorMuted" :size="16" />
-            <Volume2 v-else :size="16" />
-          </IconButton>
-          <span ref="ratioAnchor" class="ratio-anchor">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              class="ratio-trigger"
-              data-testid="canvas-aspect-ratio"
-              :aria-expanded="ratioMenuOpen"
-              aria-haspopup="dialog"
-              :disabled="!project || workspace.readOnly.value"
-              :title="`当前画布比例 ${canvasSize.aspectRatio}（${canvasSize.width}×${canvasSize.height}），点击切换`"
-              @click="ratioMenuOpen = !ratioMenuOpen"
+            </span>
+            <Popover
+              v-model:open="qualityOpen"
+              :anchor="qualityAnchor"
+              label="选择预览清晰度"
+              :width="172"
+              placement="top"
+              align="end"
+              :padded="false"
             >
-              <span class="ratio-glyph-box" aria-hidden="true">
-                <span
-                  class="ratio-glyph"
-                  :style="{
-                    width: `${currentRatioOption.glyphWidth}px`,
-                    height: `${currentRatioOption.glyphHeight}px`,
-                  }"
-                />
-              </span>
-              <span class="ratio-code">{{ canvasSize.aspectRatio }}</span>
-              <ChevronDown
-                class="ratio-chevron"
-                :data-open="ratioMenuOpen || undefined"
-                :size="12"
-              />
-            </Button>
-          </span>
-          <Popover
-            v-model:open="ratioMenuOpen"
-            :anchor="ratioAnchor"
-            label="画布比例"
-            :width="224"
-            placement="top"
-            align="end"
-            :padded="false"
-          >
-            <div class="ratio-menu">
-              <span class="ratio-menu-title">画布比例</span>
+              <div class="ratio-menu">
+                <span class="ratio-menu-title">预览清晰度</span>
+                <Button
+                  v-for="option in qualityOptions"
+                  :key="option.value"
+                  type="button"
+                  variant="ghost"
+                  class="ratio-option"
+                  :data-quality-option="option.value"
+                  :data-active="previewQuality === option.value || undefined"
+                  :aria-pressed="previewQuality === option.value"
+                  @click="selectPreviewQuality(option.value)"
+                >
+                  <span class="ratio-opt-main">{{ option.label }}</span>
+                  <Check
+                    v-if="previewQuality === option.value"
+                    class="ratio-opt-check"
+                    :size="14"
+                  />
+                </Button>
+              </div>
+            </Popover>
+            <IconButton
+              class="monitor-mute"
+              data-testid="preview-monitor-mute"
+              :label="monitorMuted ? '开启监听' : '静音监听'"
+              :aria-pressed="monitorMuted"
+              size="sm"
+              @click="monitorMuted = !monitorMuted"
+            >
+              <VolumeX v-if="monitorMuted" :size="16" />
+              <Volume2 v-else :size="16" />
+            </IconButton>
+            <span ref="ratioAnchor" class="ratio-anchor">
               <Button
-                v-for="opt in ASPECT_RATIO_OPTIONS"
-                :key="opt.value"
                 type="button"
+                size="sm"
                 variant="ghost"
-                class="ratio-option"
-                :data-ratio-option="opt.value"
-                :data-active="canvasSize.aspectRatio === opt.value || undefined"
-                @click="selectAspectRatio(opt.value)"
+                class="ratio-trigger"
+                data-testid="canvas-aspect-ratio"
+                :aria-expanded="ratioMenuOpen"
+                aria-haspopup="dialog"
+                :disabled="!project || workspace.readOnly.value"
+                :title="`当前画布比例 ${canvasSize.aspectRatio}（${canvasSize.width}×${canvasSize.height}），点击切换`"
+                @click="ratioMenuOpen = !ratioMenuOpen"
               >
                 <span class="ratio-glyph-box" aria-hidden="true">
                   <span
                     class="ratio-glyph"
                     :style="{
-                      width: `${opt.glyphWidth}px`,
-                      height: `${opt.glyphHeight}px`,
+                      width: `${currentRatioOption.glyphWidth}px`,
+                      height: `${currentRatioOption.glyphHeight}px`,
                     }"
                   />
                 </span>
-                <span class="ratio-opt-main">
-                  <span class="ratio-opt-label">
-                    <span class="ratio-opt-code">{{ opt.value }}</span>
-                    <span>{{ opt.label }}</span>
-                  </span>
-                  <span class="ratio-opt-dim">{{ opt.dimensions }}</span>
-                </span>
-                <Check
-                  v-if="canvasSize.aspectRatio === opt.value"
-                  class="ratio-opt-check"
-                  :size="14"
+                <span class="ratio-code">{{ canvasSize.aspectRatio }}</span>
+                <ChevronDown
+                  class="ratio-chevron"
+                  :data-open="ratioMenuOpen || undefined"
+                  :size="12"
                 />
               </Button>
-            </div>
-          </Popover>
-          <IconButton
-            class="fs-toggle"
-            data-testid="preview-fullscreen-toggle"
-            :label="fullscreen ? '退出全屏' : '全屏播放'"
-            :shortcut="fullscreen ? 'Esc' : 'F'"
-            :aria-pressed="fullscreen"
-            size="sm"
-            @click="toggleFullscreen"
-          >
-            <Minimize2 v-if="fullscreen" :size="14" />
-            <Maximize2 v-else :size="14" />
-          </IconButton>
+            </span>
+            <Popover
+              v-model:open="ratioMenuOpen"
+              :anchor="ratioAnchor"
+              label="画布比例"
+              :width="224"
+              placement="top"
+              align="end"
+              :padded="false"
+            >
+              <div class="ratio-menu">
+                <span class="ratio-menu-title">画布比例</span>
+                <Button
+                  v-for="opt in ASPECT_RATIO_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  variant="ghost"
+                  class="ratio-option"
+                  :data-ratio-option="opt.value"
+                  :data-active="
+                    canvasSize.aspectRatio === opt.value || undefined
+                  "
+                  @click="selectAspectRatio(opt.value)"
+                >
+                  <span class="ratio-glyph-box" aria-hidden="true">
+                    <span
+                      class="ratio-glyph"
+                      :style="{
+                        width: `${opt.glyphWidth}px`,
+                        height: `${opt.glyphHeight}px`,
+                      }"
+                    />
+                  </span>
+                  <span class="ratio-opt-main">
+                    <span class="ratio-opt-label">
+                      <span class="ratio-opt-code">{{ opt.value }}</span>
+                      <span>{{ opt.label }}</span>
+                    </span>
+                    <span class="ratio-opt-dim">{{ opt.dimensions }}</span>
+                  </span>
+                  <Check
+                    v-if="canvasSize.aspectRatio === opt.value"
+                    class="ratio-opt-check"
+                    :size="14"
+                  />
+                </Button>
+              </div>
+            </Popover>
+            <IconButton
+              class="fs-toggle"
+              data-testid="preview-fullscreen-toggle"
+              :label="fullscreen ? '退出全屏' : '全屏播放'"
+              :shortcut="fullscreen ? 'Esc' : 'F'"
+              :aria-pressed="fullscreen"
+              size="sm"
+              @click="toggleFullscreen"
+            >
+              <Minimize2 v-if="fullscreen" :size="14" />
+              <Maximize2 v-else :size="14" />
+            </IconButton>
+          </template>
         </div>
       </div>
     </div>

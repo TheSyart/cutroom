@@ -167,19 +167,20 @@ describe('legacy packaged runtime Skill migration', () => {
     expect(existsSync(result.receiptPath)).toBe(true)
   })
 
-  it('never copies a Skill that moved from the built-ins into a managed plugin', () => {
-    // Older runtimes shipped computer-use as a built-in; the Computer Use
-    // plugin ships it now, and a personal copy would shadow the plugin's.
+  it('never copies retired built-in Skills (computer-use, skill-creator) into personal skills', () => {
+    // Older runtimes shipped computer-use and skill-creator as built-ins;
+    // retiring them must not leak them into personal user skills.
     const legacyRuntimeRoot = tmp('emperor-legacy-runtime-')
     const stateRoot = tmp('emperor-legacy-state-')
     writeLegacySkill(legacyRuntimeRoot, 'computer-use', '# Old built-in\n')
+    writeLegacySkill(legacyRuntimeRoot, 'skill-creator', '# Old built-in\n')
 
     const result = migrateLegacyRuntimeSkills({
       legacyRuntimeRoot,
       stateRoot,
-      builtInSkills: ['skill-creator'],
+      builtInSkills: ['precision-editing'],
       runtimeRevision: 'rev-3',
-      now: () => '2026-09-30T00:00:00.000Z',
+      now: () => '2026-12-07T00:00:00.000Z',
     })
 
     expect(result.entries).toEqual([
@@ -187,8 +188,13 @@ describe('legacy packaged runtime Skill migration', () => {
         name: 'computer-use',
         action: 'skipped_builtin',
       }),
+      expect.objectContaining({
+        name: 'skill-creator',
+        action: 'skipped_builtin',
+      }),
     ])
     expect(existsSync(join(stateRoot, 'skills', 'computer-use'))).toBe(false)
+    expect(existsSync(join(stateRoot, 'skills', 'skill-creator'))).toBe(false)
   })
 
   it('copies only unknown Skills and marks them blocked pending review', () => {

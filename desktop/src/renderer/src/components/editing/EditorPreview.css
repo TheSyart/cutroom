@@ -542,24 +542,100 @@
   z-index: var(--z-sticky);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1-5) var(--space-2) 0;
-  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 0.72));
+  gap: var(--space-1-5);
+  padding: var(--space-4) var(--space-2) var(--space-1-5);
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 0.78));
 }
-.compact-hud-actions {
+.compact-hud-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+}
+.compact-hud-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+.compact-hud-btn {
+  color: rgb(var(--media-overlay-fg));
+}
+.compact-fs-pill {
   gap: var(--space-1);
+  border-radius: var(--r-full);
+  background: rgb(var(--media-overlay-bg) / 0.8);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.22);
+  color: rgb(var(--media-overlay-fg));
+  backdrop-filter: blur(var(--backdrop-blur));
+}
+.compact-fs-pill:hover:not(:disabled) {
+  background: rgb(var(--media-overlay-fg));
+  color: rgb(var(--media-overlay-bg));
 }
 .compact-progress-track {
   width: 100%;
-  height: 3px;
-  background: rgb(255 255 255 / 0.2);
+  height: 2.5px;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.22);
+  overflow: hidden;
 }
 .compact-progress-fill {
   height: 100%;
-  background: rgb(var(--editor-accent));
+  border-radius: var(--r-full);
+  background: rgb(var(--media-overlay-fg));
+}
+
+/* ─── Hosted Cinema Fullscreen Mode (Single Zero-Remount Fullscreen Overlay) ─── */
+.program-monitor[data-cinema] {
+  position: relative;
+  background: transparent;
+  color: rgb(var(--monitor-fs-text));
+}
+.program-monitor[data-cinema] .monitor-stage {
+  padding: calc(var(--space-8) + var(--space-7)) var(--space-8)
+    calc(var(--space-8) * 3 + var(--space-4));
+  background: transparent;
+}
+.program-monitor[data-cinema] .monitor-canvas {
+  border-radius: var(--r-md);
+  box-shadow: var(--monitor-fs-canvas-edge);
+}
+.program-monitor[data-cinema] .transport-deck {
+  --editor-panel: var(--monitor-fs-panel);
+  --editor-panel-raised: var(--monitor-fs-panel-raised);
+  --editor-text: var(--monitor-fs-text);
+  --editor-muted: var(--monitor-fs-muted);
+  --text-3: var(--monitor-fs-text-3);
+  --text-4: var(--monitor-fs-text-4);
+  --surface-sunken: var(--monitor-fs-sunken);
+  --surface-selected: var(--monitor-fs-selected);
+  --stroke-2: var(--monitor-fs-stroke);
+  --editor-accent: var(--monitor-fs-accent);
+  --monitor-accent-hover: var(--monitor-fs-accent-hover);
+  --editor-accent-soft: var(--monitor-fs-accent-soft);
+  --text-on-accent: var(--monitor-fs-on-accent);
+  --monitor-scrubber-track: var(--monitor-fs-scrubber-track);
+  --monitor-scrubber-hover: var(--monitor-fs-scrubber-hover);
+  --monitor-thumb-shadow: var(--monitor-fs-thumb-shadow);
+  --monitor-thumb-shadow-active: var(--monitor-fs-thumb-shadow-active);
+  position: absolute;
+  bottom: var(--space-5);
+  left: 50%;
+  z-index: var(--z-raised);
+  width: min(860px, calc(100vw - var(--space-8)));
+  padding: var(--space-2-5) var(--space-4) var(--space-3);
+  border: 0.5px solid var(--monitor-fs-stroke);
+  border-radius: var(--r-lg);
+  background: var(--monitor-fs-dock-bg);
+  box-shadow: var(--monitor-fs-dock-shadow);
+  backdrop-filter: blur(var(--backdrop-blur)) saturate(140%);
+  transform: translate(-50%, 0);
+}
+.ratio-menu-divider {
+  display: block;
+  height: 0.5px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--stroke-2);
 }
 
 /* ─── Cinema Fullscreen Theater Mode (Zero-Remount Fixed Overlay) ─── */

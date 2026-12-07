@@ -2,10 +2,10 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户、Skill 作者和工具开发者<br>
-> 最后核验：2026-12-05<br>
+> 最后核验：2026-12-07<br>
 > 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[内置 Skill](../../skills/)
 
-下表列出普通剪辑和自主精剪使用的 48 个视频、开放平台与抖音只读工具、4 个会话辅助工具和 6 个随包制作 Skill（另附 `skill-creator` 编写指南）。每轮开放的工具随工程状态、运行模式和模型配置变化。
+下表列出普通剪辑和自主精剪使用的 48 个视频、开放平台与抖音只读工具、4 个会话辅助工具和 6 个随包制作 Skill。每轮开放的工具随工程状态、运行模式和模型配置变化。
 
 ## 按任务找入口
 
@@ -142,7 +142,7 @@
 
 其中 `cutSourceRanges` 使用原素材时间，适合批量清除口播瑕疵；`rippleDeleteRange` 使用时间线时间，影响该区间跨轨内容。新动效场景通过逐对象制作和审片后提交。[命令定义](../../packages/core/src/editing/types.ts) · [Agent 命令筛选](../../packages/core/src/editing/agent-edit-commands.ts)
 
-## 内置 Skill · 6 个制作 + 1 个编写
+## 内置 Skill · 6 个制作
 
 | Skill                                                          | 使用场景                             | 内含经验或能力边界                                                                                                                                                                                                          |
 | -------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -152,7 +152,6 @@
 | [audio-designer](../../skills/audio-designer/SKILL.md)         | 配音、旁白绑定、混音与响度           | 目标响度与真峰值区间、`ducking` 参数、源时间增益关键帧，以及旁白绑定失效重绑与撤销检查清单                                                                                                                                  |
 | [video-cover](../../skills/video-cover/SKILL.md)               | 生成、改版、整理封面                 | 默认分别构图 16:9、9:16、4:3、3:4；支持指定单一比例、精确标题、人物与风格参考、历史版本重做                                                                                                                                 |
 | [platform-publish](../../skills/platform-publish/SKILL.md)     | 检查授权、出片与平台发布编排         | 先读 `platform_list` 的授权与能力边界，再用通用 `video_export` 出片；平台无发布命令时如实返回 `unavailable`，不接匿名上传或伪造回执                                                                                         |
-| [skill-creator](../../skills/skill-creator/SKILL.md)           | 编写和校验 Skill 的结构与说明        | 随包提供编写指南。指南提到的 `skill_manage` 未进入剪辑会话工具白名单，不能据此推断剪辑 Agent 能直接安装 Skill                                                                                                               |
 
 例如问 Cutroom Agent“低多边形照片转台怎么设计？给我一个真实案例”，它可以从[低多边形手册](../../skills/motion-director/references/style-low-poly.md)找到橘子小狗转台，说明怎样保持照片纹理贴面、如何检查背面遮挡。问“只学这段运镜”则查[镜头与转场手册](../../skills/motion-director/references/style-camera-edit.md)，给出起幅、落幅和可用素材。完整分类与其余手册见[动效导演的风格目录](../../skills/motion-director/SKILL.md)。
 

@@ -1,16 +1,14 @@
 <script setup lang="ts">
 /** Full-width editor top bar: home navigation inside a project, clean chrome on start page. */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import {
   Archive,
-  ChevronLeft,
   Download,
   Import,
   Loader2,
   MessageSquareText,
   Moon,
-  Pencil,
   Redo2,
   Settings,
   Sun,
@@ -18,17 +16,20 @@ import {
 } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
-import TextField from '../ui/TextField.vue'
 import SidebarBell from '../sidebar/SidebarBell.vue'
 import { editorExport, cancelEditorExport } from './exportState'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { useTheme } from '../../composables/useTheme'
 import EditorExportModal from './EditorExportModal.vue'
-import { useEditingWorkspace } from './editingStore'
+import ProjectSwitcherPopover from './ProjectSwitcherPopover.vue'
+import { useEditingWorkspace, type RecentVideoProject } from './editingStore'
 
 const props = defineProps<{
   hasProject: boolean
   projectName: string
+  projectPath?: string
+  recentProjects?: readonly RecentVideoProject[]
+  loading?: boolean
   saveLabel: string
   canUndo: boolean
   canRedo: boolean
@@ -46,46 +47,15 @@ const emit = defineEmits<{
   'open-library': []
   'cover-chat': []
   'toggle-assets': []
-  home: []
+  'create-project': []
+  'open-folder': []
+  'open-recent': [project: RecentVideoProject]
+  'open-manager': []
   import: []
   rename: [name: string]
 }>()
 
 const workspace = useEditingWorkspace()
-const renaming = ref(false)
-const draftName = ref('')
-const renameField = ref<InstanceType<typeof TextField> | null>(null)
-
-watch(
-  () => props.hasProject,
-  (open) => {
-    if (!open) renaming.value = false
-  },
-)
-
-function startRename(): void {
-  if (!props.hasProject || workspace.readOnly.value) return
-  draftName.value = props.projectName
-  renaming.value = true
-  void nextTick(() => {
-    renameField.value?.focus()
-    renameField.value?.select()
-  })
-}
-
-function cancelRename(): void {
-  renaming.value = false
-  draftName.value = ''
-}
-
-function commitRename(): void {
-  if (!renaming.value) return
-  const trimmed = draftName.value.trim()
-  renaming.value = false
-  if (trimmed && trimmed !== props.projectName) {
-    emit('rename', trimmed)
-  }
-}
 const settings = useSettingsRoute()
 const { theme, toggle } = useTheme()
 const themeLabel = computed(() =>
@@ -170,55 +140,22 @@ async function cancelExport(): Promise<void> {
 
 <template>
   <header class="editor-topbar" :data-project-open="hasProject || undefined">
-    <div v-if="hasProject" class="topbar-left">
-      <Button
-        type="button"
-        class="back-home"
-        variant="ghost"
-        data-testid="editor-back-home"
-        aria-label="返回首页"
-        title="返回首页"
-        @click="emit('home')"
-      >
-        <ChevronLeft :size="16" aria-hidden="true" />
-        <span>首页</span>
-      </Button>
-      <span class="separator" aria-hidden="true" />
-      <Button
-        v-if="!renaming"
-        type="button"
-        variant="ghost"
-        class="project-name-trigger"
-        data-testid="editor-project-name"
-        :disabled="workspace.readOnly.value"
-        :title="
-          workspace.readOnly.value
-            ? workspace.state.projectPath || projectName
-            : `${workspace.state.projectPath || projectName} · 点击重命名`
-        "
-        @click="startRename"
-      >
-        <span class="project-name">{{ projectName }}</span>
-        <Pencil
-          v-if="!workspace.readOnly.value"
-          :size="12"
-          class="rename-icon"
-          aria-hidden="true"
-        />
-      </Button>
-      <TextField
-        v-else
-        ref="renameField"
-        v-model="draftName"
-        size="sm"
-        class="project-name-input"
-        aria-label="重命名项目"
-        data-testid="editor-project-name-input"
-        @keydown.enter.prevent="commitRename"
-        @keydown.esc.prevent="cancelRename"
-        @blur="commitRename"
+    <div class="topbar-left">
+      <ProjectSwitcherPopover
+        :has-project="hasProject"
+        :project-name="projectName"
+        :project-path="projectPath ?? workspace.state.projectPath"
+        :read-only="workspace.readOnly.value"
+        :projects="recentProjects ?? workspace.state.recentProjects"
+        :loading="loading"
+        @create="emit('create-project')"
+        @open-folder="emit('open-folder')"
+        @open-recent="emit('open-recent', $event)"
+        @open-manager="emit('open-manager')"
+        @rename="emit('rename', $event)"
       />
       <div
+        v-if="hasProject || saveLabel"
         class="project-title"
         :data-export-state="exportStatus ? true : undefined"
       >
@@ -239,107 +176,109 @@ async function cancelExport(): Promise<void> {
       </div>
     </div>
 
-    <div v-if="hasProject" class="topbar-center">
+    <div class="topbar-center">
       <slot name="center" />
     </div>
 
     <div class="topbar-actions">
-      <template v-if="hasProject">
-        <IconButton
-          label="撤销"
-          :disabled="!canUndo || workspace.readOnly.value"
-          @click="emit('undo')"
-        >
-          <Undo2 :size="16" />
-        </IconButton>
-        <IconButton
-          label="重做"
-          :disabled="!canRedo || workspace.readOnly.value"
-          @click="emit('redo')"
-        >
-          <Redo2 :size="16" />
-        </IconButton>
-        <span class="separator" />
-        <IconButton
-          :label="agentLabel"
-          aria-controls="editor-chat-panel"
-          :active="agentOpen"
-          :aria-pressed="agentOpen"
-          data-testid="editor-agent-toggle"
-          @click="emit('toggle-agent')"
-        >
-          <MessageSquareText :size="16" />
-        </IconButton>
-        <Button
-          type="button"
-          class="import-button"
-          aria-label="导入素材"
-          variant="secondary"
-          size="sm"
-          :disabled="workspace.readOnly.value || importing"
-          @click="emit('import')"
-        >
-          <Loader2
-            v-if="importing"
-            :size="16"
-            class="spin-icon"
-            aria-hidden="true"
-          />
-          <Import v-else :size="16" aria-hidden="true" />
-          <span>{{ importing ? '导入中…' : '导入素材' }}</span>
-        </Button>
-        <Button
-          v-if="exporting"
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="editor-export-cancel"
-          :disabled="currentExport?.cancelling"
-          @click="cancelExport"
-          >取消导出</Button
-        >
-        <Button
-          v-else
-          type="button"
-          class="export-button"
-          size="sm"
-          data-testid="editor-export"
-          :aria-label="
-            currentExport?.result?.kind === 'failed' ? '重新导出' : '导出视频'
-          "
-          :title="exportBlock || exportDetail"
-          :disabled="Boolean(exportBlock)"
-          @click="openExportModal"
-        >
-          <Download :size="16" /><span>{{
-            currentExport?.result?.kind === 'failed' ? '重新导出' : '导出'
-          }}</span>
-        </Button>
-        <span class="separator" />
-      </template>
-      <Button
-        class="library-entry"
-        size="sm"
-        variant="ghost"
-        aria-label="全局资源库"
-        title="全局资源库"
-        aria-haspopup="dialog"
-        @click="emit('open-library')"
-      >
-        <Archive :size="16" /><span>全局资源库</span>
-      </Button>
       <IconButton
-        :label="themeLabel"
-        data-testid="editor-theme-toggle"
-        @click="toggle()"
+        label="撤销"
+        :disabled="!hasProject || !canUndo || workspace.readOnly.value"
+        @click="emit('undo')"
       >
-        <Sun v-if="theme === 'dark'" :size="16" />
-        <Moon v-else :size="16" />
+        <Undo2 :size="16" />
       </IconButton>
-      <IconButton label="设置" @click="settings.openSettings('model')">
-        <Settings :size="16" />
+      <IconButton
+        label="重做"
+        :disabled="!hasProject || !canRedo || workspace.readOnly.value"
+        @click="emit('redo')"
+      >
+        <Redo2 :size="16" />
       </IconButton>
-      <SidebarBell />
+      <span class="separator" />
+      <IconButton
+        :label="agentLabel"
+        aria-controls="editor-chat-panel"
+        :active="agentOpen"
+        :aria-pressed="agentOpen"
+        data-testid="editor-agent-toggle"
+        @click="emit('toggle-agent')"
+      >
+        <MessageSquareText :size="16" />
+      </IconButton>
+      <Button
+        type="button"
+        class="import-button"
+        aria-label="导入素材"
+        variant="secondary"
+        size="sm"
+        :disabled="workspace.readOnly.value || importing"
+        @click="emit('import')"
+      >
+        <Loader2
+          v-if="importing"
+          :size="16"
+          class="spin-icon"
+          aria-hidden="true"
+        />
+        <Import v-else :size="16" aria-hidden="true" />
+        <span>{{ importing ? '导入中…' : '导入素材' }}</span>
+      </Button>
+      <Button
+        v-if="exporting"
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-testid="editor-export-cancel"
+        :disabled="currentExport?.cancelling"
+        @click="cancelExport"
+        >取消导出</Button
+      >
+      <Button
+        v-else
+        type="button"
+        class="export-button"
+        size="sm"
+        data-testid="editor-export"
+        :aria-label="
+          currentExport?.result?.kind === 'failed' ? '重新导出' : '导出视频'
+        "
+        :title="
+          hasProject ? exportBlock || exportDetail : '导入素材并剪辑后可导出'
+        "
+        :disabled="!hasProject || Boolean(exportBlock)"
+        @click="openExportModal"
+      >
+        <Download :size="16" /><span>{{
+          currentExport?.result?.kind === 'failed' ? '重新导出' : '导出'
+        }}</span>
+      </Button>
+      <span class="separator" />
+      <div class="topbar-tools" data-testid="topbar-tools-group">
+        <Button
+          class="library-entry"
+          size="sm"
+          variant="ghost"
+          aria-label="全局资源库"
+          title="全局资源库"
+          aria-haspopup="dialog"
+          @click="emit('open-library')"
+        >
+          <Archive :size="16" /><span>全局资源库</span>
+        </Button>
+        <IconButton
+          :label="themeLabel"
+          data-testid="editor-theme-toggle"
+          @click="toggle()"
+        >
+          <Sun v-if="theme === 'dark'" :size="16" />
+          <Moon v-else :size="16" />
+        </IconButton>
+        <IconButton label="设置" @click="settings.openSettings('acp')">
+          <Settings :size="16" />
+        </IconButton>
+        <SidebarBell />
+      </div>
     </div>
   </header>
   <EditorExportModal
@@ -363,64 +302,19 @@ async function cancelExport(): Promise<void> {
   background: rgb(var(--editor-canvas));
   color: rgb(var(--editor-text));
 }
-.editor-topbar:not([data-project-open]) {
+.topbar-left,
+.topbar-actions,
+.topbar-tools {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 .topbar-center {
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
-}
-.topbar-left,
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.back-home {
-  flex: none;
-  gap: var(--space-0-5);
-  height: 28px;
-  padding: 0 var(--space-2) 0 var(--space-1-5);
-  color: rgb(var(--editor-muted));
-  font-size: var(--fs-xxs);
-  font-weight: var(--weight-medium);
-}
-.back-home:hover:not(:disabled) {
-  color: rgb(var(--editor-text));
-}
-.project-name-trigger {
-  flex: none;
-  gap: var(--space-1);
-  max-width: 240px;
-  height: 28px;
-  padding: 0 var(--space-1-5);
-  color: rgb(var(--editor-text));
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-medium);
-}
-.project-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rename-icon {
-  flex: none;
-  color: rgb(var(--editor-muted));
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-}
-.project-name-trigger:hover:not(:disabled) .rename-icon,
-.project-name-trigger:focus-visible .rename-icon {
-  opacity: 1;
-}
-.project-name-input {
-  width: 200px;
-  flex: none;
 }
 .project-title {
   display: flex;
@@ -519,10 +413,6 @@ async function cancelExport(): Promise<void> {
   background: var(--hairline);
 }
 @media (max-width: 899px) {
-  .project-name-trigger,
-  .project-name-input {
-    max-width: 150px;
-  }
   .project-title span {
     max-width: 14em;
   }
@@ -534,12 +424,6 @@ async function cancelExport(): Promise<void> {
   }
   .topbar-left {
     flex: 1;
-  }
-  .project-name-trigger,
-  .project-name-input {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
   }
   .project-title:not([data-export-state]),
   .separator {
@@ -555,13 +439,12 @@ async function cancelExport(): Promise<void> {
   .topbar-actions {
     gap: var(--space-0-5);
   }
-  .editor-topbar[data-project-open] .library-entry span,
-  .back-home span,
+  .library-entry span,
   .import-button span,
   .export-button span {
     display: none;
   }
-  .editor-topbar[data-project-open] .library-entry,
+  .library-entry,
   .import-button,
   .export-button {
     width: 30px;

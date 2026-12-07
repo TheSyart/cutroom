@@ -6,7 +6,7 @@ export interface ActivePlayerSlotRect {
   h: number
 }
 
-export interface PipTargetPayload {
+export interface FullscreenTargetPayload {
   id: string
   title: string
   start: number

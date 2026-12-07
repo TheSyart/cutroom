@@ -57,16 +57,19 @@ import {
 import type {
   ActivePlayerSlotRect,
   AddWire,
+  FullscreenTargetPayload,
   NodeBox,
-  PipTargetPayload,
 } from './filmTree/types'
-export type { ActivePlayerSlotRect, PipTargetPayload } from './filmTree/types'
+export type {
+  ActivePlayerSlotRect,
+  FullscreenTargetPayload,
+} from './filmTree/types'
 const props = defineProps<{
   activity: VideoAgentActivityEvent | null
   analysisProgress?: { assetId: string; percent: number } | null
   process?: EditingProcessTree
   activePlayerNodeId: string | null
-  pipActiveNodeId?: string | null
+  fullscreenActiveNodeId?: string | null
   coverRevision: number
 }>()
 
@@ -76,7 +79,7 @@ const emit = defineEmits<{
   'play-scene': [scene: ResolvedStructureScene, seekTime?: number]
   'select-motion': [target: TimelineReferenceTarget]
   'play-range': [nodeId: string, title: string, start: number, end: number]
-  'open-pip': [target: PipTargetPayload]
+  'open-fullscreen': [target: FullscreenTargetPayload]
   'add-reference': [target: TimelineReferenceTarget]
   'refresh-rationale': [scene: ResolvedStructureScene]
   'undo-diff': []
@@ -196,7 +199,7 @@ const layout = useFilmTreeLayout({
     playingContext.value.sceneId === id ||
     playingContext.value.chapterId === id ||
     props.activePlayerNodeId === id ||
-    props.pipActiveNodeId === id,
+    props.fullscreenActiveNodeId === id,
   connectNodes,
   onSlotRect: (rect) => emit('slot-rect-change', rect),
 })
@@ -418,7 +421,7 @@ watch(
     () => openScenes.size,
     processNodes,
     () => props.activePlayerNodeId,
-    () => props.pipActiveNodeId,
+    () => props.fullscreenActiveNodeId,
     () => props.activity,
     coverExpanded,
     () => openChapters.size,
@@ -578,22 +581,24 @@ function referenceLightboxCover() {
         class="empty-onboarding"
         data-testid="tree-empty-state"
       >
-        <div class="empty-card">
-          <div class="empty-mark" aria-hidden="true">
-            <Sparkles :size="20" />
+        <slot name="empty-state">
+          <div class="empty-card">
+            <div class="empty-mark" aria-hidden="true">
+              <Sparkles :size="20" />
+            </div>
+            <h2>导入素材，让 Cutroom Agent 先读片定方向</h2>
+            <p>
+              素材将挂在起点左侧，AI
+              会先阅读视频内容并与你确认剪辑方向、生成全局大纲与思路，再按幕逐个思考并绘制可视化动效。
+            </p>
+            <div class="empty-actions">
+              <Button variant="primary" size="sm" @click="emit('import-media')">
+                <Upload :size="14" aria-hidden="true" />
+                导入本地素材
+              </Button>
+            </div>
           </div>
-          <h2>导入素材，让 Cutroom Agent 先读片定方向</h2>
-          <p>
-            素材将挂在起点左侧，AI
-            会先阅读视频内容并与你确认剪辑方向、生成全局大纲与思路，再按幕逐个思考并绘制可视化动效。
-          </p>
-          <div class="empty-actions">
-            <Button variant="primary" size="sm" @click="emit('import-media')">
-              <Upload :size="14" aria-hidden="true" />
-              导入本地素材
-            </Button>
-          </div>
-        </div>
+        </slot>
       </div>
 
       <!-- Bidirectional 5-Column Mind-Map Graph Stage -->
@@ -745,16 +750,16 @@ function referenceLightboxCover() {
                 :filmstrips="filmstrips"
                 :poster-url="primaryCoverUrl"
                 :occupied="activePlayerNodeId === 'root'"
-                :pip-active="pipActiveNodeId === 'root'"
+                :fullscreen-active="fullscreenActiveNodeId === 'root'"
                 :bind-viewport="bindViewportRef"
                 @play="(...args) => emit('play-root', ...args)"
-                @open-pip="emit('open-pip', $event)"
+                @open-fullscreen="emit('open-fullscreen', $event)"
                 :ref="(el) => bindNodeRef('root', el)"
                 class="tree-node root-card"
                 data-editorial-kind="film"
                 :data-playing="
                   activePlayerNodeId === 'root' ||
-                  pipActiveNodeId === 'root' ||
+                  fullscreenActiveNodeId === 'root' ||
                   undefined
                 "
                 :data-agent-target="
@@ -934,17 +939,17 @@ function referenceLightboxCover() {
                         : null
                     "
                     :occupied="activePlayerNodeId === ch.id"
-                    :pip-active="pipActiveNodeId === ch.id"
+                    :fullscreen-active="fullscreenActiveNodeId === ch.id"
                     :bind-viewport="bindViewportRef"
                     @play="(...args) => emit('play-chapter', ch, ...args)"
-                    @open-pip="emit('open-pip', $event)"
+                    @open-fullscreen="emit('open-fullscreen', $event)"
                     :ref="(el) => bindNodeRef(ch.id, el)"
                     class="tree-node act-card"
                     data-editorial-kind="act"
                     data-open
                     :data-playing="
                       activePlayerNodeId === ch.id ||
-                      pipActiveNodeId === ch.id ||
+                      fullscreenActiveNodeId === ch.id ||
                       playingContext.chapterId === ch.id ||
                       undefined
                     "
@@ -1083,10 +1088,10 @@ function referenceLightboxCover() {
                         : null
                     "
                     :occupied="activePlayerNodeId === sc.id"
-                    :pip-active="pipActiveNodeId === sc.id"
+                    :fullscreen-active="fullscreenActiveNodeId === sc.id"
                     :bind-viewport="bindViewportRef"
                     @play="(...args) => emit('play-scene', sc, ...args)"
-                    @open-pip="emit('open-pip', $event)"
+                    @open-fullscreen="emit('open-fullscreen', $event)"
                     v-else
                     :ref="(el) => bindNodeRef(sc.id, el)"
                     class="tree-node scene-node"
@@ -1099,7 +1104,7 @@ function referenceLightboxCover() {
                     @keydown.space.self.prevent="toggleScene(sc.id)"
                     :data-playing="
                       activePlayerNodeId === sc.id ||
-                      pipActiveNodeId === sc.id ||
+                      fullscreenActiveNodeId === sc.id ||
                       playingContext.sceneId === sc.id ||
                       undefined
                     "
@@ -1427,7 +1432,7 @@ function referenceLightboxCover() {
       </div>
     </div>
 
-    <!-- Zero-Remount Single Player Host Slot (outside transformed graphStage so fixed PiP is untrapped!) -->
+    <!-- Zero-Remount Single Player Host Slot (outside transformed graphStage so fixed fullscreen overlay is untrapped) -->
     <slot name="in-node-player" />
 
     <div

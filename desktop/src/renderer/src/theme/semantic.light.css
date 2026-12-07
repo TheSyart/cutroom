@@ -67,8 +67,8 @@
   --editor-process-ring-trail: var(--ai-600);
   --editor-process-ring-light: var(--ai-violet-600);
   --editor-process-ring-tip: var(--ai-cyan-600);
-  --editor-accent: var(--ai-live);
-  --editor-accent-soft: var(--ai-live-soft);
+  --editor-accent: var(--accent);
+  --editor-accent-soft: var(--accent-soft);
   --editor-audio: 16 163 111;
   --editor-motion: 124 77 255;
   --editor-text: var(--text-1);

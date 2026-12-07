@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Film, PictureInPicture2, Play } from 'lucide-vue-next'
+import { Film, Maximize2, Play } from 'lucide-vue-next'
 import type {
   ResolvedFilmStructureTree,
   ResolvedStructureChapter,
@@ -11,7 +11,7 @@ import { useEditingWorkspace } from '../editingStore'
 import EditorialPoster from '../EditorialPoster.vue'
 import Button from '../../ui/Button.vue'
 import type { FilmTreeFilmstrips } from './useFilmTreeFilmstrips'
-import type { PipTargetPayload } from './types'
+import type { FullscreenTargetPayload } from './types'
 
 const props = defineProps<{
   node:
@@ -21,12 +21,12 @@ const props = defineProps<{
   filmstrips: FilmTreeFilmstrips
   posterUrl?: string | null
   occupied: boolean
-  pipActive: boolean
+  fullscreenActive?: boolean
   bindViewport: (id: string, element: unknown) => void
 }>()
 const emit = defineEmits<{
   play: [seekTime?: number]
-  'open-pip': [target: PipTargetPayload]
+  'open-fullscreen': [target: FullscreenTargetPayload]
 }>()
 const workspace = useEditingWorkspace()
 const project = workspace.displayProject
@@ -41,11 +41,11 @@ const preview = computed(() => {
       label: '在成片总览节点就地播放全片',
       imageAlt: '成片主封面',
       placeholder: node.name,
-      pipTitle: '成片总览 · ' + node.name,
+      fullscreenTitle: node.name,
       tag: '成片总览',
       stripTag: '总览 · 划帧',
       duration: formatTimecode(node.totalDuration),
-      pipTestId: 'pip-trigger-root',
+      fullscreenTestId: 'fullscreen-trigger-root',
     }
   }
   const scene = 'anchor' in node
@@ -58,7 +58,7 @@ const preview = computed(() => {
     label: (scene ? '就地播放场景 ' : '播放 ') + node.code + ' ' + node.title,
     imageAlt: node.title,
     placeholder: title,
-    pipTitle: title,
+    fullscreenTitle: title,
     tag: node.code,
     stripTag: scene ? node.code + ' · 划帧' : node.code,
     duration: scene
@@ -66,7 +66,8 @@ const preview = computed(() => {
         ? '已删空'
         : Math.max(0.1, node.duration).toFixed(1) + 's'
       : formatTimecode(node.duration),
-    pipTestId: 'pip-trigger-' + (scene ? 'scene-' : 'chapter-') + node.id,
+    fullscreenTestId:
+      'fullscreen-trigger-' + (scene ? 'scene-' : 'chapter-') + node.id,
   }
 })
 const strip = computed(() => props.filmstrips.filmstrips.get(preview.value.id))
@@ -93,9 +94,9 @@ function onSpace(event: KeyboardEvent) {
   event.preventDefault()
   emit('play')
 }
-function openPip() {
-  const { id, start, end, pipTitle } = preview.value
-  emit('open-pip', { id, title: pipTitle, start, end })
+function openFullscreen() {
+  const { id, start, end, fullscreenTitle } = preview.value
+  emit('open-fullscreen', { id, title: fullscreenTitle, start, end })
 }
 </script>
 <template>
@@ -139,15 +140,17 @@ function openPip() {
         <span>{{ preview.placeholder }}</span>
       </div>
       <Button
+        v-if="!occupied"
         size="sm"
-        variant="secondary"
-        class="pip-corner-btn"
-        :class="{ 'is-active': pipActive }"
-        :data-testid="preview.pipTestId"
-        @click.stop="openPip"
+        variant="ghost"
+        class="fullscreen-corner-btn"
+        :class="{ 'is-active': fullscreenActive }"
+        :data-testid="preview.fullscreenTestId"
+        aria-label="全屏观看"
+        @click.stop="openFullscreen"
       >
-        <PictureInPicture2 :size="12" aria-hidden="true" />
-        画中画
+        <Maximize2 :size="12" aria-hidden="true" />
+        全屏观看
       </Button>
       <div
         v-if="scrubbing"
@@ -193,7 +196,7 @@ function openPip() {
   </article>
 </template>
 <style scoped>
-/* ── 16:9 Viewports + Top-Right PiP Button ── */
+/* ── 16:9 Viewports + Single Fullscreen Entry ── */
 .node-viewport {
   position: relative;
   width: 100%;
@@ -242,18 +245,34 @@ function openPip() {
   text-align: center;
 }
 
-.pip-corner-btn {
+.fullscreen-corner-btn {
   position: absolute;
   top: var(--space-1-5);
   right: var(--space-1-5);
   z-index: var(--z-sticky);
-  background: rgb(var(--surface-overlay) / 0.84);
-  color: rgb(var(--text-1));
+  gap: var(--space-1);
+  border-radius: var(--r-full);
+  background: rgb(var(--media-overlay-bg) / 0.78);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2);
+  color: rgb(var(--media-overlay-fg));
+  backdrop-filter: blur(var(--backdrop-blur));
+  opacity: 0;
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
-.pip-corner-btn.is-active {
-  background: rgb(var(--editor-accent));
-  color: rgb(var(--text-on-accent));
+.node-viewport:hover .fullscreen-corner-btn,
+.node-viewport:focus-within .fullscreen-corner-btn,
+.fullscreen-corner-btn.is-active {
+  opacity: 1;
+}
+
+.fullscreen-corner-btn:hover,
+.fullscreen-corner-btn.is-active {
+  background: rgb(var(--media-overlay-fg));
+  color: rgb(var(--media-overlay-bg));
 }
 
 .viewport-idle-overlay {
@@ -295,11 +314,11 @@ function openPip() {
 }
 
 .still-tag {
-  color: rgb(var(--editor-accent));
+  color: rgb(var(--media-overlay-fg));
 }
 
 .still-dur {
-  color: rgb(var(--text-1));
+  color: rgb(var(--media-overlay-fg) / 0.82);
 }
 
 .scrub-line {

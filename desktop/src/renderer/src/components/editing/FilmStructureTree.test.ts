@@ -278,7 +278,7 @@ async function mountTree(
     playChapter: vi.fn(),
     playScene: vi.fn(),
     selectMotion: vi.fn(),
-    openPip: vi.fn(),
+    openFullscreen: vi.fn(),
     addReference: vi.fn(),
     refreshRationale: vi.fn(),
     undoDiff: vi.fn(),
@@ -293,7 +293,7 @@ async function mountTree(
     onPlayChapter: emitted.playChapter,
     onPlayScene: emitted.playScene,
     onSelectMotion: emitted.selectMotion,
-    onOpenPip: emitted.openPip,
+    onOpenFullscreen: emitted.openFullscreen,
     onAddReference: emitted.addReference,
     onRefreshRationale: emitted.refreshRationale,
     onUndoDiff: emitted.undoDiff,
@@ -533,14 +533,17 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
       ?.click()
     await nextTick()
 
-    // Col 1 Center Hub: clean overview without raw filenames, with top-right PiP button
+    // Col 1 Center Hub: clean overview without raw filenames, with single Fullscreen entry (no PiP)
     const rootCard = root.querySelector('[data-testid="tree-node-root"]')!
     expect(rootCard.textContent).toContain('AI 剪辑演示')
     expect(rootCard.textContent).not.toContain('主口播.mp4')
+    expect(rootCard.textContent).not.toContain('画中画')
     root
-      .querySelector<HTMLButtonElement>('[data-testid="pip-trigger-root"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="fullscreen-trigger-root"]',
+      )!
       .click()
-    expect(emitted.openPip).toHaveBeenCalledWith(
+    expect(emitted.openFullscreen).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'root' }),
     )
 

@@ -19,12 +19,15 @@ describe('editor shell usage', () => {
     for (const part of [
       'EditorTopBar',
       'AgentActivityIsland',
-      'ProjectHome',
+      'ProjectManagerModal',
+      'WorkspaceReadinessCard',
+      'WorkspaceOnboardingTour',
       'FilmStructureTree',
       'EditorAgentDock',
     ])
       expect(page).toContain(part)
     for (const removed of [
+      'ProjectHome',
       'EditorTimeline',
       'editor-debug-timeline',
       'EditorToolRail',
@@ -38,6 +41,8 @@ describe('editor shell usage', () => {
     expect(page).toContain('editor-chat-panel')
     expect(page).not.toContain('editor-side-panel')
     for (const deadFile of [
+      'components/editing/ProjectHome.vue',
+      'components/editing/PipPlayerWindow.vue',
       'components/editing/EditorToolRail.vue',
       'components/editing/ProjectPanel.vue',
       'components/editing/EditorInspector.vue',

@@ -809,4 +809,39 @@ describe('EditorPreview studio monitor & playback stability', () => {
     expect(closeSourcePreview).toHaveBeenCalledOnce()
     expect(root.querySelector('[data-testid="source-monitor"]')).toBeNull()
   })
+
+  it('hides duplicate monitor heading in cinemaHosted mode and tucks quality + aspect ratio into overflow menu', async () => {
+    const { defineComponent, h } = await import('vue')
+    const Wrapper = defineComponent({
+      setup: () => () => h(EditorPreview, { cinemaHosted: true }),
+    })
+    app = createApp(Wrapper)
+    app.mount(root)
+    await nextTick()
+
+    expect(root.querySelector('.monitor-heading')).toBeNull()
+    expect(
+      root.querySelector('[data-testid="preview-fullscreen-toggle"]'),
+    ).toBeNull()
+    const moreBtn = root.querySelector<HTMLButtonElement>(
+      '[data-testid="cinema-options-trigger"]',
+    )!
+    expect(moreBtn).not.toBeNull()
+    moreBtn.click()
+    await nextTick()
+
+    expect(
+      document.body.querySelector('[data-quality-option="1080"]'),
+    ).not.toBeNull()
+    const opt169 = document.body.querySelector<HTMLButtonElement>(
+      '[data-ratio-option="16:9"]',
+    )!
+    expect(opt169).not.toBeNull()
+    opt169.click()
+    await nextTick()
+    expect(mock.mutate).toHaveBeenCalledWith({
+      type: 'updateCanvas',
+      aspectRatio: '16:9',
+    })
+  })
 })

@@ -29,7 +29,7 @@ export async function verifyCutroomWindow(
       }
       throw Error('Cutroom UI timed out: ' + query + ' ' + document.body.innerText.slice(0, 220))
     }
-    await waitFor('[data-testid="new-project"]')
+    await waitFor('[data-testid="project-switcher-trigger"]')
     const bridge = window.emperor
     const version = await bridge.appVersion()
     const retired = ['openPet','browserOpen','terminalSubscribe','captureScreenshot','vaultUnlock']

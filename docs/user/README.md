@@ -2,10 +2,10 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户<br>
-> 最后核验：2026-12-05<br>
-> 事实源：[项目首页](../../desktop/src/renderer/src/components/editing/ProjectHome.vue)、[编辑器](../../desktop/src/renderer/src/components/editing/EditorPage.vue)、[设置导航](../../desktop/src/renderer/src/components/settings/settingsSections.ts)
+> 最后核验：2026-12-07<br>
+> 事实源：[项目管理](../../desktop/src/renderer/src/components/editing/ProjectManagerModal.vue)、[编辑器](../../desktop/src/renderer/src/components/editing/EditorPage.vue)、[设置导航](../../desktop/src/renderer/src/components/settings/settingsSections.ts)
 
-第一次使用，在首页点「新建项目」。有素材时可导入视频，在画布下方告诉 Agent 要怎样剪。空工程也可以直接描述第一幕。点「成片总览」的画面回看，确认后从顶栏导出。各环节的操作见[第一次剪辑](getting-started.md)。
+打开 Cutroom 会直接进入最近编辑的项目；首次使用时则直接进入空白剪辑工作台。确认模型与语音引擎后，导入视频素材即可自动建项，在画布下方告诉 Agent 要怎样剪，随时从左上角项目切换器切换或管理全部本地项目。点「成片总览」的画面回看或全屏观看，确认后从顶栏导出。各环节的操作见[第一次剪辑](getting-started.md)。
 
 | 你要做什么                                                                                 | 去哪里看                                                             |
 | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |

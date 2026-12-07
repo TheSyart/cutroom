@@ -6,6 +6,7 @@ import type {
   TimelineReferenceTarget,
   VideoAgentActivityEvent,
 } from '@emperor/core/editing'
+import { resolveCanvasSize } from '@emperor/core/editing'
 import {
   computed,
   defineAsyncComponent,
@@ -16,8 +17,9 @@ import {
   watch,
 } from 'vue'
 import type { ResourcePlacement } from '@emperor/core/api'
-import { Unlink } from 'lucide-vue-next'
+import { Send, Unlink } from 'lucide-vue-next'
 import Modal from '../ui/Modal.vue'
+import TextField from '../ui/TextField.vue'
 import { useEditingProcessTree } from './useEditingProcessTree'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import {
@@ -33,12 +35,18 @@ import EditorOfflineRelinkDialog from './EditorOfflineRelinkDialog.vue'
 import DisclosureRow from '../ui/DisclosureRow.vue'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { formatTimecode } from './editingViewModel'
-import ProjectHome from './ProjectHome.vue'
+import ProjectManagerModal from './ProjectManagerModal.vue'
+import WorkspaceReadinessCard from './WorkspaceReadinessCard.vue'
+import WorkspaceOnboardingTour, {
+  ONBOARDING_TOUR_STORAGE_KEY,
+} from './WorkspaceOnboardingTour.vue'
+import { useWorkspaceReadiness } from './useWorkspaceReadiness'
+import { sortRecentProjects } from './projectCardFormatting'
 import EditorPreview from './EditorPreview.vue'
-import PipPlayerWindow from './PipPlayerWindow.vue'
+import FullscreenPlayerHost from './FullscreenPlayerHost.vue'
 import FilmStructureTree, {
   type ActivePlayerSlotRect,
-  type PipTargetPayload,
+  type FullscreenTargetPayload,
 } from './FilmStructureTree.vue'
 import { pushToast } from '../ui/toasts'
 import { onCoreEvent, openPath } from '../../api/backend'
@@ -61,11 +69,16 @@ const EditorAgentDock = defineAsyncComponent(
 
 const workspace = useEditingWorkspace()
 const settingsRoute = useSettingsRoute()
+const { readiness, changeWorkspaceDir } = useWorkspaceReadiness()
 const filmTree = ref<InstanceType<typeof FilmStructureTree> | null>(null)
 const ResourceLibraryPanel = defineAsyncComponent(
   () => import('./ResourceLibraryPanel.vue'),
 )
 const libraryOpen = ref(false)
+const managerOpen = ref(false)
+const tourOpen = ref(false)
+const blankPrompt = ref('')
+const blankSubmitting = ref(false)
 
 async function locateLibraryPlacement(row: ResourcePlacement) {
   if (
@@ -172,35 +185,39 @@ watch(
 )
 
 const coverRevision = ref(0)
-const pipOpen = ref(false)
-const pipTarget = ref<PipTargetPayload | null>(null)
+const fullscreenOpen = ref(false)
+const fullscreenTarget = ref<FullscreenTargetPayload | null>(null)
 const activePlayerNodeId = ref<string | null>(null)
 const activeSlotRect = ref<ActivePlayerSlotRect | null>(null)
 const agentActivity = ref<VideoAgentActivityEvent | null>(null)
 const activityFeed = ref<ActivityFeedEntry[]>([])
 let activityClearTimer: ReturnType<typeof setTimeout> | null = null
 
-const landing = ref<HTMLElement | null>(null)
 const page = ref<HTMLElement | null>(null)
 
 const project = computed(() => workspace.state.project)
 
-const playerMode = computed<'hidden' | 'in-node' | 'pip'>(() => {
-  if (pipOpen.value) return 'pip'
+const playerMode = computed<'hidden' | 'in-node' | 'fullscreen'>(() => {
+  if (fullscreenOpen.value) return 'fullscreen'
   if (activePlayerNodeId.value && activeSlotRect.value) return 'in-node'
   return 'hidden'
 })
 
-const pipTitle = computed(() => {
-  if (pipTarget.value?.title) return `画中画 · ${pipTarget.value.title}`
-  return `画中画 · ${project.value?.name ?? '成片总览'}`
+const fullscreenTitle = computed(() => {
+  if (fullscreenTarget.value?.title) return fullscreenTarget.value.title
+  return project.value?.name ?? '成片总览'
+})
+
+const fullscreenSpec = computed(() => {
+  const size = resolveCanvasSize(workspace.displayProject.value?.canvas)
+  return `${size.aspectRatio} · ${size.height}P`
 })
 
 watch(
   [() => workspace.state.sessionId, () => workspace.state.project?.projectId],
   () => {
-    pipOpen.value = false
-    pipTarget.value = null
+    fullscreenOpen.value = false
+    fullscreenTarget.value = null
     activePlayerNodeId.value = null
     activeSlotRect.value = null
     agentActivity.value = null
@@ -238,13 +255,13 @@ const saveLabel = computed(() => {
     ? '正在保存…'
     : project.value
       ? `已保存 · r${project.value.revision}`
-      : ''
+      : '空白工作台 · 导入后自动建项'
 })
 
-function openPip(target: PipTargetPayload): void {
+function openFullscreen(target: FullscreenTargetPayload): void {
   selectedTarget.value = null
-  pipTarget.value = target
-  pipOpen.value = true
+  fullscreenTarget.value = target
+  fullscreenOpen.value = true
   activePlayerNodeId.value = null
   if (typeof target.end === 'number' && target.end > target.start) {
     workspace.auditionRange(target.start, target.end)
@@ -256,23 +273,24 @@ function openPip(target: PipTargetPayload): void {
   }
 }
 
-function openPipFromCurrentNode(): void {
-  openPip({
+function openFullscreenFromCurrentNode(): void {
+  openFullscreen({
     id: activePlayerNodeId.value ?? 'root',
     title: project.value?.name ?? '成片总览',
     start: workspace.state.playhead,
   })
 }
 
-function closePip(): void {
-  pipOpen.value = false
+function closeFullscreen(): void {
+  fullscreenOpen.value = false
 }
 
-function referenceCurrentPipTarget(): void {
-  const cur = pipTarget.value
+function referenceCurrentFullscreenTarget(): void {
+  const cur = fullscreenTarget.value
   if (cur?.id && cur.id !== 'root') {
     if (cur.end !== undefined && cur.end > cur.start) {
       addTreeReference({ kind: 'range', start: cur.start, end: cur.end })
+      fullscreenOpen.value = false
       return
     }
   }
@@ -284,6 +302,7 @@ function referenceCurrentPipTarget(): void {
     start: Math.max(0, playhead - 2),
     end: Math.min(duration, playhead + 2),
   })
+  fullscreenOpen.value = false
 }
 
 function refreshSceneRationale(scene: ResolvedStructureScene): void {
@@ -296,10 +315,10 @@ function playTreeRoot(seekTime?: number): void {
     deliveryOpen.value = true
     return
   }
-  if (pipOpen.value) {
-    openPip({
+  if (fullscreenOpen.value) {
+    openFullscreen({
       id: 'root',
-      title: `成片总览 · ${project.value?.name ?? ''}`.trim(),
+      title: project.value?.name ?? '成片总览',
       start: typeof seekTime === 'number' ? seekTime : 0,
     })
     return
@@ -326,8 +345,8 @@ function playTreeChapter(
     typeof seekTime === 'number'
       ? Math.max(chapter.start, Math.min(chapter.end - 0.1, seekTime))
       : chapter.start
-  if (pipOpen.value) {
-    openPip({
+  if (fullscreenOpen.value) {
+    openFullscreen({
       id: chapter.id,
       title: `${chapter.code} · ${chapter.title}`,
       start: startAt,
@@ -350,8 +369,8 @@ function playTreeScene(scene: ResolvedStructureScene, seekTime?: number): void {
     typeof seekTime === 'number'
       ? Math.max(scene.start, Math.min(scene.end - 0.1, seekTime))
       : scene.start
-  if (pipOpen.value) {
-    openPip({
+  if (fullscreenOpen.value) {
+    openFullscreen({
       id: scene.id,
       title: `${scene.code} · ${scene.title}`,
       start: startAt,
@@ -374,8 +393,8 @@ function playTreeRange(
   end: number,
 ): void {
   selectedTarget.value = null
-  if (pipOpen.value) {
-    openPip({ id, title, start, end })
+  if (fullscreenOpen.value) {
+    openFullscreen({ id, title, start, end })
     return
   }
   activePlayerNodeId.value = id
@@ -670,10 +689,74 @@ function refreshLinkedMediaOnFocus(): void {
   }
 }
 
+function shouldShowOnboardingTour(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false
+    return localStorage.getItem(ONBOARDING_TOUR_STORAGE_KEY) !== 'done'
+  } catch {
+    return false
+  }
+}
+
+async function bootstrapInitialProject(): Promise<void> {
+  await workspace.refreshRecentProjects().catch(() => undefined)
+  if (
+    workspace.state.project ||
+    workspace.state.readOnlySnapshot ||
+    workspace.state.loading
+  ) {
+    return
+  }
+  const candidates = sortRecentProjects(
+    workspace.state.recentProjects,
+    'recent',
+  ).filter((entry) => !entry.missing)
+  for (const candidate of candidates) {
+    if (workspace.state.project || workspace.state.readOnlySnapshot) return
+    const opened = await workspace.openRecent(candidate).catch(() => false)
+    if (opened) return
+  }
+}
+
+async function handleDeleteRecent(projectPath: string): Promise<void> {
+  const deletingActive = workspace.state.projectPath === projectPath
+  await workspace.deleteRecentProject(projectPath)
+  if (!deletingActive) return
+  const remaining = sortRecentProjects(
+    workspace.state.recentProjects,
+    'recent',
+  ).filter((entry) => !entry.missing && entry.projectPath !== projectPath)
+  for (const next of remaining) {
+    const opened = await workspace.openRecent(next).catch(() => false)
+    if (opened) return
+  }
+  workspace.closeProject()
+}
+
+async function submitBlankPrompt(): Promise<void> {
+  const prompt = blankPrompt.value.trim()
+  if (!prompt || blankSubmitting.value) return
+  blankSubmitting.value = true
+  try {
+    const created = await workspace.createProject()
+    if (!created || !workspace.state.sessionId) return
+    blankPrompt.value = ''
+    if (!chatOpen.value) chatOpen.value = true
+    requestEditorAgentFocus('composer', undefined, {
+      sessionId: workspace.state.sessionId,
+      prompt,
+      autoSend: true,
+    })
+  } finally {
+    blankSubmitting.value = false
+  }
+}
+
 onMounted(() => {
   window.addEventListener('focus', refreshLinkedMediaOnFocus)
   unsubscribe = onCoreEvent(handleCoreEvent)
-  void workspace.refreshRecentProjects()
+  if (shouldShowOnboardingTour()) tourOpen.value = true
+  void bootstrapInitialProject()
   window.addEventListener('keydown', onKeydown)
 })
 
@@ -722,7 +805,7 @@ onBeforeUnmount(() => {
 
 async function importMedia(): Promise<void> {
   if (workspace.readOnly.value) return
-  if (!workspace.state.project && !(await workspace.pickWorkspace())) return
+  if (!workspace.state.project && !(await workspace.createProject())) return
   const hadStructure = Boolean(workspace.state.project?.structure)
   const origin = workspace.captureProject()
   try {
@@ -806,9 +889,9 @@ async function reloadProject(): Promise<void> {
 function onKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || !project.value) return
   if (event.key === 'Escape') {
-    if (pipOpen.value) {
+    if (fullscreenOpen.value) {
       event.preventDefault()
-      closePip()
+      closeFullscreen()
       return
     }
     if (preview.value?.isFullscreen?.()) {
@@ -852,11 +935,11 @@ function onKeydown(event: KeyboardEvent): void {
       return
     event.preventDefault()
     if (!event.repeat) {
-      if (delivery.value && !pipOpen.value) {
+      if (delivery.value && !fullscreenOpen.value) {
         deliveryOpen.value = true
         return
       }
-      if (!activePlayerNodeId.value && !pipOpen.value) {
+      if (!activePlayerNodeId.value && !fullscreenOpen.value) {
         activePlayerNodeId.value = 'root'
       }
       void preview.value?.togglePlayback()
@@ -869,8 +952,8 @@ watch(
   (request) => {
     if (!request || request.target !== 'setup' || project.value) return
     void nextTick(() => {
-      landing.value
-        ?.querySelector<HTMLElement>('[data-testid="new-project"]')
+      page.value
+        ?.querySelector<HTMLElement>('[data-testid="blank-workspace-input"]')
         ?.focus()
       clearEditorAgentFocus(request.id)
     })
@@ -884,6 +967,9 @@ watch(
     <EditorTopBar
       :has-project="Boolean(project)"
       :project-name="project?.name ?? ''"
+      :project-path="workspace.state.projectPath"
+      :recent-projects="workspace.state.recentProjects"
+      :loading="workspace.state.loading"
       :save-label="saveLabel"
       :can-undo="workspace.state.canUndo"
       :can-redo="workspace.state.canRedo"
@@ -893,24 +979,30 @@ watch(
       @toggle-agent="toggleAgentDock"
       @cover-chat="startCoverChat"
       @open-library="libraryOpen = true"
-      @home="workspace.closeProject"
+      @create-project="() => void workspace.createProject()"
+      @open-folder="workspace.openFolder"
+      @open-recent="workspace.openRecent"
+      @open-manager="managerOpen = true"
       @import="importMedia"
       @rename="(name) => void workspace.renameProject({ name })"
     >
       <template #center>
         <AgentActivityIsland
-          v-if="project"
           :activity="agentActivity"
           :feed="activityFeed"
           :todo-board="taskBoard"
           :save-label="saveLabel"
-          :can-undo="workspace.state.canUndo && !workspace.readOnly.value"
+          :can-undo="
+            Boolean(project) &&
+            workspace.state.canUndo &&
+            !workspace.readOnly.value
+          "
           :has-draft="Boolean(workspace.state.draft)"
           :draft-view="workspace.state.view === 'draft'"
           @undo="() => void workspace.undo().catch(() => undefined)"
           @seek="(time) => workspace.applyAgentFocus({ time })"
           @toggle-view="(view) => workspace.selectView(view)"
-          @open-mcp="settingsRoute.openSettings('model')"
+          @open-mcp="settingsRoute.openSettings('acp')"
         />
       </template>
     </EditorTopBar>
@@ -969,42 +1061,28 @@ watch(
       >
         重新打开
       </Button>
-      <Button @click="workspace.closeProject">返回首页</Button>
+      <Button @click="managerOpen = true">切换其他项目</Button>
       <p v-if="workspace.state.error" role="alert">
         {{ workspace.state.error }}
       </p>
     </section>
 
-    <div v-else-if="!project" ref="landing" class="home-slot">
-      <ProjectHome
-        :projects="workspace.state.recentProjects"
-        :loading="workspace.state.loading"
-        :error="workspace.state.error"
-        @create="() => workspace.createProject()"
-        @open="workspace.openFolder"
-        @open-recent="workspace.openRecent"
-        @rename-recent="
-          ({ project: item, name }) =>
-            void workspace.renameProject({
-              ...(item.sessionId ? { sessionId: item.sessionId } : {}),
-              projectPath: item.projectPath,
-              name,
-            })
-        "
-        @reveal-recent="revealRecentProject"
-        @remove-recent="workspace.removeRecentProject($event.projectPath)"
-        @delete-recent="workspace.deleteRecentProject($event.projectPath)"
-      />
-    </div>
-
     <div
       v-else
-      :key="`${workspace.state.sessionId}:${project.projectId}`"
+      :key="
+        project ? `${workspace.state.sessionId}:${project.projectId}` : 'blank'
+      "
       class="editor-workspace"
     >
       <div v-if="workspace.state.error" class="editor-error" role="alert">
         <span>{{ workspace.state.error }}</span>
-        <Button type="button" size="sm" variant="ghost" @click="reloadProject">
+        <Button
+          v-if="project"
+          type="button"
+          size="sm"
+          variant="ghost"
+          @click="reloadProject"
+        >
           重新加载
         </Button>
         <Button
@@ -1020,6 +1098,7 @@ watch(
 
       <div
         v-if="
+          project &&
           !workspace.readOnly.value &&
           workspace.offlineLinkedAssets.value.length
         "
@@ -1038,20 +1117,36 @@ watch(
       <div ref="body" class="editor-body">
         <div class="editor-stage" data-testid="editor-stage">
           <div class="workbench-panel tree-panel">
+            <WorkspaceReadinessCard
+              v-if="!project"
+              :readiness="readiness"
+              :loading="workspace.state.loading"
+              blank-workspace
+              @import-media="importMedia"
+              @open-folder="workspace.openFolder"
+              @open-settings="(sec) => void settingsRoute.openSettings(sec)"
+              @change-workspace-dir="() => void changeWorkspaceDir()"
+              @replay-tour="tourOpen = true"
+            />
             <FilmStructureTree
+              v-else
               ref="filmTree"
               :activity="agentActivity"
               :process="processTree"
               :analysis-progress="analysisProgress"
-              :active-player-node-id="pipOpen ? null : activePlayerNodeId"
-              :pip-active-node-id="pipOpen ? (pipTarget?.id ?? 'root') : null"
+              :active-player-node-id="
+                fullscreenOpen ? null : activePlayerNodeId
+              "
+              :fullscreen-active-node-id="
+                fullscreenOpen ? (fullscreenTarget?.id ?? 'root') : null
+              "
               :cover-revision="coverRevision"
               @play-root="playTreeRoot"
               @play-chapter="playTreeChapter"
               @play-scene="playTreeScene"
               @play-range="playTreeRange"
               @select-motion="selectedTarget = $event"
-              @open-pip="openPip"
+              @open-fullscreen="openFullscreen"
               @add-reference="addTreeReference"
               @refresh-rationale="refreshSceneRationale"
               @undo-diff="() => void workspace.undo().catch(() => undefined)"
@@ -1059,21 +1154,35 @@ watch(
               @cover-chat="startCoverChat"
               @slot-rect-change="handleSlotRectChange"
             >
+              <template #empty-state>
+                <WorkspaceReadinessCard
+                  :readiness="readiness"
+                  :loading="workspace.state.loading"
+                  @import-media="importMedia"
+                  @open-folder="workspace.openFolder"
+                  @open-settings="(sec) => void settingsRoute.openSettings(sec)"
+                  @change-workspace-dir="() => void changeWorkspaceDir()"
+                  @replay-tour="tourOpen = true"
+                />
+              </template>
               <template #in-node-player>
-                <!-- Single Zero-Remount EditorPreview across hidden / in-node / draggable+resizable PiP -->
-                <PipPlayerWindow
+                <!-- Single Zero-Remount EditorPreview across hidden / in-node / fullscreen cinema -->
+                <FullscreenPlayerHost
                   :mode="playerMode"
                   :slot-rect="activeSlotRect"
-                  :title="pipTitle"
-                  @close="closePip"
-                  @reference="referenceCurrentPipTarget"
+                  :title="fullscreenTitle"
+                  :spec="fullscreenSpec"
+                  :playing="workspace.state.playing"
+                  @close="closeFullscreen"
+                  @reference="referenceCurrentFullscreenTarget"
                 >
                   <EditorPreview
                     ref="preview"
                     :compact="playerMode === 'in-node'"
-                    @open-cinema="openPipFromCurrentNode"
+                    :cinema-hosted="playerMode === 'fullscreen'"
+                    @open-cinema="openFullscreenFromCurrentNode"
                   />
-                </PipPlayerWindow>
+                </FullscreenPlayerHost>
               </template>
             </FilmStructureTree>
           </div>
@@ -1088,6 +1197,7 @@ watch(
           data-testid="editor-agent-only-dock"
         >
           <EditorAgentDock
+            v-if="project"
             ref="agentDock"
             :capture-frame="captureFrame"
             :session-id="workspace.state.sessionId"
@@ -1098,9 +1208,60 @@ watch(
             @view-cover="viewCoverFromChat"
             @import-media="importMedia"
           />
+          <form
+            v-else
+            class="blank-composer"
+            data-testid="blank-workspace-composer"
+            @submit.prevent="submitBlankPrompt"
+          >
+            <TextField
+              v-model="blankPrompt"
+              class="blank-composer-field"
+              placeholder="告诉 Cutroom Agent 你想剪什么，发送后自动新建项目…"
+              aria-label="剪辑指令"
+              data-testid="blank-workspace-input"
+              :disabled="blankSubmitting || workspace.state.loading"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              data-testid="blank-workspace-send"
+              :disabled="
+                !blankPrompt.trim() ||
+                blankSubmitting ||
+                workspace.state.loading
+              "
+            >
+              <Send :size="14" aria-hidden="true" />
+              发送
+            </Button>
+          </form>
         </section>
       </div>
     </div>
+    <ProjectManagerModal
+      v-model:open="managerOpen"
+      :projects="workspace.state.recentProjects"
+      :active-project-path="workspace.state.projectPath"
+      :loading="workspace.state.loading"
+      :error="workspace.state.error"
+      @create="() => void workspace.createProject()"
+      @open-folder="workspace.openFolder"
+      @open-recent="workspace.openRecent"
+      @rename-recent="
+        ({ project: item, name }) =>
+          void workspace.renameProject({
+            ...(item.sessionId ? { sessionId: item.sessionId } : {}),
+            projectPath: item.projectPath,
+            name,
+          })
+      "
+      @reveal-recent="revealRecentProject"
+      @remove-recent="workspace.removeRecentProject($event.projectPath)"
+      @delete-recent="(item) => void handleDeleteRecent(item.projectPath)"
+    />
+    <WorkspaceOnboardingTour v-model:open="tourOpen" />
     <ResourceLibraryPanel
       v-if="libraryOpen"
       :standalone="!project"
@@ -1154,11 +1315,6 @@ watch(
   overflow: hidden;
   background: rgb(var(--editor-canvas));
   color: rgb(var(--editor-text));
-}
-.home-slot {
-  display: flex;
-  flex: 1;
-  min-height: 0;
 }
 .editor-workspace {
   display: flex;
@@ -1244,6 +1400,19 @@ watch(
   max-height: min(43dvh, 360px);
   display: flex;
   flex-direction: column;
+}
+.blank-composer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--r-lg);
+  background: rgb(var(--composer-fill));
+  box-shadow: var(--composer-edge);
+}
+.blank-composer-field {
+  flex: 1;
+  min-width: 0;
 }
 .delivered-film {
   width: 100%;
