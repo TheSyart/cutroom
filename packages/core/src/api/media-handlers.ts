@@ -3,9 +3,24 @@ import type { ImageGenerationService } from '../media/image-gen/service'
 import type { ResourceCandidates } from '../media/resource-candidates'
 import type { GeneratedResourceLibrary } from '../media/resource-library'
 import type { ImageGenerationConfigStore } from '../config/image-generation-config'
+import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
 import { EmperorError } from '../errors'
+import { findExecutable } from '../editing/analysis/paths'
+import type {
+  MediaSuiteConfigPatch,
+  MediaSuiteConfigPublic,
+  MediaSuiteConfigService,
+} from '../media-gen/media-suite-config'
+import type {
+  SeedAudioOutcome,
+  SeedAudioService,
+} from '../media-gen/seed-audio-service'
 import type { AttachmentStore } from '../attachments/store'
 import {
   filePreviewResult,
@@ -57,6 +72,8 @@ interface MediaHandlersOptions {
   resourceLibrary: GeneratedResourceLibrary
   videoGenService: VideoGenService
   audioGenService: AudioGenService
+  mediaSuiteConfig: MediaSuiteConfigService
+  seedAudioService: SeedAudioService
   attachmentStore: AttachmentStore
   mediaGrants: WorkspaceMediaGrants
   workspaceFilesService: WorkspaceFilesService
@@ -149,6 +166,170 @@ export class MediaHandlers {
       { sliding: true },
     )
     return { url: workspaceMediaUrl(token.token) }
+  }
+
+  /** Unified 3-provider media suite + independent Seed Audio 1.5 configuration. */
+  readonly mediaSuite: {
+    getConfig: () => MediaSuiteConfigPublic
+    saveConfig: (patch: MediaSuiteConfigPatch) => MediaSuiteConfigPublic
+    testSeedAudio: (text?: string) => Promise<SeedAudioOutcome>
+  } = {
+    getConfig: () => this.deps.mediaSuiteConfig.getPublicConfig(),
+    saveConfig: (patch) => {
+      const next = this.deps.mediaSuiteConfig.saveConfig(patch)
+      void this.deps.host.kept.imageGenerationConfig
+        .refresh(true)
+        .catch(() => {})
+      return next
+    },
+    testSeedAudio: (text?: string) =>
+      this.deps.seedAudioService.generate({
+        mode: 'text_to_audio',
+        prompt:
+          text?.trim() ||
+          '一声清脆柔和的确认提示音，约一秒，短尾音，无人声、配乐或环境声。',
+        estimatedDurationSec: 2,
+      }),
+  }
+
+  async saveLibraryVoice(input: {
+    name: string
+    purpose?: string
+    language?: string
+    styleTags?: string[]
+    filePath?: string
+    sessionId?: string
+    assetId?: string
+    start?: number
+    end?: number
+  }) {
+    const execFileAsync = promisify(execFile)
+    const ffmpeg =
+      (await this.deps.videoProject.analysisStatus().catch(() => null))
+        ?.ffmpegPath ?? findExecutable('ffmpeg')
+    let sourcePath = ''
+    let originType: 'project_extract' | 'local_upload' = 'local_upload'
+    let projectId = 'global'
+    let projectName = '全局导入'
+    let assetId = 'local-file'
+    let provider = 'local_upload'
+    let model = '24kHz WAV'
+    if (input.sessionId && input.assetId) {
+      const snap = await this.deps.videoProject.inspect(input.sessionId)
+      const asset = snap.project.assets.find((a) => a.id === input.assetId)
+      if (!asset) {
+        throw new EmperorError('工程中未找到指定素材。', 'asset_not_found')
+      }
+      sourcePath = isAbsolute(asset.path)
+        ? asset.path
+        : resolve(snap.projectPath, asset.path)
+      originType = 'project_extract'
+      projectId = snap.project.projectId
+      projectName = snap.project.name
+      assetId = asset.id
+      provider =
+        asset.origin?.kind === 'generated'
+          ? asset.origin.provider
+          : 'project_extract'
+      model =
+        asset.origin?.kind === 'generated' && asset.origin.model
+          ? asset.origin.model
+          : '24kHz WAV'
+    } else if (input.filePath?.trim()) {
+      sourcePath = resolve(input.filePath.trim())
+    } else {
+      throw new EmperorError(
+        '请提供本地音频文件或工程素材片段。',
+        'invalid_voice_input',
+      )
+    }
+
+    const start = Math.max(0, input.start ?? 0)
+    const duration =
+      input.end !== undefined
+        ? Math.max(2, Math.min(30, input.end - start))
+        : 20
+
+    const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-save-'))
+    try {
+      const wavPath = join(stage, 'voice-sample.wav')
+      if (ffmpeg) {
+        await execFileAsync(
+          ffmpeg,
+          [
+            '-y',
+            '-v',
+            'error',
+            ...(input.start !== undefined ? ['-ss', String(start)] : []),
+            '-t',
+            String(duration),
+            '-i',
+            sourcePath,
+            '-vn',
+            '-ac',
+            '1',
+            '-ar',
+            '24000',
+            '-c:a',
+            'pcm_s16le',
+            wavPath,
+          ],
+          { timeout: 60_000 },
+        )
+      } else {
+        const rawBytes = await readFile(sourcePath)
+        const sha = createHash('sha256').update(rawBytes).digest('hex')
+        return await this.deps.resourceLibrary.importOriginal({
+          kind: 'voice',
+          name: input.name,
+          purpose: input.purpose?.trim() || `${input.name} 角色参考音色`,
+          originalPath: sourcePath,
+          expectedSha256: sha,
+          source: {
+            projectId,
+            assetId,
+            projectName,
+            provider,
+            model,
+            subtype: 'voice_sample',
+            generatedAt: new Date().toISOString(),
+          },
+          voiceProfile: {
+            originType,
+            language: input.language ?? 'zh',
+            styleTags: input.styleTags ?? [],
+            bindings: [],
+          },
+        })
+      }
+      const bytes = await readFile(wavPath)
+      const sha = createHash('sha256').update(bytes).digest('hex')
+      return await this.deps.resourceLibrary.importOriginal({
+        kind: 'voice',
+        name: input.name,
+        purpose: input.purpose?.trim() || `${input.name} 角色参考音色`,
+        originalPath: wavPath,
+        expectedSha256: sha,
+        source: {
+          projectId,
+          assetId,
+          projectName,
+          provider,
+          model,
+          subtype: 'voice_sample',
+          duration,
+          generatedAt: new Date().toISOString(),
+        },
+        voiceProfile: {
+          originType,
+          language: input.language ?? 'zh',
+          styleTags: input.styleTags ?? [],
+          bindings: [],
+        },
+      })
+    } finally {
+      await rm(stage, { recursive: true, force: true }).catch(() => {})
+    }
   }
 
   /** Video generation settings and connection checks. */

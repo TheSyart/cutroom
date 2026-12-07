@@ -40,7 +40,7 @@ export interface CandidateOutput {
   generatedAt?: string
 }
 type SubmittedTask = {
-  provider: 'minimax_h3' | 'volcengine_seedance'
+  provider: 'aliyun_wan' | 'minimax_h3' | 'volcengine_seedance'
   taskId: string
   model?: string
 }

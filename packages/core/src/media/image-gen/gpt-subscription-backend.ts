@@ -115,6 +115,7 @@ export class GptSubscriptionImageBackend implements ImageGenerationBackend {
       ready,
       source: ready ? 'codex_cli' : 'none',
       label: 'Codex 订阅（官方 CLI）',
+      model: 'gpt-image-1',
       error: ready
         ? null
         : !status.installed
@@ -208,6 +209,7 @@ export class GptSubscriptionImageBackend implements ImageGenerationBackend {
       return {
         bytes,
         source: 'codex_cli',
+        model: 'gpt-image-1',
         ...(outcome.revisedPrompt
           ? { revisedPrompt: outcome.revisedPrompt.slice(0, 16000) }
           : {}),

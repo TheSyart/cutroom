@@ -4,8 +4,7 @@ export const EDITOR_SETTINGS_SECTIONS = {
   tokens: '用量',
   search: '联网搜索',
   images: '生图',
-  video: '生视频',
-  audio: '音频',
+  media_engine: '媒体引擎',
   skills: 'Skills',
   media: '媒体与转写',
   voice: '语音输入',
@@ -30,7 +29,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     id: 'creative',
     label: '创作能力',
-    sections: ['search', 'images', 'video', 'audio', 'skills'],
+    sections: ['search', 'images', 'media_engine', 'skills'],
   },
   {
     id: 'environment',
@@ -45,6 +44,8 @@ const LEGACY_SECTION_REDIRECTS: Readonly<Record<string, SettingsModalSection>> =
     model: 'acp',
     coding_plan: 'api_key',
     douyin: 'platforms',
+    video: 'media_engine',
+    audio: 'media_engine',
   }
 
 export function editorSettingsSection(value: unknown): SettingsModalSection {

@@ -22,6 +22,9 @@ export const imageProviderPreference = z.enum([
   'gemini_subscription',
   'gpt_subscription',
   'grok_subscription',
+  'aliyun_image',
+  'volcengine_image',
+  'minimax_image',
 ])
 export const imageQuality = z.enum(['standard', 'high'])
 const preferences = z.object({
@@ -53,9 +56,12 @@ export class ImageGenerationConfigStore {
   private prefs = preferences.parse({})
   private readonly file: string
   private providers: ImageGenerationConfigPayload['providers'] = {
-    gpt_subscription: disconnected('GPT 订阅'),
-    gemini_subscription: disconnected('Gemini 订阅'),
+    gpt_subscription: disconnected('Codex 订阅'),
+    gemini_subscription: disconnected('Antigravity 订阅'),
     grok_subscription: disconnected('Grok 订阅'),
+    volcengine_image: disconnected('火山 Seedream'),
+    aliyun_image: disconnected('阿里云万相'),
+    minimax_image: disconnected('MiniMax Image'),
   }
   private checkedAt = 0
   private detecting: Promise<void> | undefined
@@ -126,15 +132,17 @@ export class ImageGenerationConfigStore {
       try {
         return await probe(provider)
       } catch {
+        const labels: Record<SubscriptionImageProvider, string> = {
+          gpt_subscription: 'Codex 订阅',
+          gemini_subscription: 'Antigravity 订阅',
+          grok_subscription: 'Grok 订阅',
+          volcengine_image: '火山 Seedream',
+          aliyun_image: '阿里云万相',
+          minimax_image: 'MiniMax Image',
+        }
         return {
-          ...disconnected(
-            provider === 'gpt_subscription'
-              ? 'GPT 订阅'
-              : provider === 'grok_subscription'
-                ? 'Grok 订阅'
-                : 'Gemini 订阅',
-          ),
-          error: '无法检测订阅连接。',
+          ...disconnected(labels[provider]),
+          error: '无法检测生图引擎状态。',
         }
       }
     }
@@ -142,12 +150,18 @@ export class ImageGenerationConfigStore {
       read('gpt_subscription'),
       read('gemini_subscription'),
       read('grok_subscription'),
+      read('volcengine_image'),
+      read('aliyun_image'),
+      read('minimax_image'),
     ])
-      .then(([gpt, gemini, grok]) => {
+      .then(([gpt, gemini, grok, volc, aliyun, minimax]) => {
         this.providers = {
           gpt_subscription: gpt,
           gemini_subscription: gemini,
           grok_subscription: grok,
+          volcengine_image: volc,
+          aliyun_image: aliyun,
+          minimax_image: minimax,
         }
         this.checkedAt = Date.now()
       })

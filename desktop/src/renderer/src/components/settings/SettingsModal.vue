@@ -31,8 +31,9 @@ const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
     tokens: defineAsyncComponent(() => import('./TokensSection.vue')),
     search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
     images: defineAsyncComponent(() => import('./ImageGenerationSection.vue')),
-    video: defineAsyncComponent(() => import('./VideoGenerationSection.vue')),
-    audio: defineAsyncComponent(() => import('./AudioGenerationSection.vue')),
+    media_engine: defineAsyncComponent(
+      () => import('./MediaEngineSection.vue'),
+    ),
     skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
     media: defineAsyncComponent(
       () => import('./mediaAnalysis/MediaAnalysisSection.vue'),

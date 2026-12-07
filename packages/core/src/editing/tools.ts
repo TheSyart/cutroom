@@ -12,6 +12,9 @@ import { listCameraClips } from './camera'
 import { masterAudioReceipt } from './master-audio-receipt'
 import { createCoverTool } from './cover-tool'
 /** Agent tools over the bound video project: read, preview, edit, history, focus. */
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile, rm } from 'node:fs/promises'
+import { isAbsolute, resolve } from 'node:path'
 import { z } from 'zod'
 import { createResourceTools } from './resource-tools'
 import { createGenerateSoundTool } from './sound-generation-tool'
@@ -237,6 +240,11 @@ const synthesizeSpeechInput = z
     location: generationLocationSchema.optional(),
     text: z.string().trim().min(1).max(2000),
     voice: z.string().trim().min(1).max(128).optional(),
+    voiceResourceId: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    performance: z.enum(['standard', 'expressive']).optional(),
     language: z.enum(['auto', 'zh', 'en']).optional(),
     instruct: z.string().trim().min(1).max(300).optional(),
     insertAtTime: finite.nonnegative().max(86_400).optional(),
@@ -1569,7 +1577,7 @@ export function createVideoProjectTools(
   const synthesizeSpeech = defineTool({
     name: 'video_synthesize_speech',
     description:
-      'Generate a narration or voiceover audio file using the user-configured TTS engine (Alibaba Cloud Qwen3-TTS or local Qwen3-TTS), import it into the project assets, and optionally place it on an audio track with a synced subtitle cue. Set engine=macos-say for offline macOS system speech. For precision edits provide the latest runId and generation, omit insertAtTime and use video_stage_edit to place the returned asset.',
+      'Generate narration or character voiceover and archive it into Global Resource Library with provider/model provenance. Uses the active Media Engine vendor for standard speech (strictly isolated, zero cross-mixing). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) to reuse a saved Character Voice, and set `performance="expressive"` (when Seed Audio 1.5 is enabled) for laughs, sighs or emotional acting lines. Set engine=macos-say for offline macOS speech. For precision edits provide runId and generation and omit insertAtTime.',
     category: 'editing',
     input: synthesizeSpeechInput,
     isConcurrencySafe: () => false,
@@ -1590,13 +1598,30 @@ export function createVideoProjectTools(
         target?.project ?? current.project,
         args.location,
       )
-      const provider =
-        args.engine ?? (await deps.service.analysisStatus()).ttsProvider
-      const engineLabel = {
-        'macos-say': 'macOS 系统语音',
-        'aliyun-qwen-tts': '阿里云 Qwen3-TTS',
-        'qwen-local-tts': '本地 Qwen3-TTS',
-      }[provider]
+      const suiteRaw = deps.mediaSuite?.loadRaw()
+      const useVoiceSuite = Boolean(
+        deps.voiceSuite &&
+        args.engine !== 'macos-say' &&
+        !suiteRaw?.offlineSpeech &&
+        (args.voiceResourceId || args.performance === 'expressive'),
+      )
+      const provider = useVoiceSuite
+        ? args.performance === 'expressive' && deps.seedAudio?.isReady()
+          ? 'volcengine_seed_audio'
+          : (suiteRaw?.activeProvider ?? 'aliyun')
+        : (args.engine ?? (await deps.service.analysisStatus()).ttsProvider)
+      const engineLabel =
+        (
+          {
+            'macos-say': 'macOS 系统语音',
+            'aliyun-qwen-tts': '当前主力媒体引擎语音',
+            'qwen-local-tts': '本地 Qwen3-TTS',
+            aliyun: '阿里云百炼语音',
+            volcengine: '火山引擎语音',
+            minimax: 'MiniMax Speech',
+            volcengine_seed_audio: '火山方舟 Seed Audio 1.5（表演模式）',
+          } as Record<string, string>
+        )[provider] ?? provider
       const outcome = await deps.approval.request({
         agent,
         callId: context.callId,
@@ -1607,20 +1632,119 @@ export function createVideoProjectTools(
           projectPath: current.projectPath,
           recipient: provider,
         },
-        reason: `使用${engineLabel} 生成配音并写入当前工程：${args.text.slice(0, 60)}`,
+        reason: `使用${engineLabel} 生成配音并归档至资源库：${args.text.slice(0, 60)}`,
         signal: context.signal,
       })
       if (outcome !== 'allowed-once')
         throw new ToolError('用户取消了配音生成。', 'approval_rejected')
       try {
         deps.onMediaStage?.(context, 'generating')
+        if (useVoiceSuite && deps.voiceSuite && deps.service.importAssets) {
+          const synth = await deps.voiceSuite.synthesize(
+            {
+              text: args.text,
+              voice: args.voice,
+              voiceResourceId: args.voiceResourceId,
+              performance: args.performance,
+              language: args.language,
+              styleHint: args.instruct,
+            },
+            context.signal,
+          )
+          const displayName =
+            args.displayName?.trim() ||
+            `配音 · ${synth.voiceName ?? '旁白'} · ${args.text.slice(0, 18)}`
+          let resourceId: string | undefined
+          try {
+            if (deps.resourceLibrary) {
+              const bytes = await readFile(synth.savedPath)
+              const sha = createHash('sha256').update(bytes).digest('hex')
+              const resRec = await deps.resourceLibrary.importOriginal({
+                kind: 'audio',
+                name: displayName,
+                purpose: args.text.slice(0, 120),
+                originalPath: synth.savedPath,
+                expectedSha256: sha,
+                source: {
+                  projectId: current.project.projectId,
+                  projectName: current.project.name,
+                  assetId: 'generated',
+                  provider: synth.provider,
+                  model: synth.model,
+                  subtype: 'voiceover',
+                  ...(synth.voiceResourceId
+                    ? { voiceResourceId: synth.voiceResourceId }
+                    : {}),
+                  ...(synth.voiceName ? { voiceName: synth.voiceName } : {}),
+                  prompt: args.text,
+                  generatedAt: new Date().toISOString(),
+                },
+              })
+              resourceId = resRec.id
+            }
+            const id = randomUUID()
+            deps.onMediaStage?.(context, 'registering')
+            const write = (revision?: number) =>
+              deps.service.importAssets!({
+                sessionId,
+                source: 'agent-edit',
+                signal: context.signal,
+                expectedRevision: revision ?? current.project.revision,
+                sourcePaths: [synth.savedPath],
+                generatedSound: {
+                  id,
+                  projectId: current.project.projectId,
+                  projectPath: current.projectPath,
+                  displayName,
+                  duration: Math.max(1, Math.ceil(args.text.length / 4.5)),
+                  origin: {
+                    kind: 'generated',
+                    provider: synth.provider,
+                    operation: 'synthesizeSpeech',
+                    model: synth.model,
+                  },
+                },
+              })
+            const saved = await (deps.commitGeneratedAsset?.(
+              sessionId,
+              target ?? undefined,
+              write,
+            ) ?? write())
+            const asset = saved.project.assets.find((item) => item.id === id)
+            deps.emit({
+              event: 'video_project_changed',
+              session_id: sessionId,
+              revision: saved.project.revision,
+              totalDuration: timelineLayout(saved.project).totalDuration,
+            })
+            return JSON.stringify({
+              assetId: id,
+              resourceId,
+              projectId: current.project.projectId,
+              ...(target && {
+                runId: target.runId,
+                generation: target.generation,
+              }),
+              ...(args.location && { location: args.location }),
+              displayName: asset?.displayName ?? displayName,
+              duration: asset?.duration,
+              provider: synth.provider,
+              model: synth.model,
+              voice: synth.voiceName,
+              revision: saved.project.revision,
+            })
+          } finally {
+            await rm(synth.savedPath, { force: true }).catch(() => {})
+          }
+        }
         const result = await deps.service.generateVoiceover({
           sessionId,
           expectedRevision: current.project.revision,
           expected: {
             projectId: current.project.projectId,
             projectPath: current.projectPath,
-            provider,
+            provider: provider as
+              'macos-say' | 'aliyun-qwen-tts' | 'qwen-local-tts',
           },
           engine: args.engine,
           register: (write) => {
@@ -1642,6 +1766,40 @@ export function createVideoProjectTools(
           displayName: args.displayName,
           signal: context.signal,
         })
+        let resourceId: string | undefined
+        if (deps.resourceLibrary && result.asset.path) {
+          try {
+            const absPath = isAbsolute(result.asset.path)
+              ? result.asset.path
+              : resolve(current.projectPath, result.asset.path)
+            const bytes = await readFile(absPath)
+            const sha = createHash('sha256').update(bytes).digest('hex')
+            const archived = await deps.resourceLibrary.importOriginal({
+              kind: 'audio',
+              name: result.asset.displayName,
+              purpose: args.text.slice(0, 120),
+              originalPath: absPath,
+              expectedSha256: sha,
+              source: {
+                projectId: current.project.projectId,
+                projectName: current.project.name,
+                assetId: result.asset.id,
+                provider: result.provider,
+                model: result.model ?? result.provider,
+                subtype: 'voiceover',
+                voiceName: result.voice,
+                ...(result.asset.duration
+                  ? { duration: result.asset.duration }
+                  : {}),
+                prompt: args.text,
+                generatedAt: new Date().toISOString(),
+              },
+            })
+            resourceId = archived.id
+          } catch {
+            // Keep voiceover successful even if archival cannot read file.
+          }
+        }
         deps.emit({
           event: 'video_project_changed',
           session_id: sessionId,
@@ -1651,6 +1809,7 @@ export function createVideoProjectTools(
         })
         return JSON.stringify({
           assetId: result.asset.id,
+          ...(resourceId ? { resourceId } : {}),
           projectId: current.project.projectId,
           ...(target && { runId: target.runId, generation: target.generation }),
           ...(args.location && { location: args.location }),
@@ -1659,6 +1818,7 @@ export function createVideoProjectTools(
           clipId: result.clipId,
           subtitleId: result.subtitleId,
           provider: result.provider,
+          model: result.model,
           voice: result.voice,
           revision: result.project.revision,
         })

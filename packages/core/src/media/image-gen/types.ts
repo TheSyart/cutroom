@@ -1,5 +1,23 @@
 export type SubscriptionImageProvider =
-  'gpt_subscription' | 'gemini_subscription' | 'grok_subscription'
+  | 'gpt_subscription'
+  | 'gemini_subscription'
+  | 'grok_subscription'
+  | 'aliyun_image'
+  | 'volcengine_image'
+  | 'minimax_image'
+
+export const ACP_IMAGE_PROVIDERS = [
+  'gpt_subscription',
+  'gemini_subscription',
+  'grok_subscription',
+] as const
+
+export const CLOUD_IMAGE_PROVIDERS = [
+  'volcengine_image',
+  'aliyun_image',
+  'minimax_image',
+] as const
+
 export type ImageGenerationPreference = 'auto' | SubscriptionImageProvider
 export type ImageGenerationQuality = 'standard' | 'high'
 
@@ -11,8 +29,12 @@ export interface ImageProviderStatus {
     | 'grok_cli'
     | 'cutroom_oauth'
     | 'gemini_cli'
+    | 'aliyun_dashscope'
+    | 'volcengine_ark'
+    | 'minimax_api'
     | 'none'
   label: string
+  model?: string
   error: string | null
 }
 
@@ -32,6 +54,7 @@ export interface ImageBackendRequest {
 export interface ImageBackendResult {
   bytes: Buffer
   revisedPrompt?: string
+  model?: string
   source: ImageProviderStatus['source']
 }
 

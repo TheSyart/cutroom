@@ -122,6 +122,7 @@ describe('Codex CLI (codex app-server) compliant image backend', () => {
     expect(result).toEqual({
       bytes: png,
       source: 'codex_cli',
+      model: 'gpt-image-1',
       revisedPrompt: 'refined prompt',
     })
     expect(runImageGenerationTurn).toHaveBeenCalledWith(

@@ -12,8 +12,7 @@ describe('editing settings', () => {
       'tokens',
       'search',
       'images',
-      'video',
-      'audio',
+      'media_engine',
       'skills',
       'media',
       'voice',
@@ -24,6 +23,8 @@ describe('editing settings', () => {
     expect(editorSettingsSection('model')).toBe('acp')
     expect(editorSettingsSection('coding_plan')).toBe('api_key')
     expect(editorSettingsSection('douyin')).toBe('platforms')
+    expect(editorSettingsSection('video')).toBe('media_engine')
+    expect(editorSettingsSection('audio')).toBe('media_engine')
     expect(editorSettingsSection(['tokens'])).toBe('tokens')
   })
   it('preserves the underlying session when leaving settings', () => {

@@ -54,6 +54,7 @@ export class GrokSubscriptionImageBackend implements ImageGenerationBackend {
           ready: true,
           source: 'grok_cli',
           label: 'Grok 订阅（Grok Build CLI）',
+          model: 'grok-2-image',
           error: null,
         }
       }
@@ -177,7 +178,7 @@ export class GrokSubscriptionImageBackend implements ImageGenerationBackend {
             continue
           const bytes = await fh.readFile()
           if (imageDimensions(bytes)) {
-            return { bytes, source: 'grok_cli' }
+            return { bytes, source: 'grok_cli', model: 'grok-2-image' }
           }
         } finally {
           await fh.close()

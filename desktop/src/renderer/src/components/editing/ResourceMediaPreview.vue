@@ -49,7 +49,7 @@ const emit = defineEmits<{
 const catalogAudio = computed(
   () =>
     !!props.resource &&
-    props.resource.kind === 'audio' &&
+    (props.resource.kind === 'audio' || props.resource.kind === 'voice') &&
     (props.mode === 'catalog-audio' || props.mode === 'detail'),
 )
 const catalogDetail = computed(
@@ -59,9 +59,10 @@ const format = computed(() =>
   props.resource?.extension.replace(/^\./, '').toUpperCase(),
 )
 const workspace = useEditingWorkspace()
-const kind = computed(
-  () => props.asset?.kind ?? props.resource?.kind ?? props.candidate?.kind,
-)
+const kind = computed(() => {
+  const raw = props.asset?.kind ?? props.resource?.kind ?? props.candidate?.kind
+  return raw === 'voice' ? 'audio' : raw
+})
 const name = computed(
   () =>
     props.asset?.displayName ?? props.resource?.name ?? props.candidate?.name,

@@ -25,6 +25,7 @@ import {
   referenceManifestPaths,
   recordReferences,
   upgradeReferences,
+  upgradeVoiceProfiles,
   type ResourceProjectUse,
   type ResourceReferenceChange,
 } from './resource-library-references'
@@ -35,8 +36,31 @@ export type {
 
 const label = z.string().trim().min(1)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const mediaKind = z.enum(['audio', 'image', 'video'])
+const mediaKind = z.enum(['audio', 'image', 'video', 'voice'])
 const editorialFields = z.object({ name: label, purpose: label }).strict()
+const voiceBindingSchema = z
+  .object({
+    provider: label,
+    model: label,
+    externalVoiceId: label,
+    createdAt: label,
+  })
+  .strict()
+const voiceProfileSchema = z
+  .object({
+    originType: z
+      .enum([
+        'project_extract',
+        'local_upload',
+        'ai_generated',
+        'vendor_preset',
+      ])
+      .default('project_extract'),
+    language: z.string().trim().min(1).max(32).default('zh'),
+    styleTags: z.array(z.string().trim().min(1).max(64)).max(16).default([]),
+    bindings: z.array(voiceBindingSchema).max(16).default([]),
+  })
+  .strict()
 const sourceSchema = z
   .object({
     projectId: label,
@@ -47,6 +71,11 @@ const sourceSchema = z
     usage: label.optional(),
     provider: label.optional(),
     model: label.optional(),
+    subtype: label.optional(),
+    mode: label.optional(),
+    voiceResourceId: digest.optional(),
+    voiceName: label.optional(),
+    duration: z.number().finite().positive().optional(),
     generatedAt: label.optional(),
     // Preserve the generator's prompt verbatim, including intentional whitespace.
     prompt: z.string().min(1).optional(),
@@ -58,6 +87,7 @@ const originalSchema = editorialFields.extend({
   expectedSha256: digest,
   kind: mediaKind,
   source: sourceSchema,
+  voiceProfile: voiceProfileSchema.optional(),
 })
 const querySchema = z
   .object({
@@ -67,6 +97,8 @@ const querySchema = z
   })
   .strict()
 
+export type VoiceProviderBinding = z.infer<typeof voiceBindingSchema>
+export type VoiceProfileMetadata = z.infer<typeof voiceProfileSchema>
 export type ResourceSource = z.infer<typeof sourceSchema>
 export type ResourceOriginal = z.infer<typeof originalSchema>
 export type ResourceLibraryQuery = z.infer<typeof querySchema>
@@ -81,6 +113,7 @@ export interface GeneratedResource {
   bytes: number
   listed: boolean
   sources: ResourceSource[]
+  voiceProfile?: VoiceProfileMetadata
 }
 
 const createTables = `
@@ -168,17 +201,18 @@ export class GeneratedResourceLibrary {
         Number(db.prepare('PRAGMA user_version').get()?.user_version)
       const observed = readVersion()
       const cleanup =
-        observed === 2 &&
+        observed >= 2 &&
         Boolean(db.prepare('SELECT 1 FROM removed_originals LIMIT 1').get())
-      db.exec(observed < 2 || write || cleanup ? 'BEGIN IMMEDIATE' : 'BEGIN')
+      db.exec(observed < 3 || write || cleanup ? 'BEGIN IMMEDIATE' : 'BEGIN')
       const version = readVersion()
-      if (version > 2)
+      if (version > 3)
         throw new EmperorError(
           '资源库版本超出当前应用支持范围。',
           'resource_library_version',
         )
       if (version === 0) db.exec(createTables)
       if (version < 2) db.exec(upgradeReferences)
+      if (version < 3) db.exec(upgradeVoiceProfiles)
       if (cleanup) this.cleanupRemoved(db)
       const result = run(db)
       db.exec('COMMIT')
@@ -198,21 +232,43 @@ export class GeneratedResourceLibrary {
         `
       SELECT r.*, (SELECT json_group_array(json(snapshot)) FROM
         (SELECT snapshot FROM sources WHERE resourceId = r.id ORDER BY sourceKey)
-      ) AS provenance
-      FROM resources r ${where} ORDER BY r.name COLLATE NOCASE, r.id
+      ) AS provenance,
+      vp.originType AS vpOriginType,
+      vp.language AS vpLanguage,
+      vp.styleTags AS vpStyleTags,
+      vp.bindings AS vpBindings
+      FROM resources r
+      LEFT JOIN voice_profiles vp ON vp.resourceId = r.id
+      ${where} ORDER BY r.name COLLATE NOCASE, r.id
     `,
       )
       .all(...parameters)
-    return rows.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      purpose: String(row.purpose),
-      kind: mediaKind.parse(row.kind),
-      extension: String(row.extension),
-      bytes: Number(row.bytes),
-      listed: row.listed === 1,
-      sources: z.array(sourceSchema).parse(JSON.parse(String(row.provenance))),
-    }))
+    return rows.map((row) => {
+      const kind = mediaKind.parse(row.kind)
+      const base: GeneratedResource = {
+        id: String(row.id),
+        name: String(row.name),
+        purpose: String(row.purpose),
+        kind,
+        extension: String(row.extension),
+        bytes: Number(row.bytes),
+        listed: row.listed === 1,
+        sources: z
+          .array(sourceSchema)
+          .parse(JSON.parse(String(row.provenance))),
+      }
+      if (kind === 'voice' || row.vpOriginType) {
+        base.voiceProfile = voiceProfileSchema.parse({
+          originType: row.vpOriginType
+            ? String(row.vpOriginType)
+            : 'project_extract',
+          language: row.vpLanguage ? String(row.vpLanguage) : 'zh',
+          styleTags: row.vpStyleTags ? JSON.parse(String(row.vpStyleTags)) : [],
+          bindings: row.vpBindings ? JSON.parse(String(row.vpBindings)) : [],
+        })
+      }
+      return base
+    })
   }
 
   private required(db: DatabaseSync, id: string): GeneratedResource {
@@ -277,6 +333,23 @@ export class GeneratedResourceLibrary {
         db.prepare(
           'INSERT INTO sources VALUES (?, ?, ?) ON CONFLICT(resourceId, sourceKey) DO NOTHING',
         ).run(id, sourceKey, JSON.stringify(s))
+        if (input.kind === 'voice' || input.voiceProfile) {
+          const vp = voiceProfileSchema.parse(input.voiceProfile ?? {})
+          db.prepare(
+            `INSERT INTO voice_profiles(resourceId, originType, language, styleTags, bindings)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(resourceId) DO UPDATE SET
+               originType = excluded.originType,
+               language = excluded.language,
+               styleTags = excluded.styleTags`,
+          ).run(
+            id,
+            vp.originType,
+            vp.language,
+            JSON.stringify(vp.styleTags),
+            JSON.stringify(vp.bindings),
+          )
+        }
 
         // Publish the verified bytes before exposing any record. A crash before
         // COMMIT can leave an unreferenced blob, which the next import reuses.
@@ -318,7 +391,7 @@ export class GeneratedResourceLibrary {
         instr(lower(r.name || ' ' || r.purpose), lower(?)) > 0 OR EXISTS (
           SELECT 1 FROM sources s, json_each(s.snapshot) field
           WHERE s.resourceId = r.id
-            AND field.key IN ('projectName','sceneName','usage','provider','model','generatedAt','prompt')
+            AND field.key IN ('projectName','sceneName','usage','provider','model','subtype','mode','voiceName','generatedAt','prompt')
             AND instr(lower(field.value), lower(?)) > 0
         )
       )`)
@@ -426,6 +499,7 @@ export class GeneratedResourceLibrary {
         String(existing.extension),
       )
       db.prepare('DELETE FROM project_references WHERE resourceId=?').run(id)
+      db.prepare('DELETE FROM voice_profiles WHERE resourceId=?').run(id)
       db.prepare('DELETE FROM sources WHERE resourceId=?').run(id)
       db.prepare('DELETE FROM resources WHERE id=?').run(id)
     })
@@ -453,5 +527,43 @@ export class GeneratedResourceLibrary {
       )
       return this.required(db, id)
     })
+  }
+
+  addVoiceBinding(
+    id: string,
+    binding: VoiceProviderBinding,
+  ): GeneratedResource {
+    const parsedBinding = voiceBindingSchema.parse(binding)
+    return this.database(true, (db) => {
+      const record = this.required(db, id)
+      if (record.kind !== 'voice') {
+        throw new EmperorError('该资源不是角色音色。', 'resource_kind_conflict')
+      }
+      const current = record.voiceProfile ?? voiceProfileSchema.parse({})
+      const filtered = current.bindings.filter(
+        (b) =>
+          !(
+            b.provider === parsedBinding.provider &&
+            b.model === parsedBinding.model
+          ),
+      )
+      filtered.push(parsedBinding)
+      db.prepare(
+        `INSERT INTO voice_profiles(resourceId, originType, language, styleTags, bindings)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(resourceId) DO UPDATE SET bindings = excluded.bindings`,
+      ).run(
+        record.id,
+        current.originType,
+        current.language,
+        JSON.stringify(current.styleTags),
+        JSON.stringify(filtered),
+      )
+      return this.required(db, record.id)
+    })
+  }
+
+  listVoices(): GeneratedResource[] {
+    return this.search({ kind: 'voice', availability: 'listed' })
   }
 }

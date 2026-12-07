@@ -21,12 +21,14 @@ import type {
   VideoProject,
   VideoProjectResult,
 } from '../../editing/types'
-import type {
-  ImageGenerationBackend,
-  ImageGenerationPreference,
-  ImageGenerationQuality,
-  SubscriptionImageProvider,
-  ImageProviderStatus,
+import {
+  ACP_IMAGE_PROVIDERS,
+  CLOUD_IMAGE_PROVIDERS,
+  type ImageGenerationBackend,
+  type ImageGenerationPreference,
+  type ImageGenerationQuality,
+  type SubscriptionImageProvider,
+  type ImageProviderStatus,
 } from './types'
 
 export const imageGenerationInputSchema = z
@@ -38,6 +40,9 @@ export const imageGenerationInputSchema = z
         'gpt_subscription',
         'gemini_subscription',
         'grok_subscription',
+        'aliyun_image',
+        'volcengine_image',
+        'minimax_image',
       ])
       .optional(),
     quality: z.enum(['standard', 'high']).optional(),
@@ -82,13 +87,17 @@ interface Options {
     providers: Partial<Record<SubscriptionImageProvider, ImageProviderStatus>>
   }>
   backends: Partial<Record<SubscriptionImageProvider, ImageGenerationBackend>>
+  activeCloudImageProvider?: () => SubscriptionImageProvider | undefined
   onProjectChanged?: (sessionId: string, project: VideoProject) => void
 }
-const providers: SubscriptionImageProvider[] = [
-  'gpt_subscription',
-  'gemini_subscription',
-  'grok_subscription',
-]
+const defaultModelByProvider: Record<SubscriptionImageProvider, string> = {
+  gpt_subscription: 'gpt-image-1',
+  gemini_subscription: 'gemini-3-pro-image',
+  grok_subscription: 'grok-2-image',
+  aliyun_image: 'wan2.7-image-pro',
+  volcengine_image: 'doubao-seedream-4-0-250828',
+  minimax_image: 'MiniMax-H3-Image',
+}
 function fail(message: string, code: string): never {
   throw new EmperorError(message, code)
 }
@@ -361,6 +370,7 @@ export class ImageGenerationService {
     const preferGemini =
       (args.referenceImages?.length ?? 0) > 1 ||
       /中文(?:排版|文字|标题|海报)|(?:海报|封面).*中文/.test(args.prompt)
+    const activeCloud = this.options.activeCloudImageProvider?.()
     const ready =
       requested === 'auto'
         ? [
@@ -371,7 +381,9 @@ export class ImageGenerationService {
                 : config.preferredProvider,
               context.currentProvider,
               preferGemini ? ('gemini_subscription' as const) : undefined,
-              ...providers,
+              ...ACP_IMAGE_PROVIDERS,
+              activeCloud,
+              ...CLOUD_IMAGE_PROVIDERS,
             ]),
           ].filter(
             (p): p is SubscriptionImageProvider =>
@@ -450,8 +462,13 @@ export class ImageGenerationService {
             throw cause
           continue
         }
+        const resolvedModel =
+          result.model?.trim() ||
+          config.providers[provider]?.model?.trim() ||
+          defaultModelByProvider[provider]
         const metadata: GeneratedImageMetadata = {
           provider,
+          model: resolvedModel,
           source: result.source,
           ...(context.chatCall ? { chatCall: context.chatCall } : {}),
           ...(context.cover ? { cover: context.cover } : {}),
@@ -472,6 +489,7 @@ export class ImageGenerationService {
         }
         const output = {
           provider,
+          model: resolvedModel,
           width: image.width,
           height: image.height,
           metadata,

@@ -49,7 +49,12 @@ export interface VideoProjectToolDeps {
   videoGenerator?: Pick<
     import('../media-gen/video-gen-service').VideoGenService,
     'testInvoke' | 'getPublicConfig' | 'awaitResult'
-  >
+  > & {
+    resolveActiveProvider?: import('../media-gen/video-gen-service').VideoGenService['resolveActiveProvider']
+  }
+  mediaSuite?: import('../media-gen/media-suite-config').MediaSuiteConfigService
+  seedAudio?: import('../media-gen/seed-audio-service').SeedAudioService
+  voiceSuite?: import('../media-gen/voice-suite-service').VoiceSuiteService
   activeExternalMediaCalls?(sessionId: string): ReadonlySet<string>
   onMediaStage?(
     context: import('../harness/tools/definition').ToolRunContext,

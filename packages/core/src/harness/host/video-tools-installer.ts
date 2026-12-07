@@ -34,6 +34,9 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       | 'resourceCandidates'
       | 'resourceScan'
       | 'videoGenerator'
+      | 'mediaSuite'
+      | 'seedAudio'
+      | 'voiceSuite'
     > & {
       agentExport?: AgentExportDeps
       douyin?: import('../../douyin/service').DouyinCliService

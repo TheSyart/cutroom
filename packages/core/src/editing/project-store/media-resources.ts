@@ -78,6 +78,8 @@ export class ProjectResources {
       const source =
         entry.sources.find((item) => item.projectId === current.projectId) ??
         entry.sources[0]
+      const assetKind: VideoAsset['kind'] =
+        entry.kind === 'voice' ? 'audio' : entry.kind
       const asset: VideoAsset = {
         id:
           source?.projectId === current.projectId &&
@@ -85,7 +87,7 @@ export class ProjectResources {
           !current.assets.some((a) => a.id === source.assetId)
             ? source.assetId
             : randomUUID(),
-        kind: entry.kind,
+        kind: assetKind,
         displayName: entry.name.slice(0, 512),
         libraryResourceId: entry.id,
         path: 'assets/library-' + entry.id + entry.extension,
@@ -116,7 +118,8 @@ export class ProjectResources {
         const ffmpeg = await this.services.playback.resolveFfmpegPath()
         if (!ffmpeg) error('读取资源时长需要 FFmpeg。', 'ffmpeg_missing')
         const media = await probeMedia(ffmpeg, original)
-        if (!media[entry.kind] || !media.duration)
+        const probeKey = assetKind === 'video' ? 'video' : 'audio'
+        if (!media[probeKey] || !media.duration)
           error('资源原件没有对应的可播放轨道。', 'unsupported_media')
         asset.duration = media.duration
         asset.width = media.video?.width ?? null

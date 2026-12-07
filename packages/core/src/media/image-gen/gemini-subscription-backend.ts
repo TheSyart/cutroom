@@ -630,6 +630,7 @@ export class GeminiSubscriptionImageBackend implements ImageGenerationBackend {
       return {
         bytes,
         source: 'antigravity_cli',
+        model: 'gemini-3-pro-image',
         ...(delivered.revisedPrompt
           ? { revisedPrompt: delivered.revisedPrompt.slice(0, 16000) }
           : {}),

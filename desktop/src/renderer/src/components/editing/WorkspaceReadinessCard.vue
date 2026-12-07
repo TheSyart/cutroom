@@ -42,9 +42,9 @@ const extensions: ReadonlyArray<{
   label: string
   section: SettingsRouteTarget
 }> = [
-  { label: '生图能力', section: 'images' },
-  { label: '生视频', section: 'video' },
-  { label: '音效配乐', section: 'audio' },
+  { label: '生图路由', section: 'images' },
+  { label: '媒体引擎', section: 'media_engine' },
+  { label: '联网搜索', section: 'search' },
   { label: '外部 MCP 互联', section: 'acp' },
 ]
 </script>

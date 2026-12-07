@@ -223,6 +223,7 @@ describe('Compliant Antigravity CLI (agy) image backend', () => {
     const jsonRun = await setup('success_json')
     expect(await jsonRun.backend.generate(jsonRun.input)).toEqual({
       source: 'antigravity_cli',
+      model: 'gemini-3-pro-image',
       bytes: png,
       revisedPrompt: 'json revised',
     })
@@ -231,6 +232,7 @@ describe('Compliant Antigravity CLI (agy) image backend', () => {
     const mcpRun = await setup('success_mcp')
     expect(await mcpRun.backend.generate(mcpRun.input)).toEqual({
       source: 'antigravity_cli',
+      model: 'gemini-3-pro-image',
       bytes: png,
       revisedPrompt: 'mcp revised',
     })

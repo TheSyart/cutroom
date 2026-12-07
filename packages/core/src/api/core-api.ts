@@ -39,6 +39,14 @@ import { GrokSubscriptionImageBackend } from '../media/image-gen/grok-subscripti
 import { ProviderQuotaService } from '../model/provider-quota'
 import { VideoGenService } from '../media-gen/video-gen-service'
 import { AudioGenService } from '../media-gen/audio-gen-service'
+import { MediaSuiteConfigService } from '../media-gen/media-suite-config'
+import { SeedAudioService } from '../media-gen/seed-audio-service'
+import { VoiceSuiteService } from '../media-gen/voice-suite-service'
+import {
+  AliyunImageBackend,
+  MinimaxImageBackend,
+  VolcengineImageBackend,
+} from '../media/image-gen/cloud-image-backends'
 import { CoreSkillService } from './services/skill-service'
 import { logger } from '../util/log'
 import { CoreSessionApplicationService } from './services/session-application-service'
@@ -116,6 +124,12 @@ export class CoreApi {
   readonly resourceScan: ResourceLibraryScan
 
   /** Media generation services shared by settings and editing tools. */
+  readonly mediaSuiteConfig: MediaSuiteConfigService
+
+  readonly seedAudioService: SeedAudioService
+
+  readonly voiceSuiteService: VoiceSuiteService
+
   readonly videoGenService: VideoGenService
 
   readonly audioGenService: AudioGenService
@@ -253,9 +267,19 @@ export class CoreApi {
       cliBridge: this.cliBridge,
     })
     this.providerQuotaService = new ProviderQuotaService()
+    this.mediaSuiteConfig = new MediaSuiteConfigService(
+      this.paths.stateRoot,
+      kept.secretSealer,
+    )
+    this.seedAudioService = new SeedAudioService(
+      this.paths.stateRoot,
+      this.mediaSuiteConfig,
+    )
     this.videoGenService = new VideoGenService(
       this.paths.stateRoot,
       kept.secretSealer,
+      fetch,
+      this.mediaSuiteConfig,
     )
     this.audioGenService = new AudioGenService(
       this.paths.stateRoot,
@@ -359,9 +383,17 @@ export class CoreApi {
       },
       activateSession: (sessionId) => this.activateSession(sessionId),
     })
+    this.voiceSuiteService = new VoiceSuiteService(
+      this.paths.stateRoot,
+      this.mediaSuiteConfig,
+      this.resourceLibrary,
+      this.seedAudioService,
+    )
     this.videoAnalysis = new VideoAnalysisService({
       stateRoot: this.paths.stateRoot,
       sealer: kept.secretSealer,
+      mediaSuite: this.mediaSuiteConfig,
+      voiceSuite: this.voiceSuiteService,
     })
     this.videoProject = new VideoProjectService({
       resourceLibrary: this.resourceLibrary,
@@ -468,6 +500,9 @@ export class CoreApi {
       grok_subscription: new GrokSubscriptionImageBackend({
         adapter: this.cliBridge.getAdapter('grok_cli'),
       }),
+      aliyun_image: new AliyunImageBackend(this.mediaSuiteConfig),
+      volcengine_image: new VolcengineImageBackend(this.mediaSuiteConfig),
+      minimax_image: new MinimaxImageBackend(this.mediaSuiteConfig),
     }
     const imageBackends: Record<
       SubscriptionImageProvider,
@@ -488,6 +523,14 @@ export class CoreApi {
       projects: this.videoProject,
       config: () => kept.imageGenerationConfig.describe(),
       backends: imageBackends,
+      activeCloudImageProvider: () => {
+        const active = this.mediaSuiteConfig.loadRaw().activeProvider
+        return active === 'aliyun'
+          ? 'aliyun_image'
+          : active === 'minimax'
+            ? 'minimax_image'
+            : 'volcengine_image'
+      },
       onProjectChanged: (sessionId, project) =>
         host.emitHost({
           event: 'video_project_changed',
@@ -516,6 +559,9 @@ export class CoreApi {
         resourceCandidates: this.resourceCandidates,
         resourceScan: this.resourceScan,
         videoGenerator: this.videoGenService,
+        mediaSuite: this.mediaSuiteConfig,
+        seedAudio: this.seedAudioService,
+        voiceSuite: this.voiceSuiteService,
         douyin: this.douyin,
         platforms: this.platforms,
         agentExport: {
@@ -654,6 +700,8 @@ export class CoreApi {
       resourceLibrary: this.resourceLibrary,
       videoGenService: this.videoGenService,
       audioGenService: this.audioGenService,
+      mediaSuiteConfig: this.mediaSuiteConfig,
+      seedAudioService: this.seedAudioService,
       attachmentStore: this.attachmentStore,
       mediaGrants: this.mediaGrants,
       workspaceFilesService: this.workspaceFilesService,
@@ -662,6 +710,7 @@ export class CoreApi {
       access: this.access,
     })
     this.imageGeneration = this.mediaHandlers.imageGeneration
+    this.mediaSuite = this.mediaHandlers.mediaSuite
     this.videoGen = this.mediaHandlers.videoGen
     this.audioGen = this.mediaHandlers.audioGen
     this.attachments = this.mediaHandlers.attachments
@@ -758,6 +807,10 @@ export class CoreApi {
     return this.mediaHandlers.libraryMediaUrl(resourceId)
   }
 
+  saveLibraryVoice(input: Parameters<MediaHandlers['saveLibraryVoice']>[0]) {
+    return this.mediaHandlers.saveLibraryVoice(input)
+  }
+
   async candidateMediaUrl(
     sessionId: string,
     candidateId: string,
@@ -765,6 +818,7 @@ export class CoreApi {
     return this.mediaHandlers.candidateMediaUrl(sessionId, candidateId)
   }
 
+  readonly mediaSuite: MediaHandlers['mediaSuite']
   readonly videoGen: MediaHandlers['videoGen']
 
   readonly audioGen: MediaHandlers['audioGen']

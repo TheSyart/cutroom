@@ -1,6 +1,12 @@
-import { readFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { z } from 'zod'
 import { referenceImageMediaType } from '../attachments/image-dimensions'
+import { findExecutable } from './analysis/paths'
 import {
   defineTool,
   ToolError,
@@ -20,9 +26,11 @@ import {
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { timelineLayout } from './timeline-layout'
 
+const execFileAsync = promisify(execFile)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().trim().min(1).max(512)
-const mediaKind = z.enum(['audio', 'image', 'video'])
+const mediaKind = z.enum(['audio', 'image', 'video', 'voice'])
+const generatableMediaKind = z.enum(['audio', 'image', 'video'])
 const expectedRevision = z.number().int().nonnegative().optional()
 const placementsPerPage = 25
 const labels = { name: label.optional(), purpose: label.optional() }
@@ -48,22 +56,35 @@ export const libraryGenerationFields = {
 }
 const generateSchema = z
   .object({
-    kind: mediaKind,
+    kind: generatableMediaKind,
     name: label,
     prompt: z.string().trim().min(1).max(16000),
     ...libraryGenerationFields,
     location: generationLocationSchema.optional(),
     ...generationScopeFields,
     image: imageGenerationInputSchema.omit({ prompt: true }).optional(),
-    videoProvider: z.enum(['minimax_h3', 'volcengine_seedance']).optional(),
+    videoProvider: z
+      .enum(['aliyun_wan', 'minimax_h3', 'volcengine_seedance'])
+      .optional(),
   })
   .strict()
-const card = ({ id, name, purpose, kind, listed }: GeneratedResource) => ({
+const card = ({
+  id,
+  name,
+  purpose,
+  kind,
+  listed,
+  sources,
+  voiceProfile,
+}: GeneratedResource) => ({
   resourceId: id,
   name,
   purpose,
   kind,
   listed,
+  ...(sources[0]?.provider ? { provider: sources[0].provider } : {}),
+  ...(sources[0]?.model ? { model: sources[0].model } : {}),
+  ...(voiceProfile ? { voiceProfile } : {}),
 })
 function agentOf(context: ToolRunContext) {
   if (!context.agent)
@@ -346,6 +367,7 @@ export async function generateResource(
                   canvasAdjustment: 'none',
                 },
                 provider: meta.provider,
+                model: meta.model,
                 receiptId: context.callId,
                 generatedAt: meta.createdAt,
               }
@@ -367,15 +389,19 @@ export async function generateResource(
           'video_generation_unavailable',
         )
       const config = video.getPublicConfig()
+      const activeVideo = video.resolveActiveProvider?.()
       const provider =
         previous?.provider ??
         args.videoProvider ??
+        activeVideo?.provider ??
         (config.seedance.hasApiKey ? 'volcengine_seedance' : 'minimax_h3')
       const model =
         previous?.model ??
-        (provider === 'minimax_h3'
-          ? config.minimax.model
-          : config.seedance.model)
+        (provider === 'aliyun_wan'
+          ? (config.aliyun?.model ?? 'wan2.7-t2v')
+          : provider === 'minimax_h3'
+            ? config.minimax.model
+            : config.seedance.model)
       await authorize(provider)
       deps.onMediaStage?.(context, 'generating')
       let taskId = previous?.taskId
@@ -443,7 +469,7 @@ export function createResourceTools(
       name: 'video_resource_search',
       category: 'editing',
       description:
-        'Search reusable AI sound effects, images or footage by kind, keywords, name and purpose before generating. Omit query to browse. Use resourceId to read provenance or add a reference.',
+        'Search reusable AI sound effects, voiceovers, character voices (kind="voice"), images or footage by kind, keywords, provider, model, name and purpose before generating. Omit query to browse. Use resourceId to read provenance, voice bindings, or add a reference.',
       input: z
         .object({
           kind: mediaKind.optional(),
@@ -571,12 +597,24 @@ export function createResourceTools(
       name: 'video_resource_collect',
       category: 'editing',
       description:
-        'Manually save one pending alternative by candidateId, or one verifiable existing generated project asset by assetId, to the shared library. Use only on explicit request to keep that alternative. Does not place a clip.',
+        'Save one pending alternative by candidateId, one verifiable generated project asset by assetId, OR extract/save a reusable Character Voice (pass assetId + asVoice with optional start/end seconds, 2-30s clean speech) to the shared Global Resource Library. Does not place a clip.',
       input: z
         .object({
           candidateId: digest.optional(),
           assetId: label.optional(),
           ...labels,
+          asVoice: z
+            .object({
+              start: z.number().finite().min(0).optional(),
+              end: z.number().finite().positive().optional(),
+              language: z.string().trim().min(1).max(32).optional(),
+              styleTags: z
+                .array(z.string().trim().min(1).max(64))
+                .max(16)
+                .optional(),
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
       isConcurrencySafe: () => false,
@@ -587,6 +625,92 @@ export function createResourceTools(
             '请选择一个候选或一个工程素材。',
             'invalid_resource',
           )
+        if (args.asVoice && args.assetId) {
+          const asset = s.project.assets.find((a) => a.id === args.assetId)
+          if (!asset) {
+            throw new ToolError('工程中未找到指定素材。', 'asset_not_found')
+          }
+          const srcPath = isAbsolute(asset.path)
+            ? asset.path
+            : resolve(s.projectPath, asset.path)
+          const ffmpeg =
+            (await deps.service.analysisStatus().catch(() => null))
+              ?.ffmpegPath ?? findExecutable('ffmpeg')
+          if (!ffmpeg) {
+            throw new ToolError('提取角色音色需要 FFmpeg。', 'ffmpeg_missing')
+          }
+          const start = Math.max(0, args.asVoice.start ?? 0)
+          const duration =
+            args.asVoice.end !== undefined
+              ? Math.max(2, Math.min(30, args.asVoice.end - start))
+              : 20
+          const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-'))
+          try {
+            const wavPath = join(stage, 'voice-sample.wav')
+            await execFileAsync(
+              ffmpeg,
+              [
+                '-y',
+                '-v',
+                'error',
+                '-ss',
+                String(start),
+                '-t',
+                String(duration),
+                '-i',
+                srcPath,
+                '-vn',
+                '-ac',
+                '1',
+                '-ar',
+                '24000',
+                '-c:a',
+                'pcm_s16le',
+                wavPath,
+              ],
+              { timeout: 60_000 },
+            )
+            const bytes = await readFile(wavPath)
+            const sha = createHash('sha256').update(bytes).digest('hex')
+            const voiceResource = await library.importOriginal({
+              kind: 'voice',
+              name: args.name ?? `${asset.displayName} 角色音色`,
+              purpose:
+                args.purpose ??
+                `提取自工程「${s.project.name}」素材「${asset.displayName}」的可复用角色人声样本`,
+              originalPath: wavPath,
+              expectedSha256: sha,
+              source: {
+                projectId: s.project.projectId,
+                assetId: asset.id,
+                projectName: s.project.name,
+                provider:
+                  asset.origin?.kind === 'generated'
+                    ? asset.origin.provider
+                    : 'project_extract',
+                model:
+                  asset.origin?.kind === 'generated' && asset.origin.model
+                    ? asset.origin.model
+                    : '24kHz WAV',
+                subtype: 'voice_sample',
+                duration,
+                generatedAt: new Date().toISOString(),
+              },
+              voiceProfile: {
+                originType:
+                  asset.origin?.kind === 'generated'
+                    ? 'ai_generated'
+                    : 'project_extract',
+                language: args.asVoice.language ?? 'zh',
+                styleTags: args.asVoice.styleTags ?? [],
+                bindings: [],
+              },
+            })
+            return JSON.stringify(card(voiceResource))
+          } finally {
+            await rm(stage, { recursive: true, force: true }).catch(() => {})
+          }
+        }
         const resource = args.candidateId
           ? await candidates.collect(
               s.project.projectId,

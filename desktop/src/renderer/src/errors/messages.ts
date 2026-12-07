@@ -298,6 +298,30 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   git_gh_failed: 'GitHub CLI 命令失败',
   git_gh_invalid_response: 'GitHub CLI 返回了无效数据。',
   git_pr_invalid_state: 'Pull Request 当前的状态不允许这个操作。',
+
+  // 统一媒体引擎、生图、音色复刻与 Seed Audio 1.5
+  cloud_image_auth_required:
+    '请先在「设置 › 媒体引擎」填写对应云厂商的 API Key。',
+  cloud_image_download_failed: '下载云端生成的图片失败，请稍后重试。',
+  cloud_image_provider_error:
+    '云端生图接口返回错误，请检查额度或切换其他引擎。',
+  cloud_image_timeout: '云端生图超时，请稍后重试。',
+  invalid_voice_input: '请提供有效的本地音频文件或工程片段作为角色音色样本。',
+  minimax_asr_failed: 'MiniMax 语音转写失败，请检查密钥与音频格式。',
+  minimax_asr_key_missing: '请先在「设置 › 媒体引擎」填写 MiniMax API Key。',
+  seed_audio_download_failed: '下载 Seed Audio 1.5 生成的音频失败，请重试。',
+  seed_audio_input_missing: '找不到用于 Seed Audio 1.5 的参考媒体文件。',
+  seed_audio_input_too_large: '传给 Seed Audio 1.5 的参考媒体超过大小上限。',
+  seed_audio_invalid_input:
+    'Seed Audio 1.5 任务参数不符合模式约束，请调整后重试。',
+  seed_audio_invalid_output: 'Seed Audio 1.5 未返回有效的 WAV 音频数据。',
+  seed_audio_untrusted_host: 'Seed Audio 1.5 返回了不受信任的音频下载域名。',
+  tts_key_missing:
+    '当前主力媒体厂商缺少语音合成凭据，请在「设置 › 媒体引擎」配置。',
+  voice_clone_failed: '角色音色复刻失败，请检查参考人声清晰度与厂商权限。',
+  volcengine_asr_failed: '火山豆包语音转写失败，请检查豆包语音凭据与资源 ID。',
+  volcengine_asr_key_missing:
+    '请先在「设置 › 媒体引擎」填写火山豆包语音 ASR 凭据。',
   git_pr_not_mergeable: 'Pull Request 还不能合并，或必要的检查没有通过。',
   git_pr_push_required: '本地分支还没有完整推送，请先推送。',
   git_pr_result_missing: 'GitHub 没有返回刚创建或更新的 Pull Request。',

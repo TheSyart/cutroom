@@ -109,9 +109,9 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 it.each([
-  [true, true, 'Codex / Antigravity 就绪'],
-  [true, false, 'Codex 就绪'],
-  [false, true, 'Antigravity 就绪'],
+  [true, true, '2 路引擎就绪'],
+  [true, false, '1 路引擎就绪'],
+  [false, true, '1 路引擎就绪'],
   [false, false, '暂无可用引擎'],
 ] as const)(
   'reflects actual official CLI readiness %s/%s and links to ACP settings',
@@ -216,7 +216,17 @@ it('saves only the selected field, shows fallback availability, quota badges, an
   expect(el.textContent).toContain('Codex')
   expect(el.textContent).toContain('Antigravity')
   expect(el.textContent).toContain('Grok')
-  button('Antigravity').click()
+  const trigger = el.querySelector<HTMLButtonElement>(
+    'button[aria-label="首选引擎"]',
+  )!
+  trigger.click()
+  await flush()
+  const option = [
+    ...document.body.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitemradio"], button',
+    ),
+  ].find((b) => b.textContent?.includes('Antigravity（gemini-3-pro-image）'))!
+  option.click()
   await flush()
   expect(core).toHaveBeenLastCalledWith('imageGeneration.setConfig', {
     preferredProvider: 'gemini_subscription',

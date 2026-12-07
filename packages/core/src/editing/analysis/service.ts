@@ -127,12 +127,17 @@ interface RunResult {
   stderr: string
 }
 
+import type { MediaSuiteConfigService } from '../../media-gen/media-suite-config'
+import type { VoiceSuiteService } from '../../media-gen/voice-suite-service'
+
 export interface VideoAnalysisServiceOptions {
   stateRoot: string
   mediaCache?: EditingMediaCache
   sealer?: SecretSealer | null
   cloudAllowed?: boolean
   now?: () => Date
+  mediaSuite?: MediaSuiteConfigService
+  voiceSuite?: VoiceSuiteService
 }
 
 const transcriptCacheSchema = z
@@ -310,35 +315,92 @@ export class VideoAnalysisService {
     const ffmpegPath = findExecutable('ffmpeg', config.ffmpegPath)
     const whisperPath = findExecutable('whisper-cli', config.whisperPath)
     const modelPath = findWhisperModel(this.options.stateRoot, config.modelPath)
-    const cloudReady = this.options.cloudAllowed !== false && funAsrConfigured
+    const suiteRaw = this.options.mediaSuite?.loadRaw()
+    const effectiveOffline = suiteRaw
+      ? suiteRaw.offlineSpeech
+      : config.transcriptionProvider === 'qwen-local'
+    const effectiveTranscriptionProvider: TranscriptionProvider = suiteRaw
+      ? effectiveOffline
+        ? 'qwen-local'
+        : 'fun-asr'
+      : config.transcriptionProvider
+    const effectiveTtsProvider: TtsProvider = suiteRaw
+      ? effectiveOffline
+        ? 'qwen-local-tts'
+        : 'aliyun-qwen-tts'
+      : config.ttsProvider
+
+    const suiteCloudAsrReady = (() => {
+      if (!suiteRaw) return funAsrConfigured
+      if (suiteRaw.activeProvider === 'aliyun') {
+        return Boolean(suiteRaw.aliyun.apiKey) || funAsrConfigured
+      }
+      if (suiteRaw.activeProvider === 'minimax') {
+        return Boolean(suiteRaw.minimax.apiKey)
+      }
+      const v = suiteRaw.volcengine
+      return Boolean(
+        (v.speechAuthMode === 'api_key' && v.speechApiKey) ||
+        (v.appId && v.accessToken),
+      )
+    })()
+
+    const suiteCloudTtsReady = (() => {
+      if (!suiteRaw) return funAsrConfigured
+      if (suiteRaw.activeProvider === 'aliyun') {
+        return Boolean(suiteRaw.aliyun.apiKey) || funAsrConfigured
+      }
+      if (suiteRaw.activeProvider === 'minimax') {
+        return Boolean(suiteRaw.minimax.apiKey)
+      }
+      const v = suiteRaw.volcengine
+      return Boolean(
+        (v.speechAuthMode === 'api_key' && v.speechApiKey) ||
+        (v.appId && v.accessToken) ||
+        this.options.mediaSuite?.isSeedAudioReady(suiteRaw),
+      )
+    })()
+
+    const cloudAsrReady =
+      this.options.cloudAllowed !== false && suiteCloudAsrReady
+    const cloudTtsReady =
+      this.options.cloudAllowed !== false && suiteCloudTtsReady
     const asrReady = Boolean(
       ffmpegPath &&
-      (config.transcriptionProvider === 'fun-asr'
-        ? cloudReady
-        : config.transcriptionProvider === 'qwen-local'
+      (effectiveTranscriptionProvider === 'fun-asr'
+        ? cloudAsrReady
+        : effectiveTranscriptionProvider === 'qwen-local'
           ? localRuntime.asrReady
           : whisperPath && modelPath),
     )
     const ttsReady =
-      config.ttsProvider === 'aliyun-qwen-tts'
-        ? cloudReady
+      effectiveTtsProvider === 'aliyun-qwen-tts'
+        ? cloudTtsReady
         : localRuntime.ttsReady
+    const effectiveTtsModel =
+      suiteRaw && !effectiveOffline
+        ? suiteRaw.activeProvider === 'aliyun'
+          ? suiteRaw.aliyun.ttsModel
+          : suiteRaw.activeProvider === 'minimax'
+            ? suiteRaw.minimax.ttsModel
+            : 'doubao-tts-v3'
+        : config.ttsModel
     return {
       ffmpegPath,
       whisperPath,
       modelPath,
-      transcriptionProvider: config.transcriptionProvider,
-      funAsrConfigured,
+      transcriptionProvider: effectiveTranscriptionProvider,
+      funAsrConfigured: suiteCloudAsrReady,
       ready: asrReady,
       language: config.language,
       autoTranscribe: config.autoTranscribe,
-      ttsProvider: config.ttsProvider,
+      ttsProvider: effectiveTtsProvider,
       ttsVoice: resolveTtsVoice(
-        config.ttsProvider,
+        effectiveTtsProvider,
         config.ttsVoice,
         config.ttsVoice,
       ),
-      ttsModel: config.ttsModel,
+      ttsModel: effectiveTtsModel,
       ttsReady,
       localModelTier: config.localModelTier,
       localHfMirror: config.localHfMirror,
@@ -382,7 +444,71 @@ export class VideoAnalysisService {
       if (this.options.cloudAllowed === false) {
         error('当前任务不允许云端语音合成。', 'cloud_transcription_disabled')
       }
-      const apiKey = snapshot.openKey()
+      const suiteRaw = this.options.mediaSuite?.loadRaw()
+      if (this.options.voiceSuite && suiteRaw && !suiteRaw.offlineSpeech) {
+        options.onProgress?.(20, '正在调用当前主力媒体厂商合成语音…')
+        const result = await this.options.voiceSuite.synthesize(
+          {
+            text,
+            voice: options.voice,
+            language,
+            styleHint: options.instruct,
+          },
+          options.signal,
+        )
+        try {
+          options.onProgress?.(80, '正在处理合成音频…')
+          if (status.ffmpegPath) {
+            await this.run(
+              status.ffmpegPath,
+              [
+                '-y',
+                '-v',
+                'error',
+                '-i',
+                result.savedPath,
+                '-vn',
+                '-ac',
+                '1',
+                '-ar',
+                '24000',
+                '-c:a',
+                'pcm_s16le',
+                options.outputPath,
+              ],
+              {
+                signal: options.signal,
+                failure: 'tts_failed',
+                timeoutMs: 60_000,
+              },
+            )
+          } else {
+            await writeFile(
+              options.outputPath,
+              await readFile(result.savedPath),
+            )
+          }
+          const duration = status.ffmpegPath
+            ? ((
+                await probeMedia(
+                  status.ffmpegPath,
+                  options.outputPath,
+                  options.signal,
+                )
+              ).duration ?? 0)
+            : 0
+          return {
+            path: options.outputPath,
+            duration,
+            provider,
+            model: result.model,
+            voice: result.voiceName ?? voice,
+          }
+        } finally {
+          await rm(result.savedPath, { force: true }).catch(() => undefined)
+        }
+      }
+      const apiKey = suiteRaw?.aliyun.apiKey || snapshot.openKey()
       const staging = await createEditingStaging(tmpdir())
       try {
         const rawPath = join(staging.path, 'raw-tts.audio')
@@ -657,6 +783,36 @@ export class VideoAnalysisService {
       onProgress?.({ stage: 'transcribe', progress: 10 })
       const recognize = async () => {
         if (cloud) {
+          const suiteRaw = this.options.mediaSuite?.loadRaw()
+          if (suiteRaw && !suiteRaw.offlineSpeech) {
+            if (suiteRaw.activeProvider === 'volcengine') {
+              const { transcribeVolcengineAsr } =
+                await import('./volcengine-asr')
+              const v = suiteRaw.volcengine
+              return transcribeVolcengineAsr({
+                wav,
+                authMode: v.speechAuthMode,
+                appId: v.appId,
+                accessToken: v.accessToken,
+                speechApiKey: v.speechApiKey,
+                resourceId: v.asrResourceId,
+                language,
+                signal: options.signal,
+              })
+            }
+            if (suiteRaw.activeProvider === 'minimax') {
+              const { transcribeMinimaxAsr } = await import('./minimax-asr')
+              const m = suiteRaw.minimax
+              return transcribeMinimaxAsr({
+                wav,
+                apiKey: m.apiKey,
+                region: m.region,
+                model: m.asrModel,
+                language,
+                signal: options.signal,
+              })
+            }
+          }
           const { transcribeFunAsr } = await import('./fun-asr')
           const updated = await this.config.snapshot()
           const updatedLocal = await this.localRuntime.inspectStatus({
@@ -669,7 +825,7 @@ export class VideoAnalysisService {
           })
           return transcribeFunAsr({
             wav,
-            apiKey: updated.openKey(),
+            apiKey: suiteRaw?.aliyun.apiKey || updated.openKey(),
             hotwords,
             language,
             signal: options.signal,

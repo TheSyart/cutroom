@@ -4,8 +4,13 @@ import { dirname, join } from 'node:path'
 import { persistGeneratedVideo } from './video-receipts'
 import { isSealedSecret, type SecretSealer } from '../security/secret-sealer'
 import { durableReplaceSync } from '../store/persistence'
+import type {
+  AliyunVideoModel,
+  MediaSuiteConfigService,
+} from './media-suite-config'
 
-export type VideoGenProviderId = 'minimax_h3' | 'volcengine_seedance'
+export type VideoGenProviderId =
+  'aliyun_wan' | 'minimax_h3' | 'volcengine_seedance'
 
 export interface VideoGenConfigPublic {
   minimax: {
@@ -25,6 +30,11 @@ export interface VideoGenConfigPublic {
       | 'doubao-seedance-2-0-fast-260128'
     ratio: '16:9' | '9:16' | '1:1'
     duration: number
+  }
+  aliyun?: {
+    hasApiKey: boolean
+    apiKeyMask: string
+    model: AliyunVideoModel
   }
 }
 
@@ -114,8 +124,90 @@ export class VideoGenService {
     private readonly stateRoot: string,
     private readonly sealer: SecretSealer | null = null,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly suite?: MediaSuiteConfigService,
   ) {
     this.configPath = join(stateRoot, VIDEO_GEN_CONFIG_FILE)
+  }
+
+  resolveActiveProvider(): {
+    provider: VideoGenProviderId
+    model: string
+    hasApiKey: boolean
+  } {
+    if (this.suite) {
+      const raw = this.suite.loadRaw()
+      if (raw.activeProvider === 'aliyun') {
+        return {
+          provider: 'aliyun_wan',
+          model: raw.aliyun.videoModel,
+          hasApiKey: Boolean(raw.aliyun.apiKey),
+        }
+      }
+      if (raw.activeProvider === 'minimax') {
+        return {
+          provider: 'minimax_h3',
+          model: raw.minimax.videoModel,
+          hasApiKey: Boolean(raw.minimax.apiKey),
+        }
+      }
+      return {
+        provider: 'volcengine_seedance',
+        model: raw.volcengine.videoModel,
+        hasApiKey: Boolean(raw.volcengine.arkApiKey),
+      }
+    }
+    const cfg = this.loadRaw()
+    if (cfg.seedance.apiKey) {
+      return {
+        provider: 'volcengine_seedance',
+        model: cfg.seedance.model,
+        hasApiKey: true,
+      }
+    }
+    return {
+      provider: 'minimax_h3',
+      model: cfg.minimax.model,
+      hasApiKey: Boolean(cfg.minimax.apiKey),
+    }
+  }
+
+  private resolveEffectiveSettings(provider: VideoGenProviderId): {
+    apiKey: string
+    model: string
+    workspaceId?: string
+    region?: 'cn' | 'global'
+    resolution?: '768P' | '2K'
+    ratio?: '16:9' | '9:16' | '1:1'
+    duration: number
+    generateAudio?: boolean
+  } {
+    const legacy = this.loadRaw()
+    const raw = this.suite?.loadRaw()
+    if (provider === 'aliyun_wan') {
+      return {
+        apiKey: raw?.aliyun.apiKey ?? '',
+        workspaceId: raw?.aliyun.workspaceId ?? '',
+        model: raw?.aliyun.videoModel ?? 'wan2.7-t2v',
+        duration: 5,
+      }
+    }
+    if (provider === 'minimax_h3') {
+      return {
+        apiKey: raw?.minimax.apiKey || legacy.minimax.apiKey,
+        region: raw?.minimax.region ?? 'cn',
+        model: raw?.minimax.videoModel ?? legacy.minimax.model,
+        resolution: raw?.minimax.videoResolution ?? legacy.minimax.resolution,
+        duration: raw?.minimax.videoDuration ?? legacy.minimax.duration,
+        generateAudio:
+          raw?.minimax.generateAudio ?? legacy.minimax.generateAudio,
+      }
+    }
+    return {
+      apiKey: raw?.volcengine.arkApiKey || legacy.seedance.apiKey,
+      model: raw?.volcengine.videoModel ?? legacy.seedance.model,
+      ratio: raw?.volcengine.videoRatio ?? legacy.seedance.ratio,
+      duration: raw?.volcengine.videoDuration ?? legacy.seedance.duration,
+    }
   }
 
   private openSecret(value: string, ctx: string): string {
@@ -168,21 +260,30 @@ export class VideoGenService {
 
   getPublicConfig(): VideoGenConfigPublic {
     const cfg = this.loadRaw()
+    const raw = this.suite?.loadRaw()
+    const mmKey = raw?.minimax.apiKey || cfg.minimax.apiKey
+    const sdKey = raw?.volcengine.arkApiKey || cfg.seedance.apiKey
+    const aliKey = raw?.aliyun.apiKey || ''
     return {
       minimax: {
-        hasApiKey: Boolean(cfg.minimax.apiKey),
-        apiKeyMask: maskKey(cfg.minimax.apiKey),
-        model: cfg.minimax.model,
-        resolution: cfg.minimax.resolution,
-        duration: cfg.minimax.duration,
-        generateAudio: cfg.minimax.generateAudio,
+        hasApiKey: Boolean(mmKey),
+        apiKeyMask: maskKey(mmKey),
+        model: raw?.minimax.videoModel ?? cfg.minimax.model,
+        resolution: raw?.minimax.videoResolution ?? cfg.minimax.resolution,
+        duration: raw?.minimax.videoDuration ?? cfg.minimax.duration,
+        generateAudio: raw?.minimax.generateAudio ?? cfg.minimax.generateAudio,
       },
       seedance: {
-        hasApiKey: Boolean(cfg.seedance.apiKey),
-        apiKeyMask: maskKey(cfg.seedance.apiKey),
-        model: cfg.seedance.model,
-        ratio: cfg.seedance.ratio,
-        duration: cfg.seedance.duration,
+        hasApiKey: Boolean(sdKey),
+        apiKeyMask: maskKey(sdKey),
+        model: raw?.volcengine.videoModel ?? cfg.seedance.model,
+        ratio: raw?.volcengine.videoRatio ?? cfg.seedance.ratio,
+        duration: raw?.volcengine.videoDuration ?? cfg.seedance.duration,
+      },
+      aliyun: {
+        hasApiKey: Boolean(aliKey),
+        apiKeyMask: maskKey(aliKey),
+        model: raw?.aliyun.videoModel ?? 'wan2.7-t2v',
       },
     }
   }
@@ -234,9 +335,9 @@ export class VideoGenService {
   }
 
   async testInvoke(req: VideoGenTestRequest): Promise<VideoGenTestOutcome> {
-    const cfg = this.loadRaw()
+    const settings = this.resolveEffectiveSettings(req.provider)
+    const aliyun = req.provider === 'aliyun_wan'
     const minimax = req.provider === 'minimax_h3'
-    const settings = minimax ? cfg.minimax : cfg.seedance
     const prompt =
       req.prompt?.trim() ||
       'A calm golden sunset over ocean waves, cinematic 24fps shot.'
@@ -251,36 +352,66 @@ export class VideoGenService {
       message: '',
     }
     if (!settings.apiKey) {
-      outcome.message = minimax
-        ? '请先填入 MiniMax API Key。'
-        : '请先填入火山方舟 ARK API Key。'
+      outcome.message = aliyun
+        ? '请先在「设置 › 媒体引擎」填入阿里云百炼 API Key。'
+        : minimax
+          ? '请先填入 MiniMax API Key。'
+          : '请先填入火山方舟 ARK API Key。'
       return outcome
     }
     try {
-      const endpoint = minimax
-        ? 'https://api.minimaxi.com/v2/video_generation'
-        : 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks'
-      const response = await this.fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + settings.apiKey,
-        },
-        body: JSON.stringify({
+      let endpoint: string
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + settings.apiKey,
+      }
+      let requestBody: Record<string, unknown>
+      if (aliyun) {
+        const base = settings.workspaceId
+          ? `https://${settings.workspaceId}.cn-beijing.maas.aliyuncs.com`
+          : 'https://dashscope.aliyuncs.com'
+        endpoint = `${base}/api/v1/services/aigc/video-generation/video-synthesis`
+        headers['X-DashScope-Async'] = 'enable'
+        requestBody = {
+          model: settings.model,
+          input: { prompt },
+          parameters: { size: '1280*720', duration: settings.duration },
+        }
+      } else if (minimax) {
+        const host =
+          settings.region === 'global'
+            ? 'https://api.minimax.io'
+            : 'https://api.minimaxi.com'
+        endpoint = `${host}/v2/video_generation`
+        requestBody = {
           model: settings.model,
           content,
           duration: settings.duration,
-          ...(minimax
-            ? {
-                resolution: cfg.minimax.resolution,
-                ratio: '16:9',
-                generate_audio: cfg.minimax.generateAudio,
-              }
-            : { ratio: cfg.seedance.ratio }),
-        }),
+          resolution: settings.resolution ?? '768P',
+          ratio: '16:9',
+          generate_audio: settings.generateAudio ?? true,
+        }
+      } else {
+        endpoint =
+          'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks'
+        requestBody = {
+          model: settings.model,
+          content,
+          duration: settings.duration,
+          ratio: settings.ratio ?? '16:9',
+        }
+      }
+      const response = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestBody),
       })
       const body = await response.json()
-      const taskId = minimax ? body.task_id : body.id
+      const taskId = aliyun
+        ? body.output?.task_id
+        : minimax
+          ? body.task_id
+          : body.id
       if (
         !response.ok ||
         !taskId ||
@@ -288,13 +419,14 @@ export class VideoGenService {
       )
         throw new Error(
           body.error?.message ||
+            body.message ||
             body.base_resp?.status_msg ||
             '提交视频任务失败 (HTTP ' + response.status + ')',
         )
       Object.assign(outcome, {
         ok: true,
         taskId: String(taskId),
-        status: body.status || 'queued',
+        status: (aliyun ? body.output?.task_status : body.status) || 'queued',
         message: '视频生成任务已提交',
       })
       if (req.pollOnce === false) return outcome
@@ -322,9 +454,7 @@ export class VideoGenService {
     model?: string
     signal?: AbortSignal
   }): Promise<VideoGenTestOutcome> {
-    const cfg = this.loadRaw()
-    const settings =
-      input.provider === 'minimax_h3' ? cfg.minimax : cfg.seedance
+    const settings = this.resolveEffectiveSettings(input.provider)
     if (!settings.apiKey) throw new Error('视频生成平台未配置密钥。')
     const deadline = AbortSignal.timeout(15 * 60_000)
     const signal = input.signal
@@ -353,10 +483,14 @@ export class VideoGenService {
     apiKey: string,
     signal?: AbortSignal,
   ): Promise<VideoGenTestOutcome> {
+    const aliyun = provider === 'aliyun_wan'
     const minimax = provider === 'minimax_h3'
-    const endpoint = minimax
-      ? 'https://api.minimaxi.com/v2/query/video_generation/'
-      : 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/'
+    const settings = this.resolveEffectiveSettings(provider)
+    const endpoint = aliyun
+      ? `${settings.workspaceId ? `https://${settings.workspaceId}.cn-beijing.maas.aliyuncs.com` : 'https://dashscope.aliyuncs.com'}/api/v1/tasks/`
+      : minimax
+        ? `${settings.region === 'global' ? 'https://api.minimax.io' : 'https://api.minimaxi.com'}/v2/query/video_generation/`
+        : 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/'
     const response = await this.fetchImpl(
       endpoint + encodeURIComponent(taskId),
       {
@@ -366,13 +500,23 @@ export class VideoGenService {
       },
     )
     const body = await response.json()
-    const task = minimax ? (body.task ?? body) : body
-    const status = String(task.status ?? 'unknown')
+    const task = aliyun
+      ? (body.output ?? body)
+      : minimax
+        ? (body.task ?? body)
+        : body
+    const status = String(
+      (aliyun ? task.task_status : task.status) ?? 'unknown',
+    )
     const failed =
       !response.ok ||
       Number(body.base_resp?.status_code ?? 0) !== 0 ||
       /^(failed|expired|cancelled|canceled|error)$/i.test(status)
-    const videoUrl = minimax ? task.content?.url : task.content?.video_url
+    const videoUrl = aliyun
+      ? task.video_url
+      : minimax
+        ? task.content?.url
+        : task.content?.video_url
     const outcome: VideoGenTestOutcome = {
       ok: !failed,
       provider,
@@ -383,6 +527,8 @@ export class VideoGenService {
       message: failed
         ? String(
             task.error?.message ||
+              task.message ||
+              body.message ||
               body.base_resp?.status_msg ||
               '视频任务失败 (' + status + ')',
           )
@@ -407,10 +553,8 @@ export class VideoGenService {
     signal?.throwIfAborted()
     if (bytes.length < 12 || bytes.toString('ascii', 4, 8) !== 'ftyp')
       throw new Error('视频平台返回的文件不是有效的 MP4。')
-    const fileName =
-      (minimax ? 'minimax-' : 'seedance-') +
-      taskId.replace(/[^A-Za-z0-9._-]/g, '_') +
-      '.mp4'
+    const prefix = aliyun ? 'wan-' : minimax ? 'minimax-' : 'seedance-'
+    const fileName = prefix + taskId.replace(/[^A-Za-z0-9._-]/g, '_') + '.mp4'
     const artifact = await persistGeneratedVideo(
       this.stateRoot,
       fileName,

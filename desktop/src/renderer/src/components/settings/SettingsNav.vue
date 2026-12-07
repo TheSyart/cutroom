@@ -2,7 +2,6 @@
 import {
   Activity,
   AudioLines,
-  AudioWaveform,
   BookOpen,
   ChartNoAxesCombined,
   Clapperboard,
@@ -27,8 +26,7 @@ const icons = {
   tokens: ChartNoAxesCombined,
   search: Globe,
   images: Image,
-  video: Clapperboard,
-  audio: AudioWaveform,
+  media_engine: Clapperboard,
   skills: BookOpen,
   media: AudioLines,
   voice: Activity,

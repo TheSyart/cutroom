@@ -24,7 +24,7 @@ export const mediaOperations = {
       z
         .object({
           query: z.string().max(1000).optional(),
-          kind: z.enum(['audio', 'image', 'video']).optional(),
+          kind: z.enum(['audio', 'image', 'video', 'voice']).optional(),
           availability: z.enum(['listed', 'unlisted', 'all']).optional(),
         })
         .strict(),
@@ -204,11 +204,143 @@ export const mediaOperations = {
     ]),
     (api, [patch]) => api.videoGen.saveConfig(patch),
   ),
+  'resourceLibrary.saveVoice': operation(
+    z.tuple([
+      z
+        .object({
+          name: z.string().trim().min(1).max(160),
+          purpose: z.string().trim().min(1).max(512).optional(),
+          language: z.string().trim().min(1).max(32).optional(),
+          styleTags: z
+            .array(z.string().trim().min(1).max(64))
+            .max(16)
+            .optional(),
+          filePath: z.string().trim().min(1).max(4096).optional(),
+          sessionId: z.string().trim().min(1).max(128).optional(),
+          assetId: z.string().trim().min(1).max(128).optional(),
+          start: z.number().finite().min(0).optional(),
+          end: z.number().finite().positive().optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.saveLibraryVoice(input),
+  ),
+  'mediaSuite.getConfig': operation(z.tuple([]), (api) =>
+    api.mediaSuite.getConfig(),
+  ),
+  'mediaSuite.saveConfig': operation(
+    z.tuple([
+      z
+        .object({
+          activeProvider: z
+            .enum(['aliyun', 'volcengine', 'minimax'])
+            .optional(),
+          offlineSpeech: z.boolean().optional(),
+          aliyun: z
+            .object({
+              apiKey: z.string().max(4096).optional(),
+              workspaceId: z.string().max(256).optional(),
+              videoModel: z
+                .enum(['wan2.7-t2v', 'wan2.7-i2v', 'wan2.6-t2v'])
+                .optional(),
+              imageModel: z
+                .enum([
+                  'wan2.7-image-pro',
+                  'qwen-image-3.0-pro',
+                  'wanx2.1-t2i-plus',
+                ])
+                .optional(),
+              ttsModel: z
+                .enum([
+                  'qwen3-tts-flash',
+                  'cosyvoice-v3.5-plus',
+                  'cosyvoice-v3.5-flash',
+                  'cosyvoice-v3',
+                  'qwen-tts',
+                ])
+                .optional(),
+              ttsVoice: z.string().trim().min(1).max(128).optional(),
+              asrModel: z.string().trim().min(1).max(128).optional(),
+            })
+            .strict()
+            .optional(),
+          volcengine: z
+            .object({
+              arkApiKey: z.string().max(4096).optional(),
+              speechAuthMode: z.enum(['app_token', 'api_key']).optional(),
+              appId: z.string().max(256).optional(),
+              accessToken: z.string().max(4096).optional(),
+              speechApiKey: z.string().max(4096).optional(),
+              videoModel: z
+                .enum([
+                  'doubao-seedance-2-5-260628',
+                  'doubao-seedance-2-0-260128',
+                  'doubao-seedance-2-0-fast-260128',
+                ])
+                .optional(),
+              videoRatio: z.enum(['16:9', '9:16', '1:1']).optional(),
+              videoDuration: z.number().int().min(1).max(30).optional(),
+              imageModel: z
+                .enum([
+                  'doubao-seedream-4-0-250828',
+                  'doubao-seedream-3-0-t2i-250415',
+                ])
+                .optional(),
+              ttsVoiceType: z.string().trim().min(1).max(256).optional(),
+              asrResourceId: z.string().trim().min(1).max(128).optional(),
+            })
+            .strict()
+            .optional(),
+          minimax: z
+            .object({
+              apiKey: z.string().max(4096).optional(),
+              region: z.enum(['cn', 'global']).optional(),
+              videoModel: z
+                .enum(['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite'])
+                .optional(),
+              videoResolution: z.enum(['768P', '2K']).optional(),
+              videoDuration: z.number().int().min(1).max(30).optional(),
+              generateAudio: z.boolean().optional(),
+              imageModel: z.enum(['MiniMax-H3-Image', 'image-01']).optional(),
+              ttsModel: z
+                .enum([
+                  'speech-2.8-hd',
+                  'speech-2.8-turbo',
+                  'speech-2.6-hd',
+                  'speech-2.6-turbo',
+                ])
+                .optional(),
+              ttsVoice: z.string().trim().min(1).max(128).optional(),
+              asrModel: z.string().trim().min(1).max(128).optional(),
+            })
+            .strict()
+            .optional(),
+          seedAudio15: z
+            .object({
+              enabled: z.boolean().optional(),
+              useVolcArkKey: z.boolean().optional(),
+              standaloneArkApiKey: z.string().max(4096).optional(),
+              model: z.string().trim().min(1).max(256).optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    ]),
+    (api, [patch]) => api.mediaSuite.saveConfig(patch),
+  ),
+  'mediaSuite.testSeedAudio': operation(
+    z.union([
+      z.tuple([]),
+      z.tuple([z.object({ text: z.string().max(2400).optional() }).strict()]),
+    ]),
+    (api, args) => api.mediaSuite.testSeedAudio(args[0]?.text),
+  ),
   'videoGen.test': operation(
     z.tuple([
       z
         .object({
-          provider: z.enum(['minimax_h3', 'volcengine_seedance']),
+          provider: z.enum(['aliyun_wan', 'minimax_h3', 'volcengine_seedance']),
           prompt: z.string().max(4000).optional(),
           pollOnce: z.boolean().optional(),
         })

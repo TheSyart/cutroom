@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { CoreOperationArgs, CoreOperationResult } from '@emperor/core/api'
 import { core } from '../../api/http'
 import { useEditingWorkspace } from '../editing/editingStore'
@@ -8,6 +8,8 @@ import Avatar from '../ui/Avatar.vue'
 import Button from '../ui/Button.vue'
 import LinkButton from '../ui/LinkButton.vue'
 import Segmented from '../ui/Segmented.vue'
+import Select from '../ui/Select.vue'
+import type { SelectOption } from '../ui/inputTypes'
 import {
   Badge,
   Notice,
@@ -42,6 +44,9 @@ const readyCount = computed(() => {
     p.gpt_subscription?.ready,
     p.gemini_subscription?.ready,
     p.grok_subscription?.ready,
+    p.volcengine_image?.ready,
+    p.aliyun_image?.ready,
+    p.minimax_image?.ready,
   ].filter(Boolean).length
 })
 
@@ -54,60 +59,38 @@ const badge = computed(() => {
   if (!state) return '读取中'
   if (!state.enabled) return '已关闭'
   if (readyCount.value === 0) return '暂无可用引擎'
-  if (readyCount.value === 3) return '3 个 ACP 引擎就绪'
-  const readyNames: string[] = []
-  if (state.providers.gpt_subscription?.ready) readyNames.push('Codex')
-  if (state.providers.gemini_subscription?.ready) readyNames.push('Antigravity')
-  if (state.providers.grok_subscription?.ready) readyNames.push('Grok')
-  return `${readyNames.join(' / ')} 就绪`
+  return `${readyCount.value} 路引擎就绪`
 })
 
 const testHint = computed(() => {
   const state = config.value
   if (!state?.enabled) return '开启生图后可测试。'
   if (!state.active)
-    return '尚未检测到已登录的 Codex、Antigravity 或 Grok，请先前往 ACP 登录。'
+    return '请先前往「设置 › ACP」登录或前往「设置 › 媒体引擎」填写云厂商 Key。'
   if (
     state.preferredProvider !== 'auto' &&
     !state.providers[state.preferredProvider]?.ready
   )
-    return '首选引擎未就绪，测试将自动回退到可用 ACP 引擎。'
+    return '首选引擎未就绪，测试将自动顺延到其他可用引擎。'
   return session.value
-    ? '生成结果将保存到当前工程素材库。'
+    ? '生成结果将保存到当前工程与全局资源库，并标注厂商与模型名。'
     : '用当前设置预览生成结果。'
 })
 
-const engines = [
-  { value: 'auto', label: '自动' },
-  {
-    value: 'gpt_subscription',
-    label: 'Codex',
-    icon: () =>
-      h(Avatar, { kind: 'logo', iconId: 'codex', label: 'Codex', size: 16 }),
-  },
+const engineSelectOptions: SelectOption<
+  NonNullable<Config['preferredProvider']>
+>[] = [
+  { value: 'auto', label: '自动选择（本级 ACP 优先 · 报错逐级顺延）' },
+  { value: 'gpt_subscription', label: '手动指定 · Codex（gpt-image-1）' },
   {
     value: 'gemini_subscription',
-    label: 'Antigravity',
-    icon: () =>
-      h(Avatar, {
-        kind: 'logo',
-        iconId: 'antigravity',
-        label: 'Antigravity',
-        size: 16,
-      }),
+    label: '手动指定 · Antigravity（gemini-3-pro-image）',
   },
-  {
-    value: 'grok_subscription',
-    label: 'Grok',
-    icon: () =>
-      h(Avatar, {
-        kind: 'logo',
-        iconId: 'grok_cli',
-        label: 'Grok',
-        size: 16,
-      }),
-  },
-] as const
+  { value: 'grok_subscription', label: '手动指定 · Grok（grok-2-image）' },
+  { value: 'volcengine_image', label: '手动指定 · 火山 Seedream' },
+  { value: 'aliyun_image', label: '手动指定 · 阿里云万相 / Qwen-Image' },
+  { value: 'minimax_image', label: '手动指定 · MiniMax Image' },
+]
 
 const qualities = [
   { value: 'standard', label: '标准' },
@@ -119,21 +102,51 @@ const providerRows = computed(() => {
   return [
     {
       key: 'gpt_subscription',
-      title: 'Codex',
+      title: 'Codex（ACP 原生）',
+      model: p?.gpt_subscription?.model ?? 'gpt-image-1',
       iconId: 'codex',
       ready: Boolean(p?.gpt_subscription?.ready),
+      kind: 'acp' as const,
     },
     {
       key: 'gemini_subscription',
-      title: 'Antigravity',
+      title: 'Antigravity（ACP 原生）',
+      model: p?.gemini_subscription?.model ?? 'gemini-3-pro-image',
       iconId: 'antigravity',
       ready: Boolean(p?.gemini_subscription?.ready),
+      kind: 'acp' as const,
     },
     {
       key: 'grok_subscription',
-      title: 'Grok',
+      title: 'Grok（ACP 原生）',
+      model: p?.grok_subscription?.model ?? 'grok-2-image',
       iconId: 'grok_cli',
       ready: Boolean(p?.grok_subscription?.ready),
+      kind: 'acp' as const,
+    },
+    {
+      key: 'volcengine_image',
+      title: '火山方舟 Seedream',
+      model: p?.volcengine_image?.model ?? 'doubao-seedream-4-0-250828',
+      iconId: 'volcengine',
+      ready: Boolean(p?.volcengine_image?.ready),
+      kind: 'cloud' as const,
+    },
+    {
+      key: 'aliyun_image',
+      title: '阿里云万相 / Qwen-Image',
+      model: p?.aliyun_image?.model ?? 'wan2.7-image-pro',
+      iconId: 'dashscope',
+      ready: Boolean(p?.aliyun_image?.ready),
+      kind: 'cloud' as const,
+    },
+    {
+      key: 'minimax_image',
+      title: 'MiniMax 生图',
+      model: p?.minimax_image?.model ?? 'MiniMax-H3-Image',
+      iconId: 'minimax',
+      ready: Boolean(p?.minimax_image?.ready),
+      kind: 'cloud' as const,
     },
   ]
 })
@@ -214,6 +227,9 @@ async function showLibrary(assetId?: string) {
 function resultProviderLabel(provider: string): string {
   if (provider === 'gpt_subscription') return 'Codex'
   if (provider === 'grok_subscription') return 'Grok'
+  if (provider === 'volcengine_image') return '火山引擎 Seedream'
+  if (provider === 'aliyun_image') return '阿里云万相'
+  if (provider === 'minimax_image') return 'MiniMax 生图'
   return 'Antigravity'
 }
 
@@ -227,7 +243,7 @@ onMounted(load)
 
 <template>
   <SettingsSection
-    intro="使用已授权的 Codex、Antigravity 或 Grok 生成封面、插画与补充镜头。"
+    intro="默认「自动选择」：当前会话 ACP 原生生图优先，本级没有或报错时逐级顺延至其他已就绪引擎；也可手动指定任一 ACP 或三家云厂商生图。"
   >
     <Notice
       v-if="noEngineReady"
@@ -235,20 +251,24 @@ onMounted(load)
       title="当前未检测到可用的生图引擎"
       data-testid="image-no-engine-notice"
     >
-      生图能力复用本机已登录的 Codex、Antigravity 或 Grok。请先前往「设置 ›
-      ACP」完成任一账号授权。
+      可前往「设置 › ACP」完成登录授权，或在「设置 ›
+      媒体引擎」填写阿里云、火山引擎或 MiniMax API Key。
       <template #actions>
         <LinkButton @click="settings.selectSection('acp')">
           前往 ACP 登录 →
         </LinkButton>
+        <LinkButton @click="settings.selectSection('media_engine')">
+          前往媒体引擎 →
+        </LinkButton>
       </template>
     </Notice>
 
-    <SettingsGroup title="可用生图通道">
+    <SettingsGroup title="可用生图通道（3 ACP + 3 云厂商）">
       <SettingsRow
         v-for="item in providerRows"
         :key="item.key"
         :title="item.title"
+        :description="`模型：${item.model}`"
         :data-image-provider="item.key"
       >
         <template #leading>
@@ -260,7 +280,15 @@ onMounted(load)
           />
         </template>
         <Badge :tone="item.ready ? 'ok' : 'neutral'" variant="dot-label">
-          {{ item.ready ? '已授权 · 可用' : '未登录 · 不可用' }}
+          {{
+            item.ready
+              ? item.kind === 'acp'
+                ? '已授权 · 可用'
+                : '已复用 Key · 可用'
+              : item.kind === 'acp'
+                ? '未登录 · 不可用'
+                : '未配置 Key'
+          }}
         </Badge>
       </SettingsRow>
     </SettingsGroup>
@@ -290,18 +318,22 @@ onMounted(load)
       </SettingsRow>
       <SettingsRow
         title="首选引擎"
-        description="自动模式会按任务和可用订阅选择。"
+        description="自动模式本级 ACP 优先、缺失或报错逐级顺延；手动指定则优先使用所选引擎。"
       >
-        <Segmented
+        <Select
           aria-label="首选引擎"
-          :options="
-            engines.map((item) => ({
-              ...item,
-              disabled: locked || !config?.enabled,
-            }))
+          :options="engineSelectOptions"
+          :model-value="config?.preferredProvider ?? 'auto'"
+          :disabled="locked || !config?.enabled"
+          @update:model-value="
+            (preferredProvider) =>
+              preferredProvider &&
+              save({
+                preferredProvider: preferredProvider as NonNullable<
+                  Config['preferredProvider']
+                >,
+              })
           "
-          :model-value="config?.preferredProvider"
-          @change="(preferredProvider) => save({ preferredProvider })"
         />
       </SettingsRow>
       <SettingsRow title="默认画质">

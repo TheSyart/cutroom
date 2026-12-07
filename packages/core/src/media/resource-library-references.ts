@@ -35,6 +35,17 @@ export const upgradeReferences = `
   PRAGMA user_version = 2;
 `
 
+export const upgradeVoiceProfiles = `
+  CREATE TABLE IF NOT EXISTS voice_profiles (
+    resourceId TEXT PRIMARY KEY REFERENCES resources(id),
+    originType TEXT NOT NULL DEFAULT 'project_extract',
+    language TEXT NOT NULL DEFAULT 'zh',
+    styleTags TEXT NOT NULL DEFAULT '[]',
+    bindings TEXT NOT NULL DEFAULT '[]'
+  );
+  PRAGMA user_version = 3;
+`
+
 const projectManifest = z.object({
   projectId: z.string(),
   name: z.string(),
