@@ -228,13 +228,16 @@ describe('speech-cleanup 5-class deterministic detection', () => {
 })
 
 describe('shipped built-in editing skills validation', () => {
-  it('validates shipped editing, motion, cover and director skills with zero errors or broken references', () => {
+  it('validates all eight shipped specialist skills with zero errors, warnings, or broken references', () => {
     const expectedReferences: Record<string, number> = {
+      'editorial-director': 1,
+      'precision-editing': 3,
+      'subtitle-craft': 1,
+      'camera-and-transitions': 2,
       'motion-director': 2,
-      'precision-editing': 2,
-      'video-cover': 2,
-      'editorial-director': 2,
       'audio-designer': 1,
+      'video-cover': 6,
+      'platform-publish': 2,
     }
     for (const [skillName, minimum] of Object.entries(expectedReferences)) {
       const folder = resolve(REPO_ROOT, 'skills', skillName)

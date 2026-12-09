@@ -350,7 +350,7 @@ describe('HarnessHost', () => {
     }
   })
 
-  it('keeps the editing prompt single-sourced across the five specialist skills', async () => {
+  it('keeps the editing prompt single-sourced across all eight specialist skills', async () => {
     const { host } = await makeHost([], { templatesDir: REPO_TEMPLATES })
     const projectPath = mkdtempSync(join(tmpdir(), 'host-video-prompt-'))
     try {
@@ -377,9 +377,11 @@ describe('HarnessHost', () => {
         (context) => context.name === 'project-motion-authoring',
       )
       for (const skill of [
-        'precision-editing',
-        'motion-director',
         'editorial-director',
+        'precision-editing',
+        'subtitle-craft',
+        'camera-and-transitions',
+        'motion-director',
         'audio-designer',
         'video-cover',
         'platform-publish',

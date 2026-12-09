@@ -1,27 +1,27 @@
-# 参考片四维度拆解手册
+# Reference Film Four-Dimension Deconstruction
 
-参考片只提供证据，不是可直接套用的模板。开始前先写清「取用时段、借鉴维度、目标段、必须保留的原元素」，按 `#R1` 查维度，按 `#R2` 执行与验收。
+A reference film is evidence, never a template to copy blindly. Before editing, write down: source file/link, sampled time range (absolute seconds), borrowed dimension(s), target project range, and immutable original elements. Load `#R1` to isolate dimensions and `#R2` to execute and verify.
 
-## 索引
+## Index
 
-- `#R1` 四维度拆解表
-- `#R2` 执行与验收
+- `#R1` Four-Dimension Reference Matrix
+- `#R2` Scoped Execution & Verification
 
-### R1 · 四维度拆解表
+### R1 · Four-Dimension Reference Matrix
 
-| 维度   | 观察并记录的项                                  | 提取为                                                              | 明确不改                                       |
-| ------ | ----------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------- |
-| 仅运镜 | 起幅/落幅、焦段或缩放、焦点移动、运动速度与停顿 | 一组独立 `cameraClips`（起止秒、`from`/`to`、`enter`/`exit`、缓动） | 原片字幕、文字、剪辑节奏、原声                 |
-| 仅字幕 | 字体、字号、位置、入场方式、逐词高亮与断句      | 字幕样式与逐条 `start`/`end`、词组高亮                              | 原片画面、运镜、剪辑点                         |
-| 仅节奏 | 镜头长度分布、剪口间隔、重音与停顿位置          | 目标素材的时间线剪口方案与节拍表                                    | 原片运镜、字幕设计                             |
-| 全借鉴 | 四类都取用                                      | 运镜、字幕、节奏、声音的完整方案                                    | 仅保留用户点名必须保留的原画、原声、字幕或色板 |
+| Dimension | What to Observe & Record | Translate Into | Explicitly Do Not Change |
+| --- | --- | --- | --- |
+| **Camera Only** | Framing start/end, focal zoom, focus target, motion speed, dwell duration | Independent `cameraClips` (`start`/`end`, `from`/`to`, `enter`/`exit`, `easing`) | Original subtitles, copy, cut rhythm, original audio |
+| **Subtitles Only** | Font weight, scale, placement, entrance style, word highlight, line breaks | Caption style + per-cue `start`/`end` and `highlight.words` | Original picture, camera motion, cut points |
+| **Pacing Only** | Shot-length distribution, cut intervals, vocal stresses, beat pauses | Target footage timeline cut plan & beat sheet | Original camera motion, subtitle styling |
+| **Full Transfer** | All four dimensions combined | Complete camera, caption, rhythm, and sound plan | User-named protected originals (footage, voice, copy, or brand palette) |
 
-拆解记录至少包含：参考片文件名或链接、取用时段（绝对秒）、借鉴维度、目标段（工程秒）、不可改动项。一个参考片可以只取一个维度，也可以在不同目标段取不同维度；不要因为看了整片就默认全借鉴。
+Always record: reference filename/URL, sampled interval (source seconds), chosen dimension, target interval (timeline seconds), and protected elements. A single reference may supply one dimension in Act 1 and a different dimension in Act 2; never assume "full transfer" just because you watched the whole clip.
 
-### R2 · 执行与验收
+### R2 · Scoped Execution & Verification
 
-- **仅运镜**：为每个取用时段建立独立 `cameraClips`，不改字幕与剪口；在相同源时间截取改前、改后帧，确认焦点、落幅与参考的运动方向一致。
-- **仅字幕**：保留原画面与原声的工程秒对齐，只改字幕字段；回读每条字幕的 `start`/`end`、样式和 `effectiveStyle`，确认没有移动画面。
-- **仅节奏**：先量出参考片的剪口间隔与重音位置，再按目标素材的实际语义重排；运镜与字幕样式保持原样，不得顺手套用参考片设计。
-- **全借鉴**：四类一起重建，但仍逐项列出用户要求保留的原元素，并在方案中标记为不可改动。
-- 每次返修先说明本次只动哪个维度；读回未指定维度的字段，确认与改前一致。若参考片与用户素材冲突，以用户指定维度为准，不擅自扩展。
+- **Camera Only**: Build standalone `cameraClips` per target interval without touching captions or cut timing. Capture before/after frames at matching timestamps to verify focus framing, settle position, and motion direction match the reference.
+- **Subtitles Only**: Keep picture and audio timeline alignment untouched; modify only caption styling and cue fields. Read back every cue's `start`/`end`, style, and `effectiveStyle` to confirm zero visual drift.
+- **Pacing Only**: Measure the reference's cut intervals and stress beats first, then re-cut the user's footage along its own semantic boundaries while preserving existing camera and subtitle design.
+- **Full Transfer**: Rebuild all four dimensions while keeping a written list of user-protected elements marked immutable.
+- On every revision pass, state which single dimension is being changed, then read back untouched dimensions to confirm zero unintended side effects. When a reference conflicts with user material, the user's explicit dimension wins.

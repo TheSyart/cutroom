@@ -35,33 +35,69 @@ async function reader() {
   }
 }
 
-it('reads the editorial director and audio designer reference sections by id', async () => {
+it('reads progressive-disclosure reference sections by id across the specialist skills', async () => {
   const skill = await reader()
   try {
+    expect(
+      await skill.read(
+        'editorial-director',
+        'references/reference-deconstruction.md#R1',
+      ),
+    ).toContain('Camera Only')
+
+    expect(
+      await skill.read(
+        'precision-editing',
+        'references/speech-cleanup-sop.md#P2',
+      ),
+    ).toContain('Implicit rapid restarts')
+
+    expect(
+      await skill.read(
+        'subtitle-craft',
+        'references/caption-layout-and-highlighting.md#C2',
+      ),
+    ).toContain('cueLocalTime')
+
     const screencastIndex = await skill.read(
-      'editorial-director',
+      'camera-and-transitions',
       'references/screencast-and-vlog.md',
     )
     for (const id of ['S1', 'S2', 'S3'])
       expect(screencastIndex).toContain(`### ${id} · `)
     expect(
       await skill.read(
-        'editorial-director',
+        'camera-and-transitions',
         'references/screencast-and-vlog.md#S2',
       ),
     ).toContain('cameraClips')
     expect(
       await skill.read(
-        'editorial-director',
-        'references/reference-deconstruction.md#R1',
+        'camera-and-transitions',
+        'references/shot-grammar-and-transitions.md#T3',
       ),
-    ).toContain('仅运镜')
+    ).toContain('stage_pip')
+
     expect(
       await skill.read('audio-designer', 'references/mixing-and-ducking.md#A2'),
     ).toContain('attack')
     expect(
       await skill.read('audio-designer', 'references/mixing-and-ducking.md#A4'),
     ).toContain('setNarrationBinding')
+
+    expect(
+      await skill.read('video-cover', 'references/style-industrial-tech.md#V2'),
+    ).toContain('industrial-tech')
+    expect(
+      await skill.read(
+        'video-cover',
+        'references/style-chalk-and-voxel.md#VOXEL',
+      ),
+    ).toContain('voxel-craft')
+
+    expect(
+      await skill.read('platform-publish', 'references/platforms-prep.md#PL1'),
+    ).toContain('Bilibili')
   } finally {
     rmSync(skill.stateRoot, { recursive: true, force: true })
   }

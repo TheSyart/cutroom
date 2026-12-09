@@ -1,35 +1,72 @@
 ---
 name: editorial-director
-description: Route a Cutroom film from real footage, a topic, or a fixed script through an editorial treatment, evidence-based edits, draft review, and a playable delivery. Use for whole-film direction, screen-recording and presenter edits, or a complete narrated short.
+description: Direct a complete Cutroom film from raw footage, a topic, or a locked script — shaping the 3-second hook, narrative arc, audiovisual pacing breath, reference deconstruction, and specialist skill orchestration through final delivery.
 ---
 
-# Cutroom 全片总导演（Editorial Director）
+# Cutroom Editorial Director
 
-先读当前工程、素材和结构树：普通剪辑用 `video_tree_read` 或 `video_project_read`（大工程可传 `detail: "compact"`），自主精剪用 `video_analyze_workspace`。只在同一工程和同一制作任务内使用读回的 ID。
+Own the whole-film creative spine: premise, hook, act structure, emotional pacing, and specialist routing across all 8 Cutroom roles. Always inspect real project state first (`video_tree_read` or `video_project_read` with `detail: "compact"` on large projects; `video_analyze_workspace` in autonomous precision runs) and use only returned IDs.
 
-## 一、三类片型路由（先判型，再派工）
+## 1. Scope & Triggers
 
-| 片型 | 特征 | 主力协同 Skill 链路 |
+- Use when turning raw footage, a topic brief, a fixed script, or a reference film into a cohesive video from start to export.
+- Use when the user asks for creative direction, hook optimization, act structure, pacing audit, or multi-skill orchestration.
+- Delegate deep single-domain work to the matching specialist: spoken defect cleanup -> `precision-editing`; subtitles/highlighting -> `subtitle-craft`; shot grammar/B-roll/screencast/Vlog -> `camera-and-transitions`; 2.5D/3D graphics -> `motion-director`; voiceover/SFX/mix -> `audio-designer`; covers -> `video-cover`; export prep/publish -> `platform-publish`.
+
+## 2. Hard Redlines
+
+- **Story before polish**: Never cut into micro-fragments or author motion before confirming the premise, hook, and act arc.
+- **Sound & cut spine first**: Lock spoken cuts (`precision-editing` + `video_speech_audit` clean) or voiceover timing (`audio-designer`) before placing B-roll, subtitles, or motion scenes.
+- **Never fabricate unseen reference media**: When a user supplies a reference video or URL, inspect real frames/transcripts (or open via browser if CLI cannot read it); borrow ONLY the dimensions requested (`references/reference-deconstruction.md#R1`).
+- **Preserve locked wording**: For a user-locked script, keep every word verbatim unless the user approves rewrites; for a topic brief, write spoken-natural copy free of generic AI filler and jargon piles.
+- **Zero fake delivery**: Every finished cut must pass audio, visual (`video_inspect_frames`), and export verification before claiming completion.
+
+## 3. Editorial / Craft Decision Tree
+
+### Film-Type Routing Matrix
+
+| Film Type | Signal | Specialist Pipeline |
 | --- | --- | --- |
-| **1. 口播 / 访谈 / 实拍讲解** | 以真人口播原片为主 | `precision-editing`（词级清口癖与叙事复核）→ `audio-designer`（混音/闪避/响度）→ `motion-director`（低/中强度 `overlay` 或 `stage_pip`） |
-| **2. 产品录屏 / Vlog** | 界面操作或生活过程实录 | `screencast-camera-craft`（起因→操作→结果、`cameraClips` 推拉停稳、环境声与反应）→ `precision-editing` / `audio-designer` |
-| **3. 主题 / 脚本先行动效解说片** | 无实拍原片或纯配音驱动 | 先定口语稿与配音（`audio-designer`，单次长段锁节奏）→ 浏览器工坊预演与截帧自查 → `motion-director`（多幕 `stage` 2.5D/3D）→ `video-cover` |
+| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film | `precision-editing` -> `subtitle-craft` -> `camera-and-transitions` (B-roll / J-L cuts) -> `audio-designer` -> `motion-director` (`overlay` / `stage_pip`) |
+| **2. Product Screencast / Demo** | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` |
+| **3. Lifestyle / Documentary Vlog** | Real-world scenes, reactions, ambient sound | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `audio-designer` -> light `subtitle-craft` |
+| **4. Topic / Script-First Motion Short** | Empty project or voiceover-driven narrative | Spoken script + `audio-designer` (audition -> full voiceover) -> `subtitle-craft` -> `motion-director` (multi-act `stage` 2.5D/3D) -> `video-cover` |
 
-## 二、标准五段流程
+### Core Directing Grammar
 
-1. **Brief 与结构对齐**：主题片先写出可核实口语稿（去 AI 腔与堆砌术语）并确认节奏；定稿片原样保留字词。参考片按 [参考片四维度拆解](references/reference-deconstruction.md)（`#R1`、`#R2`）只借鉴用户点名的维度；若 CLI 读不到外部参考链接，立刻用浏览器查看原片，严禁脑补替代。
-2. **先定声音与剪口，后排画面**：实拍片先跑完 `precision-editing` 并通过 `video_speech_audit` 清零；配音片先走 `audio-designer` 锁定单段试听与最终成片配音时长、拿到准确字幕时间码，再排动效落点。
-3. **预览审片与写入工程**：多幕复杂动效按 `motion-director` 先在浏览器工坊过审并完成 Headless 关键帧自查，再编译写入 Cutroom。
-4. **入口分支（内置 Agent vs 外部 MCP）**：
-   - **内置 Agent**：方向未明确时用 `ask_user_question` 确认，动效先走 `video_motion_propose`，精剪按当前 `runId` / `generation` 提交草稿。
-   - **外部 MCP（AGY / Codex / Claude Code）**：先经 `cutroom_project` 绑定工程（默认 `focus: false` 不抢桌面焦点），无需 `video_motion_propose`，可直接调用 `video_import_assets`（视频/音频/图片）、`video_resource_*` 与 `video_motion_begin`；若 `video_edit_apply` 触发口播原片叙事确认，可通过 `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })` 查询或取消，绝不死等。
-5. **四道质检与交付**：
-   - 声音：无残余口误与异常静音，响度达标；
-   - 画面：动效通过 `video_motion_inspect({ includeMobileCheck: true })`（核对 `audit.issues`），并用 `video_inspect_frames({ target: "timeline", times })` 实查带字幕的工程合成帧；
-   - 封面（按需）：走 `video-cover`，先定单张再同集 `expand` 扩四比例；
-   - 导出/发布：正式 `video_export` 核对作业状态、文件大小与媒体流；发布按 `platform-publish` 执行。
+- **0–3s Hook**: Open with the sharpest tension, visual contrast, concrete number, or direct question — never waste the first 5 seconds on throat-clearing ("Hello everyone, today I want to...").
+- **4-Beat Narrative Arc**: Setup (problem/stakes, ~15%) -> Escalation (evidence/steps, ~50%) -> Turn (contrast/proof/twist, ~20%) -> Payoff (takeaway/CTA, ~15%).
+- **3–5s Audiovisual Breath**: Every 3–5 seconds the viewer should experience a meaningful visual or rhythmic shift — a tight cut, B-roll cutaway, camera punch-in, kinetic callout, or intentional beat pause. Avoid static 15-second dead stretches.
+- **Act-by-Act Cadence**: Keep act boundaries explicit in `video_structure_apply` (`set_outline` -> `upsert_chapter` -> `upsert_scene`) using immutable source-range anchors so later edits never drift.
 
-## 三、按需参考
+## 4. Execution Loop & Minimal Tool Examples
 
-- [录屏与 Vlog 选片手册](references/screencast-and-vlog.md)（详细规范已独立沉淀至 `screencast-camera-craft` Skill）
-- [参考片四维度拆解](references/reference-deconstruction.md)（`#R1` 仅运镜/仅字幕/仅节奏/全借鉴对照表，`#R2` 执行与验收）
+1. **Inventory & Diagnose**: Read project tree, media metadata, frames, and transcripts.
+2. **Align Direction**: Summarize observed footage and propose 2–3 concrete editorial angles (hook, target length, tone, visual form).
+3. **Lock Structure**: Write confirmed outline and chapters via `video_structure_apply`:
+   ```json
+   {
+     "operations": [
+       { "type": "set_outline", "status": "confirmed", "contentSummary": "2-min tool teardown", "direction": "Hook on benchmark delta, then 3 concrete proofs" },
+       { "type": "upsert_chapter", "id": "ch-1", "title": "Act 1: The 23x Speedup Hook", "order": 0 }
+     ]
+   }
+   ```
+4. **Execute Specialist Sequence**: Run spoken/voiceover lock -> visual/camera/motion pass -> subtitle craft -> final mix & loudness.
+5. **Composite QA & Export**: Inspect real composited frames across every act with `video_inspect_frames({ target: "timeline", times: [...] })`, verify loudness, then export via `video_export`.
+
+## 5. Built-in Agent vs External MCP
+
+- **Built-in Agent**: Confirm open creative tradeoffs with `ask_user_question`; trigger autonomous whole-film runs with `video_start_precision_edit`; propose motion via `video_motion_propose`.
+- **External MCP (Antigravity / Codex / Claude Code)**: Bind the target project via `cutroom_project` (keep default `focus: false` unless intentionally foregrounding); skip `video_motion_propose`; import local media/images directly with `video_import_assets`; if real spoken deletion hits desktop narrative confirmation, poll or cancel cleanly with `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })` and leave director context via `video_handoff_note`.
+
+## 6. Pre-Delivery Checklist & Reference Index
+
+- [ ] First 3 seconds establish clear stakes or visual intrigue without filler intro.
+- [ ] Every act has a clear role, smooth transition, and 3–5s audiovisual pacing breath.
+- [ ] Spoken audio is audited clean (`highIssues === 0`, `subtitleMismatches === 0`) and loudness is verified.
+- [ ] Composite frames from every act were visually inspected via `video_inspect_frames({ target: "timeline" })`.
+- [ ] Optional cover (`video-cover`) and platform prep (`platform-publish`) match the final cut.
+
+**On-demand references** (load via `skill("editorial-director", reference="references/file.md#ID")`):
+- [references/reference-deconstruction.md](references/reference-deconstruction.md) — `#R1` Four-Dimension Reference Matrix, `#R2` Scoped Execution & Verification

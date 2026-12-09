@@ -142,17 +142,18 @@
 
 其中 `cutSourceRanges` 使用原素材时间，适合批量清除口播瑕疵；`rippleDeleteRange` 使用时间线时间，影响该区间跨轨内容。新动效场景通过逐对象制作和审片后提交。[命令定义](../../packages/core/src/editing/types.ts) · [Agent 命令筛选](../../packages/core/src/editing/agent-edit-commands.ts)
 
-## 内置 Skill · 7 个制作
+## 内置 Skill · 8 个制作角色
 
-| Skill                                                          | 使用场景                             | 内含经验或能力边界                                                                                                                                                                                                          |
-| -------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [precision-editing](../../skills/precision-editing/SKILL.md)   | 口播粗剪、精剪、返修、按原声整理字幕 | 词级定位口癖、改口、重复、卡顿和长停顿；先剪原声，再核对字幕、节奏和保护段                                                                                                                                                  |
-| [motion-director](../../skills/motion-director/SKILL.md)       | 设计、制作、修改和审看动效           | 浮层、全屏图解、人像小窗；含置顶视觉红线、强制浏览器预审与实渲同帧对照，以及 5 份高密度参考（视觉体系、3D/Logo 雕塑、2.5D 实时 UI、沙箱运行契约、1080p 镜头范式）                                                            |
-| [editorial-director](../../skills/editorial-director/SKILL.md) | 整片导演与参考片拆解                 | 按口播/演示、录屏/Vlog、纯动效解说三类片型走五段剪辑管线，按仅运镜/仅字幕/仅节奏/全借鉴四维拆解参考片，不串改未指定维度                                                                                                       |
-| [screencast-camera-craft](../../skills/screencast-camera-craft/SKILL.md) | 录屏与 Vlog 镜头编排         | 录屏「起因→操作→结果」保留标准、局部镜头落幅与停稳帧、Vlog 环境声与反应镜头编排                                                                                                                                             |
-| [audio-designer](../../skills/audio-designer/SKILL.md)         | 配音、旁白绑定、混音与响度           | 涵盖 Seed Audio 1.5 原生参数（`speechRate`、官方 SRT）与配音 SOP、阿里云/火山 TTS 选型、目标响度与真峰值区间、`ducking` 与旁白重绑检查清单                                                                                   |
-| [video-cover](../../skills/video-cover/SKILL.md)               | 生成、改版、整理封面                 | 默认分别构图 16:9、9:16、4:3、3:4；支持同集扩比例（`expand`）、真实 Logo/角标参考、文字白名单与历史版本重做                                                                                                                   |
-| [platform-publish](../../skills/platform-publish/SKILL.md)     | 检查授权、出片与平台发布编排         | 先读 `platform_list` 的授权与能力边界，再用通用 `video_export` 出片；补充 B 站/YouTube/小红书发布预检，平台无发布命令时如实返回 `unavailable`                                                                                |
+| Skill                                                                    | 使用场景                               | 内含经验或能力边界                                                                                                                                                                     |
+| ------------------------------------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [editorial-director](../../skills/editorial-director/SKILL.md)           | 整片导演、开场钩子、节奏与参考片拆解   | 按口播/录屏/Vlog/动效解说四类片型统筹 8 角色链路，3 秒钩子与 3–5 秒视听呼吸，按四维度拆解参考片且不串改未指定维度                                                                      |
+| [precision-editing](../../skills/precision-editing/SKILL.md)             | 口播粗剪、精剪、返修与叙事连贯         | 词级定位 5 类口播瑕疵（语气词/改口/重复/卡顿/长停顿），原子 `cutSourceRanges` 批剪与强制 `video_speech_audit` 清零，严禁倒序跳接与借字拼句                                               |
+| [subtitle-craft](../../skills/subtitle-craft/SKILL.md)                   | 字幕断句、中英排版、高亮与 `.srt` 交付 | ASR 热词与同音纠错、14–18 字语义断行、按源时间计算 `highlight.words` 定点改词、多画幅安全区与预设样式覆盖                                                                              |
+| [camera-and-transitions](../../skills/camera-and-transitions/SKILL.md)   | 景别/B-roll、J/L-cut、录屏与 Vlog 运镜 | 录屏「起因→操作→结果」与 `cameraClips` 推拉停稳、Vlog 环境声与反应镜头、B-roll 切入与 `stage_pip` 人物小窗编排                                                                          |
+| [motion-director](../../skills/motion-director/SKILL.md)                 | 设计、制作、修改和审看 2.5D/3D 动效    | 浮层、全屏舞台与人像小窗；含视觉红线、多画幅分级审计、按需检索风格索引与核心工艺手册                                                                                                   |
+| [audio-designer](../../skills/audio-designer/SKILL.md)                   | 配音、音色复刻、音效、混音与响度       | 双云 2026 指定 TTS（豆包复刻 2.0 / 阿里 Qwen-Audio-3.1-TTS-Plus）与 16 项自由参数、Seed Audio 1.5 上限与规范、**单次配音绝不入全局资源库**、闪避与 `-18.1 LUFS` 响度闭环               |
+| [video-cover](../../skills/video-cover/SKILL.md)                         | 生成、扩比例、改版与整理封面           | 7 套高点击风格矩阵、16:9 主图先行再同集 `expand` 扩四比例、真实 Logo/人像参考隔离、文字白名单与像素复核                                                                                |
+| [platform-publish](../../skills/platform-publish/SKILL.md)               | 检查授权、出片与平台发布编排           | 先读 `platform_list` 授权与能力边界，统一走通用 `video_export` 出片；覆盖 B 站/YouTube/小红书/抖音预检，无发布能力时如实返回 `unavailable`                                             |
 
 例如问 Cutroom Agent“怎么把品牌 Logo 做成不穿模的 3D 立体雕塑”，它可以查阅[3D 与 Logo 规范](../../skills/motion-director/references/3d-and-logo-craft.md)，给出 20 层 SVG 挤出与离线内联方案；问“镜头切换和 1080p 运镜范式”则查[原生 1080p 镜头范式](../../skills/motion-director/references/motion-patterns-1080p.md)。完整红线与参考手册见[动效导演规范](../../skills/motion-director/SKILL.md)。
 
@@ -162,4 +163,4 @@
 
 在工程底部的模型选择器切换 Codex、Claude Code 或 agy。继续同一工程时，新的提供方会收到当前工程修订、此前的用户要求、已提交的工程操作与待办。原生会话缓存和应用重启均可沿工程绑定的 Cutroom 对话继续。需要核对早期原话时，可以说「找出我最早对太阳标注的要求，再读回第三幕旋臂现在的时长」。
 
-外部 CLI 通过 Cutroom MCP 调用当前工程可见工具。桥接清单含 55 个视频、开放平台与抖音只读工具及 `todo_write`、`ask_user_question`。图片与封面取决于本机服务配置，精剪工具还取决于当前任务和草稿状态。导出参数、重连原片、3D 场景编辑和整片动效采样均可通过对应工具操作。已同步的 7 个制作 Skill 由各 CLI 在工作目录中读取。[MCP 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)
+外部 CLI 通过 Cutroom MCP 调用当前工程可见工具。桥接清单含 55 个视频、开放平台与抖音只读工具及 `todo_write`、`ask_user_question`。图片与封面取决于本机服务配置，精剪工具还取决于当前任务和草稿状态。导出参数、重连原片、3D 场景编辑和整片动效采样均可通过对应工具操作。已同步的 8 个制作 Skill 由各 CLI 在工作目录中读取。[MCP 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)

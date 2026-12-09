@@ -1,62 +1,52 @@
-# 5 类口播缺陷精细删留规范（Speech Cleanup SOP）
+# Speech Cleanup SOP (5 Spoken Defect Classes)
 
-> 目录：1. 语气词与实义白名单 · 2. 说错改口与隐式重说 · 3. 整句重录选哪遍 · 4. 长停顿与自然气口 · 5. 句内卡壳切点精度
+Detailed keep/cut decision standards, substantive whitelists, and breath-guard rules for spoken-word editing. Load `#P1`–`#P5` on demand.
 
----
+## Index
 
-## 1. 语气词与口头禅：什么该删，什么必须留
+- `#P1` Fillers & Substantive Whitelist
+- `#P2` Explicit & Implicit Self-Corrections
+- `#P3` Repeated Take Selection
+- `#P4` Dead-Air Silences & Breath Formula
+- `#P5` Anti-Pop Guards & Micro-Fragments
 
-### 必须删除（`high` 置信度）
+### P1 · Fillers & Substantive Whitelist
 
-- 独立成词或前后有微停顿的无义填充词：`嗯、呃、额、啊、诶、哎、哦、嘛、嘶`。
-- 连发卡顿口头禅：`那那、就是就是、那个那个、然后然后、但是但是、还有还有、这个这个`。
-- 句尾无义拖音或犹豫拉长：`……然后呢（停顿）……`、`……就是说（停顿）……`。
+- **Always cut (`high` confidence)**:
+  - Standalone meaningless filler particles: `"嗯"`, `"呃"`, `"额"`, `"啊"`, `"诶"`, `"哎"`, `"哦"`, `"嘛"`, `"嘶"`.
+  - Stuttered double-hedges: `"那那"`, `"就是就是"`, `"那个那个"`, `"然后然后"`, `"但是但是"`, `"还有还有"`, `"这个这个"`.
+  - Trailing hesitation drawls: `"……然后呢（停顿）……"`, `"……就是说（停顿）……"`.
+- **Context-check before cutting (`medium` confidence — never blind-cut)**:
+  - **KEEP substantive usages**:
+    - Demonstrative + noun: `"那个方案"`, `"这个套餐"`, `"那三档"`;
+    - Copula / emphasis: `"5 小时就是 4817 万"`, `"这就是原因"`;
+    - Clear logical pivots: `"先用起来，然后不够再升档"`, `"其实单位成本很接近"`.
+  - **CUT pure verbal tics**:
+    - Sentence-initial empty starters (`"那我们来看…"`, `"那旧的 99 元…"`, `"那大家…"`) preceded by a pause and carrying no referent — cut cleanly with `guardSeconds: 0.02` so the following consonant stays crisp.
 
-### 结合语义审定（`medium` 置信度，严禁盲切）
+### P2 · Explicit & Implicit Self-Corrections
 
-- **保留实义词**：
-  - 指示代词后紧跟名词：「**那个**方案」「**这个**套餐」「**那**三档」→ **留**；
-  - 判断动词/强调词：「5 小时**就是** 4817 万」「这**就是**原因」→ **留**；
-  - 明确逻辑承接：「先用起来，**然后**不够再升档」「**其实**单位成本很接近」→ 视节奏优先**留**；
-- **删除纯口头禅**：
-  - 句首高频无义起手词「**那**我们来看…」「**那**旧的 99 元…」「**那**大家…」：只要前面有句间停顿且后面不带指代对象，当用户要求精简流畅或清理语气词时**坚决切掉**（同时确保 `guardSeconds: 0.02` 不咬到下一个字的声母）。
+- **Explicit corrections**: Whenever the speaker says `"不对"`, `"说错了"`, `"讲错了"`, `"重来"`, `"不是"`, `"等等"`, or `"重新说"`, cut **both** the correction cue AND the entire mistaken preceding phrase up to the first word of the clean retake.
+- **Implicit rapid restarts (most frequently missed in Chinese speech!)**: Speakers often re-say a number, brand name, or phrase without saying `"不对"`:
+  - `"那本期关于 kimi q 本期关于 kimi k3 本期关于 kimi k3.1 pro"` -> keep only `"本期关于 kimi k3.1 pro"`.
+  - `"或者说月持不 或者说月持不够的重度 或者说月持不住 或者说月持不够的重度个人用户"` -> keep only `"或者说月持不够的重度个人用户"`.
+  - `"经常撞到 pro 限额的 那经常撞到 pro 限制再考虑扩仓"` -> keep only `"经常撞到 pro 限制再考虑扩仓"`.
+  - `"我们的观察值大概增加了 我们的观值 我们的观察值约增加了 33%"` -> keep only `"我们的观察值约增加了 33%"`.
 
----
+### P3 · Repeated Take Selection
 
-## 2. 说错与改口（显式 & 隐式）
+- ASR often splits two repeated takes with `"。"` or `"？"` (e.g., `"那老用户呢，可以保留原有资格。"` -> `"但是老用户呢，可以保留原有资格。"` or `"那月值呢？"` -> `"那月值呢？"`).
+- **Selection rule**:
+  1. Keep the single take with complete information, clear articulation, and zero hesitation (almost always the **final** take).
+  2. If the final take slurs or drops a word while the earlier take is crisp and complete, keep the earlier take and cut the later one.
+  3. Never leave both takes on the timeline.
 
-### 显式改口
+### P4 · Dead-Air Silences & Breath Formula
 
-- 出现 `不对 / 说错了 / 讲错了 / 重来 / 不是 / 等等 / 重新说` 时，**连同前面出错的整段起头一起切到重说第一字之前**，绝不能只删掉「不对」两个字却把说错的话留在视频里。
+- **Tighten internal dead air (`>= 0.55s`)**: Thinking blanks, script glances, and teleprompter stalls (e.g., `0.9s`, `1.5s`, `4.08s`) must be trimmed.
+- **Preserve human breathing**: Never slam cuts to `0ms` (robotic breathless feel). Keep `0.02–0.04s` micro-fades on intra-sentence splices, tighten inter-sentence pauses to **`0.18–0.24s`**, and allow **`0.30–0.40s`** across chapter/topic shifts.
 
-### 隐式快改口（中文口播最常见、最容易漏！）
+### P5 · Anti-Pop Guards & Micro-Fragments
 
-- 讲者发现念错数字、英文名或术语，不喊「不对」而是立刻重念一遍：
-  - 例 1：`那本期关于 kimi q 本期关于 kimi k3 本期关于 kimi k3.1 pro` → 切掉前两遍，直接从 `本期关于 kimi k3.1 pro` 起播；
-  - 例 2：`或者说月持不 或者说月持不够的重度 或者说月持不住 或者说月持不够的重度个人用户` → 切掉前三次卡顿，只留最后一遍完整流畅句；
-  - 例 3：`经常撞到 pro 限额的 那经常撞到 pro 限制再考虑扩仓` → 只留 `经常撞到 pro 限制再考虑扩仓`；
-  - 例 4：`我们的观察值大概增加了 我们的观值 我们的观察值约增加了 33%` → 切掉前两遍半句，保留 `我们的观察值约增加了 33%`。
-
----
-
-## 3. 重复讲一句话（含跨句号与换气停顿）
-
-- FunASR 经常在重录两遍之间插入句号 `。` 或问号 `？`（例如 `那老用户呢，可以保留原有资格。` → `但是老用户呢，可以保留原有资格。`；或 `那月值呢？` → `那月值呢？`）。
-- **选遍原则**：
-  1. 优先保留**信息完整、吐字清晰、无卡顿**的一遍（绝大多数情况是**最后一遍**）；
-  2. 若最后一遍反而口糊或漏字，而前一遍完整清晰，则保留前一遍、切掉后一遍；
-  3. 绝不允许两遍同时留在成片里！
-
----
-
-## 4. 长停顿与自然气口
-
-- **片内死静音（`>= 0.55s`）**：思考发呆、翻稿、看提词器的空白（例如 0.9s、1.5s、4.08s 静音）一律收紧；
-- **气口保留公式**：不要切到 0ms（听起来像机器拼接喘不上气），句内卡顿切除后保留 `0.02–0.04s` 边界微淡入淡出，句间长停顿收紧到 **`0.18–0.24s`** 自然呼吸感；章节切换可留 `0.30–0.40s`。
-
----
-
-## 5. 切口防爆音与字头保护
-
-- 使用 `cutSourceRanges` 时默认开启 `guardSeconds: 0.025`（切点向删除区内部微缩 25ms，避免切掉前后保留字的声母/尾音）与 `fadeSeconds: 0.02`（在每个新剪口自动施加 20ms 音频微淡入淡出，消除电平阶跃爆音）。
-- 若某条候选删减区间与相邻保留片段间隔 `< 0.12s`（残片碎片），应一并吞入删除区间，不要留下 0.08s 的残音碎块。
+- Use `cutSourceRanges` with default `guardSeconds: 0.025` (insets each cut 25ms into the removed zone to protect adjacent initial consonants and tails) and `fadeSeconds: 0.02` (20ms audio micro-fades preventing waveform clicks).
+- If a candidate cut leaves a `< 0.12s` sliver next to an adjacent cut, absorb that sliver into the cut range instead of stranding an audible noise burst.

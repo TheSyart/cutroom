@@ -1,8 +1,8 @@
-# Cutroom 动效触发索引
+# Cutroom Motion Trigger Index
 
-动效开工前用 `video_motion_read` 读 `motionIntensity`；改档才用 `video_motion_set_intensity` 并回读。
-第一步必须用 `skill` 加载 `motion-director`，需要时再读其 `references/` 风格目录与 `stage_pip` 手册。
-形式与范围未定时先用 `ask_user_question` 确认（`overlay`/`stage`/`stage_pip`/混合；重点时段/全片），分别写入提案。
-先盘点原片、截图和插画；缺失道具按需生成或改用矢量，真实 assetId 绑定到场景。
-流程：`video_motion_propose` → `video_motion_begin` + `video_motion_object` → `video_motion_inspect` → `video_motion_finish`（或 `video_motion_cancel`）；逐秒主体检查排除字幕变化。
-档位只控制表现程度，不决定覆盖范围；各档保留字幕、样式、显隐与原声剪辑。
+1. Before directing motion, call `video_motion_read` to inspect `motionIntensity`; change it only via `video_motion_set_intensity` and read back.
+2. Always load `motion-director` via `skill` first, then load its `references/styles/style-index.md` and craft manuals on demand.
+3. If form (`overlay` / `stage` / `stage_pip` / mixed) or coverage (highlights vs full film) is unspecified, confirm both with `ask_user_question` before proposing.
+4. Inventory existing footage, screenshots, and illustrations first; generate missing props on demand or use clean vector/3D geometry bound via real `assetId`.
+5. Mandatory pipeline: `video_motion_propose` -> `video_motion_begin` + `video_motion_object` -> `video_motion_inspect` -> `video_motion_finish` (or `video_motion_cancel`). Subject motion checks exclude subtitle changes.
+6. Intensity controls visual richness only, never coverage; every level preserves existing subtitles, styles, visibility, and original audio edits.

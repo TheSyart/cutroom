@@ -12,7 +12,8 @@ import type { CliBridgeId } from './types'
 export const CUTROOM_BRIDGE_SKILLS = [
   'editorial-director',
   'precision-editing',
-  'screencast-camera-craft',
+  'subtitle-craft',
+  'camera-and-transitions',
   'motion-director',
   'audio-designer',
   'video-cover',

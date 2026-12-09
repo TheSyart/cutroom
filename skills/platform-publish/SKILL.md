@@ -1,30 +1,64 @@
 ---
 name: platform-publish
-description: 检查已授权的开放平台（抖音等），用通用 video_export 出片，并调用平台发布工具或输出平台所需成片与文案。Use when the user asks to publish, post, 发布, 投稿, or prepare a film for a social platform.
+description: Inspect authorized open platforms via platform_list, export the final MP4 with generic video_export, run platform_publish or deliver verified video/cover/copy handoff packets for Douyin, Bilibili, YouTube, and Xiaohongshu with zero fabricated uploads.
 order: 125
 ---
 
-# 平台发布
+# Cutroom Platform Publish
 
-本 Skill 只做编排，不把任何平台规则塞进导出弹窗。编辑与压制始终使用通用 `video_export`。
+Orchestrate final export verification, multi-platform delivery prep, and official platform publishing without polluting Cutroom's generic export panel with platform-specific codec forms.
 
-## 流程
+## 1. Scope & Triggers
 
-1. 调 `platform_list`，读取每个平台的 `state`、`currentVersion`、`updateAvailable`、`checkError` 和 `capabilities`。`state=connected` 才表示本机已有授权；`publish=false` 表示当前 CLI 没有发布命令。
-2. 若用户指定平台，只处理该平台；未指定时列出已连接且可发布的平台让用户选。
-3. 调 `video_export` 生成最终 MP4，记录回执里的 `output.path`、`sizeBytes` 和时长。不要另造平台专用压制预设。
-4. 调 `platform_publish`：`platform` 原样使用平台 id，`videoPath` 使用上一步导出路径，`title`/`description`/`topics` 使用用户确认的文案，`coverPath` 可选。
-5. 回读回执：`published=true` 才算发布成功；`unavailable=true` 只表示平台能力边界，不是成功。把成片路径与建议文案交给用户，由用户在平台创作者后台手动发布。
-6. 发布失败时报告真实错误码，不重试匿名上传，不把本地包说成已发布。
+- Use ONLY when the user asks to export-and-publish, post, submit, or prepare platform metadata/copy/safe-zone checks for Douyin, Bilibili, YouTube, Xiaohongshu, or other connected platforms.
+- All video encoding strictly uses Cutroom's generic `video_export` — never invent platform-only codec presets.
 
-## 硬红线
+## 2. Hard Redlines
 
-- 不得调用匿名公网 OSS、第三方图床或任何未在 `platform_list` 注册的通道上传成片。
-- 不得伪造 `postId`、截图、二维码或“已发布”回执。
-- 不得在未确认 `state=connected` 时声称账号已授权。
-- 平台专属规范放在 `references/<platform>.md`，按需读取，不常驻注入。
+- **Never fabricate uploads or receipts**: Never invent a `postId`, screenshot, QR code, or "published" status. Only `published === true` from `platform_publish` means published; `unavailable === true` is a truthful capability boundary, NEVER a success.
+- **Never bypass registered channels**: Never upload a user's film to anonymous public OSS, third-party image hosts, browser-scraping hacks, or any channel not registered in `platform_list`.
+- **Verify live auth first**: Never claim an account is authorized unless `platform_list` reports `state === "connected"`.
+- **Protect secrets**: Never read, print, or store account tokens, `open_id`, cookies, or raw QR data in project files or chat output.
 
-## 平台
+## 3. Editorial / Craft Decision Tree
 
-- 抖音：先读 [references/douyin.md](references/douyin.md)。当前官方 CLI 仅开放只读查询，发布由用户手动完成。
-- B 站 / YouTube / 小红书 / 抖音多平台规格与文案预检：读 [references/platforms-prep.md](references/platforms-prep.md)。
+| User Request | Path | Load Reference |
+| --- | --- | --- |
+| Publish to Douyin | Check `platform_list` (`id: "douyin"`, `state: "connected"`) -> generic `video_export` -> call `platform_publish` -> on `unavailable: true`, deliver verified MP4 path + copy + cover for manual Creator Studio upload | `references/douyin.md#D1`, `#D2` |
+| Prepare for Bilibili / YouTube / Xiaohongshu / multi-platform | Run generic `video_export`, verify aspect ratio, cover ratios, title length, tags/chapters, safe zones, and loudness targets | `references/platforms-prep.md#PL1` |
+| Unspecified target platform | Call `platform_list`, present connected/publishable platforms (or prep options), and let the user pick | `references/platforms-prep.md#PL1` |
+
+## 4. Execution Loop & Minimal Tool Examples
+
+1. **Inspect Platforms**: Call `platform_list({})` and inspect `state`, `currentVersion`, `updateAvailable`, `checkError`, and `capabilities` (`publish: boolean`).
+2. **Export Final MP4**: Call `video_export({ action: "start", expectedRevision })` and wait/verify via `status` / `list`, recording exact `output.path`, `sizeBytes`, and duration.
+3. **Publish or Hand Off**:
+   ```json
+   {
+     "platform": "douyin",
+     "videoPath": "/abs/path/to/exported.mp4",
+     "title": "User-confirmed title",
+     "description": "User-confirmed description",
+     "topics": ["Cutroom", "AI剪辑"],
+     "coverPath": "/abs/path/to/cover.png"
+   }
+   ```
+   - If `published === true`: report the real receipt.
+   - If `unavailable === true`: clearly state the platform CLI capability boundary and hand the user the exact MP4 path, cover path, confirmed title/description/topics, and manual upload instructions.
+   - On failure: report the real error code; never retry through unregistered channels.
+
+## 5. Built-in Agent vs External MCP
+
+- **Built-in Agent**: Confirm title/topics/platform selection with `ask_user_question` when unspecified; personal read tools (e.g., `douyin_video_list` / `douyin_video_text` / `douyin_favorites`) are available only in built-in ACP sessions.
+- **External MCP**: Calls `platform_list`, `video_export`, and `platform_publish` directly against the bound project; personal Douyin account read tools remain intentionally isolated from external MCP clients.
+
+## 6. Pre-Delivery Checklist & Reference Index
+
+- [ ] `platform_list` inspected before making any authorization or capability claim.
+- [ ] Generic `video_export` completed and `output.path`, `sizeBytes`, and duration verified.
+- [ ] Title, description, topics, cover ratio, and safe zones match target platform norms (`references/platforms-prep.md#PL1`).
+- [ ] Real `platform_publish` receipt reported verbatim (or exact error/manual handoff packet provided).
+
+**On-demand references** (load via `skill("platform-publish", reference="references/file.md#ID")`):
+- [references/douyin.md](references/douyin.md) — `#D1` Capability Boundary & Auth, `#D2` Export, Handoff & Security Rules
+- [references/platforms-prep.md](references/platforms-prep.md) — `#PL1` Multi-Platform Delivery Pre-Flight Matrix

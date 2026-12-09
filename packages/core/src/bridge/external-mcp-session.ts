@@ -66,20 +66,22 @@ const projectTool = {
   },
 }
 const resources = [
-  ['tree', '成片结构树'],
-  ['transcripts', '已缓存的原片转写'],
-  ['exports', '工程导出记录'],
-  ['handoff', '工程交接上下文与导演备忘录'],
+  ['tree', 'Project film structure tree'],
+  ['transcripts', 'Cached source transcripts'],
+  ['exports', 'Project export history'],
+  ['handoff', 'Project handoff context and director notes'],
 ] as const
 const prompts = [
   {
     name: 'direct-project',
-    description: '按当前工程素材、结构和版本制定导演方案。',
+    description:
+      'Build an editorial direction plan from the current project media, structure, and revision.',
   },
   {
     name: 'make-topic-film',
-    description: '以主题组织本工程的分镜、剪辑和导出。',
-    arguments: [{ name: 'topic', description: '成片主题', required: true }],
+    description:
+      'Organize storyboards, editing, motion, and export for this project around a topic.',
+    arguments: [{ name: 'topic', description: 'Film topic', required: true }],
   },
 ]
 function textResult(value: unknown) {
@@ -592,19 +594,19 @@ export class ExternalMcpSession {
             type: 'text' as const,
             text:
               (name === 'make-topic-film'
-                ? '主题：' +
+                ? 'Topic: ' +
                   args.topic +
-                  '。请先制定有开场、分幕与收束的成片方案。'
-                : '请先检查素材覆盖、剪辑节奏、字幕与动效，制定导演方案。') +
-              ' 当前工程 ' +
+                  '. First design a film plan with a clear hook, act structure, and payoff.'
+                : 'First inspect media coverage, editing pacing, subtitles, and motion to build a director plan.') +
+              ' Bound project: ' +
               JSON.stringify(binding.name) +
-              '。读取 ' +
+              '. Read ' +
               this.uri(binding, 'tree') +
-              '、' +
+              ', ' +
               this.uri(binding, 'transcripts') +
-              ' 和 ' +
+              ', and ' +
               this.uri(binding, 'handoff') +
-              '，按工程版本执行剪辑，读回实际修改，必要时用 video_handoff_note 留下导演交接备忘，并用 video_export 查询交付记录。',
+              '; execute edits against the verified project revision, read back actual state, record handoff memos with video_handoff_note when useful, and inspect delivery records with video_export.',
           },
         },
       ],

@@ -1,30 +1,25 @@
-# 抖音开放平台
+# Douyin Open Platform Reference
 
-## 当前能力边界
+Load `#D1` for current CLI capability boundaries & auth checks, and `#D2` for export, manual upload handoff, and security rules.
 
-`douyin-open-cli 1.0.12` 在本机提供账号授权、已发布作品列表、作品文本与收藏查询。官方版本接口当前报告的最新版为 `1.0.12`，该版本没有发布/上传命令。`platform_publish` 会返回 `unavailable=true`，这是事实回执，不是发布成功。
+## Index
 
-不要通过网页自动化、匿名 OSS、第三方图床或其他未注册通道代替官方发布命令。
+- `#D1` Capability Boundary & Authorization Check
+- `#D2` Export, Manual Handoff & Security Rules
 
-## 授权检查
+### D1 · Capability Boundary & Authorization Check
 
-- 在 Cutroom 设置的「开放平台授权」中安装/更新 CLI 并扫码连接。
-- Agent 侧调用 `platform_list`，确认 `id=douyin`、`state=connected`。
-- 需要读取作品或文本时，使用内置 ACP 的 `douyin_video_list` / `douyin_video_text` / `douyin_favorites`。外部 MCP 客户端默认不暴露这些个人账号工具。
+- `douyin-open-cli 1.0.12` provides local account authorization, published video list, video text, and favorites queries only — it currently has **no upload/publish command**. `platform_publish` returns `unavailable: true`, which is a truthful capability boundary, NOT a successful publish.
+- Never replace the official CLI with browser automation, anonymous OSS uploads, third-party hosts, or unregistered channels.
+- **Auth check**: Install/update and QR-authorize inside Cutroom Settings -> Open Platform Authorization. On the agent side, call `platform_list` and verify `id === "douyin"` and `state === "connected"`. Built-in ACP sessions may query `douyin_video_list`, `douyin_video_text`, and `douyin_favorites`; external MCP clients do not expose personal account read tools.
 
-## 出片与投稿
+### D2 · Export, Manual Handoff & Security Rules
 
-1. 用通用 `video_export` 导出 MP4；不要为抖音另设压制档位或投稿包。
-2. 读取导出回执的本地路径、体积与时长，向用户报告。
-3. 调用 `platform_publish`，得到能力边界回执后，把以下内容交给用户：
-   - 成片绝对路径；
-   - 建议标题与话题（由用户确认）；
-   - 可选封面路径；
-   - 需要用户在抖音创作者服务平台手动上传的说明。
-4. 用户自行完成上传、标题、话题、封面与发布确认；Agent 不伪造平台回执。
-
-## 安全
-
-- 不读取或输出账号 token、open_id、Cookie、二维码原始内容。
-- 不把本机凭据、绝对用户目录或扫码图片写入项目文件。
-- 安装/更新只使用官方 HTTPS 发行地址，并强制校验 `SHA256SUMS-<version>`；校验失败不得覆盖旧二进制。
+1. Export the MP4 via generic `video_export` (no Douyin-only encoder settings).
+2. Read back and report the exported local path, file size, and duration.
+3. Call `platform_publish`; upon receiving the `unavailable: true` capability receipt, hand the user:
+   - Absolute exported MP4 path;
+   - Confirmed title, description, and `#topics`;
+   - Optional cover image path (`9:16` / `4:3` / `16:9`);
+   - Clear note to complete upload and publish confirmation in Douyin Creator Studio.
+4. **Security**: Never read or emit account tokens, `open_id`, cookies, or raw QR contents; never write local credentials, home paths, or QR images into project files; install/update CLI binaries ONLY from official HTTPS releases with mandatory `SHA256SUMS-<version>` verification (never overwrite an existing binary on checksum failure).
