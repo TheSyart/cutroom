@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "name": "cutroom-v6-motion-reference",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "totalDurationSec": 240.767,
+    "subtitleSafeBottomPx": 876
+  },
+  "designSystem": {
+    "lightBg": "#f4f1ea",
+    "darkBg": "#131418",
+    "ink": "#1c1b18",
+    "accents": ["#e84c1e", "#149a58"]
+  },
+  "acts": [
+    {
+      "id": "act1_opener_signals",
+      "title": "第一幕：部落抢位狂奔 · 3D 雕塑 Logo 与行业三信号",
+      "startSec": 0,
+      "endSec": 51.24,
+      "theme": "light-to-dark",
+      "craftHighlights": [
+        "20-layer CSS translateZ 3D extruded official SVG logos",
+        "Progressive track growth via growPath",
+        "Zero static card walls"
+      ]
+    },
+    {
+      "id": "act2_cutroom_seamless",
+      "title": "第二幕：Cutroom · 应用内多模型与 cutroom-mcp 无缝联动",
+      "startSec": 51.24,
+      "endSec": 90.28,
+      "theme": "light",
+      "craftHighlights": [
+        "2.5D live Cutroom DS-03 workspace choreography",
+        "Spatial cursor + staged node card reveal"
+      ]
+    },
+    {
+      "id": "act3_director_canvas",
+      "title": "第三幕：砍掉传统 NLE 参数 · 回归导演体验与透明画布",
+      "startSec": 90.28,
+      "endSec": 163.0,
+      "theme": "dark-to-light",
+      "craftHighlights": [
+        "Legacy NLE parameter wall contrast",
+        "Preset dials & transparent canvas status"
+      ]
+    },
+    {
+      "id": "act4_skills_qa_finale",
+      "title": "第四幕：Skill 规范 · 3D 审片自检与本地开源收尾",
+      "startSec": 163.0,
+      "endSec": 240.767,
+      "theme": "dark",
+      "craftHighlights": [
+        "3D physical device metaphor for Skill + QA gate",
+        "Local folder open-source finale"
+      ]
+    }
+  ],
+  "optionalLocalAssets": {
+    "audio": "audio/full-v6.wav (auto-synthesized silent WAV fallback when absent)",
+    "logosDir": "logos/ (auto-generated geometric SVG placeholders when absent)",
+    "expectedLogoFiles": [
+      "claude-brand.svg",
+      "codex-dark.svg",
+      "codex-white.svg",
+      "agy.png",
+      "github-white.svg",
+      "channel-badge.svg"
+    ]
+  }
+}

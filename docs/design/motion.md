@@ -2,8 +2,8 @@
 
 > 文档状态：Active<br>
 > 面向读者：设计者、开发者<br>
-> 最后核验：2026-12-05<br>
-> 事实源：[工程强度控件](../../desktop/src/renderer/src/components/editing/EditorAgentDock.vue)、[强度与覆盖范围](../../skills/motion-director/references/intensity-direction.md)、[动效工具](../../packages/core/src/editing/motion-tools.ts)、[逐幕审片与提交](../../packages/core/src/editing/motion-authoring.ts)、[人像小窗几何](../../packages/core/src/editing/motion-pip.ts)、[动效导出](../../packages/core/src/editing/motion-export.ts)
+> 最后核验：2026-12-09<br>
+> 事实源：[工程强度控件](../../desktop/src/renderer/src/components/editing/EditorAgentDock.vue)、[动效导演规范](../../skills/motion-director/SKILL.md)、[动效工具](../../packages/core/src/editing/motion-tools.ts)、[逐幕审片与提交](../../packages/core/src/editing/motion-authoring.ts)、[人像小窗几何](../../packages/core/src/editing/motion-pip.ts)、[动效导出](../../packages/core/src/editing/motion-export.ts)
 
 ## 工程动效强度
 

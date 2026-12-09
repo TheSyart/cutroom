@@ -26,4 +26,5 @@ order: 125
 
 ## 平台
 
-- 抖音：先读 `references/douyin.md`。当前官方 CLI 仅开放只读查询，发布由用户手动完成。
+- 抖音：先读 [references/douyin.md](references/douyin.md)。当前官方 CLI 仅开放只读查询，发布由用户手动完成。
+- B 站 / YouTube / 小红书 / 抖音多平台规格与文案预检：读 [references/platforms-prep.md](references/platforms-prep.md)。

@@ -13,9 +13,7 @@ description: Execute broadcast-clean talking-head and narrative video editing in
 
 ---
 
-精剪需要选画面风格或参考片时，加载内置 `motion-director`，按其 14 类目录读选中风格的设计规范和实际作品。把本片选取的具体手法、真实素材、落点和可单改对象写入既有 `motionPlan`。
-
-精剪方案涉及动效时，先盘点原片、截图与现有插画。把可复用的素材 ID、需补的插画/透明道具/材质、用途和拒绝时的本地画法，逐幕写进 `video_propose_treatment.motionPlan`。真实界面与数据使用原帧及可编辑标注。即使用户只说做动效，也要主动判断素材缺口。工具列表有 `video_generate_image` 时，在获批后调用它并沿用订阅授权。检查结果，用 `video_motion_read` 取当前 runId/generation，把返回的 assetId 绑定到 `video_motion_begin.assets`，对象通过 `cm.asset(key)` 绘制。若已有合适素材、工具不可用或用户拒绝，直接采用原素材/矢量画法继续；同一缺口无需再次询问。
+定好口播剪口后，如需叠加画面动效或生成配图，交给 `motion-director` 独立处理，不把动效设计逻辑与口播词级精剪混为一谈。
 
 ## 一、必须清零的 5 类口播缺陷 + 1 类致命违规
 

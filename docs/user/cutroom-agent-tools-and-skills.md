@@ -2,10 +2,10 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户、Skill 作者和工具开发者<br>
-> 最后核验：2026-12-07<br>
+> 最后核验：2026-12-09<br>
 > 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[内置 Skill](../../skills/)
 
-下表列出普通剪辑和自主精剪使用的 48 个视频、开放平台与抖音只读工具、4 个会话辅助工具和 6 个随包制作 Skill。每轮开放的工具随工程状态、运行模式和模型配置变化。
+下表列出普通剪辑和自主精剪使用的 48 个视频、开放平台与抖音只读工具、4 个会话辅助工具和 7 个随包制作 Skill。每轮开放的工具随工程状态、运行模式和模型配置变化。
 
 ## 按任务找入口
 
@@ -142,18 +142,19 @@
 
 其中 `cutSourceRanges` 使用原素材时间，适合批量清除口播瑕疵；`rippleDeleteRange` 使用时间线时间，影响该区间跨轨内容。新动效场景通过逐对象制作和审片后提交。[命令定义](../../packages/core/src/editing/types.ts) · [Agent 命令筛选](../../packages/core/src/editing/agent-edit-commands.ts)
 
-## 内置 Skill · 6 个制作
+## 内置 Skill · 7 个制作
 
 | Skill                                                          | 使用场景                             | 内含经验或能力边界                                                                                                                                                                                                          |
 | -------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [precision-editing](../../skills/precision-editing/SKILL.md)   | 口播粗剪、精剪、返修、按原声整理字幕 | 词级定位口癖、改口、重复、卡顿和长停顿；先剪原声，再核对字幕、节奏和保护段                                                                                                                                                  |
-| [motion-director](../../skills/motion-director/SKILL.md)       | 设计、制作、修改和审看动效           | 浮层、全屏图解、人像小窗；可按 14 类画面查设计规范、99 种 Lemo 具名风格及真实作品。也包含 Motion Explainer 的 24 条镜头配方和 24 条图形配方，覆盖镜头运动、拍摄与时间、剪辑与转场、图形入场、速度与材质纵深、转场与强调六组 |
-| [editorial-director](../../skills/editorial-director/SKILL.md) | 整片导演、录屏与 Vlog、参考片拆解    | 录屏「起因→操作→结果」保留标准、局部镜头落幅与停稳帧、Vlog 环境声与反应镜头；参考片按仅运镜/仅字幕/仅节奏/全借鉴四维拆解，不串改未指定维度                                                                                  |
-| [audio-designer](../../skills/audio-designer/SKILL.md)         | 配音、旁白绑定、混音与响度           | 目标响度与真峰值区间、`ducking` 参数、源时间增益关键帧，以及旁白绑定失效重绑与撤销检查清单                                                                                                                                  |
-| [video-cover](../../skills/video-cover/SKILL.md)               | 生成、改版、整理封面                 | 默认分别构图 16:9、9:16、4:3、3:4；支持指定单一比例、精确标题、人物与风格参考、历史版本重做                                                                                                                                 |
-| [platform-publish](../../skills/platform-publish/SKILL.md)     | 检查授权、出片与平台发布编排         | 先读 `platform_list` 的授权与能力边界，再用通用 `video_export` 出片；平台无发布命令时如实返回 `unavailable`，不接匿名上传或伪造回执                                                                                         |
+| [motion-director](../../skills/motion-director/SKILL.md)       | 设计、制作、修改和审看动效           | 浮层、全屏图解、人像小窗；含置顶视觉红线、强制浏览器预审与实渲同帧对照，以及 5 份高密度参考（视觉体系、3D/Logo 雕塑、2.5D 实时 UI、沙箱运行契约、1080p 镜头范式）                                                            |
+| [editorial-director](../../skills/editorial-director/SKILL.md) | 整片导演与参考片拆解                 | 按口播/演示、录屏/Vlog、纯动效解说三类片型走五段剪辑管线，按仅运镜/仅字幕/仅节奏/全借鉴四维拆解参考片，不串改未指定维度                                                                                                       |
+| [screencast-camera-craft](../../skills/screencast-camera-craft/SKILL.md) | 录屏与 Vlog 镜头编排         | 录屏「起因→操作→结果」保留标准、局部镜头落幅与停稳帧、Vlog 环境声与反应镜头编排                                                                                                                                             |
+| [audio-designer](../../skills/audio-designer/SKILL.md)         | 配音、旁白绑定、混音与响度           | 涵盖 Seed Audio 1.5 原生参数（`speechRate`、官方 SRT）与配音 SOP、阿里云/火山 TTS 选型、目标响度与真峰值区间、`ducking` 与旁白重绑检查清单                                                                                   |
+| [video-cover](../../skills/video-cover/SKILL.md)               | 生成、改版、整理封面                 | 默认分别构图 16:9、9:16、4:3、3:4；支持同集扩比例（`expand`）、真实 Logo/角标参考、文字白名单与历史版本重做                                                                                                                   |
+| [platform-publish](../../skills/platform-publish/SKILL.md)     | 检查授权、出片与平台发布编排         | 先读 `platform_list` 的授权与能力边界，再用通用 `video_export` 出片；补充 B 站/YouTube/小红书发布预检，平台无发布命令时如实返回 `unavailable`                                                                                |
 
-例如问 Cutroom Agent“低多边形照片转台怎么设计？给我一个真实案例”，它可以从[低多边形手册](../../skills/motion-director/references/style-low-poly.md)找到橘子小狗转台，说明怎样保持照片纹理贴面、如何检查背面遮挡。问“只学这段运镜”则查[镜头与转场手册](../../skills/motion-director/references/style-camera-edit.md)，给出起幅、落幅和可用素材。完整分类与其余手册见[动效导演的风格目录](../../skills/motion-director/SKILL.md)。
+例如问 Cutroom Agent“怎么把品牌 Logo 做成不穿模的 3D 立体雕塑”，它可以查阅[3D 与 Logo 规范](../../skills/motion-director/references/3d-and-logo-craft.md)，给出 20 层 SVG 挤出与离线内联方案；问“镜头切换和 1080p 运镜范式”则查[原生 1080p 镜头范式](../../skills/motion-director/references/motion-patterns-1080p.md)。完整红线与参考手册见[动效导演规范](../../skills/motion-director/SKILL.md)。
 
 工程可以追加自己的 Skill，加载优先级为工程 `.cutroom/skills`、用户 Skill 目录、应用内置目录。另有一份随工程剪辑上下文注入的[动效触发指南](../../templates/agent/motion/SKILL.md)，供 Agent 决定何时加载导演 Skill，未列入内置 Skill 清单。[加载规则](../../packages/core/src/skills/file-loader.ts)
 
@@ -161,4 +162,4 @@
 
 在工程底部的模型选择器切换 Codex、Claude Code 或 agy。继续同一工程时，新的提供方会收到当前工程修订、此前的用户要求、已提交的工程操作与待办。原生会话缓存和应用重启均可沿工程绑定的 Cutroom 对话继续。需要核对早期原话时，可以说「找出我最早对太阳标注的要求，再读回第三幕旋臂现在的时长」。
 
-外部 CLI 通过 Cutroom MCP 调用当前工程可见工具。桥接清单含 55 个视频、开放平台与抖音只读工具及 `todo_write`、`ask_user_question`。图片与封面取决于本机服务配置，精剪工具还取决于当前任务和草稿状态。导出参数、重连原片、3D 场景编辑和整片动效采样均可通过对应工具操作。已同步的 6 个制作 Skill 由各 CLI 在工作目录中读取。[MCP 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)
+外部 CLI 通过 Cutroom MCP 调用当前工程可见工具。桥接清单含 55 个视频、开放平台与抖音只读工具及 `todo_write`、`ask_user_question`。图片与封面取决于本机服务配置，精剪工具还取决于当前任务和草稿状态。导出参数、重连原片、3D 场景编辑和整片动效采样均可通过对应工具操作。已同步的 7 个制作 Skill 由各 CLI 在工作目录中读取。[MCP 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)

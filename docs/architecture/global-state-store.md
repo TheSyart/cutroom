@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：用户、开发者、支持人员<br>
-> 最后核验：2026-12-05<br>
+> 最后核验：2026-12-09<br>
 > 事实源：[工程读写与撤销](../../packages/core/src/editing/project-store.ts)、[工程设置](../../packages/core/src/editing/project-manifest.ts)、[精剪任务](../../packages/core/src/editing/edit-run.ts)、[旧工程迁移](../../packages/core/src/editing/project-layout.ts)、[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[桌面配置](../../desktop/src/main/config.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)
 
 ## 复制、备份工程
@@ -29,14 +29,14 @@
 | 位置                                            | 包含的内容                                                                                                        | 备份方式                                                     |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `~/Library/Application Support/Cutroom`         | 模型与转写设置、加密密钥、精剪签名密钥、会话、附件、Token 记录、用户 Skills、项目索引、界面偏好及本地开源语音缓存 | 退出应用后复制整个目录。单独复制模型配置无法恢复其加密凭据。 |
-| `~/Library/Caches/com.video-edit-agent.desktop` | 按配置与工程分隔的代理、缩略图、波形、抽帧                                                                        | 可重建。在「设置 › 媒体与转写 › 媒体缓存」清理。             |
+| `~/Library/Caches/com.video-edit-agent.desktop` | 按配置与工程分隔的代理、缩略图、波形、抽帧                                                                        | 可重建。在「设置 › 工作区与缓存 › 媒体代理与渲染缓存」清理。 |
 | `~/Library/Logs/Cutroom`                        | 正式配置的桌面与 Core 日志                                                                                        | 仅在排查时保留需要的日志。                                   |
 
 可重建媒体缓存在缓存根下按配置路径哈希、工程路径哈希、类别建立子目录，类别为 `proxies/`、`thumbnails/`、`waveforms/` 和 `frames/`。
 
 最近工程索引保存访问位置，迁移时还需复制这些位置上的工程文件夹。新建工程在默认配置下使用 `~/.cutroom/projects/`，指定独立数据目录时默认使用 `<数据目录>/user-projects/`。若已在设置里选择新建项目位置，以选定的目录为准。[工作区路径解析](../../packages/core/src/api/core-api.ts)
 
-本地开源 Qwen3 语音套件保存在 `<数据目录>/speech-runtime/` 中，迁移新电脑后可在「设置 › 媒体与转写 › 本地模型套件」重新校验或下载。用户安装的 Skills 位于本机数据目录的 `skills/`，项目专用 Skills 位于工程内。
+云端媒体与语音凭据加密保存在 `<数据目录>/media_suite_config.json` 中，角色音色样本与云端音色 ID 保存在 `<数据目录>/resource-library/`，迁移新电脑后可在「设置 › 媒体引擎」校验连通性。用户安装的 Skills 位于本机数据目录的 `skills/`，项目专用 Skills 位于工程内。
 
 ## 旧版配置升级
 

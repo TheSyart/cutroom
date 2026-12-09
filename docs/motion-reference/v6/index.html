@@ -1,0 +1,2503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cutroom v3 渐进联通 2.5D/3D · 浏览器交互审核版</title>
+<style>
+  :root {
+    --shell-bg: #0f1012;
+    --shell-panel: #17181c;
+    --shell-border: rgba(255,255,255,0.09);
+    --shell-text: #f3f2ee;
+    --shell-muted: #9a9890;
+    --shell-chip: #22242a;
+    --vermilion: #e84c1e;
+    --emerald: #149a58;
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  body.theme-light {
+    --shell-bg: #ebe7de;
+    --shell-panel: #faf8f3;
+    --shell-border: rgba(20,20,22,0.1);
+    --shell-text: #18181b;
+    --shell-muted: #6c6a64;
+    --shell-chip: #edeae1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--shell-bg); color: var(--shell-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  .topbar {
+    height: 52px; padding: 0 18px; background: var(--shell-panel);
+    border-bottom: 1px solid var(--shell-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
+  }
+  .brand-row { display: flex; align-items: center; gap: 10px; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--vermilion); box-shadow: 0 0 0 3px rgba(232,76,30,0.22); }
+  .brand-title { font-size: 14px; font-weight: 700; }
+  .brand-sub { font-size: 12px; color: var(--shell-muted); }
+
+  .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    height: 30px; padding: 0 11px; border-radius: 7px; border: 1px solid var(--shell-border);
+    background: var(--shell-chip); color: var(--shell-text);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { border-color: rgba(232,76,30,0.55); }
+  .btn.active { background: var(--vermilion); color: #fff; border-color: var(--vermilion); }
+
+  .stage-wrap {
+    flex: 1; position: relative; display: flex; align-items: center; justify-content: center;
+    padding: 14px 20px; min-height: 0;
+  }
+  .viewport-frame { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .stage-outer {
+    position: relative; overflow: hidden; border-radius: 14px;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.42), 0 0 0 1px var(--shell-border);
+    background: #f4f1ea;
+  }
+  #stage {
+    width: 1920px; height: 1080px; position: relative; overflow: hidden;
+    transform-origin: top left; user-select: none;
+  }
+
+  body.stage-only .topbar, body.stage-only .bottombar { display: none !important; }
+  body.stage-only .stage-wrap { padding: 0; }
+  body.stage-only .stage-outer { border-radius: 0; box-shadow: none; }
+
+  .bottombar {
+    background: var(--shell-panel); border-top: 1px solid var(--shell-border);
+    padding: 10px 18px 12px; display: flex; flex-direction: column; gap: 9px; flex-shrink: 0;
+  }
+  .shot-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .shot-chip {
+    flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid var(--shell-border); background: var(--shell-chip); color: var(--shell-text);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .shot-chip .idx { font-family: var(--font-mono); font-size: 11px; color: var(--shell-muted); }
+  .shot-chip.active { background: var(--vermilion); color: #fff; border-color: var(--vermilion); }
+  .shot-chip.active .idx { color: rgba(255,255,255,0.85); }
+
+  .transport { display: flex; align-items: center; gap: 12px; }
+  .play-btn {
+    width: 34px; height: 34px; border-radius: 50%; border: none;
+    background: var(--vermilion); color: #fff; font-size: 13px; cursor: pointer;
+    flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .time-readout { font-family: var(--font-mono); font-size: 12px; color: var(--shell-muted); min-width: 122px; }
+  .scrubber { flex: 1; accent-color: var(--vermilion); cursor: pointer; height: 5px; }
+  .shot-caption { font-size: 12px; color: var(--shell-muted); max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* =====================================================================
+     1920x1080 CINEMA STAGE PRIMITIVES
+     ===================================================================== */
+  .bg-layer { position: absolute; inset: 0; transition: background 0.35s ease; }
+  .bg-light { background: radial-gradient(ellipse 88% 72% at 50% 18%, #fbf9f4 0%, #f1ede4 58%, #e4dfd2 100%); }
+  .bg-dark { background: radial-gradient(ellipse 84% 68% at 50% 22%, #202228 0%, #131418 62%, #0a0b0d 100%); }
+  .grid-light {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(28,26,22,0.14) 1.3px, transparent 1.3px);
+    background-size: 32px 32px;
+    mask-image: radial-gradient(ellipse 86% 76% at 50% 42%, #000 35%, transparent 96%);
+  }
+  .grid-dark {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.036) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.036) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 88% 78% at 50% 44%, #000 30%, transparent 96%);
+  }
+  .floor-plane {
+    position: absolute; left: -240px; right: -240px; bottom: 80px; height: 520px;
+    transform: perspective(1200px) rotateX(68deg); transform-origin: center bottom; pointer-events: none;
+  }
+  .floor-light {
+    background-image: linear-gradient(rgba(24,24,27,0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(24,24,27,0.055) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.3) 55%, transparent 100%);
+  }
+  .floor-dark {
+    background-image: linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.28) 55%, transparent 100%);
+  }
+
+  #scene-root { position: absolute; left: 0; top: 0; width: 1920px; height: 868px; overflow: hidden; }
+  .safe-guide {
+    position: absolute; left: 0; right: 0; top: 876px; bottom: 0;
+    border-top: 2px dashed rgba(232,76,30,0.65); background: rgba(232,76,30,0.06);
+    pointer-events: none; z-index: 90; display: none; align-items: flex-start; justify-content: flex-end;
+    padding: 8px 24px; font-family: var(--font-mono); font-size: 16px; color: #e84c1e;
+  }
+  body.show-guide .safe-guide { display: flex; }
+
+  #sub-preview {
+    position: absolute; left: 150px; right: 150px; bottom: 56px;
+    text-align: center; pointer-events: none; z-index: 80;
+    font-size: 40px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.32;
+  }
+  .sub-on-light { color: #161618; text-shadow: 0 2px 0 rgba(255,255,255,0.92), 0 0 18px rgba(244,241,234,0.95); }
+  .sub-on-dark { color: #f6f5f0; text-shadow: 0 3px 14px rgba(0,0,0,0.88); }
+
+  .corner-index { position: absolute; left: 72px; top: 48px; display: flex; align-items: baseline; gap: 18px; z-index: 30; }
+  .corner-num { font-family: var(--font-mono); font-size: 54px; font-weight: 800; color: #e84c1e; letter-spacing: -0.04em; line-height: 1; }
+  .corner-tag { font-size: 24px; font-weight: 700; letter-spacing: 0.01em; }
+  .corner-meta {
+    position: absolute; right: 294px; top: 53px; font-family: var(--font-mono); font-size: 16px; font-weight: 700;
+    letter-spacing: 0.13em; text-transform: uppercase; padding: 7px 15px; border-radius: 999px; z-index: 30;
+  }
+  .meta-light { background: rgba(20,20,22,0.06); color: #3a3936; border: 1px solid rgba(20,20,22,0.1); }
+  .meta-dark { background: rgba(255,255,255,0.07); color: #d8d6ce; border: 1px solid rgba(255,255,255,0.12); }
+
+  .channel-watermark {
+    position: absolute; right: 44px; top: 30px; z-index: 48; pointer-events: none;
+    display: flex; align-items: center;
+  }
+  .channel-watermark img { height: 76px; width: auto; display: block; object-fit: contain; }
+  .channel-watermark.wm-light img { filter: drop-shadow(0 4px 10px rgba(24,22,18,0.16)); }
+  .channel-watermark.wm-dark img { filter: drop-shadow(0 6px 16px rgba(0,0,0,0.58)); }
+
+  /* Tactile Materials */
+  .hw-ceramic {
+    background: linear-gradient(155deg, #ffffff 0%, #f5f3ec 58%, #e6e2d6 100%);
+    border: 1px solid rgba(255,255,255,0.92);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.92) inset, 0 -3px 0 rgba(20,20,22,0.08) inset,
+      0 14px 0 #d5d0c3, 0 15px 0 rgba(20,20,22,0.12), 0 34px 64px rgba(24,22,18,0.18);
+  }
+  .hw-obsidian {
+    background: linear-gradient(155deg, #2a2c33 0%, #18191e 55%, #111215 100%);
+    border: 1px solid rgba(255,255,255,0.15);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 -3px 0 rgba(0,0,0,0.6) inset,
+      0 14px 0 #0a0b0d, 0 15px 0 rgba(255,255,255,0.06), 0 38px 72px rgba(0,0,0,0.44);
+  }
+  .hw-slate {
+    background: linear-gradient(160deg, #22242b 0%, #15161b 60%, #0e0f12 100%);
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.14) inset, 0 12px 0 #090a0c, 0 30px 64px rgba(0,0,0,0.52);
+  }
+  .hw-titanium {
+    background: linear-gradient(180deg, #e2e0da 0%, #c8c5bc 48%, #b3afa4 100%);
+    border: 1px solid rgba(255,255,255,0.75);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.85) inset, 0 8px 0 #959186, 0 20px 36px rgba(0,0,0,0.22);
+  }
+  .screw {
+    width: 10px; height: 10px; border-radius: 50%; position: absolute;
+    background: radial-gradient(circle at 35% 35%, rgba(255,255,255,0.55), rgba(0,0,0,0.28));
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.45);
+  }
+  .led { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .led-green { background: #18b86a; box-shadow: 0 0 0 4px rgba(24,184,106,0.22); }
+  .led-orange { background: #f05423; box-shadow: 0 0 0 4px rgba(240,84,35,0.22); }
+  .led-amber { background: #eab308; box-shadow: 0 0 0 4px rgba(234,179,8,0.22); }
+
+  /* True 3D Multi-layer Extruded Logo */
+  .logo3d-wrap { position: relative; transform-style: preserve-3d; display: inline-flex; align-items: center; justify-content: center; }
+  .logo3d-plate { position: relative; transform-style: preserve-3d; display: flex; align-items: center; justify-content: center; }
+  .logo3d-layer { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+  .logo3d-face {
+    position: relative; z-index: 10; width: 100%; height: 100%; border-radius: inherit;
+    display: flex; align-items: center; justify-content: center; transform: translateZ(1px);
+  }
+  .logo3d-face img { display: block; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0,0,0,0.2)); }
+
+  /* 2.5D Authentic Cutroom DS-03 Window */
+  .cr-window {
+    background: #f7f6f2; border-radius: 18px; border: 1px solid rgba(24,24,27,0.16);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.95) inset, 0 14px 0 #d8d4c9, 0 16px 0 rgba(20,20,22,0.15), 0 42px 90px rgba(20,18,14,0.28);
+    overflow: hidden; display: flex; flex-direction: column; color: #1c1b18; position: relative;
+  }
+  .cr-topbar {
+    height: 46px; padding: 0 16px; background: #faf9f6; border-bottom: 1px solid rgba(24,24,27,0.08);
+    display: flex; align-items: center; justify-content: space-between; font-size: 13px; flex-shrink: 0;
+  }
+  .cr-pill { padding: 3px 9px; border-radius: 999px; background: #efede6; border: 1px solid rgba(24,24,27,0.08); font-size: 11px; color: #5b5952; font-family: var(--font-mono); }
+  .cr-subbar {
+    height: 36px; padding: 0 16px; background: rgba(250,249,246,0.92); border-bottom: 1px solid rgba(24,24,27,0.06);
+    display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #6f6c64; flex-shrink: 0;
+  }
+  .cr-canvas {
+    flex: 1; position: relative; overflow: hidden; background-color: #f6f5f0;
+    background-image: radial-gradient(#d5d1c7 1.2px, transparent 1.2px); background-size: 20px 20px;
+  }
+  .cr-island {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    height: 38px; padding: 0 14px; border-radius: 999px; background: #17181b; color: #f6f5f0;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.28), 0 0 0 1px rgba(255,255,255,0.12);
+    display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; z-index: 25; white-space: nowrap;
+  }
+  .cr-card {
+    background: #ffffff; border-radius: 12px; border: 1px solid rgba(24,24,27,0.1);
+    box-shadow: 0 6px 18px rgba(20,18,14,0.07); padding: 12px 14px;
+  }
+  .cr-card.active { border-color: #e84c1e; box-shadow: 0 0 0 3px rgba(232,76,30,0.18), 0 12px 26px rgba(232,76,30,0.14); }
+  .cr-col-head { font-size: 11px; color: #7a776f; font-weight: 600; display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .cr-composer {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: 560px;
+    background: #ffffff; border-radius: 16px; border: 1px solid rgba(24,24,27,0.12);
+    box-shadow: 0 14px 36px rgba(20,18,14,0.13); padding: 12px 14px 10px; z-index: 24;
+  }
+
+  .mac-cursor { position: absolute; z-index: 60; pointer-events: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.34)); transform-origin: 4px 3px; }
+  .click-ripple { position: absolute; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #e84c1e; pointer-events: none; z-index: 55; transform: translate(-50%, -50%); }
+
+  .term-window {
+    background: linear-gradient(165deg, #1b1d22 0%, #111216 100%); border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.14) inset, 0 14px 0 #090a0c, 0 36px 76px rgba(0,0,0,0.44);
+    overflow: hidden; color: #eae9e4; font-family: var(--font-mono);
+  }
+  .term-head {
+    height: 40px; padding: 0 14px; background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .traffic-dots { display: flex; gap: 7px; }
+  .traffic-dots span { width: 11px; height: 11px; border-radius: 50%; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="brand-row">
+      <div class="brand-dot"></div>
+      <div class="brand-title">Cutroom v3 渐进联通 2.5D/3D · 浏览器交互审核版</div>
+      <div class="brand-sub">真实 3D 雕塑 Logo 建模 · 精修部落开场 · 单次全篇黄金语速 (4m01s)</div>
+    </div>
+    <div class="toolbar-actions">
+      <button class="btn" id="btn-theme">☀ 浅色外壳</button>
+      <button class="btn active" id="btn-subs">字幕预览: 开</button>
+      <button class="btn" id="btn-guide">字幕安全线</button>
+      <button class="btn" id="btn-speed">1.0×</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="viewport-frame">
+      <div class="stage-outer" id="stage-outer">
+        <div id="stage">
+          <div id="bg-layer" class="bg-layer bg-light"></div>
+          <div id="grid-layer" class="grid-light"></div>
+          <div id="floor-layer" class="floor-plane floor-light"></div>
+          <div id="scene-root"></div>
+          <div id="sub-preview" class="sub-on-light"></div>
+          <div class="safe-guide">SUBTITLE SAFE ZONE (y &gt;= 876px)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottombar">
+    <div class="shot-strip" id="shot-strip"></div>
+    <div class="transport">
+      <button class="play-btn" id="btn-play">▶</button>
+      <div class="time-readout" id="time-readout">00:00.00 / 04:00.75</div>
+      <input type="range" class="scrubber" id="scrubber" min="0" max="240.752" step="0.033" value="0" />
+      <div class="shot-caption" id="shot-caption">01 · 部落围圈膜拜狂奔开场 → 调度台</div>
+    </div>
+  </div>
+</div>
+
+<audio id="audio" src="/audio/full-v6.wav" preload="auto"></audio>
+
+<script>
+const TOTAL_DUR = 240.752;
+
+const SHOTS = [
+  { id: 's1', t: 0.0,    end: 23.44,  num: '01', label: '精修部落开场 + 3D 雕塑 Logo', dark: false },
+  { id: 's2', t: 23.44,  end: 51.24,  num: '02', label: '行业三信号 · 3D Logo 建模', dark: false },
+  { id: 's3', t: 51.24,  end: 90.28,  num: '03', label: 'Cutroom 内外无缝衔接', dark: false },
+  { id: 's4', t: 90.28,  end: 144.80, num: '04', label: '对比传统软件 · 快捷+导演位', dark: false },
+  { id: 's5', t: 144.80, end: 163.00, num: '05', label: '透明结构画布 · 逐列亮起', dark: false },
+  { id: 's6', t: 163.00, end: 207.40, num: '06', label: 'Skill 上膛 + 纯3D实体质检', dark: true },
+  { id: 's7', t: 207.40, end: 240.75, num: '07', label: '本地文件夹 + 3D Cutroom 收尾', dark: false },
+];
+
+// Exact Whisper-verified semantic subtitles for v6 SINGLE-TAKE golden-pace audio (7.98 c/s)!
+const SUBS = [
+  [0.0, 3.44, '这两年用 AI 干活，大家应该都有一个特别真实的体会'],
+  [3.44, 6.60, 'GPT、Claude、Gemini 这些模型迭代实在太快了'],
+  [6.60, 10.44, '今天这家刚发布新版本冲上第一，下个月另一家就反超了'],
+  [10.44, 14.92, '结果就是，很多人手里不知不觉同时开了两三个订阅，每个都舍不得退'],
+  [14.92, 19.56, '所以最近行业的注意力，悄悄从“谁能搓出一个最强单模型”，挪到了另一件事上'],
+  [19.56, 23.44, '怎么把手里现有的这几个强 Agent，真正管起来、用顺手'],
+  [23.44, 27.80, '看三个很明显的例子。第一，Meta 直接收购了做多 Agent 管理的 Conductor'],
+  [27.80, 35.16, '开源这边，像 T3 Code、Orca 这些同时管几个 Claude Code 和 Codex 窗口的工具，热度冲得很快'],
+  [35.16, 39.48, '第二，GitHub 不再只推自家助手，直接把 Claude 和 Codex 接进了平台'],
+  [39.48, 43.80, '第三，设计软件 Figma、剪辑软件 ChatCut 也通过 MCP 打开了接口'],
+  [43.80, 51.24, '不再逼你用角落里自带的对话框，直接让你用本地 Claude Code、Codex、AGY 操作画布和时间轴'],
+  [51.24, 54.48, '我做的开源剪辑软件 Cutroom，就是顺着这个思路设计的'],
+  [54.48, 59.12, '它的第一个核心，是把“软件内剪辑”和“外部强 Agent”无缝接在了一起'],
+  [59.12, 63.44, '你既可以直接在 Cutroom 应用里完成全部操作，随时切换手头喜欢的模型'],
+  [63.44, 66.96, 'GPT、Claude、AGY 想换就换，不用担心切一下就失忆'],
+  [66.96, 74.36, '也可以不离开外部终端，用 Claude Code、Codex 或 AGY 通过 cutroom-mcp 直接操控剪片'],
+  [74.36, 77.92, '看一下实际联动的样子：左边外部终端发出一条剪辑要求'],
+  [77.92, 81.36, '右边 Cutroom 不会弹窗口打断你，顶部状态条实时亮起'],
+  [81.36, 84.64, '画布上对应的那一幕自己就开始动起来'],
+  [84.64, 90.28, '剪完不满意点顶部就能退回，或切回底部继续补要求，内外体验完全连在一起'],
+  [90.28, 93.84, 'Cutroom 的第二个核心，是和传统剪辑软件彻底拉开区别'],
+  [93.84, 99.12, '打开老式剪辑软件，满屏都是坐标、缩放、帧率、码率和密密麻麻十几条轨道'],
+  [99.12, 103.16, '那些界面，全都是为了让人一点点手动拖片段、抠关键帧设计的'],
+  [103.16, 109.20, '但如果动手剪辑本来就能交给 Agent 执行，这些繁杂参数摆在面前只会消耗精力'],
+  [109.20, 112.28, '所以 Cutroom 做了彻底的减法，带来两个最直观的改变'],
+  [112.28, 118.24, '第一，是真正的方便快捷，不需要再一条条对轨道、一帧帧手动裁切素材'],
+  [118.24, 120.48, '繁琐的执行全部交给 Agent 跑完'],
+  [120.48, 127.04, '第二，也是更重要的一点：人终于可以抽身专注在“导演”角色上，呈现更好的片子'],
+  [127.04, 134.08, '在 Cutroom 里，你只需要做三件导演该做的事：大白话提想法，直接点画面动效部件说怎么动'],
+  [134.08, 137.56, '遇到要改大纲或删重要内容时，弹卡片由你来拍板'],
+  [137.56, 144.80, '画面和字幕风格也不用填数字，直接选现成档位：动效四档强度、字幕样式，省心精准'],
+  [144.80, 148.56, '当然，把执行交给 AI，大家最担心的还是“暗箱操作”'],
+  [148.56, 154.44, '所以主界面刻意只保留一张按幕排好的结构画布，加上顶部实时状态条'],
+  [154.44, 160.04, '此刻它是在读素材、听人声，还是正在画动效，对应节点和连线都会实时亮起来'],
+  [160.04, 163.00, '每一步都在你眼皮底下推进，心里完全有底'],
+  [163.00, 167.40, '不过，光把接口开放给外部 Agent，直接让它剪视频其实很容易翻车'],
+  [167.40, 172.48, '比如不小心剪断核心原话、口癖没去干净，或者做出来的动效把底下字幕挡住了'],
+  [172.48, 178.24, 'Cutroom 用两道保险兜底。第一道，把成熟剪辑师经验写成现成的 Skill 手册'],
+  [178.24, 182.40, '涵盖按词去口癖、动效导演规范、响度均衡和封面构图'],
+  [182.40, 186.60, '软件内和外部终端读的都是同一套手册，先给 Agent 立好规矩'],
+  [186.60, 193.52, '第二道，动完手必须自动走质检：第一步改前先试算差异，动到关键原话先停下来问你'],
+  [193.52, 197.40, '第二步渲染草稿后自己听一遍原声，把残留的口癖挑出来'],
+  [197.40, 201.40, '第三步逐帧抽检画面，确认动效没有压住底部字幕安全区'],
+  [201.40, 207.40, '第四步模拟手机小屏查字号够不够清楚——四步全亮绿灯过关，才算真正交稿'],
+  [207.40, 214.00, 'Cutroom 每个工程就是本地一个普通文件夹，没有云端绑定，也不会锁死素材'],
+  [214.00, 219.96, '项目按 MIT 协议完全开源，随时可以把自己的剪辑审美和习惯写成新的 Skill 复用'],
+  [219.96, 225.88, '其实这条视频本身就是活例子——全程没真人出镜，也没手动拉过一条时间轴'],
+  [225.88, 232.68, '从梳理大纲、配音对齐到刚才这些 2.5D 动效，全是外部 Agent 通过 cutroom-mcp 调 Cutroom 做出来的'],
+  [232.68, 239.60, '项目地址放在简介里了，欢迎试试，也聊聊你觉得下一个最该这样重做的专业软件是什么'],
+];
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+const easeOutBack = t => {
+  const x = clamp(t);
+  const c1 = 1.45, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+const easeInOutCubic = t => {
+  const x = clamp(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
+function logo3d(src, size, opts = {}) {
+  const {
+    pad = 16,
+    bg = 'linear-gradient(155deg, #ffffff 0%, #f1eee6 100%)',
+    edge = '#c9c4b8',
+    border = 'rgba(255,255,255,0.9)',
+    radius = 22,
+    depth = 10,
+    rotY = 0,
+    rotX = 0,
+    shadow = '0 18px 34px rgba(0,0,0,0.22)',
+  } = opts;
+  const box = size + pad * 2;
+  let layers = '';
+  for (let i = depth; i >= 1; i--) {
+    layers += `<div class="logo3d-layer" style="transform:translateZ(${-i * 1.4}px);background:${edge};filter:brightness(${i === depth ? 0.85 : 0.94});border-radius:${radius}px;"></div>`;
+  }
+  return `
+    <div class="logo3d-wrap" style="width:${box}px;height:${box}px;perspective:700px;">
+      <div class="logo3d-plate" style="width:${box}px;height:${box}px;border-radius:${radius}px;transform:rotateX(${rotX}deg) rotateY(${rotY}deg);box-shadow:${shadow};">
+        ${layers}
+        <div class="logo3d-face" style="background:${bg};border:1.5px solid ${border};border-radius:${radius}px;box-shadow:inset 0 1.5px 0 rgba(255,255,255,0.65);">
+          <img src="/logos/${src}" width="${size}" height="${size}" alt="" />
+        </div>
+      </div>
+    </div>`;
+}
+
+function macCursorSvg(x, y, clicking = false) {
+  return `
+    ${clicking ? `<div class="click-ripple" style="left:${x}px;top:${y}px;opacity:0.88;"></div>` : ''}
+    <svg class="mac-cursor" style="left:${x - 4}px;top:${y - 3}px;transform:scale(${clicking ? 0.86 : 1});" width="34" height="38" viewBox="0 0 28 32" fill="none">
+      <path d="M4 2L4 25.5L10.2 20.1L14.5 29.2L18.1 27.5L13.8 18.4L22.2 18.2L4 2Z" fill="#141417" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+    </svg>`;
+}
+
+// Growing SVG path helper: progress p in [0..1]
+function growPath(d, len, p, stroke, width = 4, dashFlow = 0) {
+  const prog = clamp(p);
+  if (prog <= 0.001) return '';
+  if (prog < 0.999) {
+    return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${len * (1 - prog)}"/>`;
+  }
+  return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" opacity="0.28"/>
+          <path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="14 14" stroke-dashoffset="${-dashFlow}"/>`;
+}
+
+/* =====================================================================
+   AUTHENTIC 2.5D CUTROOM DS-03 WINDOW (WITH PROGRESSIVE NODE & SPLINE REVEAL!)
+   ===================================================================== */
+function renderCutroomWindow(cfg) {
+  const {
+    width = 1120, height = 650,
+    rev = 'r14',
+    islandText = '',
+    islandStatus = 'active',
+    activeScene = 1,
+    sceneBadge = '画动效',
+    revealInputs = 1,
+    revealHub = 1,
+    revealScenes = 1,
+    splineP = 1,
+    showModelPopover = false,
+    selectedProvider = 'codex',
+    selectedModel = 'GPT-6.2-Sol',
+    motionTier = 3,
+    showPip = false,
+    pipSelected = false,
+    showApproval = false,
+    approved = false,
+    composerText = '输入消息，按 Enter 加入队列',
+    composerRef = '',
+    checklistDone = 2,
+    undoFlash = false,
+    flowOffset = 0,
+  } = cfg;
+
+  const scenes = [
+    { n: '01', name: '模型抢位 · 调度台', dur: '00:30', state: activeScene === 1 ? sceneBadge : (activeScene > 1 ? '已完成' : '待制作') },
+    { n: '02', name: 'Cutroom · 无缝协作', dur: '00:59', state: activeScene === 2 ? sceneBadge : (activeScene > 2 ? '已完成' : '待制作') },
+    { n: '03', name: '传统对比 · 导演位', dur: '01:09', state: activeScene === 3 ? sceneBadge : (activeScene > 3 ? '已完成' : '待制作') },
+    { n: '04', name: 'Skill 自检 · 开源', dur: '01:34', state: activeScene === 4 ? sceneBadge : '待制作' },
+  ];
+  const providers = [
+    { id: 'agy', icon: 'agy.png' },
+    { id: 'codex', icon: 'codex-dark.svg' },
+    { id: 'claude', icon: 'claude-brand.svg' },
+  ];
+  const tiers = ['无', '低', '中', '高'];
+  const tasks = ['确认大纲与双节奏旁白', '对齐气口停顿与字幕', '渲染 2.5D 渐进动效', '四步自动质检过关'];
+
+  const sp1 = clamp(splineP * 2.2);
+  const sp2 = clamp((splineP - 0.35) * 1.8);
+
+  return `
+  <div class="cr-window" style="width:${width}px;height:${height}px;">
+    <div class="cr-topbar">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="color:#7c7971;">‹ 首页</span>
+        <span style="font-weight:700;color:#18181b;">不卷模型卷调度 · Cutroom v3</span>
+        <span class="cr-pill" style="${undoFlash ? 'background:#fde8e1;color:#e84c1e;border-color:#e84c1e;' : ''}">已保存 · ${rev}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="padding:4px 9px;border-radius:7px;font-weight:600;${undoFlash ? 'background:#e84c1e;color:#fff;' : 'background:#efede6;color:#27272a;'}">↶ 撤销</span>
+        <span style="padding:4px 8px;border-radius:7px;color:#9b978e;">↷</span>
+        <span style="width:1px;height:16px;background:rgba(0,0,0,0.1);"></span>
+        <span style="padding:4px 10px;border-radius:7px;border:1px solid rgba(0,0,0,0.12);background:#fff;font-weight:600;">导入素材</span>
+        <span style="padding:4px 10px;border-radius:7px;background:#18181b;color:#fff;font-weight:600;">导出</span>
+      </div>
+    </div>
+
+    <div class="cr-subbar">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="width:7px;height:7px;border-radius:50%;background:#159a58;"></span>
+        <span>双向工作流图 · 4 幕 / 15 资产</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;">
+        <span>⇄ 改动对比</span><span>◎ 跟随画布</span><span>展开全部幕</span>
+      </div>
+    </div>
+
+    <div class="cr-canvas">
+      ${islandText ? `
+      <div class="cr-island">
+        <span class="led ${islandStatus === 'done' ? 'led-green' : 'led-orange'}"></span>
+        <span>${islandText}</span>
+        <span style="margin-left:6px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.12);font-size:11px;color:#e4e2da;">↶ 退回</span>
+      </div>` : ''}
+
+      <!-- Progressive Growing Bezier Splines -->
+      <svg width="${width}" height="${height - 82}" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M228 165 C 266 165, 266 196, 304 196', 120, sp1, '#b8b3a6', 2.2, 0)}
+        ${growPath('M228 292 C 266 292, 266 226, 304 226', 140, sp1, '#d9b98c', 2.2, 0)}
+        ${growPath('M518 212 C 556 212, 558 122, 596 122', 160, sp2, activeScene===1 ? '#e84c1e' : '#c0bbb0', activeScene===1 ? 2.8 : 1.8, activeScene===1 ? flowOffset : 0)}
+        ${growPath('M518 212 C 556 212, 558 184, 596 184', 120, sp2, activeScene===2 ? '#e84c1e' : '#c0bbb0', activeScene===2 ? 2.8 : 1.8, activeScene===2 ? flowOffset : 0)}
+        ${growPath('M518 212 C 556 212, 558 246, 596 246', 120, sp2, activeScene===3 ? '#e84c1e' : '#c0bbb0', activeScene===3 ? 2.8 : 1.8, activeScene===3 ? flowOffset : 0)}
+        ${growPath('M518 212 C 556 212, 558 308, 596 308', 160, sp2, activeScene===4 ? '#e84c1e' : '#c0bbb0', activeScene===4 ? 2.8 : 1.8, activeScene===4 ? flowOffset : 0)}
+      </svg>
+
+      <!-- Col 1: INPUTS -->
+      <div style="position:absolute;left:34px;top:76px;width:194px;opacity:${clamp(revealInputs)};transform:translateY(${lerp(24,0,easeOutCubic(revealInputs))}px);">
+        <div class="cr-col-head"><span>— 输入与全局思路</span><span>INPUTS</span></div>
+        <div class="cr-card" style="margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:8px;">
+            <span>素材聚合</span><span style="color:#85827a;font-weight:500;">16 项</span>
+          </div>
+          <div style="font-size:11px;background:#f4f2ec;padding:5px 8px;border-radius:6px;display:flex;justify-content:space-between;margin-bottom:5px;">
+            <span>双节奏配音.wav</span><span style="color:#8a867e;">audio</span>
+          </div>
+          <div style="font-size:11px;background:#f4f2ec;padding:5px 8px;border-radius:6px;display:flex;justify-content:space-between;">
+            <span>official-logos/</span><span style="color:#8a867e;">15 svg</span>
+          </div>
+        </div>
+        <div class="cr-card" style="background:#fdfaf3;border-color:#e5d2b0;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#9b651c;margin-bottom:6px;">
+            <span>✦ 全局大纲与思路</span><span>已对齐</span>
+          </div>
+          <div style="font-size:11px;color:#5f5a4f;line-height:1.45;">2.5D 渐进联通 · 前紧后稳 · 导演视角</div>
+        </div>
+      </div>
+
+      <!-- Col 2: HUB -->
+      <div style="position:absolute;left:304px;top:116px;width:214px;opacity:${clamp(revealHub)};transform:scale(${lerp(0.88,1,easeOutCubic(revealHub))});">
+        <div class="cr-col-head"><span>— 成片总览（起点）</span><span>HUB</span></div>
+        <div class="cr-card" style="padding:0;overflow:hidden;">
+          <div style="height:118px;background:linear-gradient(145deg,#1d1f26 0%,#101115 100%);position:relative;display:flex;align-items:center;justify-content:center;">
+            <span style="position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.14);color:#fff;font-size:10px;font-weight:600;">▣ 画中画</span>
+            <div style="width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:center;color:#141417;font-size:13px;padding-left:2px;">▶</div>
+            <span style="position:absolute;bottom:8px;left:8px;padding:2px 7px;border-radius:4px;background:rgba(0,0,0,0.65);color:#f0c674;font-size:10px;">成片总览</span>
+            <span style="position:absolute;bottom:8px;right:8px;padding:2px 7px;border-radius:4px;background:rgba(0,0,0,0.65);color:#fff;font-family:var(--font-mono);font-size:10px;">05:12.86</span>
+          </div>
+          <div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;">
+            <span>2.5D 工业控制台成片</span>
+            <span style="font-family:var(--font-mono);font-size:10px;color:#7a776f;">1080P</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Col 3: SCENES (Each card progressively pops in!) -->
+      <div style="position:absolute;left:596px;top:76px;width:234px;">
+        <div class="cr-col-head" style="opacity:${clamp(revealScenes * 2)};"><span>— 按幕推进</span><span>04</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${scenes.map((sc, idx) => {
+            const cardP = clamp((revealScenes - idx * 0.16) / 0.36);
+            const isAct = (idx + 1) === activeScene;
+            return `
+            <div class="cr-card ${isAct ? 'active' : ''}" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;opacity:${cardP};transform:translateX(${lerp(24,0,easeOutCubic(cardP))}px);">
+              <div>
+                <div style="font-size:12px;font-weight:700;color:#18181b;">${sc.n} ${sc.name}</div>
+                <div style="font-family:var(--font-mono);font-size:10px;color:#8a867e;margin-top:2px;">${sc.dur} · 16:9</div>
+              </div>
+              <span style="padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;${
+                isAct ? 'background:#fde8e1;color:#e84c1e;' : (sc.state === '已完成' ? 'background:#e3f5ec;color:#12894e;' : 'background:#f1efe8;color:#7d7970;')
+              }">${isAct ? '● ' : ''}${sc.state}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Top-Right Task Checklist -->
+      <div class="cr-card" style="position:absolute;right:20px;top:16px;width:194px;padding:11px 12px;z-index:12;opacity:${clamp(revealScenes)};">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;margin-bottom:8px;">
+          <span>● 剪辑进度</span><span style="font-family:var(--font-mono);color:#7a776f;">${checklistDone}/4</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;font-size:11px;">
+          ${tasks.map((tk, i) => {
+            const done = i < checklistDone;
+            const cur = i === checklistDone;
+            return `<div style="display:flex;align-items:center;gap:6px;color:${done ? '#159a58' : (cur ? '#18181b' : '#969289')};font-weight:${cur ? 700 : 500};">
+              <span>${done ? '✓' : (cur ? '●' : '○')}</span><span>${tk}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Floating PiP Player -->
+      ${showPip ? `
+      <div style="position:absolute;left:156px;top:62px;width:430px;background:#fff;border-radius:16px;border:2px solid #4c6ef5;box-shadow:0 28px 60px rgba(20,24,42,0.28);overflow:hidden;z-index:30;">
+        <div style="height:34px;padding:0 12px;border-bottom:1px solid rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;color:#27272a;">
+          <span>::: 画中画 · 第一幕预览</span><span style="color:#4c6ef5;">@ 引用</span>
+        </div>
+        <div style="padding:12px;background:#efede6;">
+          <div style="height:186px;border-radius:10px;background:linear-gradient(155deg,#181a20 0%,#0f1014 100%);position:relative;overflow:hidden;padding:18px;color:#fff;">
+            <div style="font-family:var(--font-mono);font-size:10px;color:#e84c1e;letter-spacing:0.12em;">ACT 01 // ORCHESTRATION</div>
+            <div style="margin-top:10px;display:inline-block;padding:8px 14px;border-radius:8px;${pipSelected ? 'border:2px solid #e84c1e;background:rgba(232,76,30,0.14);' : 'border:1px solid rgba(255,255,255,0.14);'}position:relative;">
+              <div style="font-size:20px;font-weight:800;">多 Agent 调度台</div>
+              ${pipSelected ? `<div style="position:absolute;top:-24px;right:-2px;padding:2px 8px;border-radius:5px;background:#e84c1e;color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">已选中动效部件</div>` : ''}
+            </div>
+            <div style="display:flex;gap:10px;margin-top:24px;">
+              <div style="flex:1;height:42px;border-radius:8px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);"></div>
+              <div style="flex:1;height:42px;border-radius:8px;background:rgba(232,76,30,0.22);border:1px solid rgba(232,76,30,0.5);"></div>
+              <div style="flex:1;height:42px;border-radius:8px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);"></div>
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;align-items:center;gap:10px;">
+            <div style="flex:1;height:4px;border-radius:99px;background:#d6d9e6;"><div style="width:42%;height:100%;border-radius:99px;background:#4c6ef5;"></div></div>
+            <span style="font-family:var(--font-mono);font-size:10px;color:#555;">00:24.10 / 05:12.86</span>
+          </div>
+        </div>
+      </div>` : ''}
+
+      <!-- Takeover Confirmation Card -->
+      ${showApproval ? `
+      <div style="position:absolute;left:50%;bottom:112px;transform:translateX(-50%);width:540px;background:#fff;border-radius:14px;border:1.5px solid ${approved ? '#159a58' : '#e84c1e'};box-shadow:0 22px 48px rgba(0,0,0,0.18);padding:14px 16px;z-index:32;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;">
+            <img src="/logos/codex-dark.svg" width="16" height="16"/>
+            <span>大纲与关键原话改动 · 等待导演拍板</span>
+          </div>
+          <span style="font-family:var(--font-mono);font-size:10px;color:#e84c1e;">APPROVAL</span>
+        </div>
+        <div style="font-size:12px;color:#57544c;line-height:1.45;margin-bottom:12px;">
+          拟精简 1 处重复停顿并收紧四幕转场节奏，完整保留核心原话。
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <span style="padding:6px 12px;border-radius:8px;background:#f2f0e9;color:#555;font-size:12px;font-weight:600;">继续调整</span>
+          <span style="padding:6px 14px;border-radius:8px;background:${approved ? '#159a58' : '#18181b'};color:#fff;font-size:12px;font-weight:700;">${approved ? '✓ 已同意制作' : '同意本次制作'}</span>
+        </div>
+      </div>` : ''}
+
+      <!-- Authentic Model & 4-Tier Motion Popover -->
+      ${showModelPopover ? `
+      <div style="position:absolute;right:54px;bottom:98px;width:430px;background:#ffffff;border-radius:16px;border:1px solid rgba(24,24,27,0.14);box-shadow:0 26px 64px rgba(20,18,14,0.24);display:flex;overflow:hidden;z-index:34;">
+        <div style="width:52px;background:#faf9f6;border-right:1px solid rgba(0,0,0,0.07);padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:10px;">
+          ${providers.map(p => `
+            <div style="width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;${selectedProvider === p.id ? 'background:#ebe8df;box-shadow:inset 0 0 0 1.5px #18181b;' : ''}">
+              <img src="/logos/${p.icon}" width="20" height="20"/>
+            </div>`).join('')}
+        </div>
+        <div style="flex:1;padding:12px;border-right:1px solid rgba(0,0,0,0.07);">
+          <div style="height:28px;border-radius:7px;border:1px solid rgba(0,0,0,0.12);padding:0 10px;display:flex;align-items:center;font-size:11px;color:#8e8a80;margin-bottom:8px;">⌕ 搜索模型</div>
+          ${['GPT-6.2-Sol', 'Claude 4.6 Opus', 'AGY Director'].map(m => {
+            const on = m === selectedModel;
+            return `<div style="padding:7px 10px;border-radius:8px;font-size:12px;font-weight:${on ? 700 : 500};display:flex;justify-content:space-between;${on ? 'background:#efede6;color:#18181b;' : 'color:#5b5952;'}">
+              <span>${m}</span><span>${on ? '✓' : ''}</span>
+            </div>`;
+          }).join('')}
+          <div style="margin-top:12px;padding-top:8px;border-top:1px solid rgba(0,0,0,0.07);display:flex;justify-content:space-between;font-size:11px;">
+            <span style="color:#9b651c;font-weight:700;">上下文记忆</span>
+            <span style="font-family:var(--font-mono);color:#12894e;font-weight:700;">● 零失忆同步</span>
+          </div>
+        </div>
+        <div style="width:128px;padding:12px;">
+          <div style="font-size:11px;font-weight:700;color:#9b651c;margin-bottom:6px;">动效强度</div>
+          ${tiers.map((tr, i) => {
+            const on = i === motionTier;
+            return `<div style="padding:6px 10px;border-radius:8px;font-size:12px;font-weight:${on ? 700 : 500};display:flex;justify-content:space-between;${on ? 'background:#efede6;color:#18181b;' : 'color:#6b685f;'}">
+              <span>${tr}</span><span style="color:#9b651c;">${on ? '✓' : ''}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : ''}
+
+      <div class="cr-composer">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;color:${composerText.startsWith('输入') ? '#9a968c' : '#18181b'};font-weight:${composerText.startsWith('输入') ? 400 : 600};">
+          ${composerRef ? `<span style="padding:2px 8px;border-radius:6px;background:#fde8e1;color:#e84c1e;font-size:11px;font-weight:700;">${composerRef}</span>` : ''}
+          <span>${composerText}</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#6c6960;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:15px;">+</span><span>🛡 完全权限 ∨</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:7px;background:#f3f1ea;color:#18181b;font-weight:600;">
+              <img src="/logos/${selectedProvider === 'claude' ? 'claude-brand.svg' : (selectedProvider === 'agy' ? 'agy.png' : 'codex-dark.svg')}" width="14" height="14"/>
+              ${selectedModel}
+            </span>
+            <span>动效 ${tiers[motionTier]}</span>
+            <span style="width:24px;height:24px;border-radius:50%;background:#18181b;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;">↑</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   TRUE 3D SCULPTED OFFICIAL LOGO MODELING ENGINE (NO FLAT WHITE SQUARE!)
+   Extrudes the ACTUAL official vector geometry of GPT, Claude, Gemini,
+   Meta, GitHub, Figma, Codex, Cutroom in 20 real CSS 3D translateZ slices
+   with brushed metallic side-walls, specular bevel highlights & shadows!
+   ===================================================================== */
+const LOGO_PATHS = {
+  gpt: {
+    vb: '0 0 24 24',
+    d: 'M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z',
+    face: ['#4a4f59', '#1e2026', '#0c0d10'],
+    side: '#101216',
+    rim: 'rgba(255,255,255,0.65)',
+  },
+  claude: {
+    vb: '0 0 24 24',
+    d: 'M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z',
+    face: ['#ffac86', '#e0724c', '#a94120'],
+    side: '#7b2c12',
+    rim: 'rgba(255,232,216,0.78)',
+  },
+  gemini: {
+    vb: '0 0 256 256',
+    d: 'M128 8C131.6 74.2 181.8 124.4 248 128C181.8 131.6 131.6 181.8 128 248C124.4 181.8 74.2 131.6 8 128C74.2 124.4 124.4 74.2 128 8Z',
+    face: ['#3ba2ff', '#7468ff', '#d65bd6'],
+    side: '#32298a',
+    rim: 'rgba(225,236,255,0.88)',
+  },
+  meta: {
+    vb: '0 0 24 24',
+    d: 'M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z',
+    face: ['#60b8ff', '#0081fb', '#0048a8'],
+    side: '#003275',
+    rim: 'rgba(205,234,255,0.8)',
+  },
+  github: {
+    vb: '0 0 24 24',
+    d: 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
+    face: ['#ffffff', '#dce0ea', '#9ea5b8'],
+    side: '#484d5e',
+    rim: 'rgba(255,255,255,0.9)',
+  },
+  codex: {
+    vb: '0 0 24 24',
+    d: 'M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z',
+    face: ['#4a4e5a', '#202229', '#0e0f13'],
+    side: '#101216',
+    rim: 'rgba(255,255,255,0.58)',
+  },
+  figma: {
+    vb: '0 0 24 24',
+    d: 'M15.852 8.981h-4.588V0h4.588c2.476 0 4.49 2.014 4.49 4.49s-2.014 4.491-4.49 4.491zM12.735 7.51h3.117c1.665 0 3.019-1.355 3.019-3.019s-1.355-3.019-3.019-3.019h-3.117V7.51zm0 1.471H8.148c-2.476 0-4.49-2.014-4.49-4.49S5.672 0 8.148 0h4.588v8.981zm-4.587-7.51c-1.665 0-3.019 1.355-3.019 3.019s1.354 3.02 3.019 3.02h3.117V1.471H8.148zm4.587 15.019H8.148c-2.476 0-4.49-2.014-4.49-4.49s2.014-4.49 4.49-4.49h4.588v8.98zM8.148 8.981c-1.665 0-3.019 1.355-3.019 3.019s1.355 3.019 3.019 3.019h3.117V8.981H8.148zM8.172 24c-2.489 0-4.515-2.014-4.515-4.49s2.014-4.49 4.49-4.49h4.588v4.441c0 2.503-2.047 4.539-4.563 4.539zm-.024-7.51a3.023 3.023 0 0 0-3.019 3.019c0 1.665 1.365 3.019 3.044 3.019 1.705 0 3.093-1.376 3.093-3.068v-2.97H8.148zm7.704 0h-.098c-2.476 0-4.49-2.014-4.49-4.49s2.014-4.49 4.49-4.49h.098c2.476 0 4.49 2.014 4.49 4.49s-2.014 4.49-4.49 4.49zm-.097-7.509c-1.665 0-3.019 1.355-3.019 3.019s1.355 3.019 3.019 3.019h.098c1.665 0 3.019-1.355 3.019-3.019s-1.355-3.019-3.019-3.019h-.098z',
+    face: ['#ff8862', '#f24e1e', '#a92708'],
+    side: '#7d1b04',
+    rim: 'rgba(255,222,208,0.8)',
+  },
+  cutroom: {
+    vb: '0 0 16 16',
+    d: 'M10.75 2.4 8.96 5.5l-1.34.08c-2.1.12-3.45.86-3.66 2.1-.13 1.02.44 1.82 1.35 2.18-2.18.63-3.86-.46-3.65-2.62.27-2.3 2.75-4.3 5.66-4.59Zm-4.92 1.1-.11 1.15 1.38-.06.11-1.15ZM11.9 2.37l2.15-.09-1.74 3.09-2.22.09ZM1.67 7.76c.31 1.64 1.57 2.35 4.06 1.89l8.57-1.6-2.03 4.28-5.31.92c-3.1.54-5.35-1.2-5.32-4.16Zm4.25 2.52.23 1.53 2.6-.48-.23-1.52Zm3.75-.69.23 1.53 2.13-.4.77-1.73Z',
+    face: ['#fff1cc', '#e5b25d', '#a96c22'],
+    side: '#6e4211',
+    rim: 'rgba(255,244,210,0.85)',
+  },
+};
+
+let sculptUid = 1;
+function sculptLogo3D(id, size, opts = {}) {
+  const { rotY = 18, rotX = 8, depth = 18, step = 1.15, shadow = true } = opts;
+  const spec = LOGO_PATHS[id];
+  if (!spec) return '';
+  const gid = `sg_${id}_${(sculptUid++ % 9999)}`;
+  const sw = spec.vb === '0 0 256 256' ? 3.2 : (spec.vb === '0 0 16 16' ? 0.22 : 0.36);
+
+  let slices = '';
+  for (let i = depth; i >= 1; i--) {
+    const shade = lerp(0.42, 0.88, 1 - i / depth).toFixed(2);
+    slices += `<svg width="${size}" height="${size}" viewBox="${spec.vb}" style="position:absolute;inset:0;transform:translateZ(${(-i * step).toFixed(1)}px);filter:brightness(${shade});pointer-events:none;">
+      <path d="${spec.d}" fill="${spec.side}" fill-rule="evenodd" clip-rule="evenodd"/>
+    </svg>`;
+  }
+
+  return `
+  <div style="position:relative;width:${size}px;height:${size}px;perspective:900px;display:inline-flex;align-items:center;justify-content:center;">
+    ${shadow ? `<div style="position:absolute;left:10%;right:10%;bottom:-22px;height:26px;border-radius:50%;background:radial-gradient(ellipse, rgba(16,14,10,0.34) 0%, rgba(16,14,10,0) 72%);pointer-events:none;"></div>` : ''}
+    <div style="position:relative;width:${size}px;height:${size}px;transform-style:preserve-3d;transform:rotateX(${rotX}deg) rotateY(${rotY}deg);">
+      ${slices}
+      <!-- Specular Metallic / Crystal Front Sculpted Face -->
+      <svg width="${size}" height="${size}" viewBox="${spec.vb}" style="position:absolute;inset:0;transform:translateZ(0.8px);filter:drop-shadow(0 6px 14px rgba(0,0,0,0.22));">
+        <defs>
+          <linearGradient id="${gid}" x1="${(15 + Math.sin(rotY*0.04)*25).toFixed(0)}%" y1="0%" x2="${(85 + Math.cos(rotY*0.04)*20).toFixed(0)}%" y2="100%">
+            <stop offset="0%" stop-color="${spec.face[0]}"/>
+            <stop offset="52%" stop-color="${spec.face[1]}"/>
+            <stop offset="100%" stop-color="${spec.face[2]}"/>
+          </linearGradient>
+        </defs>
+        <path d="${spec.d}" fill="url(#${gid})" stroke="${spec.rim}" stroke-width="${sw}" fill-rule="evenodd" clip-rule="evenodd"/>
+      </svg>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 01 (0.00 - 23.44s): POLISHED NEXT-GEN TRIBE WORSHIP STAMPEDE + TRUE 3D SCULPTED LOGOS!
+   ===================================================================== */
+function cavemanSvg(pose, scale, flip = false, seed = 0, variant = 0) {
+  const w = 128 * scale, h = 132 * scale;
+  const f = flip ? 'scale(-1,1)' : '';
+  const peltTop = variant === 1 ? '#e8a245' : (variant === 2 ? '#d6822d' : '#f0b154');
+  const peltBot = variant === 1 ? '#b8681d' : (variant === 2 ? '#9c5214' : '#c67422');
+  const hairPath = variant === 1
+    ? 'M34 32 C32 10, 50 6, 56 14 C64 4, 78 12, 74 32 C65 24, 44 24, 34 32 Z'
+    : (variant === 2
+      ? 'M36 30 C38 12, 70 12, 74 30 C64 23, 46 23, 36 30 Z M68 18 C78 14, 82 24, 73 28 Z'
+      : 'M35 30 C35 12, 48 9, 55 15 C61 8, 75 14, 73 30 C64 23, 45 23, 35 30 Z');
+
+  if (pose === 'bow') {
+    const wave = Math.sin(seed * 7.2) * 3.5;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 128 132" style="overflow:visible;">
+      <g transform="translate(64,66) ${f} translate(-64,${-66 + wave})">
+        <ellipse cx="62" cy="112" rx="46" ry="11" fill="rgba(34,26,18,0.16)"/>
+        <!-- Back tucked foot -->
+        <ellipse cx="26" cy="106" rx="11" ry="6" fill="#e8b48a" stroke="#2c2119" stroke-width="2.6"/>
+        <!-- Curved kneeling shaded leopard pelt body -->
+        <path d="M24 102 C28 66, 62 56, 84 74 C92 81, 91 97, 81 103 L28 103 Z" fill="${peltTop}" stroke="#2c2119" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M28 103 L81 103 C86 99, 89 92, 87 86 C72 92, 44 92, 26 94 Z" fill="${peltBot}" opacity="0.55"/>
+        <!-- Organic leopard spots -->
+        <ellipse cx="44" cy="79" rx="5.2" ry="3.8" transform="rotate(-14 44 79)" fill="#5c3314"/>
+        <ellipse cx="62" cy="74" rx="4.6" ry="3.4" transform="rotate(12 62 74)" fill="#5c3314"/>
+        <ellipse cx="72" cy="87" rx="5" ry="3.6" fill="#5c3314"/>
+        <ellipse cx="42" cy="93" rx="4.2" ry="3" fill="#5c3314"/>
+        <!-- Bowed head with shaggy hair -->
+        <circle cx="94" cy="88" r="15.5" fill="#f5c9a2" stroke="#2c2119" stroke-width="3"/>
+        <path d="M81 79 C85 65, 106 67, 109 83 C101 76, 90 76, 81 79 Z" fill="#3b2619" stroke="#2c2119" stroke-width="2"/>
+        <!-- Outstretched worshipping hands flat on ground -->
+        <path d="M84 99 C96 102, 108 104, 118 103" fill="none" stroke="#f5c9a2" stroke-width="9" stroke-linecap="round"/>
+        <path d="M84 99 C96 102, 108 104, 118 103" fill="none" stroke="#2c2119" stroke-width="2.8" stroke-linecap="round"/>
+      </g>
+    </svg>`;
+  }
+  if (pose === 'cheer') {
+    const bounce = Math.abs(Math.sin(seed * 9.5)) * -9;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 128 132" style="overflow:visible;">
+      <g transform="translate(64,66) ${f} translate(-64,${-66 + bounce})">
+        <ellipse cx="64" cy="${118 - bounce}" rx="32" ry="8.5" fill="rgba(34,26,18,0.15)"/>
+        <!-- Joyful motion ticks above hands -->
+        <path d="M18 14 L12 8 M110 14 L116 8" stroke="#e84c1e" stroke-width="2.6" stroke-linecap="round" opacity="0.75"/>
+        <!-- Raised cheering arms -->
+        <path d="M44 62 Q28 42 22 20 M84 62 Q100 42 106 20" fill="none" stroke="#f5c9a2" stroke-width="10" stroke-linecap="round"/>
+        <path d="M44 62 Q28 42 22 20 M84 62 Q100 42 106 20" fill="none" stroke="#2c2119" stroke-width="2.8" stroke-linecap="round"/>
+        <!-- Kneeling feet -->
+        <path d="M46 104 L42 114 M82 104 L86 114" stroke="#2c2119" stroke-width="5.5" stroke-linecap="round"/>
+        <!-- Shaded ragged leopard pelt tunic -->
+        <path d="M42 54 L86 52 L92 104 L78 99 L66 106 L54 100 L38 105 Z" fill="${peltTop}" stroke="#2c2119" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M72 53 L86 52 L92 104 L76 99 Z" fill="${peltBot}" opacity="0.42"/>
+        <ellipse cx="54" cy="70" rx="4.8" ry="3.8" fill="#5c3314"/>
+        <ellipse cx="72" cy="78" rx="5.2" ry="4" fill="#5c3314"/>
+        <ellipse cx="56" cy="89" rx="4.2" ry="3.2" fill="#5c3314"/>
+        <!-- Expressive cheering face -->
+        <circle cx="64" cy="36" r="16.5" fill="#f5c9a2" stroke="#2c2119" stroke-width="3"/>
+        <g transform="translate(9, 4)">${`<path d="${hairPath}" fill="#3b2619" stroke="#2c2119" stroke-width="2"/>`}</g>
+        <circle cx="58" cy="34" r="2.2" fill="#2c2119"/><circle cx="70" cy="34" r="2.2" fill="#2c2119"/>
+        <ellipse cx="64" cy="43" rx="5.5" ry="4.5" fill="#7c2319" stroke="#2c2119" stroke-width="2"/>
+      </g>
+    </svg>`;
+  }
+  // Running left-to-right with dust puffs + spear/laptop!
+  const stride = Math.sin(seed * 24);
+  const dustOp = clamp(0.65 + Math.cos(seed * 18) * 0.35);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 128 132" style="overflow:visible;">
+    <g transform="translate(0,${Math.abs(stride)*-8})">
+      <!-- Kicking dust puffs behind sprinting heels! -->
+      <g opacity="${dustOp.toFixed(2)}">
+        <circle cx="14" cy="112" r="9" fill="#dfd7c6"/>
+        <circle cx="26" cy="116" r="6" fill="#dfd7c6"/>
+        <circle cx="4" cy="117" r="5" fill="#e6dfd0"/>
+      </g>
+      <ellipse cx="64" cy="118" rx="34" ry="8" fill="rgba(34,26,18,0.14)"/>
+      <!-- Wooden spear with terracotta stone tip -->
+      <line x1="20" y1="56" x2="122" y2="42" stroke="#6e4420" stroke-width="4.2" stroke-linecap="round"/>
+      <polygon points="118,36 134,40 120,48" fill="#e84c1e" stroke="#2c2119" stroke-width="1.8"/>
+      <!-- Dynamic sprinting legs -->
+      <path d="M56 94 L${34 + stride*22} 114 M70 94 L${90 - stride*22} 114" stroke="#2c2119" stroke-width="6" stroke-linecap="round"/>
+      <!-- Forward-leaning spotted tunic -->
+      <path d="M44 52 L84 48 L88 96 L74 92 L62 98 L40 95 Z" fill="${peltTop}" stroke="#2c2119" stroke-width="3.2" stroke-linejoin="round"/>
+      <ellipse cx="56" cy="68" rx="4.5" ry="3.6" fill="#5c3314"/><ellipse cx="72" cy="78" rx="4.8" ry="3.8" fill="#5c3314"/>
+      <!-- Determined head -->
+      <circle cx="72" cy="32" r="15.5" fill="#f5c9a2" stroke="#2c2119" stroke-width="3"/>
+      <path d="M56 26 C60 10, 84 12, 86 28 C78 21, 64 21, 56 26 Z" fill="#3b2619"/>
+      <circle cx="78" cy="31" r="2.2" fill="#2c2119"/>
+      <path d="M74 39 Q80 42 84 38" fill="none" stroke="#2c2119" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+  </svg>`;
+}
+
+function heraldSvg() {
+  return `<svg width="190" height="176" viewBox="0 0 190 176" style="overflow:visible;">
+    <!-- Impact burst rays around pointing hand -->
+    <path d="M168 58 L184 50 M170 72 L188 74 M164 46 L176 34" stroke="#e84c1e" stroke-width="3.2" stroke-linecap="round"/>
+    <!-- Pointing arm right -->
+    <path d="M98 86 L162 66" stroke="#f5c9a2" stroke-width="13" stroke-linecap="round"/>
+    <path d="M98 86 L162 66" stroke="#2c2119" stroke-width="3.2" stroke-linecap="round"/>
+    <!-- Back supporting hand on rock -->
+    <path d="M56 96 L38 134" stroke="#f5c9a2" stroke-width="11" stroke-linecap="round"/>
+    <path d="M56 96 L38 134" stroke="#2c2119" stroke-width="3" stroke-linecap="round"/>
+    <!-- Crouched spotted pelt torso -->
+    <path d="M54 74 L106 72 L112 146 L90 140 L72 148 L48 144 Z" fill="#e89f40" stroke="#2c2119" stroke-width="3.5" stroke-linejoin="round"/>
+    <ellipse cx="72" cy="96" rx="6" ry="4.5" fill="#5c3314"/><ellipse cx="90" cy="116" rx="6.2" ry="4.8" fill="#5c3314"/><ellipse cx="64" cy="124" rx="4.5" ry="3.5" fill="#5c3314"/>
+    <!-- Wild shouting caveman head -->
+    <circle cx="84" cy="48" r="22" fill="#f5c9a2" stroke="#2c2119" stroke-width="3.5"/>
+    <path d="M58 44 C56 16, 80 12, 88 22 C96 14, 112 24, 106 42 C96 32, 70 32, 58 44 Z" fill="#3b2619" stroke="#2c2119" stroke-width="2.4"/>
+    <!-- Expressive wide shouting mouth & brow -->
+    <path d="M84 36 L98 40" stroke="#2c2119" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="91" cy="43" r="2.8" fill="#2c2119"/>
+    <ellipse cx="96" cy="56" rx="7.5" ry="9" fill="#7c2319" stroke="#2c2119" stroke-width="2.6"/>
+  </svg>`;
+}
+
+function stoneAltarSvg() {
+  return `<svg width="360" height="190" viewBox="0 0 360 190" style="overflow:visible;">
+    <!-- Ground ambient contact shadow -->
+    <ellipse cx="180" cy="168" rx="164" ry="24" fill="rgba(34,28,20,0.24)"/>
+    <!-- Faceted Carved Basalt / Travertine Monumental Altar -->
+    <polygon points="44,160 66,46 180,26 294,46 316,160 250,174 110,174" fill="#9c8f7b" stroke="#2f271e" stroke-width="3.6" stroke-linejoin="round"/>
+    <!-- Key-light left stone facet -->
+    <polygon points="44,160 66,46 180,58 174,174 110,174" fill="#b7aa96"/>
+    <!-- Deep shadow right stone facet -->
+    <polygon points="180,58 294,46 316,160 250,174 174,174" fill="#786b59"/>
+    <!-- Top carved flat altar slab -->
+    <polygon points="66,46 180,26 294,46 180,62" fill="#d0c6b4" stroke="#2f271e" stroke-width="2.6" stroke-linejoin="round"/>
+    <!-- Subtle carved cracks & pebbles -->
+    <path d="M116 96 L128 118 L122 138 M234 84 L224 108" fill="none" stroke="#4f4538" stroke-width="2.4" stroke-linecap="round" opacity="0.65"/>
+    <ellipse cx="64" cy="164" rx="18" ry="9" fill="#8f826f" stroke="#2f271e" stroke-width="2.4"/>
+    <ellipse cx="298" cy="162" rx="15" ry="8" fill="#7c705e" stroke="#2f271e" stroke-width="2.4"/>
+    <!-- Tiny moss tufts at base -->
+    <path d="M96 168 Q102 152 108 168 M104 169 Q114 156 118 169 M252 167 Q258 152 264 167" fill="none" stroke="#5b8a4e" stroke-width="3.2" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function renderShot1(lt) {
+  // Exact Whisper v6 sync (0.00 -> 23.44s):
+  // 0.0..3.6s: Worship GPT 3D monument (bow <-> cheer)
+  // 2.6..4.1s: Herald shouts "CLAUDE!" atop GPT altar
+  // 3.8..5.5s: STAMPEDE right + camera pans GPT (960) -> Claude (2660)
+  // 5.5..8.1s: Worship Claude 3D monument -> Herald shouts "GEMINI!" (7.0..8.5s)
+  // 8.1..9.8s: STAMPEDE right + camera pans Claude (2660) -> Gemini (4360)
+  // 9.8..11.2s: Worship Gemini 3D monument
+  // 11.2..15.8s: Zoom pullback revealing all 3 3D sculpted monuments + $20/mo bills ($60+/mo)
+  // 15.8..23.44s: 3 growing rails converge down into Unified Multi-Agent Control Deck!
+  const flow = (lt * 105) % 40;
+  const altars = [
+    { x: 960,  id: 'gpt',    name: 'GPT',    price: '$20/mo', accent: '#18181b', ray: 'rgba(40,42,50,0.09)' },
+    { x: 2660, id: 'claude', name: 'CLAUDE', price: '$20/mo', accent: '#d97757', ray: 'rgba(224,114,76,0.14)' },
+    { x: 4360, id: 'gemini', name: 'GEMINI', price: '$20/mo', accent: '#4f6ef7', ray: 'rgba(84,116,255,0.14)' },
+  ];
+
+  let camX = 960, camY = 470, camScale = 1.0, crowdCenterX = 960, crowdPose = 'bow', stampedeSpread = 0;
+
+  if (lt < 3.8) {
+    camX = 960; crowdCenterX = 960;
+    crowdPose = (lt % 1.4 < 0.72) ? 'bow' : 'cheer';
+  } else if (lt < 5.5) {
+    const p = easeInOutCubic((lt - 3.8) / 1.7);
+    camX = lerp(960, 2660, p);
+    crowdCenterX = lerp(1120, 2660, p);
+    crowdPose = 'run';
+    stampedeSpread = Math.sin(p * Math.PI);
+  } else if (lt < 8.1) {
+    camX = 2660; crowdCenterX = 2660;
+    crowdPose = ((lt - 5.5) % 1.3 < 0.66) ? 'bow' : 'cheer';
+  } else if (lt < 9.8) {
+    const p = easeInOutCubic((lt - 8.1) / 1.7);
+    camX = lerp(2660, 4360, p);
+    crowdCenterX = lerp(2820, 4360, p);
+    crowdPose = 'run';
+    stampedeSpread = Math.sin(p * Math.PI);
+  } else if (lt < 11.2) {
+    camX = 4360; crowdCenterX = 4360;
+    crowdPose = ((lt - 9.8) % 1.2 < 0.6) ? 'bow' : 'cheer';
+  } else {
+    const pullP = easeInOutCubic((lt - 11.2) / 1.4);
+    const deckP = easeInOutCubic((lt - 14.8) / 1.2);
+    camX = lerp(4360, 2660, pullP);
+    camScale = lerp(1.0, 0.44, pullP);
+    camY = lerp(470, 500, pullP) + deckP * 290;
+    crowdCenterX = 4360;
+    crowdPose = 'cheer';
+  }
+
+  const showHerald1 = lt >= 2.5 && lt < 4.2;
+  const showHerald2 = lt >= 6.9 && lt < 8.5;
+  const pullBackPhase = lt >= 11.2;
+  const railGrow = clamp((lt - 16.0) / 1.8);
+  const deckPop = easeOutBack((lt - 16.8) / 1.0);
+  const crowdOp = pullBackPhase ? clamp(1 - (lt - 11.2) / 1.0) : 1;
+
+  const charsBack = [], charsFront = [];
+  for (let i = 0; i < 14; i++) {
+    // Offset phase by +0.5 so NO character ever sits dead-behind the logo center hole!
+    const ang = ((i + 0.5) / 14) * Math.PI * 2 - Math.PI * 0.5;
+    const rx = crowdPose === 'run' ? 430 : 448;
+    const ry = crowdPose === 'run' ? 115 : 176;
+    const cx = crowdCenterX + Math.cos(ang) * rx + (crowdPose === 'run' ? ((i % 3) - 1) * 95 * stampedeSpread : 0);
+    const cy = 568 + Math.sin(ang) * ry;
+    const depthScale = lerp(0.74, 1.08, (Math.sin(ang) + 1) * 0.5);
+    const facingLeft = crowdPose !== 'run' && Math.cos(ang) > 0;
+    const isBack = Math.sin(ang) < 0;
+    const html = `<div style="position:absolute;left:${cx - 64*depthScale}px;top:${cy - 84*depthScale}px;opacity:${crowdOp};z-index:${isBack ? 3 : 30};">${cavemanSvg(crowdPose, depthScale, facingLeft, lt + i * 0.27, i % 3)}</div>`;
+    if (isBack) charsBack.push(html);
+    else charsFront.push(html);
+  }
+
+  const worldLeft = 960 - camX * camScale;
+  const worldTop = 470 - camY * camScale;
+  // Exact live screen Y of the bottom base of the 3 altars so convergence rails ALWAYS start strictly below the stone base!
+  const altarBaseY = Math.round(worldTop + 676 * camScale);
+  const midBusY = Math.max(altarBaseY + 34, 466);
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">2026</div>
+    <div class="corner-tag" style="color:#18181b;">${
+      lt < 11.2 ? 'GPT · Claude · Gemini 轮流封神 · 大家跟着满场跑' :
+      (lt < 15.6 ? '不知不觉同时开了两三个订阅 · 每个都舍不得退' : '从盲目追单模型 → 多 Agent 统一调度台')
+    }</div>
+  </div>
+  <div class="corner-meta meta-light">${
+    lt < 4.2 ? 'MONTH 01 // GPT' : (lt < 8.5 ? 'MONTH 02 // CLAUDE' : (lt < 11.2 ? 'MONTH 03 // GEMINI' : (lt < 15.6 ? '3× SUBSCRIPTIONS · $60+/MO' : 'MULTI-AGENT DECK')))
+  }</div>
+
+  <!-- CONTINUOUS 5400px 2.5D HORIZONTAL TRACKING PLAIN -->
+  <div style="position:absolute;left:${worldLeft}px;top:${worldTop}px;width:5400px;height:900px;transform:scale(${camScale});transform-origin:top left;">
+    <!-- Subtle editorial parchment ground lines -->
+    <svg width="5400" height="900" style="position:absolute;inset:0;pointer-events:none;opacity:0.22;">
+      ${Array.from({length:48}).map((_, i) => `<line x1="${120 + i*110}" y1="${616 + (i%5)*42}" x2="${168 + i*110}" y2="${616 + (i%5)*42}" stroke="#8c8270" stroke-width="3" stroke-linecap="round"/>`).join('')}
+    </svg>
+
+    ${charsBack.join('')}
+
+    <!-- 3 Monumental Carved Stone Altars with TRUE 3D SCULPTED FLOATING LOGOS! -->
+    ${altars.map((al, idx) => {
+      const abandoned = (idx === 0 && lt >= 4.2) || (idx === 1 && lt >= 8.5);
+      const showBill = abandoned || pullBackPhase;
+      const showCallout = (idx === 0 && showHerald1) || (idx === 1 && showHerald2);
+      const shoutWord = idx === 0 ? 'CLAUDE!' : 'GEMINI!';
+      const floatY = Math.sin(lt * 2.4 + idx * 1.7) * 8;
+      const spinY = Math.sin(lt * 1.3 + idx) * 24;
+      return `
+      <div style="position:absolute;left:${al.x - 200}px;top:140px;width:400px;height:540px;display:flex;flex-direction:column;align-items:center;z-index:12;">
+        <!-- Rotating Golden Sunburst Halo Behind Active 3D Sculpture -->
+        <svg width="460" height="460" viewBox="0 0 460 460" style="position:absolute;left:50%;top:230px;transform:translate(-50%,-50%) rotate(${lt*10}deg);pointer-events:none;opacity:${abandoned && !pullBackPhase ? 0.15 : 0.85};">
+          <circle cx="230" cy="230" r="190" fill="${al.ray}"/>
+          ${Array.from({length:12}).map((_, ri) => `<polygon points="230,230 ${230 + Math.cos(ri*0.523 - 0.08)*215},${230 + Math.sin(ri*0.523 - 0.08)*215} ${230 + Math.cos(ri*0.523 + 0.08)*215},${230 + Math.sin(ri*0.523 + 0.08)*215}" fill="${al.ray}"/>`).join('')}
+        </svg>
+
+        <!-- Dramatic Herald Perched Behind Altar Shouting Next Model! -->
+        ${showCallout ? `
+        <div style="position:absolute;top:-66px;left:50%;transform:translateX(-40%);z-index:6;display:flex;flex-direction:column;align-items:center;">
+          <div style="font-size:74px;font-weight:900;color:#1b1917;letter-spacing:0.04em;transform:rotate(-6deg);text-shadow:0 5px 0 #fff, 0 12px 28px rgba(232,76,30,0.28);margin-bottom:-28px;">${shoutWord}</div>
+          ${heraldSvg()}
+        </div>` : ''}
+
+        <!-- Carved Monumental Stone Altar Base -->
+        <div style="position:absolute;bottom:14px;z-index:8;">${stoneAltarSvg()}</div>
+
+        <!-- TRUE 3D SCULPTED OFFICIAL LOGO FLOATING ABOVE THE STONE ALTAR (ZERO WHITE SQUARE!) -->
+        <div style="position:absolute;top:${164 + floatY}px;z-index:12;display:flex;flex-direction:column;align-items:center;">
+          ${sculptLogo3D(al.id, 186, { rotY: spinY, rotX: 10, depth: 20, step: 1.2 })}
+          <div style="margin-top:26px;padding:6px 22px;border-radius:999px;background:rgba(255,255,255,0.9);border:2px solid #2f271e;font-family:var(--font-mono);font-size:26px;font-weight:900;color:${al.accent};letter-spacing:0.08em;box-shadow:0 8px 18px rgba(0,0,0,0.14);">${al.name}</div>
+        </div>
+
+        <!-- Dangling Subscription Receipt Tag + Abandoned Breeze Curl! -->
+        ${showBill ? `
+        <div style="position:absolute;right:-32px;top:148px;padding:10px 18px;border-radius:14px;background:#fff;border:2.5px solid #e84c1e;box-shadow:0 14px 30px rgba(232,76,30,0.24);transform:rotate(${7 + Math.sin(lt*4)*3}deg);z-index:25;text-align:center;">
+          <div style="font-family:var(--font-mono);font-size:12px;font-weight:800;color:#12894e;">● AUTO-RENEW</div>
+          <div style="font-family:var(--font-mono);font-size:28px;font-weight:900;color:#e84c1e;">${al.price}</div>
+        </div>` : ''}
+      </div>`;
+    }).join('')}
+
+    ${charsFront.join('')}
+  </div>
+
+  <!-- PHASE C OVERLAY (16.0..23.44s): 3 Growing Rails Strictly Below Stone Altar Bases -> Unified Control Deck -->
+  ${lt >= 16.0 ? `
+  <div style="position:absolute;inset:0;pointer-events:none;z-index:26;">
+    <svg width="1920" height="868" style="position:absolute;inset:0;">
+      ${growPath(`M212 ${altarBaseY} L212 ${midBusY} L960 ${midBusY} L960 512`, 900, railGrow, '#18181b', 5.5, flow)}
+      ${growPath(`M960 ${altarBaseY} L960 512`, 140, railGrow, '#e84c1e', 5.5, flow)}
+      ${growPath(`M1708 ${altarBaseY} L1708 ${midBusY} L960 ${midBusY} L960 512`, 900, railGrow, '#4f6ef7', 5.5, flow)}
+    </svg>
+
+    <div class="hw-obsidian" style="position:absolute;left:220px;right:220px;top:510px;height:286px;border-radius:30px;padding:30px 44px;color:#fff;opacity:${clamp(deckPop*1.4)};transform:translateY(${lerp(56,0,clamp(deckPop))}px) scale(${lerp(0.92,1,clamp(deckPop))});display:flex;align-items:center;justify-content:space-between;">
+      <div class="screw" style="left:16px;top:16px;"></div><div class="screw" style="right:16px;top:16px;"></div>
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:14px;color:#3be38f;font-weight:700;">
+          <span class="led led-green"></span>STOP CHASING ONE MODEL · ORCHESTRATE ALL
+        </div>
+        <div style="font-size:40px;font-weight:900;margin-top:8px;">多 Agent 统一调度台</div>
+        <div style="font-size:19px;color:#a5a9b8;margin-top:8px;">把手里已有的强 Agent 真正管起来、用顺手</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:28px;">
+        ${sculptLogo3D('claude', 84, { rotY: Math.sin(lt*1.5)*20, rotX: 8, depth: 12, shadow: false })}
+        ${sculptLogo3D('codex', 84, { rotY: Math.sin(lt*1.5+1)*20, rotX: 8, depth: 12, shadow: false })}
+        ${logo3d('agy.png', 58, { pad: 14, radius: 20, depth: 8 })}
+        <div style="width:104px;height:104px;border-radius:50%;background:radial-gradient(circle at 32% 28%, #ff6f42, #d83e12 72%, #9d2807);box-shadow:0 12px 24px rgba(0,0,0,0.48);display:flex;align-items:center;justify-content:center;transform:rotate(${lt * 28}deg);margin-left:8px;">
+          <div style="width:6px;height:32px;border-radius:99px;background:#fff;transform:translateY(-22px);"></div>
+        </div>
+      </div>
+    </div>
+  </div>` : ''}`;
+}
+
+/* =====================================================================
+   SHOT 02 (30.49 - 65.553s): INDUSTRY 3 SIGNALS — PROGRESSIVE GROWING RAILS
+   ===================================================================== */
+function renderShot2(lt) {
+  // 0..8.5s: 01A Meta Chassis emerges -> Rail grows -> Conductor docks (ACQUIRED)
+  // 8.5..16.2s: 01B T3 Code emerges -> Rail grows -> Orca emerges
+  // 16.2..23.2s: 02 GitHub Core emerges -> Rails grow left/right -> Claude & Codex dock -> Merge line grows!
+  // 23.2..35.06s: 03 Dark Studio MCP Manifold first -> Top Agents drop -> Rails grow down to Figma & ChatCut!
+  const flow = (lt * 100) % 40;
+
+  if (lt < 4.5) {
+    const pMeta = easeOutCubic(lt / 0.8);
+    const pRail = clamp((lt - 0.8) / 1.2);
+    const pCond = easeOutBack((lt - 1.8) / 1.1);
+    const locked = lt > 3.1;
+    return `
+    <div class="corner-index">
+      <div class="corner-num">01</div>
+      <div class="corner-tag" style="color:#18181b;">Meta 直接收购多 Agent 管理工具 Conductor</div>
+    </div>
+    <div class="corner-meta meta-light">SIGNAL 01 // ACQUISITION</div>
+
+    <div style="position:absolute;inset:0;">
+      <!-- Growing Titanium Magnetic Base Rail -->
+      <div class="hw-titanium" style="position:absolute;left:210px;top:636px;width:${lerp(360, 1500, pRail)}px;height:78px;border-radius:18px;display:flex;align-items:center;justify-content:space-between;padding:0 40px;font-family:var(--font-mono);font-size:16px;font-weight:700;color:#2f2e2a;overflow:hidden;">
+        <span>RAIL-01 // MAGNETIC LOCK</span>
+        <span style="display:inline-flex;align-items:center;gap:10px;padding:6px 18px;border-radius:999px;background:${locked ? '#12894e' : '#3a3934'};color:#fff;opacity:${pRail > 0.6 ? 1 : 0};">
+          <span class="led ${locked ? 'led-green' : 'led-amber'}" style="width:9px;height:9px;"></span>
+          ${locked ? 'ACQUIRED · DOCKED' : 'ALIGNING...'}
+        </span>
+        <span style="opacity:${pRail > 0.9 ? 1 : 0};">MULTI-AGENT CONTROL</span>
+      </div>
+
+      <!-- Meta Chassis Emerges First -->
+      <div class="hw-obsidian" style="position:absolute;left:280px;top:214px;width:620px;height:412px;border-radius:28px;padding:34px;color:#fff;opacity:${pMeta};transform:translateY(${lerp(36,0,pMeta)}px);">
+        <div class="screw" style="left:16px;top:16px;"></div><div class="screw" style="right:16px;top:16px;"></div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:28px;">
+          <span style="font-family:var(--font-mono);font-size:15px;color:#8c93a6;">HOST // INFRASTRUCTURE</span>
+          <span style="font-family:var(--font-mono);font-size:14px;color:#60a5fa;">● META</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:34px;">
+          ${sculptLogo3D('meta', 132, { rotY: 16 + Math.sin(lt*1.6)*10, rotX: 8, depth: 16 })}
+          <div>
+            <div style="font-size:38px;font-weight:800;">Meta</div>
+            <div style="font-size:18px;color:#a5a8b4;margin-top:6px;">直接收购调度控制面</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Bridge Lock -->
+      <div style="position:absolute;left:904px;top:372px;width:112px;height:96px;border-radius:16px;background:linear-gradient(180deg,${locked ? '#18b86a' : '#e84c1e'},${locked ? '#0e7c46' : '#b8340c'});box-shadow:0 10px 0 rgba(0,0,0,0.28);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;opacity:${clamp((lt - 2.6)/0.4)};transform:scale(${locked ? 1.04 : 0.86});z-index:20;">
+        <div style="font-size:26px;font-weight:900;">⇄</div>
+        <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;">${locked ? 'LOCKED' : 'SYNC'}</div>
+      </div>
+
+      <!-- Conductor Glides In Along Rail -->
+      <div class="hw-ceramic" style="position:absolute;left:${lerp(1320, 1020, clamp(pCond))}px;top:214px;width:620px;height:412px;border-radius:28px;padding:34px;color:#18181b;opacity:${clamp(pCond * 1.4)};">
+        <div style="display:flex;justify-content:space-between;margin-bottom:28px;">
+          <span style="font-family:var(--font-mono);font-size:15px;color:#7a776f;">BLADE // ORCHESTRATOR</span>
+          <span style="padding:4px 12px;border-radius:999px;background:#fde8e1;color:#e84c1e;font-family:var(--font-mono);font-size:13px;font-weight:700;">4× WORKSPACES</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:34px;">
+          ${logo3d('conductor.png', 102, { pad: 24, bg: 'linear-gradient(155deg,#1d1e22,#101114)', edge: '#34363d', border: 'rgba(255,255,255,0.2)', radius: 28, depth: 10 })}
+          <div style="flex:1;">
+            <div style="font-size:38px;font-weight:800;">Conductor</div>
+            <div style="font-size:18px;color:#5c5952;margin-top:6px;">多 Agent 并行驾驶舱</div>
+            <div style="margin-top:18px;display:flex;flex-direction:column;gap:8px;">
+              ${['W1 Claude', 'W2 Codex', 'W3 Claude'].map((w, i) => `
+                <div style="display:flex;align-items:center;gap:10px;font-family:var(--font-mono);font-size:12px;color:#555;">
+                  <span style="width:74px;">${w}</span>
+                  <div style="flex:1;height:8px;border-radius:99px;background:#e4e0d5;overflow:hidden;">
+                    <div style="width:${52 + ((lt*28 + i*23) % 44)}%;height:100%;background:${i===1 ? '#18181b' : '#e84c1e'};border-radius:99px;"></div>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (lt < 11.7) {
+    const bt = lt - 4.5;
+    const p1 = easeOutBack(bt / 0.9);
+    const pLink = clamp((bt - 0.9) / 0.9);
+    const p2 = easeOutBack((bt - 1.5) / 0.9);
+    return `
+    <div class="corner-index">
+      <div class="corner-num">01</div>
+      <div class="corner-tag" style="color:#18181b;">开源多 Agent 调度器 · T3 Code 与 Orca 热度暴涨</div>
+    </div>
+    <div class="corner-meta meta-light">OPEN ORCHESTRATORS</div>
+
+    <div style="position:absolute;inset:0;">
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M910 470 L1010 470', 100, pLink, '#e84c1e', 6, flow)}
+      </svg>
+
+      ${[
+        { name: 'T3 Code', sub: '开源多 Agent 并发终端', logo: 't3.png', left: 130, p: p1, tag: 'NO OWN MODEL' },
+        { name: 'Orca', sub: '同时编排多个 Claude & Codex', logo: 'orca.png', left: 1010, p: p2, tag: '4× PARALLEL' },
+      ].map((app) => `
+        <div class="hw-ceramic" style="position:absolute;left:${app.left}px;top:190px;width:780px;height:560px;border-radius:28px;padding:32px;opacity:${clamp(app.p * 1.4)};transform:translateY(${lerp(40,0,clamp(app.p))}px) scale(${lerp(0.92,1,clamp(app.p))});">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;">
+            <div style="display:flex;align-items:center;gap:20px;">
+              ${logo3d(app.logo, 64, { pad: 14, radius: 20, depth: 8 })}
+              <div>
+                <div style="font-size:32px;font-weight:800;color:#18181b;">${app.name}</div>
+                <div style="font-size:17px;color:#625f57;margin-top:2px;">${app.sub}</div>
+              </div>
+            </div>
+            <span style="padding:6px 14px;border-radius:999px;background:#18181b;color:#fff;font-family:var(--font-mono);font-size:13px;font-weight:700;">${app.tag}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            ${[
+              { agent: 'Claude Code', icon: 'claude-white.svg', branch: 'feat/auth-flow', pct: 84, col: '#e84c1e' },
+              { agent: 'Codex', icon: 'codex-white.svg', branch: 'fix/api-retry', pct: 68, col: '#18b86a' },
+              { agent: 'Claude Code', icon: 'claude-white.svg', branch: 'refactor/ui-grid', pct: 92, col: '#e84c1e' },
+              { agent: 'Codex', icon: 'codex-white.svg', branch: 'test/e2e-suite', pct: 76, col: '#18b86a' },
+            ].map((pane, pi) => `
+              <div style="border-radius:14px;background:#15161a;border:1px solid rgba(255,255,255,0.1);padding:14px 16px;color:#eae9e4;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                  <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;">
+                    <img src="/logos/${pane.icon}" width="18" height="18"/>${pane.agent}
+                  </span>
+                  <span class="led led-green" style="width:7px;height:7px;"></span>
+                </div>
+                <div style="font-family:var(--font-mono);font-size:12px;color:#9396a2;margin-bottom:10px;">git:${pane.branch}</div>
+                <div style="height:6px;border-radius:99px;background:rgba(255,255,255,0.1);overflow:hidden;">
+                  <div style="width:${Math.min(100, pane.pct + Math.sin(lt*4 + pi)*8)}%;height:100%;background:${pane.col};border-radius:99px;"></div>
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
+    </div>`;
+  }
+
+  if (lt < 16.0) {
+    const gt = lt - 11.7;
+    const pCore = easeOutCubic(gt / 0.8);
+    const pRailL = clamp((gt - 0.7) / 0.8);
+    const pClaude = easeOutBack((gt - 1.2) / 0.9);
+    const pRailR = clamp((gt - 1.8) / 0.8);
+    const pCodex = easeOutBack((gt - 2.3) / 0.9);
+    const pMerge = clamp((gt - 3.1) / 1.5);
+    const merged = pMerge > 0.9;
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">02</div>
+      <div class="corner-tag" style="color:#18181b;">GitHub 平台原生接入 Claude 与 Codex</div>
+    </div>
+    <div class="corner-meta meta-light">PLATFORM CONVERGENCE</div>
+
+    <div style="position:absolute;inset:0;">
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M620 460 L508 460', 120, pRailL, '#e84c1e', 6, flow)}
+        ${growPath('M1300 460 L1412 460', 120, pRailR, '#159a58', 6, flow)}
+      </svg>
+
+      <!-- Left Expansion Cartridge: CLAUDE -->
+      <div style="position:absolute;left:140px;top:276px;perspective:1200px;opacity:${clamp(pClaude * 1.4)};transform:translateX(${lerp(-60,0,clamp(pClaude))}px);">
+        <div class="hw-ceramic" style="width:368px;height:368px;border-radius:26px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;transform:rotateY(10deg) rotateX(4deg);">
+          <div style="width:100%;display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:13px;color:#7a776f;">
+            <span>AGENT SLOT A</span><span style="color:#12894e;font-weight:700;">● ATTACHED</span>
+          </div>
+          ${sculptLogo3D('claude', 124, { rotY: 16 + Math.sin(lt*1.5)*10, rotX: 8, depth: 16 })}
+          <div style="text-align:center;">
+            <div style="font-size:28px;font-weight:800;color:#18181b;">Claude</div>
+            <div style="font-family:var(--font-mono);font-size:13px;color:#6c6960;margin-top:4px;">ISSUE → PR REVIEW</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Sculpted Switchboard: GITHUB -->
+      <div style="position:absolute;left:620px;top:178px;perspective:1400px;opacity:${pCore};transform:scale(${lerp(0.92,1,pCore)});">
+        <div class="hw-obsidian" style="width:680px;height:560px;border-radius:30px;padding:34px 38px;color:#fff;transform:rotateX(5deg);">
+          <div class="screw" style="left:18px;top:18px;"></div><div class="screw" style="right:18px;top:18px;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:26px;">
+            <span style="font-family:var(--font-mono);font-size:15px;letter-spacing:0.12em;color:#9397a6;">GITHUB // AGENT MATRIX</span>
+            <span style="padding:5px 14px;border-radius:999px;background:${merged ? 'rgba(24,184,106,0.2)' : 'rgba(255,255,255,0.09)'};border:1px solid ${merged ? '#18b86a' : 'rgba(255,255,255,0.16)'};color:${merged ? '#3be38f' : '#d6d4cc'};font-family:var(--font-mono);font-size:14px;font-weight:700;">${merged ? '✓ PR #42 READY' : 'LINKING AGENTS'}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:32px;margin-bottom:28px;">
+            ${sculptLogo3D('github', 132, { rotY: Math.sin(lt*1.4)*16, rotX: 8, depth: 18 })}
+            <div>
+              <div style="font-size:40px;font-weight:800;">GitHub</div>
+              <div style="font-size:19px;color:#a8abb6;margin-top:6px;">不再只推自家助手，开放接入外部强 Agent</div>
+            </div>
+          </div>
+          <div style="border-radius:18px;background:#0e0f13;border:1px solid rgba(255,255,255,0.09);padding:20px 22px;">
+            <svg width="560" height="148" viewBox="0 0 560 148">
+              <path d="M24 38 L536 38" stroke="rgba(255,255,255,0.18)" stroke-width="4" stroke-linecap="round"/>
+              ${growPath('M110 38 C 165 38, 165 104, 220 104 L360 104 C 415 104, 415 38, 470 38', 460, pMerge, '#18b86a', 4.5, flow)}
+              <circle cx="110" cy="38" r="9" fill="#e84c1e"/>
+              <circle cx="250" cy="104" r="9" fill="#d97757" opacity="${pMerge > 0.35 ? 1 : 0.2}"/>
+              <circle cx="345" cy="104" r="9" fill="#ffffff" opacity="${pMerge > 0.65 ? 1 : 0.2}"/>
+              <circle cx="470" cy="38" r="11" fill="${merged ? '#18b86a' : '#555'}"/>
+              <text x="24" y="20" fill="#8b8f9c" font-family="SF Mono, monospace" font-size="13">main</text>
+              <text x="208" y="134" fill="#d97757" font-family="SF Mono, monospace" font-size="13">claude-agent</text>
+              <text x="326" y="134" fill="#e5e7eb" font-family="SF Mono, monospace" font-size="13">codex-agent</text>
+              <text x="444" y="20" fill="${merged ? '#3be38f' : '#666'}" font-family="SF Mono, monospace" font-size="13" font-weight="700">MERGED</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Expansion Cartridge: CODEX -->
+      <div style="position:absolute;left:1412px;top:276px;perspective:1200px;opacity:${clamp(pCodex * 1.4)};transform:translateX(${lerp(60,0,clamp(pCodex))}px);">
+        <div class="hw-ceramic" style="width:368px;height:368px;border-radius:26px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;transform:rotateY(-10deg) rotateX(4deg);">
+          <div style="width:100%;display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:13px;color:#7a776f;">
+            <span>AGENT SLOT B</span><span style="color:#12894e;font-weight:700;">● ATTACHED</span>
+          </div>
+          ${sculptLogo3D('codex', 124, { rotY: -16 + Math.sin(lt*1.5)*10, rotX: 8, depth: 16 })}
+          <div style="text-align:center;">
+            <div style="font-size:28px;font-weight:800;color:#18181b;">Codex</div>
+            <div style="font-family:var(--font-mono);font-size:13px;color:#6c6960;margin-top:4px;">PATCH → CI GREEN</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // 03: Figma & ChatCut Open MCP (Progressive: Manifold -> Agents -> Growing Down Conduits -> Workstations!)
+  const mt = lt - 16.0;
+  const pBar = easeOutCubic(mt / 0.7);
+  const pAg1 = easeOutBack((mt - 0.5) / 0.7);
+  const pAg2 = easeOutBack((mt - 0.9) / 0.7);
+  const pAg3 = easeOutBack((mt - 1.3) / 0.7);
+  const pLineTop = clamp((mt - 1.5) / 0.9);
+  const pLineBot = clamp((mt - 2.1) / 1.1);
+  const pFigma = easeOutBack((mt - 2.5) / 0.9);
+  const pChat = easeOutBack((mt - 3.1) / 0.9);
+  const figmaDrag = Math.sin(mt * 2.2) * 18;
+  const playheadPct = 18 + ((mt * 14) % 68);
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">03</div>
+    <div class="corner-tag" style="color:#f4f3ee;">Figma & ChatCut 通过 MCP 打开专业画布与时间轴</div>
+  </div>
+  <div class="corner-meta meta-dark">MCP · OPEN PROTOCOL</div>
+
+  <div style="position:absolute;inset:0;perspective:1650px;">
+    <div style="position:absolute;inset:0;transform:rotateX(5deg);">
+      <!-- TOP TIER: 3 Local Agents Drop In Sequentially -->
+      <div style="position:absolute;left:360px;top:154px;width:1200px;display:flex;justify-content:space-between;align-items:center;z-index:20;">
+        ${[
+          { name: 'Claude Code', logo: 'claude-brand.svg', p: pAg1, bg: 'linear-gradient(155deg,#fffaf6,#f5e8de)', edge: '#c7a48f' },
+          { name: 'Codex', logo: 'codex-dark.svg', p: pAg2, bg: 'linear-gradient(155deg,#ffffff,#e8e6de)', edge: '#b5b2a8' },
+          { name: 'AGY', logo: 'agy.png', p: pAg3, bg: 'linear-gradient(155deg,#ffffff,#e8f0ff)', edge: '#a6bce0' },
+        ].map((ag, i) => `
+          <div class="hw-slate" style="width:340px;height:132px;border-radius:22px;padding:16px 22px;display:flex;align-items:center;gap:20px;opacity:${clamp(ag.p*1.4)};transform:translateY(${lerp(-36,0,clamp(ag.p)) + Math.sin(mt*2.5+i)*3}px);">
+            ${logo3d(ag.logo, 52, { pad: 14, bg: ag.bg, edge: ag.edge, radius: 18, depth: 7 })}
+            <div>
+              <div style="font-size:22px;font-weight:800;color:#fff;">${ag.name}</div>
+              <div style="font-family:var(--font-mono);font-size:12px;color:#3be38f;margin-top:4px;">● LOCAL AGENT</div>
+            </div>
+          </div>`).join('')}
+      </div>
+
+      <!-- Growing Conduits -->
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;z-index:10;">
+        ${growPath('M530 288 L530 364', 80, pLineTop, '#f05423', 4.5, flow)}
+        ${growPath('M960 288 L960 364', 80, pLineTop, '#18b86a', 4.5, flow)}
+        ${growPath('M1390 288 L1390 364', 80, pLineTop, '#60a5fa', 4.5, flow)}
+        ${growPath('M720 426 L530 492', 220, pLineBot, '#18b86a', 4.5, flow)}
+        ${growPath('M1200 426 L1390 492', 220, pLineBot, '#f05423', 4.5, flow)}
+      </svg>
+
+      <!-- Central MCP Manifold Emerges First -->
+      <div style="position:absolute;left:450px;top:356px;width:1020px;height:70px;border-radius:18px;background:linear-gradient(180deg,#2c2f38,#1a1c22);border:1.5px solid rgba(255,255,255,0.18);box-shadow:0 10px 0 #0d0e11, 0 24px 50px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:space-between;padding:0 34px;z-index:18;opacity:${pBar};transform:scaleX(${lerp(0.6,1,pBar)});">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="led led-green"></span>
+          <span style="font-family:var(--font-mono);font-size:17px;font-weight:700;color:#fff;letter-spacing:0.12em;">MCP OPEN INTERFACE</span>
+        </div>
+        <div style="display:flex;gap:14px;font-family:var(--font-mono);font-size:13px;color:#a5aab8;">
+          <span style="padding:4px 12px;border-radius:8px;background:rgba(255,255,255,0.07);">canvas.edit()</span>
+          <span style="padding:4px 12px;border-radius:8px;background:rgba(255,255,255,0.07);">timeline.cut()</span>
+          <span style="padding:4px 12px;border-radius:8px;background:rgba(24,184,106,0.16);color:#3be38f;">● DIRECT ACCESS</span>
+        </div>
+      </div>
+
+      <!-- Bottom Workstations Power Up As Conduits Arrive -->
+      <div style="position:absolute;left:130px;top:482px;width:780px;height:336px;border-radius:26px;padding:24px 28px;opacity:${clamp(pFigma*1.4)};transform:translateY(${lerp(42,0,clamp(pFigma))}px) rotateY(6deg) rotateX(8deg);" class="hw-ceramic">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
+          <div style="display:flex;align-items:center;gap:18px;">
+            ${sculptLogo3D('figma', 74, { rotY: 18 + Math.sin(mt*1.6)*10, rotX: 8, depth: 12, shadow: false })}
+            <div>
+              <div style="font-size:26px;font-weight:800;color:#18181b;">Figma</div>
+              <div style="font-size:14px;color:#6b685f;">外部 Agent 直接操作矢量画布</div>
+            </div>
+          </div>
+          <span style="padding:5px 12px;border-radius:8px;background:#e3f5ec;color:#11834b;font-family:var(--font-mono);font-size:12px;font-weight:700;">MCP CANVAS</span>
+        </div>
+        <div style="height:192px;border-radius:16px;background:#1e1f24;position:relative;overflow:hidden;padding:18px;">
+          <div style="position:absolute;left:16px;top:16px;bottom:16px;width:118px;border-radius:10px;background:rgba(255,255,255,0.05);padding:10px;font-family:var(--font-mono);font-size:11px;color:#9ea2b0;display:flex;flex-direction:column;gap:8px;">
+            <span style="color:#fff;">▾ Frame 01</span><span style="color:#60a5fa;">□ HeroCard</span><span>T Headline</span><span>○ Badge</span>
+          </div>
+          <div style="position:absolute;left:${220 + figmaDrag}px;top:38px;width:310px;height:114px;border-radius:12px;background:linear-gradient(135deg,#2c2f3a,#1b1d24);border:2px solid #38bdf8;padding:16px;">
+            <div style="position:absolute;top:-24px;left:0;padding:2px 8px;border-radius:4px;background:#38bdf8;color:#0a0b0d;font-family:var(--font-mono);font-size:10px;font-weight:700;">HeroCard · LIVE</div>
+            <div style="width:140px;height:14px;border-radius:4px;background:rgba(255,255,255,0.85);"></div>
+            <div style="width:220px;height:10px;border-radius:4px;background:rgba(255,255,255,0.28);margin-top:12px;"></div>
+            <div style="width:96px;height:24px;border-radius:6px;background:#f05423;margin-top:18px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div style="position:absolute;right:130px;top:482px;width:780px;height:336px;border-radius:26px;padding:24px 28px;opacity:${clamp(pChat*1.4)};transform:translateY(${lerp(42,0,clamp(pChat))}px) rotateY(-6deg) rotateX(8deg);" class="hw-obsidian">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
+          <div style="display:flex;align-items:center;gap:18px;">
+            ${logo3d('chatcut.png', 52, { pad: 10, bg: 'linear-gradient(155deg,#25272e,#14151a)', edge: '#3a3d47', border: 'rgba(255,255,255,0.22)', radius: 16, depth: 7 })}
+            <div>
+              <div style="font-size:26px;font-weight:800;color:#fff;">ChatCut</div>
+              <div style="font-size:14px;color:#9ea2b0;">外部 Agent 直接操控多轨时间轴</div>
+            </div>
+          </div>
+          <span style="padding:5px 12px;border-radius:8px;background:rgba(240,84,35,0.2);color:#ff7b52;font-family:var(--font-mono);font-size:12px;font-weight:700;">MCP TIMELINE</span>
+        </div>
+        <div style="height:192px;border-radius:16px;background:#0e0f13;position:relative;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div style="display:flex;gap:10px;height:46px;">
+            <div style="width:28%;border-radius:8px;background:#262a34;padding:8px 10px;font-family:var(--font-mono);font-size:11px;color:#d6d8e0;">V1 · Hook</div>
+            <div style="width:42%;border-radius:8px;background:rgba(240,84,35,0.28);border:1.5px solid #f05423;padding:8px 10px;font-family:var(--font-mono);font-size:11px;color:#fff;">V1 · Motion Cut</div>
+            <div style="flex:1;border-radius:8px;background:#262a34;padding:8px 10px;font-family:var(--font-mono);font-size:11px;color:#d6d8e0;">V1 · Outro</div>
+          </div>
+          <div style="display:flex;gap:10px;height:38px;">
+            <div style="width:64%;border-radius:8px;background:rgba(24,184,106,0.2);border:1px solid rgba(24,184,106,0.5);padding:6px 10px;font-family:var(--font-mono);font-size:11px;color:#5ee8a4;">A1 · Master Voiceover</div>
+            <div style="flex:1;border-radius:8px;background:rgba(96,165,250,0.2);padding:6px 10px;font-family:var(--font-mono);font-size:11px;color:#93c5fd;">SFX · Hit</div>
+          </div>
+          <div style="height:28px;border-radius:7px;background:rgba(255,255,255,0.06);padding:5px 12px;font-family:var(--font-mono);font-size:11px;color:#9ca0ad;">CC · 中文自动对齐字幕轨</div>
+          <div style="position:absolute;top:8px;bottom:8px;left:${playheadPct}%;width:2.5px;background:#f05423;"></div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 03 (65.553 - 125.368s): 2.5D REAL CUTROOM UI — IN-APP + EXTERNAL MCP!
+   (Underlying 3 Things COMPLETELY REMOVED per user instruction!)
+   ===================================================================== */
+function renderShot3(lt) {
+  // 0..22.0s (s03a): Progressive Cutroom Canvas build -> Cursor opens Model Picker -> switches GPT -> Claude -> AGY seamlessly!
+  // 22.0..59.8s (s03b1 + s03b2): External 2.5D Terminal slides in -> types cutroom-mcp -> Growing MCP arc hits Activity Island -> Act 1 animates -> Cursor clicks Undo & continues in bottom composer!
+  const flow = (lt * 95) % 40;
+  const inAppMode = lt < 15.8;
+
+  if (inAppMode) {
+    const revIn = clamp(lt / 2.2);
+    const revHub = clamp((lt - 1.8) / 2.0);
+    const revSc = clamp((lt - 3.6) / 3.4);
+    const spP = clamp((lt - 1.4) / 4.2);
+
+    const showPop = lt > 10.2 && lt < 20.8;
+    const prov = lt < 13.8 ? 'codex' : (lt < 17.2 ? 'claude' : 'agy');
+    const mod = lt < 13.8 ? 'GPT-6.2-Sol' : (lt < 17.2 ? 'Claude 4.6 Opus' : 'AGY Director');
+    const curY = lt < 10.2 ? lerp(460, 720, easeInOutCubic((lt - 7.5)/2.4))
+      : (lt < 13.8 ? 580 : (lt < 17.2 ? 618 : 656));
+    const curX = lt < 10.2 ? lerp(900, 1180, easeInOutCubic((lt - 7.5)/2.4)) : 1140;
+    const clicking = (lt > 10.0 && lt < 10.5) || (lt > 13.6 && lt < 14.1) || (lt > 17.0 && lt < 17.5);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">04</div>
+      <div class="corner-tag" style="color:#18181b;">Cutroom · 应用内直用，多模型随时切换零失忆</div>
+    </div>
+    <div class="corner-meta meta-light">MODE 01 // IN-APP MULTI-MODEL</div>
+
+    <div style="position:absolute;inset:0;perspective:1650px;">
+      <div style="position:absolute;left:380px;top:152px;transform:rotateY(-4deg) rotateX(4deg) scale(1.04);">
+        ${renderCutroomWindow({
+          width: 1140, height: 650,
+          rev: 'r14',
+          islandText: lt > 13.8 ? `已切换至 ${mod} · 上下文完整接续` : '应用内直接剪辑 · 多模型自由切换',
+          islandStatus: lt > 13.8 ? 'done' : 'active',
+          activeScene: 1,
+          sceneBadge: lt > 13.8 ? '零失忆接力' : '画动效',
+          revealInputs: revIn,
+          revealHub: revHub,
+          revealScenes: revSc,
+          splineP: spP,
+          showModelPopover: showPop,
+          selectedProvider: prov,
+          selectedModel: mod,
+          motionTier: 3,
+          composerText: lt > 17.5 ? '接着刚才第一幕的节奏，把转场再顺滑一点' : '输入消息，按 Enter 加入队列',
+          checklistDone: 2,
+          flowOffset: flow,
+        })}
+      </div>
+      ${lt > 7.4 ? macCursorSvg(curX, curY, clicking) : ''}
+    </div>`;
+  }
+
+  // External Terminal + cutroom-mcp live linkage (22.0 .. 59.8s)
+  const et = lt - 15.8; // 0 .. 23.2s
+  const splitP = easeInOutCubic(et / 1.1);
+  const zoomBackP = easeInOutCubic((et - 17.0) / 1.2);
+  const termX = lerp(-560, 74, splitP) - zoomBackP * 540;
+  const termOp = clamp(splitP * 1.4) * (1 - zoomBackP * 0.85);
+  const crX = lerp(380, 684, splitP) - zoomBackP * 304;
+  const crScale = lerp(1.04, 0.95, splitP) + zoomBackP * 0.12;
+  const crRotY = lerp(-4, -8, splitP) + zoomBackP * 5;
+
+  const cmdFull = '$ cutroom-mcp apply --act 1 "节奏收紧，加入2.5D连线"';
+  const typed = cmdFull.slice(0, Math.floor(clamp((et - 2.2) / 5.2) * cmdFull.length));
+  const arcGrow = clamp((et - 7.8) / 1.6);
+  const actLit = et > 9.4;
+  const undoClick = et > 18.6 && et < 19.3;
+  const undone = et >= 18.9;
+  const followUp = et >= 21.0;
+
+  let curX = 1120, curY = 420;
+  if (et > 17.2 && et < 20.2) {
+    const p = easeInOutCubic((et - 17.2) / 1.4);
+    curX = lerp(1080, 1138, p);
+    curY = lerp(420, 174, p);
+  } else if (et >= 20.2) {
+    const p = easeInOutCubic((et - 20.2) / 1.4);
+    curX = lerp(1138, 920, p);
+    curY = lerp(174, 718, p);
+  }
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">04</div>
+    <div class="corner-tag" style="color:#18181b;">${et < 25.0 ? '外部终端通过 cutroom-mcp 直控 Cutroom 实时剪辑' : '点一下顶部撤销 · 切回底部续改，内外体验完全打通'}</div>
+  </div>
+  <div class="corner-meta meta-light">${et < 25.0 ? 'MODE 02 // CUTROOM-MCP' : 'SEAMLESS HANDOFF'}</div>
+
+  <div style="position:absolute;inset:0;perspective:1650px;">
+    <!-- External 2.5D Terminal -->
+    <div class="term-window" style="position:absolute;left:${termX}px;top:206px;width:524px;height:524px;opacity:${termOp};transform:rotateY(13deg) rotateX(4deg);">
+      <div class="term-head">
+        <div class="traffic-dots">
+          <span style="background:#ff5f56;"></span><span style="background:#ffbd2e;"></span><span style="background:#27c93f;"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#b8bac4;">
+          <img src="/logos/codex-white.svg" width="15" height="15"/>
+          <span>External CLI · cutroom-mcp</span>
+        </div>
+        <span style="font-size:11px;color:#3be38f;">CONNECTED</span>
+      </div>
+      <div style="padding:22px 24px;font-size:15px;line-height:1.75;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.05);">
+          <img src="/logos/claude-brand.svg" width="20" height="20"/>
+          <img src="/logos/codex-white.svg" width="20" height="20"/>
+          <img src="/logos/agy.png" width="20" height="20"/>
+          <span style="font-size:12px;color:#c8cad4;">Claude Code / Codex / AGY 直连</span>
+        </div>
+        <div style="color:#8b8f9c;font-size:12px;">~/Videos/CutroomProject</div>
+        <div style="color:#ff865c;font-weight:700;min-height:54px;">${typed}<span style="opacity:${Math.sin(lt*10)>0?1:0};">▋</span></div>
+        ${et > 11.8 ? `<div style="margin-top:10px;color:#9ea2b0;font-size:13px;">→ cutroom-mcp stdio connected ✓</div>` : ''}
+        ${et > 13.6 ? `<div style="color:#60a5fa;font-size:13px;">→ targeting scene "01 调度台"</div>` : ''}
+        ${et > 15.6 ? `<div style="color:#eae9e4;font-size:13px;">→ apply progressive spline motion</div>` : ''}
+        ${et > 17.8 ? `<div style="color:#3be38f;font-size:13px;font-weight:700;">✓ revision r15 synced live (no popup)</div>` : ''}
+      </div>
+    </div>
+
+    <!-- Growing MCP Signal Arc -->
+    ${zoomBackP < 0.35 ? `
+    <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;z-index:20;">
+      ${growPath('M590 382 C 638 382, 646 244, 738 244', 260, arcGrow, '#e84c1e', 4.5, flow)}
+      ${arcGrow > 0.05 ? `<circle cx="590" cy="382" r="7" fill="#e84c1e"/>` : ''}
+      ${arcGrow > 0.95 ? `<circle cx="738" cy="244" r="8" fill="#159a58"/>` : ''}
+    </svg>` : ''}
+
+    <!-- Authentic 2.5D Cutroom Desktop UI -->
+    <div style="position:absolute;left:${crX}px;top:154px;transform:scale(${crScale}) rotateY(${crRotY}deg) rotateX(4deg);">
+      ${renderCutroomWindow({
+        width: 1120, height: 650,
+        rev: undone ? 'r14' : (actLit ? 'r15' : 'r14'),
+        islandText: followUp ? '底部继续补要求 · 内外记录完全连通'
+          : (undone ? '已一键撤销外部改动 · 回到 r14'
+          : (actLit ? '外部 Codex 正在剪辑 · 第一幕 动效' : '已连接 cutroom-mcp · 等待外部指令')),
+        islandStatus: (undone || followUp) ? 'done' : 'active',
+        activeScene: 1,
+        sceneBadge: followUp ? '继续微调' : (undone ? '已退回 r14' : (actLit ? '实时剪辑中' : '就绪')),
+        selectedProvider: 'codex',
+        selectedModel: 'GPT-6.2-Sol',
+        composerText: followUp ? '第一幕保留刚才的节奏，把高光再加强一点' : '输入消息，按 Enter 加入队列',
+        checklistDone: actLit ? 3 : 2,
+        undoFlash: et > 28.2 && et < 30.2,
+        flowOffset: flow,
+      })}
+    </div>
+
+    ${et > 25.8 ? macCursorSvg(curX, curY, undoClick) : ''}
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 04 (125.368 - 195.012s): LEGACY NLE CONTRAST -> FAST + DIRECTOR SEAT!
+   ===================================================================== */
+function renderShot4(lt) {
+  // 0..22.5s (s04a): Legacy NLE progressive clutter -> collapses in 3D on final 2.5s
+  // 22.5..47.4s (s04b): Two Big Differences progressively revealed & connected (01 方便快捷 -> Rail -> 02 专注导演角色)
+  // 47.4..69.6s (s04c): 2.5D Real Cutroom Director 3 Actions (PiP Click -> Approval Card -> 4-Tier Motion)
+  const flow = (lt * 95) % 40;
+
+  if (lt < 19.0) {
+    const collapseP = easeInOutCubic((lt - 16.6) / 2.0);
+    const paramCount = Math.min(12, Math.floor(lt * 1.1) + 2);
+    const trackCount = Math.min(10, Math.floor(lt * 0.9) + 2);
+    const params = ['Pos X: 960.42', 'Pos Y: 540.18', 'Scale: 100.0%', 'Rot: 0.00°', 'Anchor: 480.0', 'Opacity: 98.4%', 'FPS: 29.970', 'Bitrate: 24.5M', 'Codec: H.264', 'GOP: 30f', 'Gain: -2.4dB', 'Pan: +0.02'];
+    const tracks = ['V6','V5','V4','V3','V2','V1','A1','A2','A3','A4'];
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">05</div>
+      <div class="corner-tag" style="color:#18181b;">对比传统剪辑软件 · 满屏参数与十几条轨道</div>
+    </div>
+    <div class="corner-meta meta-light">LEGACY NLE OVERLOAD</div>
+
+    <div style="position:absolute;inset:0;perspective:1650px;">
+      <div class="hw-obsidian" style="position:absolute;left:220px;top:156px;width:1480px;height:644px;border-radius:22px;padding:20px;opacity:${1 - collapseP};transform:scale(${lerp(1, 0.76, collapseP)}) rotateX(${lerp(5, 38, collapseP)}deg) translateY(${lerp(0, -140, collapseP)}px);color:#b8bcc8;overflow:hidden;">
+        <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:13px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.08);">
+          <span>LEGACY_NLE_PRO.prproj</span>
+          <span style="color:#f05423;font-weight:700;">${trackCount} TRACKS · ${paramCount * 4} MANUAL PARAMS</span>
+        </div>
+        <div style="display:grid;grid-template-columns:250px 1fr 330px;gap:14px;height:300px;margin-top:12px;">
+          <div style="background:#101114;border-radius:10px;padding:12px;font-family:var(--font-mono);font-size:12px;line-height:2;">
+            <div>▸ Effects_Rack</div><div>▸ Keyframe_Bezier_X</div><div>▸ Motion_Blur_180°</div><div>▸ Mask_Feather_14px</div><div>▸ Audio_Comp_-14dB</div><div>▸ Lut_Rec709_v3</div>
+          </div>
+          <div style="background:#0a0b0d;border-radius:10px;border:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-family:var(--font-mono);font-size:14px;color:#787c8a;">
+            <span>[ 手动裁切 · 逐帧抠关键帧 ]</span>
+            <span style="font-size:12px;color:#f05423;">消耗大量精力在机械操作</span>
+          </div>
+          <div style="background:#101114;border-radius:10px;padding:12px;font-family:var(--font-mono);font-size:11px;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start;">
+            ${params.slice(0, paramCount).map(p => `
+              <div style="padding:5px 7px;border-radius:5px;background:#1b1d24;border:1px solid rgba(240,84,35,0.34);color:#ff8f6b;">${p}</div>`).join('')}
+          </div>
+        </div>
+        <div style="margin-top:12px;background:#0c0d10;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+          ${tracks.slice(0, trackCount).map((tr, i) => `
+            <div style="display:flex;align-items:center;gap:8px;height:18px;">
+              <span style="width:26px;font-family:var(--font-mono);font-size:10px;color:#787c8a;">${tr}</span>
+              <div style="flex:1;display:flex;gap:5px;height:100%;">
+                <div style="width:${18 + (i*11)%35}%;border-radius:3px;background:${i<6 ? '#3b4f7c' : '#21634c'};"></div>
+                <div style="width:${24 + (i*7)%30}%;border-radius:3px;background:${i<6 ? '#6b427c' : '#1f5946'};"></div>
+                <div style="width:${16 + (i*13)%25}%;border-radius:3px;background:${i<6 ? '#854632' : '#2a6f56'};"></div>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  if (lt < 36.8) {
+    const dt = lt - 19.0;
+    const p1 = easeOutBack(dt / 1.0);
+    const pRail = clamp((dt - 8.2) / 1.4);
+    const p2 = easeOutBack((dt - 9.0) / 1.0);
+    const shiftPan = easeInOutCubic((dt - 8.0) / 1.4);
+
+    const left1 = lerp(520, 120, shiftPan);
+    const autoFlow = clamp((dt - 3.5) / 4.5);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">05</div>
+      <div class="corner-tag" style="color:#18181b;">彻底做减法 · 带来两个最直观的改变</div>
+    </div>
+    <div class="corner-meta meta-light">TWO CORE BREAKTHROUGHS</div>
+
+    <div style="position:absolute;inset:0;">
+      <!-- Growing Connector Rail between Pillar 1 & Pillar 2 -->
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M920 480 L1000 480', 80, pRail, '#159a58', 6, flow)}
+      </svg>
+
+      <!-- PILLAR 01: 方便快捷，告别手工拖片段 -->
+      <div class="hw-ceramic" style="position:absolute;left:${left1}px;top:186px;width:800px;height:584px;border-radius:30px;padding:38px;opacity:${clamp(p1*1.4)};transform:scale(${lerp(0.9,1,clamp(p1))});display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:var(--font-mono);font-size:32px;font-weight:900;color:#e84c1e;">01</span>
+          <span style="padding:6px 14px;border-radius:999px;background:#e3f5ec;color:#11834b;font-family:var(--font-mono);font-size:13px;font-weight:700;">FAST &amp; EFFORTLESS</span>
+        </div>
+
+        <div>
+          <div style="font-size:40px;font-weight:900;color:#18181b;">方便快捷 · 告别手工拉轨道</div>
+          <div style="font-size:19px;color:#5c5952;margin-top:8px;">繁琐的逐帧裁切与轨道对齐，全部交给 Agent 跑完</div>
+        </div>
+
+        <!-- Visual Before/After Timeline Efficiency -->
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div style="padding:18px 20px;border-radius:16px;background:#efede6;position:relative;opacity:0.65;">
+            <div style="font-family:var(--font-mono);font-size:12px;color:#7a776f;margin-bottom:8px;">TRADITIONAL · MANUAL CUTTING (12 STEPS)</div>
+            <div style="display:flex;gap:6px;height:18px;">
+              ${Array.from({length:12}).map(()=>`<div style="flex:1;border-radius:4px;background:#b9b4a8;"></div>`).join('')}
+            </div>
+            <div style="position:absolute;left:16px;right:16px;top:54%;height:3px;background:#e84c1e;transform:rotate(-1.5deg);"></div>
+          </div>
+
+          <div style="padding:20px 22px;border-radius:16px;background:#16171b;color:#fff;">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12px;color:#3be38f;margin-bottom:12px;">
+              <span>CUTROOM · AGENT AUTO-ASSEMBLY</span><span>1× COMMAND</span>
+            </div>
+            <svg width="680" height="58" viewBox="0 0 680 58">
+              ${growPath('M24 29 L656 29', 640, autoFlow, '#18b86a', 6, flow)}
+              ${[24, 234, 444, 656].map((x, i) => `
+                <circle cx="${x}" cy="29" r="14" fill="${autoFlow >= i * 0.28 ? '#18b86a' : '#2f323b'}" stroke="#fff" stroke-width="2"/>
+                <text x="${x}" y="34" text-anchor="middle" fill="#fff" font-family="SF Mono, monospace" font-size="11" font-weight="800">${i+1}</text>`).join('')}
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- PILLAR 02: 专注导演角色，呈现更好的片子 -->
+      <div class="hw-obsidian" style="position:absolute;left:1000px;top:186px;width:800px;height:584px;border-radius:30px;padding:38px;color:#fff;opacity:${clamp(p2*1.4)};transform:translateX(${lerp(80,0,clamp(p2))}px) scale(${lerp(0.92,1,clamp(p2))});display:flex;flex-direction:column;justify-content:space-between;">
+        <div class="screw" style="left:18px;top:18px;"></div><div class="screw" style="right:18px;top:18px;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:var(--font-mono);font-size:32px;font-weight:900;color:#f5c542;">02</span>
+          <span style="padding:6px 14px;border-radius:999px;background:rgba(240,84,35,0.2);border:1px solid #f05423;color:#ff865c;font-family:var(--font-mono);font-size:13px;font-weight:700;">DIRECTOR SEAT</span>
+        </div>
+
+        <div>
+          <div style="font-size:40px;font-weight:900;">专注「导演」角色 · 呈现更好成片</div>
+          <div style="font-size:19px;color:#a5a9b8;margin-top:8px;">把精力从拧螺丝还给叙事、节奏、情绪与审美</div>
+        </div>
+
+        <!-- Director Viewfinder Frame with 3 Creative Lenses -->
+        <div style="border-radius:20px;background:#0e0f13;border:1.5px solid rgba(255,255,255,0.14);padding:24px;position:relative;">
+          <div style="position:absolute;left:12px;top:12px;width:16px;height:16px;border-left:2.5px solid #f05423;border-top:2.5px solid #f05423;"></div>
+          <div style="position:absolute;right:12px;top:12px;width:16px;height:16px;border-right:2.5px solid #f05423;border-top:2.5px solid #f05423;"></div>
+          <div style="position:absolute;left:12px;bottom:12px;width:16px;height:16px;border-left:2.5px solid #f05423;border-bottom:2.5px solid #f05423;"></div>
+          <div style="position:absolute;right:12px;bottom:12px;width:16px;height:16px;border-right:2.5px solid #f05423;border-bottom:2.5px solid #f05423;"></div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+            ${[
+              { t: '提创意想法', sub: '点画面直接说', c: '#f05423' },
+              { t: '关键处拍板', sub: '大纲与原话', c: '#18b86a' },
+              { t: '定成片质感', sub: '零数字选档位', c: '#60a5fa' },
+            ].map((item, i) => `
+              <div style="padding:18px 14px;border-radius:14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);text-align:center;">
+                <div style="width:12px;height:12px;border-radius:50%;background:${item.c};margin:0 auto 12px;"></div>
+                <div style="font-size:19px;font-weight:800;color:#fff;">${item.t}</div>
+                <div style="font-size:13px;color:#9ea2b0;margin-top:4px;">${item.sub}</div>
+              </div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // s04c (47.4..69.64s): Authentic 2.5D Cutroom Director 3 Actions!
+  const at = lt - 36.8; // 0..17.7s
+  const action = at < 7.0 ? 1 : (at < 11.2 ? 2 : 3);
+  let curX = 960, curY = 460, clicking = false;
+  if (action === 1) {
+    const p = easeInOutCubic((at - 1.0) / 1.8);
+    curX = lerp(960, 636, p);
+    curY = lerp(520, 404, p);
+    clicking = at > 3.0 && at < 3.9;
+  } else if (action === 2) {
+    const p = easeInOutCubic((at - 8.2) / 1.6);
+    curX = lerp(636, 1156, p);
+    curY = lerp(404, 676, p);
+    clicking = at > 10.0 && at < 10.9;
+  } else {
+    const step = clamp((at - 15.2) / 4.2);
+    curX = 1236;
+    curY = lerp(522, 620, step);
+    clicking = at > 19.6 && at < 20.4;
+  }
+  const tierIdx = action === 3 ? Math.min(3, Math.floor(clamp((at - 15.0) / 4.2) * 4)) : 3;
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">05</div>
+    <div class="corner-tag" style="color:#18181b;">${
+      action === 1 ? '导演第 1 件事 · 直接点中画面动效部件提想法' :
+      action === 2 ? '导演第 2 件事 · 改大纲或删重要内容弹卡拍板' :
+      '导演第 3 件事 · 零数字四档强度直接选'
+    }</div>
+  </div>
+  <div class="corner-meta meta-light">DIRECTOR MODE · 0${action}/03</div>
+
+  <div style="position:absolute;inset:0;perspective:1650px;">
+    <div style="position:absolute;left:360px;top:150px;transform:rotateY(-4deg) rotateX(5deg) scale(1.04);">
+      ${renderCutroomWindow({
+        width: 1160, height: 656,
+        rev: 'r16',
+        islandText: action === 1 ? '点中部件直接提需求 · 零参数表单' : (action === 2 ? '关键原话保护 · 等待导演确认' : '零数字档位 · 一键切换动效与字幕'),
+        islandStatus: (action === 2 && at > 10.3) ? 'done' : 'active',
+        activeScene: 1,
+        sceneBadge: action === 1 ? '部件微调' : (action === 2 ? '已拍板' : '样式档位'),
+        showPip: action === 1,
+        pipSelected: action === 1 && at > 3.2,
+        showApproval: action === 2,
+        approved: action === 2 && at > 10.3,
+        showModelPopover: action === 3,
+        selectedProvider: 'codex',
+        selectedModel: 'GPT-6.2-Sol',
+        motionTier: tierIdx,
+        composerRef: (action === 1 && at > 3.4) ? '@ 第一幕 · 多 Agent 调度台' : '',
+        composerText: (action === 1 && at > 3.8) ? '这段镜头推进再快半拍，字出现更干脆' : '输入消息，按 Enter 加入队列',
+        checklistDone: 3,
+        flowOffset: flow,
+      })}
+    </div>
+    ${macCursorSvg(curX, curY, clicking)}
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 05 (195.012 - 216.565s): TRANSPARENT GRAPH CANVAS (PROGRESSIVE ILLUMINATION)
+   ===================================================================== */
+function renderShot5(lt) {
+  const stepIdx = lt < 7.2 ? 0 : (lt < 14.0 ? 1 : 2);
+  const steps = [
+    { label: '读素材', scene: 1, island: '正在读取 15 枚官方品牌 Logo 与双节奏配音' },
+    { label: '听人声', scene: 2, island: '正在对齐口播气口停顿与语义断句' },
+    { label: '画动效', scene: 3, island: '正在渲染第三幕 2.5D 渐进联通动效' },
+  ];
+  const st = steps[stepIdx];
+  const flow = (lt * 110) % 40;
+  const revIn = clamp(lt / 1.4);
+  const revHub = clamp((lt - 1.2) / 1.4);
+  const revSc = clamp((lt - 2.4) / 2.6);
+  const spP = clamp((lt - 0.8) / 3.4);
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">06</div>
+    <div class="corner-tag" style="color:#18181b;">告别 AI 暗箱 · 按幕透明结构画布逐列亮起</div>
+  </div>
+  <div class="corner-meta meta-light">TRANSPARENT CANVAS</div>
+
+  <div style="position:absolute;inset:0;perspective:1650px;">
+    <div style="position:absolute;left:50%;top:126px;transform:translateX(-50%);display:flex;gap:18px;z-index:25;">
+      ${steps.map((s, i) => `
+        <div style="padding:10px 24px;border-radius:999px;font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px;${
+          i === stepIdx ? 'background:#e84c1e;color:#fff;box-shadow:0 12px 26px rgba(232,76,30,0.32);transform:scale(1.06);'
+            : (i < stepIdx ? 'background:#e3f5ec;color:#11834b;border:1px solid #a9e3c6;' : 'background:#fff;color:#7d7970;border:1px solid rgba(0,0,0,0.1);')
+        }">
+          <span>${i < stepIdx ? '✓' : (i === stepIdx ? '●' : '○')}</span><span>${s.label}</span>
+        </div>`).join('')}
+    </div>
+
+    <div style="position:absolute;left:360px;top:194px;transform:rotateY(${lerp(-6, 4, clamp(lt / 21.5))}deg) rotateX(5deg) scale(1.03);">
+      ${renderCutroomWindow({
+        width: 1180, height: 626,
+        rev: 'r17',
+        islandText: st.island,
+        islandStatus: 'active',
+        activeScene: st.scene,
+        sceneBadge: st.label,
+        revealInputs: revIn,
+        revealHub: revHub,
+        revealScenes: revSc,
+        splineP: spP,
+        checklistDone: stepIdx + 1,
+        flowOffset: flow,
+      })}
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 06 (216.565 - 266.434s): SKILL PROGRESSIVE SLOT-IN + 4-STAGE QA CAMERA RAIL!
+   (DIRECTLY FIXING THE USER'S SCREENSHOT — ZERO STATIC 4-CARD WALL!)
+   ===================================================================== */
+function renderShot6(lt) {
+  // Phase A (0..24.3s, s06a): Dark Studio — Skill Bus first -> 4 Skill Cartridges drop in ONE BY ONE -> Bottom green rail grows outward to Cutroom & CLI!
+  // Phase B (24.3..49.87s, s06b): Light Studio — PROGRESSIVE CAMERA RAIL across QA 01 -> growing rail -> QA 02 -> growing rail -> QA 03 -> growing rail -> QA 04 -> PULLBACK PANORAMA!
+  const flow = (lt * 105) % 40;
+
+  if (lt < 23.6) {
+    const skills = [
+      { n: '01', name: '按词去口癖', file: 'clean-fillers.md', accent: '#f05423', desc: '保留语义，精准剔除呃/那个', appearAt: 13.0,
+        icon: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/></svg>' },
+      { n: '02', name: '动效导演规范', file: 'motion-director.md', accent: '#60a5fa', desc: '渐进联通 · 字幕安全区', appearAt: 15.2,
+        icon: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>' },
+      { n: '03', name: '响度均衡', file: 'audio-lufs.md', accent: '#18b86a', desc: '统一校准 -16 LUFS 标准', appearAt: 16.8,
+        icon: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="5" y1="14" x2="5" y2="19"/><line x1="10" y1="9" x2="10" y2="19"/><line x1="15" y1="5" x2="15" y2="19"/><line x1="20" y1="11" x2="20" y2="19"/></svg>' },
+      { n: '04', name: '封面构图', file: 'cover-design.md', accent: '#eab308', desc: '高对比视觉锚点 · 手机可读', appearAt: 18.2,
+        icon: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 15l-5-5-8 8"/></svg>' },
+    ];
+    const busGrow = clamp((lt - 19.4) / 2.0);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">07</div>
+      <div class="corner-tag" style="color:#f4f3ee;">不让 AI 盲剪 · 第一道保险：剪辑师 Skill 经验手册</div>
+    </div>
+    <div class="corner-meta meta-dark">SHIELD 01 // SKILL PACKS</div>
+
+    <div style="position:absolute;inset:0;">
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M498 380 L554 380', 60, clamp((lt - 17.4)/0.9), '#60a5fa', 4, flow)}
+        ${growPath('M934 380 L990 380', 60, clamp((lt - 20.2)/0.9), '#18b86a', 4, flow)}
+        ${growPath('M1370 380 L1426 380', 60, clamp((lt - 22.8)/0.9), '#eab308', 4, flow)}
+      </svg>
+
+      <div style="position:absolute;left:96px;top:196px;right:96px;display:grid;grid-template-columns:repeat(4,1fr);gap:54px;">
+        ${skills.map((sk) => {
+          const p = easeOutBack((lt - sk.appearAt) / 0.85);
+          const visible = lt >= sk.appearAt - 0.1;
+          return `
+          <div style="position:relative;height:376px;">
+            <div style="position:absolute;inset:0;border-radius:24px;border:1.5px dashed rgba(255,255,255,0.12);background:rgba(255,255,255,0.02);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:13px;color:rgba(255,255,255,0.2);">SLOT ${sk.n}</div>
+            ${visible ? `
+            <div class="hw-slate" style="position:relative;height:376px;border-radius:24px;padding:28px 24px;display:flex;flex-direction:column;justify-content:space-between;opacity:${clamp(p*1.4)};transform:translateY(${lerp(-64,0,clamp(p))}px);border-top:4px solid ${sk.accent};">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-family:var(--font-mono);font-size:16px;font-weight:800;color:${sk.accent};">SKILL ${sk.n}</span>
+                <span class="led led-green" style="width:8px;height:8px;"></span>
+              </div>
+              <div style="width:82px;height:82px;border-radius:20px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);display:flex;align-items:center;justify-content:center;color:${sk.accent};">${sk.icon}</div>
+              <div>
+                <div style="font-size:25px;font-weight:800;color:#fff;">${sk.name}</div>
+                <div style="font-size:15px;color:#9ea2b0;margin-top:8px;line-height:1.45;">${sk.desc}</div>
+                <div style="margin-top:14px;font-family:var(--font-mono);font-size:12px;color:#777b88;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.04);">${sk.file}</div>
+              </div>
+            </div>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div style="position:absolute;left:180px;right:180px;top:636px;height:132px;border-radius:22px;background:linear-gradient(180deg,#23252c,#14151a);border:1px solid rgba(255,255,255,0.14);padding:0 38px;display:flex;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:16px;opacity:${lerp(0.35, 1, busGrow)};">
+          ${logo3d('cutroom.svg', 42, { pad: 10, radius: 14, depth: 6 })}
+          <div>
+            <div style="font-size:20px;font-weight:800;color:#fff;">Cutroom 软件内</div>
+            <div style="font-family:var(--font-mono);font-size:12px;color:#3be38f;">READS .cutroom/skills/</div>
+          </div>
+        </div>
+        <svg width="520" height="44" viewBox="0 0 520 44">
+          ${growPath('M260 22 L16 22', 244, busGrow, '#18b86a', 4.5, flow)}
+          ${growPath('M260 22 L504 22', 244, busGrow, '#18b86a', 4.5, flow)}
+          <rect x="190" y="6" width="140" height="32" rx="16" fill="#18b86a"/>
+          <text x="260" y="27" text-anchor="middle" fill="#0b0c0e" font-family="SF Mono, monospace" font-size="13" font-weight="800">UNIFIED RULES</text>
+        </svg>
+        <div style="display:flex;align-items:center;gap:14px;opacity:${lerp(0.35, 1, busGrow)};">
+          ${logo3d('claude-brand.svg', 34, { pad: 8, radius: 12, depth: 5 })}
+          ${logo3d('codex-dark.svg', 34, { pad: 8, radius: 12, depth: 5 })}
+          <div>
+            <div style="font-size:20px;font-weight:800;color:#fff;">外部终端 Agent</div>
+            <div style="font-family:var(--font-mono);font-size:12px;color:#ff865c;">SAME SKILL DECK</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // =========================================================================
+  // ACT 08 (33.1 .. 58.6s): PURE 3D PHYSICAL MODELING QA MECHANISMS (ZERO WHITE CARDS!)
+  //   0..6.4s:  3D Cinema Filmstrip + Brass Armored Core-Speech Shield deflecting Laser Diff Blade
+  //   6.4..12.8s: 3D 36-Bar Aluminum Acoustic Terrain + Overhead Steel Gantry Pincer plucking red filler bars
+  //   12.8..19.0s: 3D Isometric Exploded Multi-Layer Cinema Stack + y=876 Emerald Laser Caliper
+  //   19.0..25.5s: Hero 3D Rotating Titanium Smartphone + 2.2x Glass Optical Loupe + 4 Orbital Green Beacons
+  // =========================================================================
+  const qt = lt - 23.6; // 0 .. 20.8s
+
+  // MECHANISM 01: 3D FILMSTRIP + BRASS SHIELD (186.6..193.5s)
+  if (qt < 6.9) {
+    const bladeX = lerp(220, 895, easeInOutCubic(clamp(qt / 3.2)));
+    const trimmed = qt > 1.7;
+    const shieldUp = easeOutBack((qt - 2.9) / 0.65);
+    const blocked = qt > 3.1;
+    return `
+    <div class="corner-index">
+      <div class="corner-num">08</div>
+      <div class="corner-tag" style="color:#f4f3ee;">自动质检 01 · 3D 胶片试算 Diff，装甲护住核心原话</div>
+    </div>
+    <div class="corner-meta meta-dark">3D QA // 01 DIFF GUARD</div>
+
+    <div style="position:absolute;inset:0;perspective:1550px;">
+      <!-- Overhead Machined Laser Cutter Gantry -->
+      <div style="position:absolute;left:160px;right:160px;top:178px;height:20px;border-radius:99px;background:linear-gradient(180deg,#525663,#252830);box-shadow:0 8px 20px rgba(0,0,0,0.5);"></div>
+      <div style="position:absolute;left:${bladeX}px;top:170px;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;">
+        <div style="width:76px;height:44px;border-radius:10px;background:linear-gradient(180deg,#e4e2da,#a8a499);border:1.5px solid #fff;box-shadow:0 12px 24px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:11px;font-weight:900;color:#18181b;">DIFF</div>
+        <!-- Glowing Laser Blade Beam -->
+        <div style="width:4px;height:${blocked ? 186 : 330}px;background:linear-gradient(180deg,#ff6a3d,#f05423);box-shadow:0 0 18px #f05423;"></div>
+        ${blocked ? `<div style="width:46px;height:46px;border-radius:50%;background:radial-gradient(circle,#fff 0%,#f5c542 40%,rgba(240,84,35,0) 72%);margin-top:-24px;"></div>` : ''}
+      </div>
+
+      <!-- Sculpted 3D Perspective Cinema Filmstrip Ribbon -->
+      <div style="position:absolute;left:150px;top:370px;width:1620px;height:310px;transform:rotateX(26deg) rotateY(-5deg);transform-style:preserve-3d;">
+        <div class="hw-obsidian" style="width:100%;height:100%;border-radius:26px;padding:24px 30px;display:flex;flex-direction:column;justify-content:space-between;">
+          <!-- Top Film Sprocket Perforations -->
+          <div style="display:flex;justify-content:space-between;">
+            ${Array.from({length:22}).map(()=>`<div style="width:36px;height:16px;border-radius:4px;background:#0a0b0d;border:1px solid rgba(255,255,255,0.12);"></div>`).join('')}
+          </div>
+
+          <!-- 3D Film Segments Along Ribbon -->
+          <div style="display:flex;align-items:center;gap:18px;height:168px;">
+            <div style="width:260px;height:100%;border-radius:14px;background:linear-gradient(160deg,#252834,#161820);border:1.5px solid rgba(255,255,255,0.16);padding:18px;display:flex;flex-direction:column;justify-content:space-between;">
+              <span style="font-family:var(--font-mono);font-size:13px;color:#3be38f;">CLIP 01 · OK</span>
+              <span style="font-size:22px;font-weight:800;color:#fff;">开场导入</span>
+            </div>
+
+            <!-- Trimmable Dead-Air Gap -->
+            <div style="width:${trimmed ? 72 : 196}px;height:100%;border-radius:14px;background:repeating-linear-gradient(45deg,rgba(240,84,35,0.16),rgba(240,84,35,0.16) 12px,rgba(240,84,35,0.06) 12px,rgba(240,84,35,0.06) 24px);border:1.5px dashed #f05423;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:15px;font-weight:800;color:#ff865c;overflow:hidden;">
+              ${trimmed ? '✓ 删' : '空白停顿 -0.42s'}
+            </div>
+
+            <!-- ARMORED BRASS CORE-SPEECH BLOCK (Protected by Deploying 3D Shield!) -->
+            <div style="flex:1;height:100%;border-radius:16px;background:linear-gradient(155deg,#3b2e16 0%,#221b0d 100%);border:2.5px solid #f5c542;box-shadow:0 0 ${blocked ? 38 : 14}px rgba(245,197,66,0.34);padding:20px 26px;position:relative;display:flex;flex-direction:column;justify-content:space-between;">
+              <!-- Deploying 3D Brass Shield Plate -->
+              <div style="position:absolute;left:-10px;right:-10px;top:${lerp(36,-34,clamp(shieldUp))}px;height:36px;border-radius:10px;background:linear-gradient(180deg,#ffe07d,#d69a22);box-shadow:0 10px 28px rgba(0,0,0,0.48);opacity:${clamp(shieldUp*1.5)};display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:15px;font-weight:900;color:#1c1608;letter-spacing:0.08em;">🛡 CORE SPEECH ARMOR · 停下来问导演</div>
+              <span style="font-family:var(--font-mono);font-size:14px;color:#f5c542;font-weight:800;">PROTECTED SEGMENT</span>
+              <span style="font-size:28px;font-weight:900;color:#fff;">核心观点原话（严禁私自剪断）</span>
+            </div>
+
+            <div style="width:260px;height:100%;border-radius:14px;background:linear-gradient(160deg,#252834,#161820);border:1.5px solid rgba(255,255,255,0.16);padding:18px;display:flex;flex-direction:column;justify-content:space-between;">
+              <span style="font-family:var(--font-mono);font-size:13px;color:#3be38f;">CLIP 03 · OK</span>
+              <span style="font-size:22px;font-weight:800;color:#fff;">衔接下一幕</span>
+            </div>
+          </div>
+
+          <!-- Bottom Film Sprockets -->
+          <div style="display:flex;justify-content:space-between;">
+            ${Array.from({length:22}).map(()=>`<div style="width:36px;height:16px;border-radius:4px;background:#0a0b0d;border:1px solid rgba(255,255,255,0.12);"></div>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Approval Stop Badge -->
+      ${blocked ? `
+      <div style="position:absolute;left:50%;top:724px;transform:translateX(-50%);padding:12px 28px;border-radius:999px;background:#18b86a;color:#0a0b0d;font-family:var(--font-mono);font-size:18px;font-weight:900;box-shadow:0 16px 36px rgba(24,184,106,0.34);">✓ 试算差异完成 · 关键原话已锁定保护</div>` : ''}
+    </div>`;
+  }
+
+  // MECHANISM 02: 3D ALUMINUM ACOUSTIC TERRAIN + GANTRY PINCER (193.5..197.4s)
+  if (qt < 10.8) {
+    const at = qt - 6.9;
+    const gantryX = lerp(340, 960, easeInOutCubic(clamp(at / 1.8)));
+    const clampDown = easeInOutCubic(clamp((at - 1.8) / 0.8));
+    const liftUp = easeInOutCubic(clamp((at - 2.9) / 1.3));
+    const seamClose = easeInOutCubic(clamp((at - 4.0) / 1.1));
+    const pincerY = lerp(196, 355, clampDown) - liftUp * 175;
+    const redLiftY = -liftUp * 190;
+    const redOp = 1 - clamp((at - 4.0) / 0.8);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">08</div>
+      <div class="corner-tag" style="color:#f4f3ee;">自动质检 02 · 3D 声波矩阵自听，机械爪精准拔除口癖</div>
+    </div>
+    <div class="corner-meta meta-dark">3D QA // 02 AUDIO EXTRACTION</div>
+
+    <div style="position:absolute;inset:0;perspective:1500px;">
+      <!-- Overhead Steel Gantry & Mechanical Extraction Pincers -->
+      <div style="position:absolute;left:140px;right:140px;top:172px;height:18px;border-radius:99px;background:linear-gradient(180deg,#585c6b,#262933);"></div>
+      <div style="position:absolute;left:${gantryX}px;top:164px;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column;align-items:center;">
+        <div style="width:94px;height:40px;border-radius:10px;background:linear-gradient(180deg,#e4e2da,#a8a499);border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:11px;font-weight:900;color:#18181b;">AUDIO EAR</div>
+        <div style="width:10px;height:${Math.max(24, pincerY - 196)}px;background:linear-gradient(90deg,#8d919e,#e0e2ea,#6e727f);"></div>
+        <!-- Articulated Twin Claws -->
+        <svg width="240" height="86" viewBox="0 0 240 86" style="margin-top:-4px;">
+          <rect x="82" y="0" width="76" height="18" rx="6" fill="#d8d6ce"/>
+          <path d="M90 18 L${36 + clampDown*16} 52 L${52 + clampDown*20} 82" fill="none" stroke="#f05423" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M150 18 L${204 - clampDown*16} 52 L${188 - clampDown*20} 82" fill="none" stroke="#f05423" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <!-- 3D Tilted Aluminum Standing Acoustic Bar Array -->
+      <div style="position:absolute;left:170px;top:410px;width:1580px;height:310px;transform:rotateX(24deg);display:flex;align-items:flex-end;justify-content:center;gap:14px;">
+        <!-- Base Aluminum Plinth -->
+        <div style="position:absolute;left:0;right:0;bottom:-18px;height:32px;border-radius:16px;background:linear-gradient(180deg,#2c2f3a,#121318);border:1px solid rgba(255,255,255,0.14);box-shadow:0 22px 50px rgba(0,0,0,0.6);"></div>
+
+        ${Array.from({length:33}).map((_, i) => {
+          const isFiller = i >= 14 && i <= 18;
+          const baseH = 74 + Math.abs(Math.sin(i * 0.65 + at * 3.6)) * 184;
+          const shiftX = i < 14 ? seamClose * 98 : (i > 18 ? -seamClose * 98 : 0);
+          if (isFiller) {
+            return `<div style="width:32px;height:${baseH}px;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#ff7648 0%,#d9360c 100%);border:1px solid rgba(255,255,255,0.4);box-shadow:0 0 22px rgba(240,84,35,0.45);transform:translateY(${redLiftY}px);opacity:${redOp};flex-shrink:0;"></div>`;
+          }
+          return `<div style="width:32px;height:${baseH}px;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#3be38f 0%,#12874d 72%,#0a522e 100%);border-top:2px solid #9df7c8;box-shadow:0 12px 24px rgba(0,0,0,0.35);transform:translateX(${shiftX}px);flex-shrink:0;"></div>`;
+        }).join('')}
+      </div>
+
+      <!-- Extracted Filler Tag Flying Away / Clean Confirmation -->
+      ${liftUp > 0.1 && redOp > 0.1 ? `
+      <div style="position:absolute;left:960px;top:${410 + redLiftY}px;transform:translateX(-50%);padding:8px 18px;border-radius:10px;background:#f05423;color:#fff;font-family:var(--font-mono);font-size:17px;font-weight:900;opacity:${redOp};z-index:30;">拔除残留口癖 “呃 / 那个”</div>` : ''}
+
+      <div style="position:absolute;left:50%;top:748px;transform:translateX(-50%);padding:11px 28px;border-radius:999px;background:${seamClose > 0.6 ? '#18b86a' : 'rgba(255,255,255,0.08)'};color:${seamClose > 0.6 ? '#0a0b0d' : '#d6d4cc'};font-family:var(--font-mono);font-size:18px;font-weight:900;">
+        ${seamClose > 0.6 ? '✓ 口癖已彻底拔除并无缝接齐 · -16 LUFS' : '● 正在扫描原声波形定位口癖...'}
+      </div>
+    </div>`;
+  }
+
+  // MECHANISM 03: 3D EXPLODED LAYER STACK + y=876 LASER CALIPER (197.4..201.4s)
+  if (qt < 14.8) {
+    const ft = qt - 10.8;
+    const explodeP = easeOutCubic(clamp(ft / 1.4));
+    const laserX = lerp(40, 680, easeInOutCubic(clamp((ft - 1.2) / 2.6)));
+    const verified = ft > 3.6;
+    const z1 = lerp(0, -82, explodeP);
+    const z3 = lerp(0, 108, explodeP);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">08</div>
+      <div class="corner-tag" style="color:#f4f3ee;">自动质检 03 · 3D 爆炸分层画布，激光卡尺验零遮挡</div>
+    </div>
+    <div class="corner-meta meta-dark">3D QA // 03 LAYER CLEARANCE</div>
+
+    <div style="position:absolute;inset:0;perspective:1650px;">
+      <!-- 3D Isometric Exploded Stack of 3 Cinema Planes -->
+      <div style="position:absolute;left:430px;top:248px;width:760px;height:430px;transform:rotateX(46deg) rotateZ(-20deg);transform-style:preserve-3d;">
+
+        <!-- LAYER 1 (Bottom): Background Grid Plate -->
+        <div style="position:absolute;inset:0;border-radius:24px;background:linear-gradient(155deg,#252834,#14161d);border:2px solid rgba(255,255,255,0.18);transform:translateZ(${z1}px);box-shadow:0 40px 80px rgba(0,0,0,0.65);padding:20px;">
+          <span style="font-family:var(--font-mono);font-size:16px;color:#8c91a2;font-weight:700;">LAYER 01 // BACKDROP (1920×1080)</span>
+        </div>
+
+        <!-- LAYER 2 (Middle): Motion Graphics Stage Strictly Inside y <= 876 -->
+        <div style="position:absolute;inset:0;border-radius:24px;background:rgba(244,241,234,0.14);border:2.5px solid #60a5fa;backdrop-filter:blur(2px);transform:translateZ(0px);padding:20px;">
+          <div style="height:316px;border-radius:14px;background:linear-gradient(145deg,rgba(96,165,250,0.28),rgba(37,99,235,0.12));border:2px solid #93c5fd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">
+            <span style="font-family:var(--font-mono);font-size:16px;color:#bfdbfe;font-weight:800;">LAYER 02 // MOTION STAGE</span>
+            <span style="font-size:28px;font-weight:900;color:#fff;">安全区上限 y &lt;= 876px</span>
+          </div>
+          <!-- Horizontal Laser Scanning Beam Along y = 876 Boundary! -->
+          <div style="position:absolute;left:14px;right:14px;top:346px;height:5px;border-radius:99px;background:#18b86a;box-shadow:0 0 22px #18b86a;"></div>
+          <div style="position:absolute;left:${laserX}px;top:322px;width:16px;height:52px;border-radius:6px;background:#fff;box-shadow:0 0 24px #18b86a;"></div>
+        </div>
+
+        <!-- LAYER 3 (Top Floating): Bottom Subtitle Track Plane -->
+        <div style="position:absolute;inset:0;border-radius:24px;border:2px dashed rgba(24,184,106,0.55);background:rgba(24,184,106,0.06);transform:translateZ(${z3}px);padding:20px;display:flex;flex-direction:column;justify-content:flex-end;">
+          <div style="height:68px;border-radius:14px;background:rgba(20,22,28,0.92);border:2.5px solid #18b86a;box-shadow:0 16px 36px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:#fff;">
+            LAYER 03 // 底部字幕安全带 · 零压字
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Floating Precision Optical Caliper Readout -->
+      <div class="hw-slate" style="position:absolute;right:120px;top:256px;width:430px;border-radius:26px;padding:32px;color:#fff;border-color:${verified ? '#18b86a' : 'rgba(255,255,255,0.16)'};">
+        <div style="font-family:var(--font-mono);font-size:14px;color:#3be38f;font-weight:800;letter-spacing:0.1em;">OPTICAL FRAME CALIPER</div>
+        <div style="font-family:var(--font-mono);font-size:56px;font-weight:900;color:#fff;margin-top:12px;">+28<span style="font-size:26px;color:#3be38f;">px</span></div>
+        <div style="font-size:20px;color:#a5aab8;margin-top:6px;">动效底边与字幕顶边安全余量</div>
+        <div style="margin-top:24px;padding:14px 18px;border-radius:14px;background:${verified ? 'rgba(24,184,106,0.2)' : 'rgba(255,255,255,0.06)'};border:1.5px solid ${verified ? '#18b86a' : 'rgba(255,255,255,0.14)'};font-family:var(--font-mono);font-size:16px;font-weight:800;color:${verified ? '#3be38f' : '#d6d4cc'};">
+          ${verified ? '✓ COLLISIONS: 0 · FRAME SAFE' : '● SCANNING FRAMES...'}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // MECHANISM 04: HERO 3D ROTATING TITANIUM IPHONE + LOUPE (201.4..207.4s)
+  const pt = qt - 14.8;
+  const phoneRotY = Math.sin(pt * 1.4) * 14;
+  const loupeP = easeOutBack((pt - 0.8) / 0.9);
+  const allGreen = pt > 2.6;
+
+  // Build 10 stacked titanium 3D body layers
+  let phoneLayers = '';
+  for (let i = 10; i >= 1; i--) {
+    phoneLayers += `<div style="position:absolute;inset:0;border-radius:52px;background:${i===10 ? '#2b2e38' : '#585c6a'};transform:translateZ(${-i*1.8}px);"></div>`;
+  }
+
+  const beacons = [
+    { label: '01 DIFF 护原话', x: 240, y: 270, at: 0.4 },
+    { label: '02 听原声拔口癖', x: 240, y: 540, at: 1.0 },
+    { label: '03 抽帧零遮挡', x: 1360, y: 270, at: 1.6 },
+    { label: '04 390px 清晰', x: 1360, y: 540, at: 2.2 },
+  ];
+
+  return `
+  <div class="corner-index">
+    <div class="corner-num">08</div>
+    <div class="corner-tag" style="color:#f4f3ee;">自动质检 04 · 3D 手机小屏放大镜体检，四步绿灯交稿</div>
+  </div>
+  <div class="corner-meta meta-dark">${allGreen ? 'ALL 4 BEACONS · PASS ✓' : '3D QA // 04 390PX CHECK'}</div>
+
+  <div style="position:absolute;inset:0;perspective:1600px;">
+    <!-- 4 Orbital Sculpted Emerald Beacons Connected To Hero 3D Phone -->
+    <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+      ${growPath('M560 315 L770 430', 250, clamp((pt - 0.5)/0.8), '#18b86a', 4, flow)}
+      ${growPath('M560 585 L770 480', 250, clamp((pt - 1.1)/0.8), '#18b86a', 4, flow)}
+      ${growPath('M1360 315 L1150 430', 250, clamp((pt - 1.7)/0.8), '#18b86a', 4, flow)}
+      ${growPath('M1360 585 L1150 480', 250, clamp((pt - 2.3)/0.8), '#18b86a', 4, flow)}
+    </svg>
+
+    ${beacons.map(b => {
+      const bp = easeOutBack((pt - b.at) / 0.65);
+      return `
+      <div class="hw-slate" style="position:absolute;left:${b.x}px;top:${b.y}px;width:320px;height:90px;border-radius:20px;padding:0 24px;display:flex;align-items:center;justify-content:space-between;border:2px solid #18b86a;opacity:${clamp(bp*1.4)};transform:scale(${lerp(0.84,1,clamp(bp))});">
+        <span style="font-size:20px;font-weight:800;color:#fff;">${b.label}</span>
+        <span style="width:32px;height:32px;border-radius:50%;background:#18b86a;color:#0a0b0d;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;">✓</span>
+      </div>`;
+    }).join('')}
+
+    <!-- HERO 3D ROTATING TITANIUM SMARTPHONE (390px Simulation) -->
+    <div style="position:absolute;left:50%;top:164px;transform:translateX(-50%) rotateY(${phoneRotY}deg) rotateX(6deg);transform-style:preserve-3d;width:324px;height:620px;">
+      ${phoneLayers}
+      <div style="position:relative;z-index:10;width:100%;height:100%;border-radius:52px;background:#111216;border:6px solid #7e8394;box-shadow:inset 0 0 0 2px rgba(255,255,255,0.18), 0 40px 80px rgba(0,0,0,0.65);padding:18px;display:flex;flex-direction:column;align-items:center;">
+        <!-- Dynamic Island -->
+        <div style="width:96px;height:24px;border-radius:99px;background:#050507;margin-bottom:26px;"></div>
+        <div style="font-family:var(--font-mono);font-size:12px;color:#8e93a4;margin-bottom:14px;">390 × 844 MOBILE PREVIEW</div>
+        <!-- Live 16:9 Video Frame Inside Phone -->
+        <div style="width:100%;height:186px;border-radius:16px;background:linear-gradient(155deg,#faf8f3,#e9e5da);padding:14px;display:flex;flex-direction:column;justify-content:space-between;color:#18181b;border:2px solid #18b86a;">
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;font-weight:800;color:#e84c1e;"><span>CUTROOM</span><span>16:9</span></div>
+          <div style="height:68px;border-radius:10px;background:#18191e;display:flex;align-items:center;justify-content:center;gap:10px;">
+            <img src="/logos/claude-brand.svg" width="24" height="24"/>
+            <img src="/logos/codex-white.svg" width="24" height="24"/>
+            <img src="/logos/agy.png" width="24" height="24"/>
+          </div>
+          <div style="text-align:center;font-size:14px;font-weight:900;color:#141417;">手机小屏字号清晰可读</div>
+        </div>
+
+        <!-- 3D Glass Optical Loupe Lens Magnifying Subtitle Legibility! -->
+        <div style="margin-top:34px;width:196px;height:196px;border-radius:50%;background:radial-gradient(circle at 32% 28%, rgba(255,255,255,0.22), rgba(24,184,106,0.18));border:6px solid #d8d6ce;box-shadow:0 18px 40px rgba(0,0,0,0.5), inset 0 2px 10px rgba(255,255,255,0.45);display:flex;flex-direction:column;align-items:center;justify-content:center;transform:scale(${clamp(loupeP)});">
+          <div style="font-family:var(--font-mono);font-size:13px;color:#9df7c8;font-weight:800;">2.2× OPTICAL LOUPE</div>
+          <div style="font-size:28px;font-weight:900;color:#fff;margin-top:6px;">字号清晰</div>
+          <div style="margin-top:8px;padding:4px 14px;border-radius:999px;background:#18b86a;color:#0a0b0d;font-family:var(--font-mono);font-size:13px;font-weight:900;">ALL PASS ✓</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* =====================================================================
+   SHOT 07 (266.434 - 312.864s): LOCAL FOLDER PROGRESSIVE UNFOLD + 3D FINALE
+   ===================================================================== */
+function renderShot7(lt) {
+  // 0..21.7s (s07a): Local macOS Finder folder rows unfold one-by-one -> Rail grows -> MIT badge
+  // 21.7..46.4s (s07b): Dark studio 3D Cutroom sculpture + repo link + closing question!
+  const flow = (lt * 95) % 40;
+
+  if (lt < 12.6) {
+    const files = [
+      { name: 'timeline.json', kind: '纯文本工程时间轴', size: '48 KB', icon: '{}', at: 1.2 },
+      { name: 'HANDOFF.md', kind: '跨 Agent 共享交接便签', size: '3.2 KB', icon: '✦', at: 2.4 },
+      { name: 'assets/', kind: '本地音视频与官方 Logo', size: '16 项', icon: '▣', at: 3.6 },
+      { name: '.cutroom/skills/', kind: '你自己的剪辑习惯手册', size: '4 Skills', icon: '◈', at: 4.8 },
+    ];
+    const pRail = clamp((lt - 7.5) / 1.4);
+    const pMit = easeOutBack((lt - 8.6) / 1.0);
+
+    return `
+    <div class="corner-index">
+      <div class="corner-num">09</div>
+      <div class="corner-tag" style="color:#18181b;">本地普通文件夹 · 无云端绑定 · MIT 完全开源</div>
+    </div>
+    <div class="corner-meta meta-light">LOCAL-FIRST · MIT</div>
+
+    <div style="position:absolute;inset:0;perspective:1600px;">
+      <svg width="1920" height="868" style="position:absolute;inset:0;pointer-events:none;">
+        ${growPath('M1130 470 L1270 470', 140, pRail, '#159a58', 6, flow)}
+      </svg>
+
+      <!-- 2.5D macOS Finder Window with Sequential Unfolding Rows -->
+      <div class="hw-ceramic" style="position:absolute;left:190px;top:190px;width:940px;height:560px;border-radius:26px;overflow:hidden;transform:rotateY(6deg) rotateX(4deg);display:flex;flex-direction:column;">
+        <div style="height:54px;padding:0 22px;background:#f0ede5;border-bottom:1px solid rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:space-between;">
+          <div class="traffic-dots">
+            <span style="background:#ff5f56;"></span><span style="background:#ffbd2e;"></span><span style="background:#27c93f;"></span>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:15px;font-weight:700;color:#27272a;">~/Videos/MyCutroomProject</div>
+          <span style="padding:4px 12px;border-radius:999px;background:#e3f5ec;color:#11834b;font-family:var(--font-mono);font-size:12px;font-weight:700;">LOCAL DISK</span>
+        </div>
+        <div style="padding:26px 30px;display:flex;flex-direction:column;gap:14px;flex:1;">
+          ${files.map((f, i) => {
+            const rp = easeOutCubic((lt - f.at) / 0.7);
+            return `
+            <div style="padding:18px 22px;border-radius:16px;background:#fff;border:1px solid rgba(0,0,0,0.08);display:flex;align-items:center;justify-content:space-between;opacity:${rp};transform:translateX(${lerp(-28,0,rp)}px);">
+              <div style="display:flex;align-items:center;gap:18px;">
+                <div style="width:48px;height:48px;border-radius:12px;background:${i===3 ? '#fde8e1' : '#f3f1ea'};color:${i===3 ? '#e84c1e' : '#18181b'};display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:20px;font-weight:800;">${f.icon}</div>
+                <div>
+                  <div style="font-family:var(--font-mono);font-size:20px;font-weight:800;color:#18181b;">${f.name}</div>
+                  <div style="font-size:15px;color:#6c6960;margin-top:2px;">${f.kind}</div>
+                </div>
+              </div>
+              <span style="font-family:var(--font-mono);font-size:14px;color:#8c887e;">${f.size}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- MIT Seal Appears as Rail Arrives -->
+      <div class="hw-obsidian" style="position:absolute;left:1270px;top:190px;width:460px;height:560px;border-radius:26px;padding:38px;color:#fff;opacity:${clamp(pMit*1.4)};transform:translateX(${lerp(50,0,clamp(pMit))}px) rotateY(-8deg) rotateX(4deg);display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;">
+        <span style="padding:6px 16px;border-radius:999px;background:rgba(24,184,106,0.18);border:1px solid #18b86a;color:#3be38f;font-family:var(--font-mono);font-size:14px;font-weight:800;">NO CLOUD LOCK-IN</span>
+        ${sculptLogo3D('cutroom', 148, { rotY: Math.sin(lt*1.5)*22, rotX: 8, depth: 18 })}
+        <div>
+          <div style="font-family:var(--font-mono);font-size:48px;font-weight:900;color:#f05423;">MIT</div>
+          <div style="font-size:24px;font-weight:800;margin-top:4px;">100% 本地完全开源</div>
+          <div style="font-size:16px;color:#9ea2b0;margin-top:8px;">你的剪辑经验，自己掌控</div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // Dark Cinema Finale (s07b: 21.7..46.4s)
+  const ft = lt - 12.6;
+  const p = easeOutCubic(ft / 1.1);
+  const rotY = Math.sin(ft * 1.4) * 18;
+
+  return `
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;perspective:1400px;padding-bottom:24px;">
+    <svg width="860" height="860" viewBox="0 0 860 860" style="position:absolute;opacity:0.2;pointer-events:none;">
+      <circle cx="430" cy="430" r="320" fill="none" stroke="#fff" stroke-width="1.2" stroke-dasharray="6 10"/>
+      <circle cx="430" cy="430" r="240" fill="none" stroke="#f05423" stroke-width="1.6" stroke-dasharray="40 24" transform="rotate(${ft * 12} 430 430)"/>
+    </svg>
+
+    <div style="display:flex;align-items:center;gap:14px;padding:9px 22px;border-radius:999px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.14);font-family:var(--font-mono);font-size:15px;color:#d6d4cc;opacity:${p};">
+      <span class="led led-green" style="width:9px;height:9px;"></span>
+      <span>本视频全程由外部 Agent 通过 cutroom-mcp 调 Cutroom 完成</span>
+    </div>
+
+    <div style="transform:scale(${lerp(0.86, 1.04, p)});opacity:${p};transform-style:preserve-3d;">
+      ${sculptLogo3D('cutroom', 186, { rotY: rotY * 1.4, rotX: 10, depth: 22, step: 1.25 })}
+    </div>
+
+    <div style="text-align:center;opacity:${easeOutCubic((ft - 0.8) / 0.9)};">
+      <div style="font-size:66px;font-weight:900;letter-spacing:-0.03em;color:#fff;">Cutroom</div>
+      <div style="margin-top:12px;display:inline-flex;align-items:center;gap:14px;padding:12px 26px;border-radius:14px;background:rgba(240,84,35,0.16);border:1.5px solid rgba(240,84,35,0.55);font-family:var(--font-mono);font-size:26px;font-weight:700;color:#ff845c;">
+        <img src="/logos/github-white.svg" width="26" height="26"/>
+        <span>github.com/TheSyart/cutroom</span>
+      </div>
+    </div>
+
+    <div style="font-size:24px;color:#a8abb6;font-weight:500;opacity:${easeOutCubic((ft - 1.6) / 0.9)};">评论区聊聊：下一个最该这样重做的专业软件是什么？</div>
+  </div>`;
+}
+
+const RENDERERS = [renderShot1, renderShot2, renderShot3, renderShot4, renderShot5, renderShot6, renderShot7];
+
+function isDarkAtTime(t) {
+  if (t >= 39.44 && t < 51.24) return true;    // Shot 2C: Figma & ChatCut MCP
+  if (t >= 163.00 && t < 207.40) return true;  // Shot 6 (Skill Cartridges + Pure 3D QA Mechanisms)
+  if (t >= 220.0) return true;                 // Shot 7B: 3D Cutroom Finale
+  return false;
+}
+
+function renderChannelWatermark(dark) {
+  return `<div class="channel-watermark ${dark ? 'wm-dark' : 'wm-light'}"><img src="/logos/channel-badge.svg" alt="Cutroom Studio" /></div>`;
+}
+
+function renderStageAtAbsTime(absT) {
+  const t = clamp(absT, 0, TOTAL_DUR);
+  let idx = SHOTS.findIndex(s => t >= s.t && t < s.end);
+  if (idx === -1) idx = SHOTS.length - 1;
+  const s = SHOTS[idx];
+  const lt = Math.max(0, t - s.t);
+  return RENDERERS[idx](lt) + renderChannelWatermark(isDarkAtTime(t));
+}
+
+/* =====================================================================
+   PLAYBACK, SHELL CONTROLS & DETERMINISTIC RENDER LOOP
+   ===================================================================== */
+const stage = document.getElementById('stage');
+const stageOuter = document.getElementById('stage-outer');
+const viewportFrame = document.getElementById('viewport-frame');
+const bgLayer = document.getElementById('bg-layer');
+const gridLayer = document.getElementById('grid-layer');
+const floorLayer = document.getElementById('floor-layer');
+const sceneRoot = document.getElementById('scene-root');
+const subPreview = document.getElementById('sub-preview');
+const scrubber = document.getElementById('scrubber');
+const timeReadout = document.getElementById('time-readout');
+const shotCaption = document.getElementById('shot-caption');
+const shotStrip = document.getElementById('shot-strip');
+const btnPlay = document.getElementById('btn-play');
+const btnTheme = document.getElementById('btn-theme');
+const btnSubs = document.getElementById('btn-subs');
+const btnGuide = document.getElementById('btn-guide');
+const btnSpeed = document.getElementById('btn-speed');
+const audio = document.getElementById('audio');
+
+let currentTime = 0;
+let isPlaying = false;
+let showSubs = true;
+let speed = 1.0;
+let lastRaf = 0;
+
+SHOTS.forEach((s, idx) => {
+  const b = document.createElement('button');
+  b.className = 'shot-chip';
+  b.innerHTML = `<span class="idx">${s.num}</span><span>${s.label}</span>`;
+  b.onclick = () => seekTo(s.t + 0.05);
+  shotStrip.appendChild(b);
+});
+
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(2).padStart(5, '0');
+  return `${String(m).padStart(2, '0')}:${s}`;
+}
+
+function fitStage() {
+  const rect = viewportFrame.getBoundingClientRect();
+  const scale = Math.min(rect.width / 1920, rect.height / 1080);
+  stageOuter.style.width = `${Math.floor(1920 * scale)}px`;
+  stageOuter.style.height = `${Math.floor(1080 * scale)}px`;
+  stage.style.transform = `scale(${scale})`;
+}
+window.addEventListener('resize', fitStage);
+
+function renderAtTime(t) {
+  currentTime = clamp(t, 0, TOTAL_DUR);
+  let idx = SHOTS.findIndex(s => currentTime >= s.t && currentTime < s.end);
+  if (idx === -1) idx = SHOTS.length - 1;
+  const s = SHOTS[idx];
+  const lt = Math.max(0, currentTime - s.t);
+  const dark = isDarkAtTime(currentTime);
+
+  bgLayer.className = `bg-layer ${dark ? 'bg-dark' : 'bg-light'}`;
+  gridLayer.className = dark ? 'grid-dark' : 'grid-light';
+  floorLayer.className = `floor-plane ${dark ? 'floor-dark' : 'floor-light'}`;
+  subPreview.className = dark ? 'sub-on-dark' : 'sub-on-light';
+
+  sceneRoot.innerHTML = renderStageAtAbsTime(currentTime);
+
+  if (showSubs) {
+    const cue = SUBS.find(c => currentTime >= c[0] && currentTime < c[1]);
+    subPreview.textContent = cue ? cue[2] : '';
+  } else {
+    subPreview.textContent = '';
+  }
+
+  scrubber.value = currentTime;
+  timeReadout.textContent = `${fmtTime(currentTime)} / ${fmtTime(TOTAL_DUR)}`;
+  shotCaption.textContent = `${s.num} · ${s.label}`;
+  Array.from(shotStrip.children).forEach((el, i) => el.classList.toggle('active', i === idx));
+}
+
+function seekTo(t) {
+  currentTime = clamp(t, 0, TOTAL_DUR);
+  try { audio.currentTime = currentTime; } catch {}
+  renderAtTime(currentTime);
+}
+
+function togglePlay() {
+  isPlaying = !isPlaying;
+  btnPlay.textContent = isPlaying ? '❚❚' : '▶';
+  if (isPlaying) {
+    audio.playbackRate = speed;
+    try { audio.currentTime = currentTime; audio.play(); } catch {}
+    lastRaf = performance.now();
+    requestAnimationFrame(tick);
+  } else {
+    audio.pause();
+  }
+}
+
+function tick(now) {
+  if (!isPlaying) return;
+  const dt = (now - lastRaf) / 1000;
+  lastRaf = now;
+  if (!audio.paused && !isNaN(audio.currentTime)) currentTime = audio.currentTime;
+  else currentTime += dt * speed;
+  if (currentTime >= TOTAL_DUR) {
+    isPlaying = false; btnPlay.textContent = '▶'; audio.pause();
+    renderAtTime(TOTAL_DUR); return;
+  }
+  renderAtTime(currentTime);
+  requestAnimationFrame(tick);
+}
+
+btnPlay.onclick = togglePlay;
+scrubber.oninput = e => seekTo(parseFloat(e.target.value));
+btnTheme.onclick = () => {
+  const light = document.body.classList.toggle('theme-light');
+  btnTheme.textContent = light ? '☾ 深色外壳' : '☀ 浅色外壳';
+};
+btnSubs.onclick = () => {
+  showSubs = !showSubs;
+  btnSubs.classList.toggle('active', showSubs);
+  btnSubs.textContent = `字幕预览: ${showSubs ? '开' : '关'}`;
+  renderAtTime(currentTime);
+};
+btnGuide.onclick = () => {
+  const on = document.body.classList.toggle('show-guide');
+  btnGuide.classList.toggle('active', on);
+};
+btnSpeed.onclick = () => {
+  speed = speed === 1.0 ? 1.25 : 1.0;
+  audio.playbackRate = speed;
+  btnSpeed.textContent = `${speed.toFixed(2).replace(/\.00$/, '.0')}×`;
+};
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'ArrowRight') seekTo(currentTime + 2);
+  if (e.code === 'ArrowLeft') seekTo(currentTime - 2);
+});
+
+const params = new URLSearchParams(location.search);
+if (params.get('stageOnly') === '1') {
+  document.body.classList.add('stage-only');
+  if (params.get('subs') === '0') showSubs = false;
+}
+if (params.get('theme') === 'light') document.body.classList.add('theme-light');
+fitStage();
+renderAtTime(parseFloat(params.get('t') || '0') || 0);
+window.renderAtTime = renderAtTime;
+</script>
+</body>
+</html>
