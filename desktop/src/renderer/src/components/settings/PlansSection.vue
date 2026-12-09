@@ -44,8 +44,8 @@ function update(payload: ModelConfigPayload) {
     />
     <LinkButton
       v-if="route.query.settingsOrigin === 'images'"
-      @click="settings.selectSection('images')"
-      >返回生图设置 →</LinkButton
+      @click="settings.selectSection('media_engine')"
+      >返回媒体引擎设置 →</LinkButton
     >
   </SettingsSection>
 </template>

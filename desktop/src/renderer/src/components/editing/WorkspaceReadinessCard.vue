@@ -42,8 +42,8 @@ const extensions: ReadonlyArray<{
   label: string
   section: SettingsRouteTarget
 }> = [
-  { label: '生图路由', section: 'images' },
   { label: '媒体引擎', section: 'media_engine' },
+  { label: '工作区与缓存', section: 'workspace' },
   { label: '联网搜索', section: 'search' },
   { label: '外部 MCP 互联', section: 'acp' },
 ]
@@ -153,7 +153,7 @@ const extensions: ReadonlyArray<{
               size="sm"
               :variant="readiness.speechReady ? 'ghost' : 'secondary'"
               data-testid="readiness-configure-speech"
-              @click="emit('openSettings', 'media')"
+              @click="emit('openSettings', 'media_engine')"
             >
               {{ readiness.speechReady ? '调整引擎' : '配置语音引擎' }}
             </Button>

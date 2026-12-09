@@ -106,11 +106,10 @@ describe('Cutroom settings', () => {
       'acp',
       'api_key',
       'tokens',
-      'search',
-      'images',
       'media_engine',
+      'search',
       'skills',
-      'media',
+      'workspace',
       'voice',
       'platforms',
     ])

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import {
   Activity,
-  AudioLines,
   BookOpen,
   ChartNoAxesCombined,
   Clapperboard,
+  FolderOpen,
   Globe,
-  Image,
   KeyRound,
   Plug,
   Terminal,
@@ -24,11 +23,10 @@ const icons = {
   acp: Terminal,
   api_key: KeyRound,
   tokens: ChartNoAxesCombined,
-  search: Globe,
-  images: Image,
   media_engine: Clapperboard,
+  search: Globe,
   skills: BookOpen,
-  media: AudioLines,
+  workspace: FolderOpen,
   voice: Activity,
   platforms: Plug,
 } as const

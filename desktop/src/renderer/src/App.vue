@@ -413,13 +413,25 @@ const stopMenuCommands = onMenuCommand((command) => {
 })
 onBeforeUnmount(stopMenuCommands)
 
-// An external MCP client (Antigravity, Codex, Claude Code, Cursor…) creating or
-// opening a project must bring this window to that project without a prompt.
+// Non-intrusive external MCP activation (M12/U1):
+// Automatically open when desktop has no active project or caller explicitly passed `focus: true`.
+// If user is currently viewing another project, show a non-intrusive toast instead of stealing focus.
 const stopProjectActivation = onCoreEvent((event) => {
-  const data = event as { event?: unknown; session_id?: unknown }
+  const data = event as {
+    event?: unknown
+    session_id?: unknown
+    name?: unknown
+    focus?: unknown
+  }
   if (!data || data.event !== 'video_project_activated') return
   const id = typeof data.session_id === 'string' ? data.session_id : ''
   if (!id || id === editingWorkspace.state.sessionId) return
+  const activeOtherProject = Boolean(editingWorkspace.state.sessionId)
+  if (activeOtherProject && data.focus !== true) {
+    const label = typeof data.name === 'string' && data.name ? data.name : id
+    showToast(`外部 Agent 正在操作工程「${label}」，可在工程列表随时切换查看`)
+    return
+  }
   void (async () => {
     await router.push({ name: 'editor' }).catch(() => undefined)
     try {

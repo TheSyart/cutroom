@@ -64,31 +64,25 @@ describe('settings paths in the docs (test 2)', () => {
       'ACP',
       'API Key',
       '用量',
-      '联网搜索',
-      '生图',
       '媒体引擎',
+      '联网搜索',
       'Skills',
-      '媒体与转写',
+      '工作区与缓存',
       '语音输入',
       '开放平台',
     ])
-    const media = navigation.sections.get('媒体与转写')!
-    for (const name of [
-      '语音与转写',
-      'DashScope API Key（北京地域）',
-      '媒体缓存',
-      '清理缓存',
-    ])
-      expect(media.names.has(name), name).toBe(true)
+    const workspace = navigation.sections.get('工作区与缓存')!
+    for (const name of ['默认工程存放目录', '媒体代理与渲染缓存', '清理缓存'])
+      expect(workspace.names.has(name), name).toBe(true)
   })
 
   it('accepts paths that exist and skips macOS 系统设置', () => {
     const doc = [
-      '在「设置 › 媒体与转写 › 媒体缓存 › 清理缓存」里打开。',
+      '在「设置 › 工作区与缓存 › 媒体代理与渲染缓存 › 清理缓存」里打开。',
       '「设置 › 开放平台 › 抖音」',
       '「设置 › ACP」',
       '「设置 › API Key」',
-      '「设置 › 媒体与转写 › 语音与转写」',
+      '「设置 › 媒体引擎」',
       '到「系统设置 › 隐私与安全性」点「仍要打开」。',
       '菜单栏「Cutroom › 偏好设置…」',
     ].join('\n')
@@ -98,12 +92,12 @@ describe('settings paths in the docs (test 2)', () => {
   it('fails a path to a page that does not exist', () => {
     expect(
       lib.settingsPathProblems(
-        '「设置 › 媒体与转写 › 不存在的页」',
+        '「设置 › 工作区与缓存 › 不存在的页」',
         navigation,
         'doc.md',
       ),
     ).toEqual([
-      'doc.md:1: 「设置 › 媒体与转写 › 不存在的页」 「媒体与转写」里没有「不存在的页」',
+      'doc.md:1: 「设置 › 工作区与缓存 › 不存在的页」 「工作区与缓存」里没有「不存在的页」',
     ])
   })
 
@@ -112,7 +106,10 @@ describe('settings paths in the docs (test 2)', () => {
       lib.settingsPathProblems('「设置 › 诊断 › 进程隔离回执」', navigation),
     ).toEqual([expect.stringContaining('「诊断」不是设置分区')])
     expect(
-      lib.settingsPathProblems('“设置 → 媒体与转写 → 媒体缓存”', navigation),
+      lib.settingsPathProblems(
+        '“设置 → 工作区与缓存 → 媒体代理与渲染缓存”',
+        navigation,
+      ),
     ).toEqual([
       expect.stringContaining('用 › 分隔，不用 →'),
       expect.stringContaining('放在「」里'),

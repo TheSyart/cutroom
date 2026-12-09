@@ -17,7 +17,12 @@ const variant = (ratio: string, version: number, status = 'ready') => ({
   status,
   id: ratio + '-' + version,
   ...(status === 'ready'
-    ? { width: 160, height: 90, path: version + '.png' }
+    ? {
+        assetId: 'asset-' + ratio + '-' + version,
+        width: 160,
+        height: 90,
+        path: version + '.png',
+      }
     : {}),
 })
 const set = (id: string, title: string, variants = [variant('16:9', 1)]) => ({
@@ -137,4 +142,110 @@ it('loads on activation, ignores superseded reads, and displays old projects wit
   read.mockResolvedValue({ sets: [] })
   input.revision++
   await vi.waitFor(() => expect(root.textContent).toContain('暂无封面'))
+})
+
+it('supports U5 ratio expansion, setting main cover, and cleaning up historical drafts', async () => {
+  const input = props()
+  const initialSet = set('set-u5', 'U5 封面组', [
+    variant('16:9', 1),
+    variant('16:9', 2),
+    variant('9:16', 1, 'failed'),
+  ])
+  const afterMain = {
+    sets: [initialSet],
+    mainAssetId: 'asset-16:9-2',
+  }
+  const afterExpand = {
+    sets: [
+      set('set-u5', 'U5 封面组', [
+        variant('16:9', 1),
+        variant('16:9', 2),
+        variant('9:16', 1, 'failed'),
+        variant('3:4', 1),
+      ]),
+    ],
+    mainAssetId: 'asset-16:9-2',
+  }
+  const afterCleanup = {
+    sets: [
+      set('set-u5', 'U5 封面组', [variant('16:9', 2), variant('3:4', 1)]),
+    ],
+    mainAssetId: 'asset-16:9-2',
+  }
+
+  let getCount = 0
+  read.mockImplementation(async (key: string) => {
+    if (key === 'videoCover.get') {
+      getCount++
+      if (getCount === 1) return { sets: [initialSet] }
+      if (getCount === 2) return afterMain
+      return afterExpand
+    }
+    if (key === 'videoCover.setMain') return { ok: true }
+    if (key === 'videoCover.expand') return afterExpand.sets[0]
+    if (key === 'videoCover.cleanupDrafts') {
+      return { removedCount: 2, gallery: afterCleanup }
+    }
+    throw new Error('Unexpected core call: ' + key)
+  })
+
+  const root = mount(input)
+  await vi.waitFor(() =>
+    expect(root.querySelector('[data-testid="cover-set-main"]')).not.toBeNull(),
+  )
+  // Cleanable drafts = 16:9 v1 + 9:16 failed = 2
+  expect(
+    root.querySelector('[data-testid="cover-cleanup-drafts"]')?.textContent,
+  ).toContain('2')
+  // Missing standard ratio slot 3:4 is offered for expansion
+  expect(root.querySelector('[data-testid="cover-expand-3:4"]')).not.toBeNull()
+
+  // 1. Set main cover
+  root
+    .querySelector<HTMLButtonElement>('[data-testid="cover-set-main"]')!
+    .click()
+  await vi.waitFor(() =>
+    expect(root.querySelector('.cover-main-tag')?.textContent).toContain(
+      '主封面',
+    ),
+  )
+  expect(read).toHaveBeenCalledWith('videoCover.setMain', {
+    sessionId: 's',
+    projectId: 'p',
+    setId: 'set-u5',
+    variantId: '16:9-2',
+  })
+
+  // 2. Expand missing ratio 3:4
+  root
+    .querySelector<HTMLButtonElement>('[data-testid="cover-expand-3:4"]')!
+    .click()
+  await vi.waitFor(() =>
+    expect(read).toHaveBeenCalledWith('videoCover.expand', {
+      sessionId: 's',
+      projectId: 'p',
+      setId: 'set-u5',
+      ratios: ['3:4'],
+      baseVariantId: '16:9-2',
+    }),
+  )
+  await vi.waitFor(() =>
+    expect(root.querySelector('[data-testid="cover-expand-3:4"]')).toBeNull(),
+  )
+
+  // 3. Cleanup historical drafts
+  root
+    .querySelector<HTMLButtonElement>('[data-testid="cover-cleanup-drafts"]')!
+    .click()
+  await vi.waitFor(() =>
+    expect(root.textContent).toContain('已清理 2 个历史废稿版本'),
+  )
+  expect(read).toHaveBeenCalledWith('videoCover.cleanupDrafts', {
+    sessionId: 's',
+    projectId: 'p',
+    setId: 'set-u5',
+  })
+  expect(
+    root.querySelector('[data-testid="cover-cleanup-drafts"]'),
+  ).toBeNull()
 })

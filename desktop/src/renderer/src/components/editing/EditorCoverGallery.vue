@@ -24,6 +24,10 @@ const props = defineProps<{
 
 const gallery = shallowRef<Gallery | null>(null)
 const error = ref('')
+const actionError = ref('')
+const actionMessage = ref('')
+const expandingRatio = ref<Variant['ratio'] | null>(null)
+const busyAction = ref(false)
 const setId = ref('')
 const ratio = ref<Variant['ratio']>()
 const versionId = ref('')
@@ -32,6 +36,13 @@ const modes = [
   { value: 'original', label: '原图' },
   { value: 'thumbnail', label: '缩略图' },
 ] as const
+const STANDARD_RATIOS: readonly Variant['ratio'][] = ['16:9', '3:4', '9:16']
+
+async function reloadGallery(sessionId = props.sessionId, projectId = props.projectId) {
+  const data = await core('videoCover.get', { sessionId, projectId })
+  gallery.value = data
+  return data
+}
 
 watch(
   () => props.request,
@@ -52,6 +63,8 @@ watch(
       current = false
     })
     error.value = ''
+    actionError.value = ''
+    actionMessage.value = ''
     try {
       const data = await core('videoCover.get', { sessionId, projectId })
       if (current) gallery.value = data
@@ -99,6 +112,37 @@ const selected = computed(
 const ready = computed(
   () => latest.value.filter((v) => v.status === 'ready').length,
 )
+const mainAssetId = computed(() => gallery.value?.mainAssetId)
+function isMainVariant(v: Variant | undefined) {
+  return Boolean(v?.assetId && mainAssetId.value && v.assetId === mainAssetId.value)
+}
+const expandBaseVariant = computed(() => {
+  if (selected.value?.status === 'ready' && selected.value.assetId) {
+    return selected.value
+  }
+  return latest.value.find((v) => v.status === 'ready' && v.assetId)
+})
+const missingRatios = computed(() =>
+  STANDARD_RATIOS.filter((candidate) => !byRatio.value.has(candidate)),
+)
+const cleanableDraftCount = computed(() => {
+  const variants = group.value?.variants ?? []
+  if (!variants.length) return 0
+  const latestActiveByRatio = new Map<Variant['ratio'], string>()
+  for (const item of variants) {
+    if (item.status !== 'failed') {
+      latestActiveByRatio.set(item.ratio, item.id)
+    }
+  }
+  let removable = 0
+  for (const item of variants) {
+    if (item.status === 'pending') continue
+    if (isMainVariant(item)) continue
+    if (latestActiveByRatio.get(item.ratio) === item.id) continue
+    removable++
+  }
+  return removable
+})
 const statusText = {
   ready: '已生成',
   'needs-repair': '画幅待修正',
@@ -136,10 +180,79 @@ function pickSet(id: string) {
   setId.value = id
   ratio.value = undefined
   versionId.value = ''
+  actionError.value = ''
+  actionMessage.value = ''
 }
 function pickRatio(value: Variant['ratio']) {
   ratio.value = value
   versionId.value = ''
+}
+async function setAsMain(target: Variant) {
+  if (!group.value || busyAction.value) return
+  busyAction.value = true
+  actionError.value = ''
+  actionMessage.value = ''
+  try {
+    await core('videoCover.setMain', {
+      sessionId: props.sessionId,
+      projectId: props.projectId,
+      setId: group.value.id,
+      variantId: target.id,
+    })
+    await reloadGallery()
+    actionMessage.value = `已将 ${target.ratio} V${target.version} 设为工程主封面`
+  } catch (cause) {
+    actionError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    busyAction.value = false
+  }
+}
+async function expandRatio(targetRatio: Variant['ratio']) {
+  if (!group.value || !expandBaseVariant.value || busyAction.value) return
+  busyAction.value = true
+  expandingRatio.value = targetRatio
+  actionError.value = ''
+  actionMessage.value = ''
+  try {
+    await core('videoCover.expand', {
+      sessionId: props.sessionId,
+      projectId: props.projectId,
+      setId: group.value.id,
+      ratios: [targetRatio],
+      baseVariantId: expandBaseVariant.value.id,
+    })
+    await reloadGallery()
+    pickRatio(targetRatio)
+    actionMessage.value = `已完成 ${targetRatio} 同组扩比例延展`
+  } catch (cause) {
+    actionError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    busyAction.value = false
+    expandingRatio.value = null
+  }
+}
+async function cleanupDrafts() {
+  if (!group.value || busyAction.value) return
+  busyAction.value = true
+  actionError.value = ''
+  actionMessage.value = ''
+  try {
+    const result = await core('videoCover.cleanupDrafts', {
+      sessionId: props.sessionId,
+      projectId: props.projectId,
+      setId: group.value.id,
+    })
+    gallery.value = result.gallery
+    versionId.value = ''
+    actionMessage.value =
+      result.removedCount > 0
+        ? `已清理 ${result.removedCount} 个历史废稿版本（已保留主封面与各画幅最新版）`
+        : '当前无可清理的历史废稿'
+  } catch (cause) {
+    actionError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    busyAction.value = false
+  }
 }
 </script>
 
@@ -159,7 +272,12 @@ function pickRatio(value: Variant['ratio']) {
       <h2>{{ group.brief.title }}</h2>
       <div class="cover-preview">
         <div class="cover-bar">
-          <strong>{{ selected.ratio }}</strong>
+          <div class="cover-bar-title">
+            <strong>{{ selected.ratio }}</strong>
+            <span v-if="isMainVariant(selected)" class="cover-main-tag">
+              主封面
+            </span>
+          </div>
           <Segmented v-model="mode" aria-label="预览大小" :options="modes" />
         </div>
         <Button
@@ -198,17 +316,47 @@ function pickRatio(value: Variant['ratio']) {
             "
             @update:model-value="versionId = $event ?? ''"
           />
-          <span v-if="selected.width && selected.height"
-            >{{ selected.width }} × {{ selected.height }}</span
-          >
+          <div class="cover-bar-actions">
+            <span v-if="selected.width && selected.height" class="cover-dims"
+              >{{ selected.width }} × {{ selected.height }}</span
+            >
+            <Button
+              v-if="selected.status === 'ready' && selected.assetId && !isMainVariant(selected)"
+              size="sm"
+              variant="ghost"
+              data-testid="cover-set-main"
+              :disabled="busyAction"
+              @click="setAsMain(selected)"
+            >
+              设为主封面
+            </Button>
+          </div>
         </div>
         <p v-if="selected.status === 'needs-repair'" role="status">
           {{ selected.error?.message }}
         </p>
       </div>
+      <p v-if="actionError" class="cover-feedback is-error" role="alert">
+        {{ actionError }}
+      </p>
+      <p v-else-if="actionMessage" class="cover-feedback" role="status">
+        {{ actionMessage }}
+      </p>
       <div class="cover-count">
-        <h3>各比例封面</h3>
-        <span>{{ ready }} / {{ latest.length }} 已生成</span>
+        <div class="cover-count-meta">
+          <h3>各比例封面</h3>
+          <span>{{ ready }} / {{ latest.length }} 已生成</span>
+        </div>
+        <Button
+          v-if="cleanableDraftCount > 0"
+          size="sm"
+          variant="ghost"
+          data-testid="cover-cleanup-drafts"
+          :disabled="busyAction"
+          @click="cleanupDrafts"
+        >
+          清理历史废稿 ({{ cleanableDraftCount }})
+        </Button>
       </div>
       <div class="cover-tiles" role="group" aria-label="切换预览画幅">
         <Button
@@ -228,11 +376,37 @@ function pickRatio(value: Variant['ratio']) {
             />
             <span v-else>{{ statusText[v.status] }}</span>
           </span>
-          <span class="cover-caption"
-            ><strong>{{ v.ratio }}</strong
-            ><span>V{{ v.version }}</span></span
-          >
+          <span class="cover-caption">
+            <strong>{{ v.ratio }}</strong>
+            <span class="cover-caption-meta">
+              <span v-if="isMainVariant(v)" class="cover-main-dot">主</span>
+              <span>V{{ v.version }}</span>
+            </span>
+          </span>
         </Button>
+        <template v-if="expandBaseVariant">
+          <Button
+            v-for="missingRatio in missingRatios"
+            :key="'expand-' + missingRatio"
+            type="button"
+            class="cover-expand-tile"
+            :data-testid="'cover-expand-' + missingRatio"
+            :disabled="busyAction"
+            :aria-label="'扩展 ' + missingRatio + ' 比例'"
+            @click="expandRatio(missingRatio)"
+          >
+            <span class="cover-tile-image cover-tile-expand-body">
+              <strong>+ {{ missingRatio }}</strong>
+              <span>{{
+                expandingRatio === missingRatio ? '正在扩比例…' : '扩比例'
+              }}</span>
+            </span>
+            <span class="cover-caption">
+              <strong>{{ missingRatio }}</strong>
+              <span>同组延展</span>
+            </span>
+          </Button>
+        </template>
       </div>
     </template>
     <div v-else-if="gallery && !error" class="cover-empty">
@@ -271,21 +445,49 @@ h3 {
   overflow: hidden;
 }
 .cover-bar,
+.cover-bar-title,
+.cover-bar-actions,
 .cover-count,
-.cover-caption {
+.cover-count-meta,
+.cover-caption,
+.cover-caption-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
+.cover-bar-title,
+.cover-bar-actions,
+.cover-count-meta,
+.cover-caption-meta {
+  justify-content: flex-start;
+}
 .cover-bar {
   padding: var(--space-1) var(--space-2);
 }
 .cover-bar > span,
-.cover-count > span,
-.cover-caption > span {
+.cover-dims,
+.cover-count-meta > span,
+.cover-caption > span,
+.cover-caption-meta > span {
   color: rgb(var(--editor-muted));
   font-variant-numeric: tabular-nums;
+}
+.cover-main-tag,
+.cover-main-dot {
+  padding: 0 var(--space-1);
+  border: 0.5px solid var(--stroke-2);
+  border-radius: var(--r-xs);
+  color: rgb(var(--editor-text));
+  background: rgb(var(--surface-raised));
+  font-size: var(--fs-xxxs);
+}
+.cover-feedback {
+  margin-top: var(--space-2);
+  color: rgb(var(--editor-muted));
+}
+.cover-feedback.is-error {
+  color: rgb(var(--error));
 }
 .cover-stage,
 .cover-tile-image {
@@ -334,6 +536,16 @@ h3 {
   font: inherit;
   background: transparent;
   cursor: pointer;
+}
+.cover-tiles button.cover-expand-tile {
+  border-style: dashed;
+}
+.cover-tile-expand-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
 }
 .cover-tiles button[aria-pressed='true'] {
   border-color: rgb(var(--editor-accent));

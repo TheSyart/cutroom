@@ -10,7 +10,7 @@ describe('Cutroom routes', () => {
     [
       '/settings/images?projectSession=s',
       '/editor',
-      { settings: 'images', projectSession: 's' },
+      { settings: 'media_engine', projectSession: 's' },
     ],
     ['/settings/plans', '/editor', { settings: 'acp' }],
     ['/settings/search', '/editor', { settings: 'search' }],

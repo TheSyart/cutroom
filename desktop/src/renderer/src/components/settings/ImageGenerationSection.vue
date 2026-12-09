@@ -46,7 +46,6 @@ const readyCount = computed(() => {
     p.grok_subscription?.ready,
     p.volcengine_image?.ready,
     p.aliyun_image?.ready,
-    p.minimax_image?.ready,
   ].filter(Boolean).length
 })
 
@@ -88,8 +87,7 @@ const engineSelectOptions: SelectOption<
   },
   { value: 'grok_subscription', label: '手动指定 · Grok（grok-2-image）' },
   { value: 'volcengine_image', label: '手动指定 · 火山 Seedream' },
-  { value: 'aliyun_image', label: '手动指定 · 阿里云万相 / Qwen-Image' },
-  { value: 'minimax_image', label: '手动指定 · MiniMax Image' },
+  { value: 'aliyun_image', label: '手动指定 · 阿里云千问图像 / 万相' },
 ]
 
 const qualities = [
@@ -134,18 +132,10 @@ const providerRows = computed(() => {
     },
     {
       key: 'aliyun_image',
-      title: '阿里云万相 / Qwen-Image',
-      model: p?.aliyun_image?.model ?? 'wan2.7-image-pro',
+      title: '阿里云千问图像 / 万相',
+      model: p?.aliyun_image?.model ?? 'qwen-image-3.0-pro',
       iconId: 'dashscope',
       ready: Boolean(p?.aliyun_image?.ready),
-      kind: 'cloud' as const,
-    },
-    {
-      key: 'minimax_image',
-      title: 'MiniMax 生图',
-      model: p?.minimax_image?.model ?? 'MiniMax-H3-Image',
-      iconId: 'minimax',
-      ready: Boolean(p?.minimax_image?.ready),
       kind: 'cloud' as const,
     },
   ]

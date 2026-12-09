@@ -27,6 +27,7 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_edit: '这个剪辑操作无效，请检查片段范围和参数。',
   narrative_preview_required: '请先预演当前版本的结构剪辑，再提交确认。',
   narrative_confirmation_required: '这版结构剪辑还需要你确认。',
+  narrative_confirmation_pending: '结构剪辑正在等待你在桌面端确认，请查看确认卡。',
   narrative_confirmation_unavailable: '暂时无法显示结构确认卡，请稍后重试。',
   narrative_review_declined: '结构剪辑尚未确认，可以修改剪法后再提交。',
   narrative_repair_required: '候选稿中有需要修复的剪口，请修复后重新预演。',
@@ -86,9 +87,15 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
     '找不到生成素材要挂载的场景或部件，请重新选择位置。',
   secret_store_unavailable: '本机密钥存储不可用，无法保存 API Key。',
   edit_run_fun_asr_required:
-    '请先在「设置 › 媒体与转写」配置阿里云 Fun-ASR API Key。',
+    '请先在「设置 › 媒体引擎」配置阿里云百炼或火山引擎转写凭据。',
   edit_run_local_speech_required:
-    '请先在「设置 › 媒体与转写」一键安装本地开源 Qwen3 语音套件。',
+    '本地离线语音套件已下线，请在「设置 › 媒体引擎」配置阿里云或火山云端语音凭据。',
+  tts_voice_model_mismatch:
+    '所选音色与当前语音合成模型不匹配，请在「全局资源库 › 角色音色」核对或重新绑定音色。',
+  voice_clone_invalid_audio:
+    '参考干声音频不符合复刻要求（请提供清晰的 3–30 秒单人人声 WAV/MP3）。',
+  voice_clone_permission_missing:
+    '当前账号尚未开通该云端声音复刻权限，请先在控制台开通对应声音复刻服务。',
   fun_asr_key_missing: '请在设置中重新填写阿里云北京 API Key。',
   fun_asr_failed: '阿里云 Fun-ASR 请求失败，请检查设置后重试。',
   fun_asr_timeout: '阿里云 Fun-ASR 转写超时。',

@@ -2,11 +2,10 @@ export const EDITOR_SETTINGS_SECTIONS = {
   acp: 'ACP',
   api_key: 'API Key',
   tokens: '用量',
-  search: '联网搜索',
-  images: '生图',
   media_engine: '媒体引擎',
+  search: '联网搜索',
   skills: 'Skills',
-  media: '媒体与转写',
+  workspace: '工作区与缓存',
   voice: '语音输入',
   platforms: '开放平台',
 } as const
@@ -29,12 +28,12 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     id: 'creative',
     label: '创作能力',
-    sections: ['search', 'images', 'media_engine', 'skills'],
+    sections: ['media_engine', 'search', 'skills'],
   },
   {
     id: 'environment',
     label: '剪辑环境',
-    sections: ['media', 'voice', 'platforms'],
+    sections: ['workspace', 'voice', 'platforms'],
   },
 ]
 
@@ -44,8 +43,10 @@ const LEGACY_SECTION_REDIRECTS: Readonly<Record<string, SettingsModalSection>> =
     model: 'acp',
     coding_plan: 'api_key',
     douyin: 'platforms',
+    images: 'media_engine',
     video: 'media_engine',
     audio: 'media_engine',
+    media: 'workspace',
   }
 
 export function editorSettingsSection(value: unknown): SettingsModalSection {

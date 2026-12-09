@@ -595,6 +595,17 @@ function handleCoreEvent(event: unknown): void {
           agentActivity.value = null
         }
       }, 1800)
+    } else if (act.phase === 'start' && origin === 'external_mcp') {
+      // U3 safety fallback: if an external stdio client is hard-killed (SIGKILL) and
+      // misses its end event, auto-reset Activity Island instead of spinning forever.
+      activityClearTimer = setTimeout(() => {
+        if (
+          agentActivity.value?.timestamp === act.timestamp &&
+          agentActivity.value?.phase === 'start'
+        ) {
+          agentActivity.value = null
+        }
+      }, 90_000)
     }
     return
   }

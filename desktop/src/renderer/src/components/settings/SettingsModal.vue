@@ -29,14 +29,13 @@ const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
     acp: defineAsyncComponent(() => import('./PlansSection.vue')),
     api_key: defineAsyncComponent(() => import('./ModelSection.vue')),
     tokens: defineAsyncComponent(() => import('./TokensSection.vue')),
-    search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
-    images: defineAsyncComponent(() => import('./ImageGenerationSection.vue')),
     media_engine: defineAsyncComponent(
       () => import('./MediaEngineSection.vue'),
     ),
+    search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
     skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
-    media: defineAsyncComponent(
-      () => import('./mediaAnalysis/MediaAnalysisSection.vue'),
+    workspace: defineAsyncComponent(
+      () => import('./WorkspaceStorageSection.vue'),
     ),
     voice: defineAsyncComponent(() => import('./VoiceSettingsSection.vue')),
     platforms: defineAsyncComponent(
