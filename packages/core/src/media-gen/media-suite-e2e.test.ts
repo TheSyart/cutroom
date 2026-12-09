@@ -12,7 +12,6 @@ import { ResourceCandidates } from '../media/resource-candidates'
 import { ImageGenerationService } from '../media/image-gen/service'
 import {
   AliyunImageBackend,
-  MinimaxImageBackend,
   VolcengineImageBackend,
 } from '../media/image-gen/cloud-image-backends'
 import { AudioGenService } from './audio-gen-service'
@@ -98,16 +97,13 @@ describe.skipIf(!ffmpeg)(
       const candidates = new ResourceCandidates(stateRoot, library)
       const suite = new MediaSuiteConfigService(stateRoot)
       suite.saveConfig({
-        activeProvider: 'minimax',
-        aliyun: { apiKey: 'sk-ali-e2e', imageModel: 'wan2.7-image-pro' },
+        activeProvider: 'volcengine',
+        aliyun: { apiKey: 'sk-ali-e2e', imageModel: 'qwen-image-3.0-pro' },
         volcengine: {
           arkApiKey: 'ark-volc-e2e',
-          imageModel: 'doubao-seedream-4-0-250828',
-        },
-        minimax: {
-          apiKey: 'mm-e2e-key',
-          imageModel: 'MiniMax-H3-Image',
-          ttsModel: 'speech-2.8-hd',
+          speechAuthMode: 'api_key',
+          speechApiKey: 'speech-volc-e2e',
+          imageModel: 'doubao-seedream-5-5',
         },
         seedAudio15: { enabled: true, useVolcArkKey: true },
       })
@@ -116,36 +112,31 @@ describe.skipIf(!ffmpeg)(
       const mockFetch = vi.fn(async (input: string | URL) => {
         const url = String(input)
         calledEndpoints.push(url)
-        // MiniMax file upload + voice clone + TTS
-        if (url.includes('/v1/files/upload')) {
-          return new Response(
-            JSON.stringify({ file: { file_id: 'mm_file_1' } }),
-            {
-              status: 200,
-            },
-          )
-        }
-        if (url.includes('/v1/voice_clone')) {
-          return new Response(
-            JSON.stringify({ base_resp: { status_code: 0 } }),
-            { status: 200 },
-          )
-        }
-        if (url.includes('/v1/t2a_v2')) {
+        // Volcengine Doubao Voice Clone 2.0 + unidirectional TTS
+        if (url.includes('/api/v3/tts/voice_clone')) {
           return new Response(
             JSON.stringify({
-              base_resp: { status_code: 0 },
-              data: { audio: sampleWav.toString('hex') },
+              speaker_id: 'S_e2e_clone_01',
+              status: 2,
             }),
             { status: 200 },
           )
         }
-        // MiniMax image generation
-        if (url.includes('/v1/image_generation')) {
+        if (url.includes('/api/v3/tts/unidirectional')) {
           return new Response(
             JSON.stringify({
-              base_resp: { status_code: 0 },
-              data: { image_base64: [samplePng.toString('base64')] },
+              code: 0,
+              data: sampleWav.toString('base64'),
+            }) + '\n',
+            { status: 200 },
+          )
+        }
+        // Volcengine Ark Seedream 5.5 image generation
+        if (url.includes('/api/v3/images/generations')) {
+          return new Response(
+            JSON.stringify({
+              model: 'doubao-seedream-5-5',
+              data: [{ b64_json: samplePng.toString('base64') }],
             }),
             { status: 200 },
           )
@@ -227,7 +218,6 @@ describe.skipIf(!ffmpeg)(
           throw new Error('codex quota exceeded')
         },
       }
-      const mmImg = new MinimaxImageBackend(suite, mockFetch)
       const aliImg = new AliyunImageBackend(suite, mockFetch)
       const volcImg = new VolcengineImageBackend(suite, mockFetch)
       const imageService = new ImageGenerationService({
@@ -238,18 +228,16 @@ describe.skipIf(!ffmpeg)(
           defaultQuality: 'standard',
           providers: {
             gpt_subscription: await failingCodex.getStatus(),
-            minimax_image: await mmImg.getStatus(),
             aliyun_image: await aliImg.getStatus(),
             volcengine_image: await volcImg.getStatus(),
           },
         }),
         backends: {
           gpt_subscription: failingCodex,
-          minimax_image: mmImg,
           aliyun_image: aliImg,
           volcengine_image: volcImg,
         },
-        activeCloudImageProvider: () => 'minimax_image',
+        activeCloudImageProvider: () => 'volcengine_image',
       })
 
       const approvals: string[] = []
@@ -330,24 +318,29 @@ describe.skipIf(!ffmpeg)(
       expect(foundVoices.total).toBe(1)
       expect(foundVoices.resources[0]?.resourceId).toBe(voiceCard.resourceId)
 
-      // C. Synthesize speech with Character Voice -> strictly uses active MiniMax, zero Aliyun calls, archives to library
+      // C. Synthesize speech with Character Voice -> uses Volcengine seed-icl-2.0, zero Aliyun calls, stays project-only (never pollutes Global Resource Library)
       const speechRes = JSON.parse(
         String(
           await byName.get('video_synthesize_speech')!.execute(
             {
-              text: '这一段严格由当前主力 MiniMax 合成。',
+              text: '这一段严格由当前主力火山复刻 2.0 合成。',
               voiceResourceId: voiceCard.resourceId,
               performance: 'standard',
             },
             ctx('video_synthesize_speech'),
           ),
         ),
-      ) as { provider: string; model: string; resourceId: string }
-      expect(speechRes.provider).toBe('minimax_speech')
-      expect(speechRes.model).toBe('speech-2.8-hd')
-      expect(library.get(speechRes.resourceId).sources[0]?.model).toBe(
-        'speech-2.8-hd',
-      )
+      ) as {
+        provider: string
+        model: string
+        assetId: string
+        resourceId?: string
+      }
+      expect(speechRes.provider).toBe('volcengine_doubao_tts')
+      expect(speechRes.model).toBe('seed-icl-2.0')
+      expect(speechRes.assetId).toBeTruthy()
+      expect(speechRes.resourceId).toBeUndefined()
+      expect(library.search({ kind: 'audio', availability: 'all' })).toHaveLength(0)
       expect(calledEndpoints.some((u) => u.includes('dashscope'))).toBe(false)
 
       // D. Run Seed Audio 1.5 separate_audio -> triggers high-cost CNY approval & archives both stems
@@ -376,7 +369,7 @@ describe.skipIf(!ffmpeg)(
         approvals.some((a) => a.includes('高价能力确认') && a.includes('¥')),
       ).toBe(true)
 
-      // E. Generate Image -> Codex errors -> cascades to active cloud MiniMax-H3-Image & persists provider+model
+      // E. Generate Image -> Codex errors -> cascades to active cloud Seedream 5.5 & persists provider+model
       const imgOut = (await byName.get('video_generate_image')!.execute(
         {
           prompt: '暗夜工作台封面',
@@ -388,8 +381,8 @@ describe.skipIf(!ffmpeg)(
         resourceId: string
       }
       const storedImg = library.get(imgJson.resourceId)
-      expect(storedImg.sources[0]?.provider).toBe('minimax_image')
-      expect(storedImg.sources[0]?.model).toBe('MiniMax-H3-Image')
+      expect(storedImg.sources[0]?.provider).toBe('volcengine_image')
+      expect(storedImg.sources[0]?.model).toBe('doubao-seedream-5-5')
 
       // Keep stateRoot writeable check clean
       writeFileSync(join(projectRoot, 'verified.txt'), 'ok')

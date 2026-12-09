@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GeneratedResourceLibrary } from '../media/resource-library'
-import { transcribeMinimaxAsr } from '../editing/analysis/minimax-asr'
 import { transcribeVolcengineAsr } from '../editing/analysis/volcengine-asr'
 import { MediaSuiteConfigService } from './media-suite-config'
 import {
@@ -92,33 +91,29 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
     const pub = suite.getPublicConfig()
     expect(pub.aliyun.hasApiKey).toBe(true)
     expect(pub.volcengine.hasArkApiKey).toBe(true)
-    expect(pub.minimax.hasApiKey).toBe(true)
     expect(pub.seedAudio15.enabled).toBe(true)
     expect(pub.seedAudio15.hasEffectiveKey).toBe(true)
     expect(suite.resolveSeedAudioArkKey()).toBe('ark-volc-shared')
   })
 
-  it('strictly isolates video generation to activeProvider without cross-mixing', () => {
+  it('routes video generation independently per capability without MiniMax', () => {
     const root = tempDir()
     const suite = new MediaSuiteConfigService(root)
     suite.saveConfig({
       activeProvider: 'aliyun',
-      aliyun: { apiKey: 'sk-ali-1234', videoModel: 'wan2.7-t2v' },
-      volcengine: { arkApiKey: 'ark-volc-1234' },
-      minimax: { apiKey: 'mm-1234' },
+      aliyun: { apiKey: 'sk-ali-1234', videoModel: 'wan3.0-video' },
+      volcengine: { arkApiKey: 'ark-volc-1234', videoModel: 'doubao-seedance-2-5' },
     })
     const video = new VideoGenService(root, null, fetch, suite)
     expect(video.resolveActiveProvider()).toEqual({
       provider: 'aliyun_wan',
-      model: 'wan2.7-t2v',
+      model: 'wan3.0-video',
       hasApiKey: true,
     })
 
-    suite.saveConfig({ activeProvider: 'minimax' })
-    expect(video.resolveActiveProvider().provider).toBe('minimax_h3')
-
-    suite.saveConfig({ activeProvider: 'volcengine' })
+    suite.saveConfig({ routing: { videoProvider: 'volcengine', asrProvider: 'aliyun' } })
     expect(video.resolveActiveProvider().provider).toBe('volcengine_seedance')
+    expect(suite.getPublicConfig().routing.asrProvider).toBe('aliyun')
   })
 
   it('validates Seed Audio 1.5 mutual exclusions, estimates CNY cost, and handles multi-stem + subtitles', async () => {
@@ -222,7 +217,7 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
     suite.saveConfig({
       activeProvider: 'aliyun',
       aliyun: { apiKey: 'sk-ali-key', ttsModel: 'cosyvoice-v3.5-plus' },
-      minimax: { apiKey: 'mm-key', ttsModel: 'speech-2.8-hd' },
+      volcengine: { speechApiKey: 'volc-key' },
     })
 
     const library = new GeneratedResourceLibrary(join(root, 'library'))
@@ -292,14 +287,16 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
     )
   })
 
-  it('transcribes audio cleanly via Volcengine Doubao ASR 2.0 and MiniMax ASR 1.0', async () => {
+  it('transcribes audio cleanly via Volcengine Doubao ASR 2.0 with hotword corpus', async () => {
     const root = tempDir()
     const wavPath = join(root, 'speech.wav')
     writeFileSync(wavPath, makeSilentWav(1))
 
-    const volcFetch = vi.fn(async (input: string | URL) => {
+    let submitBody: Record<string, any> = {}
+    const volcFetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/submit')) {
+        submitBody = JSON.parse(String(init?.body ?? '{}'))
         return new Response('{}', {
           status: 200,
           headers: { 'x-api-status-code': '20000000' },
@@ -326,38 +323,12 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
       wav: wavPath,
       authMode: 'api_key',
       speechApiKey: 'volc-asr-key',
+      hotwords: ['Cutroom', 'Seedance'],
       language: 'zh',
       fetchImpl: volcFetch,
     })
     expect(volcOut.segments[0]?.text).toBe('火山识别正常')
     expect(volcOut.tokens[0]?.text).toBe('火山')
-
-    const mmFetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            base_resp: { status_code: 0 },
-            segments: [
-              {
-                start: 0.2,
-                end: 1.5,
-                text: 'MiniMax 识别正常',
-                words: [{ start: 0.2, end: 0.8, word: 'MiniMax' }],
-              },
-            ],
-          }),
-          { status: 200 },
-        ),
-    ) as unknown as typeof fetch
-
-    const mmOut = await transcribeMinimaxAsr({
-      wav: wavPath,
-      apiKey: 'mm-key',
-      language: 'zh',
-      fetchImpl: mmFetch,
-    })
-    expect(mmOut.model).toBe('asr-1.0')
-    expect(mmOut.segments[0]?.text).toBe('MiniMax 识别正常')
-    expect(mmOut.tokens[0]?.text).toBe('MiniMax')
+    expect(submitBody.request?.corpus?.context).toBe('Cutroom Seedance')
   })
 })

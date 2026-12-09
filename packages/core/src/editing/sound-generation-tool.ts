@@ -93,7 +93,7 @@ export function createGenerateSoundTool(
     name: 'video_generate_sound',
     category: 'editing',
     description:
-      'All-in-one Volcengine Seed Audio 1.5 audio studio tool (requires Seed Audio 1.5 enabled in Settings › Media Engine). Supports 4 modes via optional `mode`: (1) `text_to_audio` (default): precise short SFX, ambient, music or expressive speech with laughs/emotions (¥1/min — prefer short 1-5s beats); (2) `reference_to_audio`: pass up to 6 `referenceVoiceIds` from Global Resource Library (`@音频1..6`, ¥1/min, 0 slot fee) and/or `referenceVideo` synced foley (¥6/min, high-cost approval); (3) `dubbing_video`: 30-language cross-language video dubbing (`dubbingVideo` + `targetLanguage`, ¥4/min, returns audio + optional SRT); (4) `separate_audio`: semantic stem separation up to 6 tracks (`separateAudio` + `prompt`, ¥0.35/min/stem). All outputs enter Global Resource Library with full provider/model provenance.',
+      'All-in-one Volcengine Seed Audio 1.5 audio studio tool (requires Seed Audio 1.5 enabled in Settings › Media Engine). Supports 4 modes via optional `mode`: (1) `text_to_audio` (default): precise short SFX, ambient, music or expressive speech with laughs/emotions (¥1/min); (2) `reference_to_audio`: pass up to 6 `referenceVoiceIds` from Global Resource Library (`@音频1..6`, 2–30s / <=15MB WAV or MP3, ¥1/min, 0 slot fee) and/or `referenceVideo` synced foley (¥6/min, high-cost approval); (3) `dubbing_video`: 30-language cross-language video dubbing (`dubbingVideo` + `targetLanguage`, ¥4/min, returns audio + optional SRT); (4) `separate_audio`: semantic stem separation up to 6 tracks (`separateAudio` + `prompt`, ¥0.35/min/stem). Note: `estimatedDurationSec` (max 360s) is for local CNY cost estimation only and does not cap output duration; control pacing with `speechRate` (-50..100) and prompt text, and set `includeSubtitles: true` to receive official sentence-level SRT & word-level JSONL subtitles. All outputs enter Global Resource Library with full provider/model provenance.',
     input: z
       .object({
         mode: z
@@ -121,6 +121,11 @@ export function createGenerateSoundTool(
           .positive()
           .max(360)
           .optional(),
+        sampleRate: z.union([z.literal(24000), z.literal(48000)]).optional(),
+        speechRate: z.number().finite().min(-50).max(100).optional(),
+        loudnessRate: z.number().finite().min(-50).max(100).optional(),
+        pitchRate: z.number().finite().min(-50).max(100).optional(),
+        includeSubtitles: z.boolean().optional(),
         location: generationLocationSchema.optional(),
         ...generationScopeFields,
         ...libraryGenerationFields,
@@ -142,11 +147,13 @@ export function createGenerateSoundTool(
               : 'text_to_audio')
 
       // Preserve fast path for simple text_to_audio SFX via ResourceLibrary deduplication
+      // (bypass when official subtitles are requested so subtitlesSrt/subtitlesJsonl return directly)
       if (
         mode === 'text_to_audio' &&
         !args.referenceVoiceIds?.length &&
         !args.referenceVideo &&
         !args.referenceImageAssetId &&
+        !args.includeSubtitles &&
         deps.resourceLibrary &&
         deps.resourceCandidates &&
         args.prompt
@@ -157,6 +164,13 @@ export function createGenerateSoundTool(
             prompt: args.prompt,
             kind: 'audio',
             name: args.displayName,
+            audio: {
+              estimatedDurationSec: args.estimatedDurationSec,
+              sampleRate: args.sampleRate,
+              speechRate: args.speechRate,
+              loudnessRate: args.loudnessRate,
+              pitchRate: args.pitchRate,
+            },
           }),
         )
       }
@@ -334,6 +348,11 @@ export function createGenerateSoundTool(
               separateAudioPath,
               estimatedDurationSec,
               estimatedStemCount: args.separateAudio?.stemCount,
+              sampleRate: args.sampleRate,
+              speechRate: args.speechRate,
+              loudnessRate: args.loudnessRate,
+              pitchRate: args.pitchRate,
+              includeSubtitles: args.includeSubtitles,
             },
             context.signal,
           )
@@ -359,15 +378,16 @@ export function createGenerateSoundTool(
                 : args.displayName
             let resourceId: string | undefined
             try {
-              if (deps.resourceLibrary) {
+              // Spoken narration / reference-cloned voiceovers and video-specific dubbing stay in the
+              // project only; only reusable SFX / BGM / stems enter the Global Resource Library.
+              const shouldArchiveInLibrary =
+                mode !== 'reference_to_audio' &&
+                mode !== 'dubbing_video' &&
+                !args.includeSubtitles
+              if (deps.resourceLibrary && shouldArchiveInLibrary) {
                 const buf = await readFile(track.savedPath)
                 const sha = createHash('sha256').update(buf).digest('hex')
-                const subtype =
-                  mode === 'dubbing_video'
-                    ? 'dubbing'
-                    : mode === 'separate_audio'
-                      ? 'stem'
-                      : 'sfx'
+                const subtype = mode === 'separate_audio' ? 'stem' : 'sfx'
                 const resRecord = await deps.resourceLibrary.importOriginal({
                   kind: 'audio',
                   name: trackName,
@@ -459,6 +479,9 @@ export function createGenerateSoundTool(
             costEstimate: outcome.costEstimate,
             ...(outcome.subtitlesSrt
               ? { subtitlesSrt: outcome.subtitlesSrt }
+              : {}),
+            ...(outcome.subtitlesJsonl
+              ? { subtitlesJsonl: outcome.subtitlesJsonl }
               : {}),
             ...(args.location && { location: args.location }),
             ...(target && {

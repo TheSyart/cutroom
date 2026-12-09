@@ -44,7 +44,6 @@ import { SeedAudioService } from '../media-gen/seed-audio-service'
 import { VoiceSuiteService } from '../media-gen/voice-suite-service'
 import {
   AliyunImageBackend,
-  MinimaxImageBackend,
   VolcengineImageBackend,
 } from '../media/image-gen/cloud-image-backends'
 import { CoreSkillService } from './services/skill-service'
@@ -212,7 +211,7 @@ export class CoreApi {
         () => this.projects.list().map((p) => p.project_path),
         () => this.videoAnalysis,
       ),
-      onProjectActivated: (binding) => {
+      onProjectActivated: (binding, options) => {
         try {
           this.activateSession(binding.sessionId)
         } catch {
@@ -225,6 +224,7 @@ export class CoreApi {
           project_path: binding.path,
           name: binding.name,
           source: 'external_mcp',
+          focus: options?.focus === true,
         })
       },
       stateRoot: this.paths.stateRoot,
@@ -502,7 +502,6 @@ export class CoreApi {
       }),
       aliyun_image: new AliyunImageBackend(this.mediaSuiteConfig),
       volcengine_image: new VolcengineImageBackend(this.mediaSuiteConfig),
-      minimax_image: new MinimaxImageBackend(this.mediaSuiteConfig),
     }
     const imageBackends: Record<
       SubscriptionImageProvider,
@@ -525,11 +524,7 @@ export class CoreApi {
       backends: imageBackends,
       activeCloudImageProvider: () => {
         const active = this.mediaSuiteConfig.loadRaw().activeProvider
-        return active === 'aliyun'
-          ? 'aliyun_image'
-          : active === 'minimax'
-            ? 'minimax_image'
-            : 'volcengine_image'
+        return active === 'aliyun' ? 'aliyun_image' : 'volcengine_image'
       },
       onProjectChanged: (sessionId, project) =>
         host.emitHost({
@@ -702,6 +697,7 @@ export class CoreApi {
       audioGenService: this.audioGenService,
       mediaSuiteConfig: this.mediaSuiteConfig,
       seedAudioService: this.seedAudioService,
+      voiceSuiteService: this.voiceSuiteService,
       attachmentStore: this.attachmentStore,
       mediaGrants: this.mediaGrants,
       workspaceFilesService: this.workspaceFilesService,
@@ -809,6 +805,30 @@ export class CoreApi {
 
   saveLibraryVoice(input: Parameters<MediaHandlers['saveLibraryVoice']>[0]) {
     return this.mediaHandlers.saveLibraryVoice(input)
+  }
+
+  bindLibraryVoice(input: Parameters<MediaHandlers['bindLibraryVoice']>[0]) {
+    return this.mediaHandlers.bindLibraryVoice(input)
+  }
+
+  cloneLibraryVoice(input: Parameters<MediaHandlers['cloneLibraryVoice']>[0]) {
+    return this.mediaHandlers.cloneLibraryVoice(input)
+  }
+
+  auditionLibraryVoice(
+    input: Parameters<MediaHandlers['auditionLibraryVoice']>[0],
+  ) {
+    return this.mediaHandlers.auditionLibraryVoice(input)
+  }
+
+  deleteUnusedResources(resourceIds: string[]) {
+    return this.mediaHandlers.deleteUnusedResources(resourceIds)
+  }
+
+  importLibraryResourceToProject(
+    input: Parameters<MediaHandlers['importLibraryResourceToProject']>[0],
+  ) {
+    return this.mediaHandlers.importLibraryResourceToProject(input)
   }
 
   async candidateMediaUrl(

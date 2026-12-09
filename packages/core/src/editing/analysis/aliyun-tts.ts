@@ -82,7 +82,7 @@ const ttsResponseSchema = z.object({
 function validatedAudioUrl(value: string): URL {
   const url = new URL(value)
   if (
-    url.protocol !== 'https:' ||
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
     url.username ||
     url.password ||
     url.port ||
@@ -91,6 +91,11 @@ function validatedAudioUrl(value: string): URL {
     )
   ) {
     throw new Error('invalid Alibaba Cloud audio endpoint')
+  }
+  // DashScope OSS signed audio URLs are commonly returned as http://; upgrade to
+  // https:// on the allowlisted aliyuncs.com host (OSS signature excludes scheme).
+  if (url.protocol === 'http:') {
+    url.protocol = 'https:'
   }
   return url
 }

@@ -2,6 +2,7 @@ import {
   coverBindingSchema,
   coverGenerateSchema,
   coverRetrySchema,
+  coverSetSchema,
   coverSelectionSchema,
   coverExportSchema,
 } from '../../editing/cover-brief'
@@ -128,6 +129,30 @@ export const mediaOperations = {
   'videoCover.retry': operation(z.tuple([coverRetrySchema]), (api, [input]) =>
     api.videoCover.retry(input),
   ),
+  'videoCover.expand': operation(
+    z.tuple([
+      coverSetSchema
+        .extend({
+          baseVariantId: z.string().uuid().optional(),
+          instruction: z.string().max(1000).optional(),
+          ratios: z
+            .array(z.enum(['16:9', '3:4', '9:16', '1:1', '4:3']))
+            .min(1)
+            .max(5),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.videoCover.expand(input),
+  ),
+  'videoCover.cleanupDrafts': operation(
+    z.tuple([
+      coverBindingSchema.extend({
+        setId: z.string().uuid().optional(),
+        keepVariantIds: z.array(z.string().uuid()).max(64).optional(),
+      }),
+    ]),
+    (api, [input]) => api.videoCover.cleanupDrafts(input),
+  ),
   'videoCover.setMain': operation(
     z.tuple([coverSelectionSchema]),
     (api, [input]) => api.videoCover.setMain(input),
@@ -172,23 +197,14 @@ export const mediaOperations = {
     z.tuple([
       z
         .object({
-          minimax: z
-            .object({
-              apiKey: z.string().max(4096).optional(),
-              model: z
-                .enum(['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite'])
-                .optional(),
-              resolution: z.enum(['768P', '2K']).optional(),
-              duration: z.number().int().min(1).max(30).optional(),
-              generateAudio: z.boolean().optional(),
-            })
-            .strict()
-            .optional(),
           seedance: z
             .object({
               apiKey: z.string().max(4096).optional(),
               model: z
                 .enum([
+                  'doubao-seedance-2-5',
+                  'doubao-seedance-2-5-flash',
+                  'doubao-seedance-2-0',
                   'doubao-seedance-2-5-260628',
                   'doubao-seedance-2-0-260128',
                   'doubao-seedance-2-0-fast-260128',
@@ -216,6 +232,7 @@ export const mediaOperations = {
             .max(16)
             .optional(),
           filePath: z.string().trim().min(1).max(4096).optional(),
+          volcSpeakerId: z.string().trim().min(1).max(256).optional(),
           sessionId: z.string().trim().min(1).max(128).optional(),
           assetId: z.string().trim().min(1).max(128).optional(),
           start: z.number().finite().min(0).optional(),
@@ -225,6 +242,65 @@ export const mediaOperations = {
     ]),
     (api, [input]) => api.saveLibraryVoice(input),
   ),
+  'resourceLibrary.bindVoice': operation(
+    z.tuple([
+      z
+        .object({
+          resourceId: libraryId,
+          provider: z.enum(['aliyun', 'volcengine']),
+          externalVoiceId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(128).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.bindLibraryVoice(input),
+  ),
+  'resourceLibrary.cloneVoice': operation(
+    z.tuple([
+      z
+        .object({
+          resourceId: libraryId,
+          provider: z.enum(['aliyun', 'volcengine']),
+          demoText: z.string().trim().min(1).max(300).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.cloneLibraryVoice(input),
+  ),
+  'resourceLibrary.auditionVoice': operation(
+    z.tuple([
+      z
+        .object({
+          resourceId: libraryId,
+          provider: z.enum(['aliyun', 'volcengine']),
+          text: z.string().trim().min(1).max(600),
+          styleHint: z.string().trim().max(240).optional(),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.auditionLibraryVoice(input),
+  ),
+  'resourceLibrary.deleteUnused': operation(
+    z.tuple([
+      z
+        .object({
+          resourceIds: z.array(libraryId).min(1).max(200),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.deleteUnusedResources(input.resourceIds),
+  ),
+  'resourceLibrary.importToProject': operation(
+    z.tuple([
+      z
+        .object({
+          sessionId: z.string().trim().min(1).max(128),
+          resourceId: libraryId,
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.importLibraryResourceToProject(input),
+  ),
   'mediaSuite.getConfig': operation(z.tuple([]), (api) =>
     api.mediaSuite.getConfig(),
   ),
@@ -232,26 +308,46 @@ export const mediaOperations = {
     z.tuple([
       z
         .object({
-          activeProvider: z
-            .enum(['aliyun', 'volcengine', 'minimax'])
+          activeProvider: z.enum(['aliyun', 'volcengine']).optional(),
+          routing: z
+            .object({
+              videoProvider: z.enum(['aliyun', 'volcengine']).optional(),
+              ttsProvider: z.enum(['aliyun', 'volcengine']).optional(),
+              asrProvider: z.enum(['aliyun', 'volcengine']).optional(),
+            })
+            .strict()
             .optional(),
+          defaultVoiceResourceId: z.string().max(128).optional(),
           offlineSpeech: z.boolean().optional(),
           aliyun: z
             .object({
               apiKey: z.string().max(4096).optional(),
               workspaceId: z.string().max(256).optional(),
+              region: z.enum(['cn-beijing', 'ap-southeast-1']).optional(),
               videoModel: z
-                .enum(['wan2.7-t2v', 'wan2.7-i2v', 'wan2.6-t2v'])
+                .enum([
+                  'wan3.0-video',
+                  'wan3.0-video-prime',
+                  'happywan',
+                  'happywan-prime',
+                  'wan2.7-t2v',
+                  'wan2.7-i2v',
+                  'wan2.6-t2v',
+                ])
                 .optional(),
               imageModel: z
                 .enum([
-                  'wan2.7-image-pro',
                   'qwen-image-3.0-pro',
+                  'qwen-image-3.0',
+                  'wan2.7-image-pro',
                   'wanx2.1-t2i-plus',
                 ])
                 .optional(),
               ttsModel: z
                 .enum([
+                  'qwen-audio-3.1-tts-plus',
+                  'qwen-audio-3.1-tts-flash',
+                  'qwen-audio-3.0-tts-plus',
                   'qwen3-tts-flash',
                   'cosyvoice-v3.5-plus',
                   'cosyvoice-v3.5-flash',
@@ -259,8 +355,10 @@ export const mediaOperations = {
                   'qwen-tts',
                 ])
                 .optional(),
-              ttsVoice: z.string().trim().min(1).max(128).optional(),
-              asrModel: z.string().trim().min(1).max(128).optional(),
+              ttsVoice: z.string().trim().max(128).optional(),
+              asrModel: z
+                .enum(['qwen-audio-3.1-asr-flash-filetrans', 'fun-asr'])
+                .optional(),
             })
             .strict()
             .optional(),
@@ -273,6 +371,9 @@ export const mediaOperations = {
               speechApiKey: z.string().max(4096).optional(),
               videoModel: z
                 .enum([
+                  'doubao-seedance-2-5',
+                  'doubao-seedance-2-5-flash',
+                  'doubao-seedance-2-0',
                   'doubao-seedance-2-5-260628',
                   'doubao-seedance-2-0-260128',
                   'doubao-seedance-2-0-fast-260128',
@@ -282,36 +383,15 @@ export const mediaOperations = {
               videoDuration: z.number().int().min(1).max(30).optional(),
               imageModel: z
                 .enum([
+                  'doubao-seedream-5-5',
+                  'doubao-seedream-5-0-pro',
+                  'doubao-seedream-5-0-flash',
                   'doubao-seedream-4-0-250828',
                   'doubao-seedream-3-0-t2i-250415',
                 ])
                 .optional(),
-              ttsVoiceType: z.string().trim().min(1).max(256).optional(),
+              ttsVoiceType: z.string().trim().max(256).optional(),
               asrResourceId: z.string().trim().min(1).max(128).optional(),
-            })
-            .strict()
-            .optional(),
-          minimax: z
-            .object({
-              apiKey: z.string().max(4096).optional(),
-              region: z.enum(['cn', 'global']).optional(),
-              videoModel: z
-                .enum(['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite'])
-                .optional(),
-              videoResolution: z.enum(['768P', '2K']).optional(),
-              videoDuration: z.number().int().min(1).max(30).optional(),
-              generateAudio: z.boolean().optional(),
-              imageModel: z.enum(['MiniMax-H3-Image', 'image-01']).optional(),
-              ttsModel: z
-                .enum([
-                  'speech-2.8-hd',
-                  'speech-2.8-turbo',
-                  'speech-2.6-hd',
-                  'speech-2.6-turbo',
-                ])
-                .optional(),
-              ttsVoice: z.string().trim().min(1).max(128).optional(),
-              asrModel: z.string().trim().min(1).max(128).optional(),
             })
             .strict()
             .optional(),
@@ -329,6 +409,16 @@ export const mediaOperations = {
     ]),
     (api, [patch]) => api.mediaSuite.saveConfig(patch),
   ),
+  'mediaSuite.testConnection': operation(
+    z.tuple([
+      z
+        .object({
+          target: z.enum(['aliyun', 'volcengine_ark', 'volcengine_speech']),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.mediaSuite.testConnection(input.target),
+  ),
   'mediaSuite.testSeedAudio': operation(
     z.union([
       z.tuple([]),
@@ -340,7 +430,7 @@ export const mediaOperations = {
     z.tuple([
       z
         .object({
-          provider: z.enum(['aliyun_wan', 'minimax_h3', 'volcengine_seedance']),
+          provider: z.enum(['aliyun_wan', 'volcengine_seedance']),
           prompt: z.string().max(4000).optional(),
           pollOnce: z.boolean().optional(),
         })

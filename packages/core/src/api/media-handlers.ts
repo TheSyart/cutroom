@@ -6,7 +6,7 @@ import type { ImageGenerationConfigStore } from '../config/image-generation-conf
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -16,7 +16,10 @@ import type {
   MediaSuiteConfigPatch,
   MediaSuiteConfigPublic,
   MediaSuiteConfigService,
+  MediaSuiteConnectionTestResult,
+  MediaSuiteVendorId,
 } from '../media-gen/media-suite-config'
+import type { VoiceSuiteService } from '../media-gen/voice-suite-service'
 import type {
   SeedAudioOutcome,
   SeedAudioService,
@@ -74,6 +77,7 @@ interface MediaHandlersOptions {
   audioGenService: AudioGenService
   mediaSuiteConfig: MediaSuiteConfigService
   seedAudioService: SeedAudioService
+  voiceSuiteService: VoiceSuiteService
   attachmentStore: AttachmentStore
   mediaGrants: WorkspaceMediaGrants
   workspaceFilesService: WorkspaceFilesService
@@ -168,11 +172,14 @@ export class MediaHandlers {
     return { url: workspaceMediaUrl(token.token) }
   }
 
-  /** Unified 3-provider media suite + independent Seed Audio 1.5 configuration. */
+  /** Unified dual-cloud media suite + independent Seed Audio 1.5 configuration. */
   readonly mediaSuite: {
     getConfig: () => MediaSuiteConfigPublic
     saveConfig: (patch: MediaSuiteConfigPatch) => MediaSuiteConfigPublic
     testSeedAudio: (text?: string) => Promise<SeedAudioOutcome>
+    testConnection: (
+      target: 'aliyun' | 'volcengine_ark' | 'volcengine_speech',
+    ) => Promise<MediaSuiteConnectionTestResult>
   } = {
     getConfig: () => this.deps.mediaSuiteConfig.getPublicConfig(),
     saveConfig: (patch) => {
@@ -190,6 +197,8 @@ export class MediaHandlers {
           '一声清脆柔和的确认提示音，约一秒，短尾音，无人声、配乐或环境声。',
         estimatedDurationSec: 2,
       }),
+    testConnection: (target) =>
+      this.deps.mediaSuiteConfig.testConnection(target),
   }
 
   async saveLibraryVoice(input: {
@@ -198,11 +207,73 @@ export class MediaHandlers {
     language?: string
     styleTags?: string[]
     filePath?: string
+    volcSpeakerId?: string
     sessionId?: string
     assetId?: string
     start?: number
     end?: number
   }) {
+    if (input.volcSpeakerId?.trim() && !input.filePath?.trim() && !input.assetId) {
+      const speakerId = input.volcSpeakerId.trim()
+      const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-bind-'))
+      try {
+        // Minimal valid 0.1s 24kHz mono PCM WAV placeholder for cloud-only console voice IDs
+        const sampleRate = 24000
+        const dataBytes = sampleRate * 2 * 0.1
+        const wavBuf = Buffer.alloc(44 + dataBytes)
+        wavBuf.write('RIFF', 0)
+        wavBuf.writeUInt32LE(36 + dataBytes, 4)
+        wavBuf.write('WAVEfmt ', 8)
+        wavBuf.writeUInt32LE(16, 16)
+        wavBuf.writeUInt16LE(1, 20)
+        wavBuf.writeUInt16LE(1, 22)
+        wavBuf.writeUInt32LE(sampleRate, 24)
+        wavBuf.writeUInt32LE(sampleRate * 2, 28)
+        wavBuf.writeUInt16LE(2, 32)
+        wavBuf.writeUInt16LE(16, 34)
+        wavBuf.write('data', 36)
+        wavBuf.writeUInt32LE(dataBytes, 40)
+        // Unique low-level marker byte from speakerId hash so distinct console IDs don't dedupe
+        const tag = createHash('sha256').update(speakerId).digest()
+        wavBuf[44] = tag[0]! & 0x01
+        wavBuf[46] = tag[1]! & 0x01
+        const wavPath = join(stage, 'cloud-voice.wav')
+        await writeFile(wavPath, wavBuf)
+        const sha = createHash('sha256').update(wavBuf).digest('hex')
+        return await this.deps.resourceLibrary.importOriginal({
+          kind: 'voice',
+          name: input.name,
+          purpose:
+            input.purpose?.trim() || `火山豆包声音复刻 2.0 音色（${speakerId}）`,
+          originalPath: wavPath,
+          expectedSha256: sha,
+          source: {
+            projectId: 'global',
+            assetId: speakerId,
+            projectName: '控制台绑定音色',
+            provider: 'volcengine',
+            model: 'seed-icl-2.0',
+            subtype: 'voice_sample',
+            generatedAt: new Date().toISOString(),
+          },
+          voiceProfile: {
+            originType: 'local_upload',
+            language: input.language ?? 'zh',
+            styleTags: input.styleTags ?? [],
+            bindings: [
+              {
+                provider: 'volcengine',
+                model: 'seed-icl-2.0',
+                externalVoiceId: speakerId,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          },
+        })
+      } finally {
+        await rm(stage, { recursive: true, force: true }).catch(() => {})
+      }
+    }
     const execFileAsync = promisify(execFile)
     const ffmpeg =
       (await this.deps.videoProject.analysisStatus().catch(() => null))
@@ -252,6 +323,16 @@ export class MediaHandlers {
 
     const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-save-'))
     try {
+      const initialBindings = input.volcSpeakerId?.trim()
+        ? [
+            {
+              provider: 'volcengine' as const,
+              model: 'seed-icl-2.0',
+              externalVoiceId: input.volcSpeakerId.trim(),
+              createdAt: new Date().toISOString(),
+            },
+          ]
+        : []
       const wavPath = join(stage, 'voice-sample.wav')
       if (ffmpeg) {
         await execFileAsync(
@@ -298,7 +379,7 @@ export class MediaHandlers {
             originType,
             language: input.language ?? 'zh',
             styleTags: input.styleTags ?? [],
-            bindings: [],
+            bindings: initialBindings,
           },
         })
       }
@@ -324,11 +405,116 @@ export class MediaHandlers {
           originType,
           language: input.language ?? 'zh',
           styleTags: input.styleTags ?? [],
-          bindings: [],
+          bindings: initialBindings,
         },
       })
     } finally {
       await rm(stage, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  bindLibraryVoice(input: {
+    resourceId: string
+    provider: MediaSuiteVendorId
+    externalVoiceId: string
+    model?: string
+  }) {
+    const model =
+      input.model?.trim() ||
+      (input.provider === 'volcengine'
+        ? 'seed-icl-2.0'
+        : 'qwen-audio-3.1-tts-plus')
+    return this.deps.resourceLibrary.addVoiceBinding(input.resourceId, {
+      provider: input.provider,
+      model,
+      externalVoiceId: input.externalVoiceId.trim(),
+      createdAt: new Date().toISOString(),
+    })
+  }
+
+  async cloneLibraryVoice(input: {
+    resourceId: string
+    provider: MediaSuiteVendorId
+    demoText?: string
+  }) {
+    const result = await this.deps.voiceSuiteService.cloneVoiceForVendor(
+      input.resourceId,
+      input.provider,
+      input.demoText ? { demoText: input.demoText } : undefined,
+    )
+    const resource = this.deps.resourceLibrary.get(input.resourceId)
+    return { ...result, resource }
+  }
+
+  async auditionLibraryVoice(input: {
+    resourceId: string
+    provider: MediaSuiteVendorId
+    text: string
+    styleHint?: string
+  }) {
+    const res = await this.deps.voiceSuiteService.synthesize({
+      text: input.text,
+      provider: input.provider,
+      voiceResourceId: input.resourceId,
+      styleHint: input.styleHint,
+    })
+    const preview = this.grantResourcePreview(res.savedPath)
+    return {
+      url: preview.url,
+      provider: res.provider,
+      model: res.model,
+      bytes: res.bytes,
+      warnings: res.warnings ?? [],
+    }
+  }
+
+  async deleteUnusedResources(resourceIds: string[]) {
+    const deleted: string[] = []
+    const skipped: Array<{ id: string; reason: string }> = []
+    let freedBytes = 0
+    for (const id of [...new Set(resourceIds)]) {
+      try {
+        const file = await this.deps.resourceLibrary
+          .originalPath(id)
+          .catch(() => '')
+        const size = file
+          ? await stat(file)
+              .then((s) => s.size)
+              .catch(() => 0)
+          : 0
+        this.deps.resourceLibrary.delete(id)
+        deleted.push(id)
+        freedBytes += size
+      } catch (err) {
+        skipped.push({
+          id,
+          reason: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    return { deleted, skipped, freedBytes }
+  }
+
+  async importLibraryResourceToProject(input: {
+    sessionId: string
+    resourceId: string
+  }) {
+    const record = this.deps.resourceLibrary.get(input.resourceId)
+    const snap = await this.deps.videoProject.inspect(input.sessionId)
+    const res = await this.deps.videoProject.addLibraryAsset({
+      sessionId: input.sessionId,
+      expectedRevision: snap.project.revision,
+      resourceId: input.resourceId,
+      source: 'user-ui',
+    })
+    const added = res.project.assets.find(
+      (a) => a.libraryResourceId === input.resourceId,
+    )
+    return {
+      resourceId: record.id,
+      assetId: added?.id ?? null,
+      name: record.name,
+      revision: res.project.revision,
     }
   }
 

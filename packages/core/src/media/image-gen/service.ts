@@ -42,7 +42,6 @@ export const imageGenerationInputSchema = z
         'grok_subscription',
         'aliyun_image',
         'volcengine_image',
-        'minimax_image',
       ])
       .optional(),
     quality: z.enum(['standard', 'high']).optional(),
@@ -94,9 +93,8 @@ const defaultModelByProvider: Record<SubscriptionImageProvider, string> = {
   gpt_subscription: 'gpt-image-1',
   gemini_subscription: 'gemini-3-pro-image',
   grok_subscription: 'grok-2-image',
-  aliyun_image: 'wan2.7-image-pro',
-  volcengine_image: 'doubao-seedream-4-0-250828',
-  minimax_image: 'MiniMax-H3-Image',
+  aliyun_image: 'qwen-image-3.0-pro',
+  volcengine_image: 'doubao-seedream-5-5',
 }
 function fail(message: string, code: string): never {
   throw new EmperorError(message, code)
@@ -325,7 +323,8 @@ export class ImageGenerationService {
       {
         sessionId: input.sessionId,
         prompt: meta.prompt,
-        provider: meta.provider,
+        provider:
+          meta.provider === 'minimax_image' ? 'auto' : meta.provider,
         quality: meta.quality,
         aspectRatio: meta.aspectRatio,
         transparentBackground: meta.transparentBackground,

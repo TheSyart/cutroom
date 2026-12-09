@@ -1,9 +1,14 @@
 import { synthesizeMacSpeech } from '../analysis/macos-speech'
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, unlink } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MIN_CLIP_SECONDS } from '../timeline'
+import { promisify } from 'node:util'
+import { splitTranscriptSegment } from '../analysis/captions'
+import { resolveCanvasSize } from '../canvas-size'
+import { motionInspectionCaptions } from '../motion-authoring'
+import { MIN_CLIP_SECONDS, timelineLayout } from '../timeline'
 import type {
   AnalysisConfig,
   LocalHfMirror,
@@ -88,7 +93,7 @@ export class ProjectAnalysis {
   }): Promise<{
     url: string
     duration: number
-    provider: TtsProvider
+    provider: string
     model: string
     voice: string
   }> {
@@ -154,7 +159,20 @@ export class ProjectAnalysis {
     text: string
     voice?: string
     language?: 'auto' | 'zh' | 'en'
+    languageHints?: string[]
     instruct?: string
+    speechRate?: number
+    pitch?: number
+    loudness?: number
+    sampleRate?: number
+    enableTimestamps?: boolean
+    seed?: number
+    enableSsml?: boolean
+    emotion?: string
+    emotionScale?: number
+    silenceDurationMs?: number
+    disableMarkdownFilter?: boolean
+    enableLatexTn?: boolean
     insertAtTime?: number
     trackId?: string
     addSubtitle?: boolean
@@ -165,9 +183,13 @@ export class ProjectAnalysis {
       asset: VideoAsset
       clipId: string | null
       subtitleId: string | null
-      provider: TtsProvider | 'macos-say'
+      subtitleIds?: string[]
+      durationSource: 'probed' | 'estimated'
+      provider: string
       model: string
       voice: string
+      effectiveVoice?: string | null
+      warnings?: string[]
     }
   > {
     if (!this.services.options.analysis && !input.engine)
@@ -230,7 +252,20 @@ export class ProjectAnalysis {
         outputPath: absPath,
         voice: input.voice,
         language: input.language,
+        languageHints: input.languageHints,
         instruct: input.instruct,
+        speechRate: input.speechRate,
+        pitch: input.pitch,
+        loudness: input.loudness,
+        sampleRate: input.sampleRate,
+        enableTimestamps: input.enableTimestamps,
+        seed: input.seed,
+        enableSsml: input.enableSsml,
+        emotion: input.emotion,
+        emotionScale: input.emotionScale,
+        silenceDurationMs: input.silenceDurationMs,
+        disableMarkdownFilter: input.disableMarkdownFilter,
+        enableLatexTn: input.enableLatexTn,
         signal: input.signal,
       }
       const provider = input.expected?.provider
@@ -259,13 +294,17 @@ export class ProjectAnalysis {
           this.services.repository.assertRevision(current, commitRevision)
         if (input.insertAtTime !== undefined || input.trackId)
           this.services.repository.assertRevision(current, origin.revision)
-        const rawDuration =
+        const hasProbedDuration =
           Number.isFinite(generated.duration) && generated.duration > 0
-            ? Math.round(generated.duration * 1000) / 1000
-            : Math.max(
-                1,
-                Math.round(input.text.trim().length * 0.25 * 100) / 100,
-              )
+        const rawDuration = hasProbedDuration
+          ? Math.round(generated.duration * 1000) / 1000
+          : Math.max(
+              1,
+              Math.round(input.text.trim().length * 0.25 * 100) / 100,
+            )
+        const durationSource: 'probed' | 'estimated' = hasProbedDuration
+          ? 'probed'
+          : 'estimated'
         const duration = Math.max(MIN_CLIP_SECONDS, rawDuration)
         const shortTitle = input.text.trim().replace(/\s+/g, ' ').slice(0, 18)
         const asset: VideoAsset = {
@@ -283,7 +322,7 @@ export class ProjectAnalysis {
           },
           displayName:
             input.displayName?.trim() ||
-            `配音-${generated.voice}-${shortTitle || '语音'}.wav`,
+            `配音-${generated.voice || generated.provider}-${shortTitle || '语音'}.wav`,
           duration,
           width: null,
           height: null,
@@ -292,6 +331,7 @@ export class ProjectAnalysis {
         next.assets.push(asset)
         let clipId: string | null = null
         let subtitleId: string | null = null
+        const subtitleIds: string[] = []
         if (input.insertAtTime !== undefined || input.trackId) {
           let track = input.trackId
             ? next.tracks.find(
@@ -361,13 +401,31 @@ export class ProjectAnalysis {
                 subStart = Math.round(cue.end * 1000) / 1000
               }
               if (subEnd - subStart >= 0.05) {
-                subtitleId = randomUUID()
-                next.subtitles.push({
-                  id: subtitleId,
+                const splitCues = splitTranscriptSegment({
                   start: subStart,
                   end: subEnd,
-                  text: input.text.trim().slice(0, 200),
+                  text: input.text.trim(),
                 })
+                const finalCues = splitCues.length
+                  ? splitCues
+                  : [
+                      {
+                        start: subStart,
+                        end: subEnd,
+                        text: input.text.trim().slice(0, 500),
+                      },
+                    ]
+                for (const cue of finalCues) {
+                  const id = randomUUID()
+                  subtitleIds.push(id)
+                  next.subtitles.push({
+                    id,
+                    start: Math.round(cue.start * 1000) / 1000,
+                    end: Math.round(cue.end * 1000) / 1000,
+                    text: cue.text,
+                  })
+                }
+                subtitleId = subtitleIds[0] ?? null
                 next.subtitles.sort((a, b) => a.start - b.start)
               }
             }
@@ -397,9 +455,18 @@ export class ProjectAnalysis {
           asset,
           clipId,
           subtitleId,
+          ...(subtitleIds.length ? { subtitleIds } : {}),
+          durationSource,
           provider: generated.provider,
           model: generated.model,
           voice: generated.voice,
+          ...('effectiveVoice' in generated &&
+          generated.effectiveVoice !== undefined
+            ? { effectiveVoice: generated.effectiveVoice }
+            : {}),
+          ...('warnings' in generated && generated.warnings?.length
+            ? { warnings: generated.warnings }
+            : {}),
         }
       })
     return (input.register ? input.register(register) : register()).catch(
@@ -550,5 +617,228 @@ export class ProjectAnalysis {
       input.signal,
     )
     return { asset, frames }
+  }
+
+  async inspectTimelineFrames(input: {
+    sessionId: string
+    times: number[]
+    signal?: AbortSignal
+    expected?: { projectId: string; revision: number; projectPath?: string }
+  }): Promise<{
+    frames: Array<{
+      time: number
+      bytes: Buffer
+      mime: 'image/png' | 'image/jpeg'
+      source: 'motion_composited' | 'clip_source'
+      sceneId?: string
+      captionText?: string
+    }>
+    skippedTimes: number[]
+  }> {
+    const root = await this.services.files.rootForSession(input.sessionId)
+    const project = await this.services.repository.readBoundProject(
+      root,
+      input.sessionId,
+    )
+    if (input.expected) {
+      if (
+        project.projectId !== input.expected.projectId ||
+        (input.expected.projectPath !== undefined &&
+          input.expected.projectPath !== root)
+      )
+        error('工程已修改，请重新确认要发送的关键帧。', 'revision_conflict')
+      this.services.repository.assertRevision(project, input.expected.revision)
+    }
+    const fps = 30
+    const canvas = resolveCanvasSize(project.canvas)
+    const layout = timelineLayout(project)
+    const totalFrames = Math.max(1, Math.round(layout.totalDuration * fps))
+    const scenes = (project.motionScenes ?? [])
+      .slice()
+      .sort((a, b) => a.startFrame - b.startFrame)
+    const frames: Array<{
+      time: number
+      bytes: Buffer
+      mime: 'image/png' | 'image/jpeg'
+      source: 'motion_composited' | 'clip_source'
+      sceneId?: string
+      captionText?: string
+    }> = []
+    const skippedTimes: number[] = []
+    const uniqueTimes = [...new Set(input.times)].sort((a, b) => a - b)
+
+    for (const time of uniqueTimes) {
+      input.signal?.throwIfAborted()
+      const timelineFrame = Math.max(0, Math.round(time * fps))
+      const caption = project.subtitles.find(
+        (cue) => time >= cue.start - 1e-3 && time <= cue.end + 1e-3,
+      )
+      const activeScene = scenes.find((scene) => {
+        const end = scene.startFrame + scene.durationFrames
+        return timelineFrame >= scene.startFrame && timelineFrame < end
+      })
+      const activeVisualClip = project.clips
+        .filter((clip) => {
+          const asset = project.assets.find((a) => a.id === clip.assetId)
+          if (!asset || asset.kind === 'audio') return false
+          const end =
+            clip.timelineStart + (clip.sourceOut - clip.sourceIn) / clip.speed
+          return time >= clip.timelineStart - 1e-3 && time <= end + 1e-3
+        })
+        .sort((a, b) => {
+          const ta = project.tracks.find((t) => t.id === a.trackId)?.index ?? 0
+          const tb = project.tracks.find((t) => t.id === b.trackId)?.index ?? 0
+          return tb - ta
+        })[0]
+
+      if (activeScene && this.services.options.inspectMotionScene) {
+        const relFrame = Math.min(
+          Math.max(0, activeScene.durationFrames - 1),
+          Math.max(0, timelineFrame - activeScene.startFrame),
+        )
+        const { captionAt } = motionInspectionCaptions(
+          project,
+          activeScene,
+          [],
+        )
+        const inspected = await this.services.options.inspectMotionScene(
+          activeScene,
+          {
+            canvas,
+            frames: [relFrame],
+            probes: [],
+            captions: [captionAt(relFrame)],
+            signal: input.signal,
+          },
+        )
+        if (inspected.contactSheetJpeg?.length) {
+          let bytes: Buffer = Buffer.from(inspected.contactSheetJpeg)
+          let mime: 'image/png' | 'image/jpeg' = 'image/jpeg'
+          if (
+            activeScene.mode === 'overlay' &&
+            activeVisualClip &&
+            this.services.options.analysis
+          ) {
+            const clipAsset = project.assets.find(
+              (a) => a.id === activeVisualClip.assetId,
+            )
+            const status = await this.services.options.analysis
+              .status()
+              .catch(() => null)
+            if (clipAsset && status?.ffmpegPath) {
+              const sourceTime =
+                clipAsset.kind === 'image'
+                  ? 0
+                  : Math.max(
+                      activeVisualClip.sourceIn,
+                      Math.min(
+                        activeVisualClip.sourceOut,
+                        activeVisualClip.sourceIn +
+                          (time - activeVisualClip.timelineStart) *
+                            activeVisualClip.speed,
+                      ),
+                    )
+              const baseFrames = await this.services.options.analysis
+                .frames(root, clipAsset, [sourceTime], input.signal)
+                .catch(() => [])
+              if (baseFrames[0]) {
+                const execFileAsync = promisify(execFile)
+                const basePath = join(
+                  tmpdir(),
+                  `cutroom-base-${randomUUID()}.jpg`,
+                )
+                const ovPath = join(tmpdir(), `cutroom-ov-${randomUUID()}.png`)
+                const outPath = join(
+                  tmpdir(),
+                  `cutroom-comp-${randomUUID()}.png`,
+                )
+                try {
+                  await writeFile(basePath, baseFrames[0].bytes)
+                  await writeFile(ovPath, bytes)
+                  await execFileAsync(
+                    status.ffmpegPath,
+                    [
+                      '-y',
+                      '-v',
+                      'error',
+                      '-i',
+                      basePath,
+                      '-i',
+                      ovPath,
+                      '-filter_complex',
+                      `[0:v]scale=${canvas.width}:${canvas.height}:force_original_aspect_ratio=decrease,pad=${canvas.width}:${canvas.height}:(ow-iw)/2:(oh-ih)/2[bg];[1:v]scale=${canvas.width}:${canvas.height}[fg];[bg][fg]overlay=0:0:shortest=1`,
+                      '-frames:v',
+                      '1',
+                      outPath,
+                    ],
+                    { timeout: 20_000, signal: input.signal },
+                  )
+                  bytes = await readFile(outPath)
+                  mime = 'image/png'
+                } catch {
+                  // Keep rendered motion frame when overlay composite fails
+                } finally {
+                  await Promise.all([
+                    unlink(basePath).catch(() => undefined),
+                    unlink(ovPath).catch(() => undefined),
+                    unlink(outPath).catch(() => undefined),
+                  ])
+                }
+              }
+            }
+          }
+          frames.push({
+            time,
+            bytes,
+            mime,
+            source: 'motion_composited',
+            sceneId: activeScene.id,
+            ...(caption ? { captionText: caption.text } : {}),
+          })
+          continue
+        }
+      }
+
+      if (activeVisualClip && this.services.options.analysis) {
+        const clipAsset = project.assets.find(
+          (a) => a.id === activeVisualClip.assetId,
+        )
+        if (clipAsset) {
+          const sourceTime =
+            clipAsset.kind === 'image'
+              ? 0
+              : Math.max(
+                  activeVisualClip.sourceIn,
+                  Math.min(
+                    activeVisualClip.sourceOut,
+                    activeVisualClip.sourceIn +
+                      (time - activeVisualClip.timelineStart) *
+                        activeVisualClip.speed,
+                  ),
+                )
+          const extracted = await this.services.options.analysis.frames(
+            root,
+            clipAsset,
+            [sourceTime],
+            input.signal,
+          )
+          if (extracted[0]) {
+            frames.push({
+              time,
+              bytes: extracted[0].bytes,
+              mime: 'image/jpeg',
+              source: 'clip_source',
+              ...(activeScene ? { sceneId: activeScene.id } : {}),
+              ...(caption ? { captionText: caption.text } : {}),
+            })
+            continue
+          }
+        }
+      }
+
+      skippedTimes.push(time)
+    }
+
+    return { frames, skippedTimes }
   }
 }

@@ -14,6 +14,7 @@ import {
   type ToolDefinition,
 } from '../harness/tools/definition'
 import { imageGenerationInputSchema } from '../media/image-gen/service'
+import { estimateSeedAudioCost } from '../media-gen/seed-audio-service'
 import type { CandidateOutput } from '../media/resource-candidates'
 import type { GeneratedResource } from '../media/resource-library'
 import {
@@ -63,9 +64,17 @@ const generateSchema = z
     location: generationLocationSchema.optional(),
     ...generationScopeFields,
     image: imageGenerationInputSchema.omit({ prompt: true }).optional(),
-    videoProvider: z
-      .enum(['aliyun_wan', 'minimax_h3', 'volcengine_seedance'])
+    audio: z
+      .object({
+        estimatedDurationSec: z.number().finite().positive().max(360).optional(),
+        sampleRate: z.union([z.literal(24000), z.literal(48000)]).optional(),
+        speechRate: z.number().finite().min(-50).max(100).optional(),
+        loudnessRate: z.number().finite().min(-50).max(100).optional(),
+        pitchRate: z.number().finite().min(-50).max(100).optional(),
+      })
+      .strict()
       .optional(),
+    videoProvider: z.enum(['aliyun_wan', 'volcengine_seedance']).optional(),
   })
   .strict()
 const card = ({
@@ -243,7 +252,7 @@ export async function generateResource(
   const scene = project.structure?.chapters
     .flatMap((chapter) => chapter.scenes)
     .find((item) => item.id === sceneId)
-  async function authorize(provider: string) {
+  async function authorize(provider: string, customReason?: string) {
     const answer = await deps.approval.request({
       agent,
       callId: context.callId,
@@ -256,13 +265,14 @@ export async function generateResource(
         recipient: provider,
       },
       reason:
+        customReason ??
         '向 ' +
-        provider +
-        ' 发送「' +
-        args.name +
-        '」的生成描述' +
-        (args.image?.referenceImages?.length ? '及所选参考图' : '') +
-        '。',
+          provider +
+          ' 发送「' +
+          args.name +
+          '」的生成描述' +
+          (args.image?.referenceImages?.length ? '及所选参考图' : '') +
+          '。',
     })
     if (answer !== 'allowed-once')
       throw new ToolError('未获本次生成授权。', 'approval_rejected')
@@ -288,6 +298,7 @@ export async function generateResource(
     JSON.stringify([
       args.candidateKey ?? '',
       args.image ?? {},
+      args.audio ?? {},
       args.videoProvider ?? '',
       args.kind === 'image'
         ? (args.image?.aspectRatio ??
@@ -299,6 +310,43 @@ export async function generateResource(
     ]),
     async (previous, onSubmitted) => {
       if (args.kind === 'audio') {
+        if (deps.seedAudio && (deps.seedAudio.isReady() || !deps.soundGenerator)) {
+          const costEstimate = estimateSeedAudioCost({
+            mode: 'text_to_audio',
+            durationSeconds: args.audio?.estimatedDurationSec ?? 5,
+          })
+          const reason = costEstimate.highCost
+            ? `【Seed Audio 1.5 高价能力确认】${costEstimate.summary}。将生成「${args.name}」并归档至全局资源库。`
+            : `将描述发送至火山方舟 Seed Audio 1.5（${costEstimate.summary}），生成「${args.name}」。`
+          await authorize('volcengine_seed_audio', reason)
+          deps.onMediaStage?.(context, 'generating')
+          const outcome = await deps.seedAudio.generate(
+            {
+              mode: 'text_to_audio',
+              prompt: args.prompt,
+              estimatedDurationSec: args.audio?.estimatedDurationSec,
+              sampleRate: args.audio?.sampleRate,
+              speechRate: args.audio?.speechRate,
+              loudnessRate: args.audio?.loudnessRate,
+              pitchRate: args.audio?.pitchRate,
+            },
+            context.signal,
+          )
+          const first = outcome.tracks[0]
+          if (!outcome.ok || !first?.savedPath || !first.duration)
+            throw new ToolError(outcome.message, 'sound_generation_failed')
+          try {
+            return {
+              bytes: await readFile(first.savedPath),
+              extension: '.wav',
+              provider: outcome.provider,
+              model: outcome.model,
+              receiptId: outcome.requestId ?? outcome.generationId,
+            }
+          } finally {
+            await rm(first.savedPath, { force: true }).catch(() => undefined)
+          }
+        }
         if (!deps.soundGenerator)
           throw new ToolError(
             '未配置音效生成器。',
@@ -394,14 +442,12 @@ export async function generateResource(
         previous?.provider ??
         args.videoProvider ??
         activeVideo?.provider ??
-        (config.seedance.hasApiKey ? 'volcengine_seedance' : 'minimax_h3')
+        (config.seedance.hasApiKey ? 'volcengine_seedance' : 'aliyun_wan')
       const model =
         previous?.model ??
         (provider === 'aliyun_wan'
-          ? (config.aliyun?.model ?? 'wan2.7-t2v')
-          : provider === 'minimax_h3'
-            ? config.minimax.model
-            : config.seedance.model)
+          ? (config.aliyun?.model ?? 'wan3.0-video')
+          : config.seedance.model)
       await authorize(provider)
       deps.onMediaStage?.(context, 'generating')
       let taskId = previous?.taskId

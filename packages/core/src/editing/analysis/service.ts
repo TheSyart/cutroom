@@ -316,27 +316,17 @@ export class VideoAnalysisService {
     const whisperPath = findExecutable('whisper-cli', config.whisperPath)
     const modelPath = findWhisperModel(this.options.stateRoot, config.modelPath)
     const suiteRaw = this.options.mediaSuite?.loadRaw()
-    const effectiveOffline = suiteRaw
-      ? suiteRaw.offlineSpeech
-      : config.transcriptionProvider === 'qwen-local'
     const effectiveTranscriptionProvider: TranscriptionProvider = suiteRaw
-      ? effectiveOffline
-        ? 'qwen-local'
-        : 'fun-asr'
+      ? 'fun-asr'
       : config.transcriptionProvider
     const effectiveTtsProvider: TtsProvider = suiteRaw
-      ? effectiveOffline
-        ? 'qwen-local-tts'
-        : 'aliyun-qwen-tts'
+      ? 'aliyun-qwen-tts'
       : config.ttsProvider
 
     const suiteCloudAsrReady = (() => {
       if (!suiteRaw) return funAsrConfigured
-      if (suiteRaw.activeProvider === 'aliyun') {
+      if (suiteRaw.routing.asrProvider === 'aliyun') {
         return Boolean(suiteRaw.aliyun.apiKey) || funAsrConfigured
-      }
-      if (suiteRaw.activeProvider === 'minimax') {
-        return Boolean(suiteRaw.minimax.apiKey)
       }
       const v = suiteRaw.volcengine
       return Boolean(
@@ -347,11 +337,8 @@ export class VideoAnalysisService {
 
     const suiteCloudTtsReady = (() => {
       if (!suiteRaw) return funAsrConfigured
-      if (suiteRaw.activeProvider === 'aliyun') {
+      if (suiteRaw.routing.ttsProvider === 'aliyun') {
         return Boolean(suiteRaw.aliyun.apiKey) || funAsrConfigured
-      }
-      if (suiteRaw.activeProvider === 'minimax') {
-        return Boolean(suiteRaw.minimax.apiKey)
       }
       const v = suiteRaw.volcengine
       return Boolean(
@@ -377,14 +364,17 @@ export class VideoAnalysisService {
       effectiveTtsProvider === 'aliyun-qwen-tts'
         ? cloudTtsReady
         : localRuntime.ttsReady
-    const effectiveTtsModel =
-      suiteRaw && !effectiveOffline
-        ? suiteRaw.activeProvider === 'aliyun'
-          ? suiteRaw.aliyun.ttsModel
-          : suiteRaw.activeProvider === 'minimax'
-            ? suiteRaw.minimax.ttsModel
-            : 'doubao-tts-v3'
-        : config.ttsModel
+    const effectiveTtsModel = suiteRaw
+      ? suiteRaw.routing.ttsProvider === 'aliyun'
+        ? suiteRaw.aliyun.ttsModel
+        : (suiteRaw.volcengine.speechAuthMode === 'api_key' &&
+              suiteRaw.volcengine.speechApiKey) ||
+            (suiteRaw.volcengine.appId && suiteRaw.volcengine.accessToken)
+          ? 'seed-icl-2.0'
+          : this.options.mediaSuite?.isSeedAudioReady(suiteRaw)
+            ? suiteRaw.seedAudio15.model
+            : 'seed-icl-2.0'
+      : config.ttsModel
     return {
       ffmpegPath,
       whisperPath,
@@ -415,15 +405,32 @@ export class VideoAnalysisService {
     outputPath: string
     voice?: string
     language?: 'auto' | 'zh' | 'en'
+    languageHints?: string[]
     instruct?: string
+    speechRate?: number
+    pitch?: number
+    loudness?: number
+    sampleRate?: number
+    enableTimestamps?: boolean
+    seed?: number
+    enableSsml?: boolean
+    emotion?: string
+    emotionScale?: number
+    silenceDurationMs?: number
+    disableMarkdownFilter?: boolean
+    enableLatexTn?: boolean
     signal?: AbortSignal
     onProgress?: (percent: number, message: string) => void
   }): Promise<{
     path: string
     duration: number
-    provider: TtsProvider
+    provider: string
     model: string
     voice: string
+    effectiveVoice?: string | null
+    wordTimestamps?: Array<{ text: string; startSec: number; endSec: number }>
+    subtitlesSrt?: string
+    warnings?: string[]
   }> {
     checkCancelled(options.signal)
     const text = options.text.trim()
@@ -452,7 +459,20 @@ export class VideoAnalysisService {
             text,
             voice: options.voice,
             language,
+            languageHints: options.languageHints,
             styleHint: options.instruct,
+            speechRate: options.speechRate,
+            pitch: options.pitch,
+            loudness: options.loudness,
+            sampleRate: options.sampleRate,
+            enableTimestamps: options.enableTimestamps,
+            seed: options.seed,
+            enableSsml: options.enableSsml,
+            emotion: options.emotion,
+            emotionScale: options.emotionScale,
+            silenceDurationMs: options.silenceDurationMs,
+            disableMarkdownFilter: options.disableMarkdownFilter,
+            enableLatexTn: options.enableLatexTn,
           },
           options.signal,
         )
@@ -471,7 +491,7 @@ export class VideoAnalysisService {
                 '-ac',
                 '1',
                 '-ar',
-                '24000',
+                String(options.sampleRate ?? 48000),
                 '-c:a',
                 'pcm_s16le',
                 options.outputPath,
@@ -500,9 +520,22 @@ export class VideoAnalysisService {
           return {
             path: options.outputPath,
             duration,
-            provider,
+            provider: result.provider,
             model: result.model,
-            voice: result.voiceName ?? voice,
+            voice:
+              result.effectiveVoice === null
+                ? ''
+                : (result.voiceName ?? voice),
+            ...(result.effectiveVoice !== undefined
+              ? { effectiveVoice: result.effectiveVoice }
+              : { effectiveVoice: result.voiceName ?? voice }),
+            ...(result.wordTimestamps?.length
+              ? { wordTimestamps: result.wordTimestamps }
+              : {}),
+            ...(result.subtitlesSrt
+              ? { subtitlesSrt: result.subtitlesSrt }
+              : {}),
+            ...(result.warnings?.length ? { warnings: result.warnings } : {}),
           }
         } finally {
           await rm(result.savedPath, { force: true }).catch(() => undefined)
@@ -784,34 +817,20 @@ export class VideoAnalysisService {
       const recognize = async () => {
         if (cloud) {
           const suiteRaw = this.options.mediaSuite?.loadRaw()
-          if (suiteRaw && !suiteRaw.offlineSpeech) {
-            if (suiteRaw.activeProvider === 'volcengine') {
-              const { transcribeVolcengineAsr } =
-                await import('./volcengine-asr')
-              const v = suiteRaw.volcengine
-              return transcribeVolcengineAsr({
-                wav,
-                authMode: v.speechAuthMode,
-                appId: v.appId,
-                accessToken: v.accessToken,
-                speechApiKey: v.speechApiKey,
-                resourceId: v.asrResourceId,
-                language,
-                signal: options.signal,
-              })
-            }
-            if (suiteRaw.activeProvider === 'minimax') {
-              const { transcribeMinimaxAsr } = await import('./minimax-asr')
-              const m = suiteRaw.minimax
-              return transcribeMinimaxAsr({
-                wav,
-                apiKey: m.apiKey,
-                region: m.region,
-                model: m.asrModel,
-                language,
-                signal: options.signal,
-              })
-            }
+          if (suiteRaw && suiteRaw.routing.asrProvider === 'volcengine') {
+            const { transcribeVolcengineAsr } = await import('./volcengine-asr')
+            const v = suiteRaw.volcengine
+            return transcribeVolcengineAsr({
+              wav,
+              authMode: v.speechAuthMode,
+              appId: v.appId,
+              accessToken: v.accessToken,
+              speechApiKey: v.speechApiKey,
+              resourceId: v.asrResourceId,
+              hotwords,
+              language,
+              signal: options.signal,
+            })
           }
           const { transcribeFunAsr } = await import('./fun-asr')
           const updated = await this.config.snapshot()
@@ -826,6 +845,9 @@ export class VideoAnalysisService {
           return transcribeFunAsr({
             wav,
             apiKey: suiteRaw?.aliyun.apiKey || updated.openKey(),
+            model: suiteRaw?.aliyun.asrModel,
+            workspaceId: suiteRaw?.aliyun.workspaceId,
+            region: suiteRaw?.aliyun.region,
             hotwords,
             language,
             signal: options.signal,

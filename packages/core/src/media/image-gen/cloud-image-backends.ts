@@ -1,10 +1,9 @@
 /**
- * Cloud image generation backends for the 3 unified Media Suite vendors:
- * 1. Alibaba Cloud DashScope (`wan2.7-image-pro` / `qwen-image-3.0-pro` / `wanx2.1-t2i-plus`)
- * 2. Volcengine Ark (`doubao-seedream-4-0-250828` / `doubao-seedream-3-0-t2i-250415`)
- * 3. MiniMax (`MiniMax-H3-Image` / `image-01`)
+ * Cloud image generation backends for the Dual-Cloud Media Suite (`aliyun` + `volcengine`):
+ * 1. Alibaba Cloud Bailian (`qwen-image-3.0-pro` / `qwen-image-3.0` / `wan2.7-image-pro`)
+ * 2. Volcengine Ark (`doubao-seedream-5-5` / `doubao-seedream-5-0-pro` / `doubao-seedream-5-0-flash`)
  *
- * Each backend reuses the single unified API Key from `MediaSuiteConfigService`
+ * Each backend reuses the unified API Key from `MediaSuiteConfigService`
  * and always returns the exact `model` string for Resource Library provenance.
  */
 import { setTimeout as delay } from 'node:timers/promises'
@@ -58,15 +57,6 @@ async function downloadHttpsImage(
   return buf
 }
 
-function sizeToAspectRatio(size: string): string {
-  const [wStr, hStr] = size.split('x')
-  const w = Number(wStr) || 1024
-  const h = Number(hStr) || 1024
-  if (w > h * 1.25) return '16:9'
-  if (h > w * 1.25) return '9:16'
-  return '1:1'
-}
-
 function normalizeAliyunSize(size: string): string {
   const [wStr, hStr] = size.split('x')
   const w = Number(wStr) || 1024
@@ -106,7 +96,7 @@ export class AliyunImageBackend implements ImageGenerationBackend {
       )
     }
     const base = cfg.workspaceId
-      ? `https://${cfg.workspaceId}.cn-beijing.maas.aliyuncs.com`
+      ? `https://${cfg.workspaceId}.${cfg.region}.maas.aliyuncs.com`
       : 'https://dashscope.aliyuncs.com'
     const submitRes = await this.fetchImpl(
       `${base}/api/v1/services/aigc/text2image/image-synthesis`,
@@ -286,88 +276,6 @@ export class VolcengineImageBackend implements ImageGenerationBackend {
       bytes: await downloadHttpsImage(this.fetchImpl, first.url, input.signal),
       source: 'volcengine_ark',
       model,
-    }
-  }
-}
-
-export class MinimaxImageBackend implements ImageGenerationBackend {
-  readonly provider = 'minimax_image' as const
-
-  constructor(
-    private readonly suite: MediaSuiteConfigService,
-    private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
-
-  async getStatus(): Promise<ImageProviderStatus> {
-    const cfg = this.suite.loadRaw().minimax
-    const ready = Boolean(cfg.apiKey)
-    return {
-      ready,
-      source: ready ? 'minimax_api' : 'none',
-      label: 'MiniMax Image',
-      model: cfg.imageModel,
-      error: ready ? null : '请先在「设置 › 媒体引擎」填写 MiniMax API Key。',
-    }
-  }
-
-  async generate(input: ImageBackendRequest): Promise<ImageBackendResult> {
-    input.signal?.throwIfAborted()
-    const cfg = this.suite.loadRaw().minimax
-    if (!cfg.apiKey) {
-      throw new EmperorError(
-        '请先在「设置 › 媒体引擎」填写 MiniMax API Key。',
-        'cloud_image_auth_required',
-      )
-    }
-    const host =
-      cfg.region === 'global'
-        ? 'https://api.minimax.io'
-        : 'https://api.minimaxi.com'
-    const res = await this.fetchImpl(`${host}/v1/image_generation`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`,
-      },
-      signal: input.signal
-        ? AbortSignal.any([input.signal, AbortSignal.timeout(120_000)])
-        : AbortSignal.timeout(120_000),
-      body: JSON.stringify({
-        model: cfg.imageModel,
-        prompt: input.prompt,
-        aspect_ratio: sizeToAspectRatio(input.size),
-        response_format: 'base64',
-        n: 1,
-      }),
-    })
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    const baseResp = body.base_resp as Record<string, unknown> | undefined
-    const data = body.data as Record<string, unknown> | undefined
-    const b64List = Array.isArray(data?.image_base64) ? data.image_base64 : []
-    const urlList = Array.isArray(data?.image_urls) ? data.image_urls : []
-    if (
-      !res.ok ||
-      Number(baseResp?.status_code ?? 0) !== 0 ||
-      (!b64List.length && !urlList.length)
-    ) {
-      throw new EmperorError(
-        String(
-          baseResp?.status_msg ?? `MiniMax 生图失败（HTTP ${res.status}）。`,
-        ),
-        'cloud_image_provider_error',
-      )
-    }
-    if (typeof b64List[0] === 'string' && b64List[0]) {
-      return {
-        bytes: Buffer.from(b64List[0], 'base64'),
-        source: 'minimax_api',
-        model: cfg.imageModel,
-      }
-    }
-    return {
-      bytes: await downloadHttpsImage(this.fetchImpl, urlList[0], input.signal),
-      source: 'minimax_api',
-      model: cfg.imageModel,
     }
   }
 }

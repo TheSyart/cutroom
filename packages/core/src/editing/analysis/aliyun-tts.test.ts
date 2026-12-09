@@ -54,6 +54,38 @@ describe('synthesizeAliyunTts', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('upgrades DashScope http:// OSS audio URLs to https:// on allowlisted hosts', async () => {
+    const audioBytes = Buffer.from('RIFFhttp-upgraded-wav')
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            output: {
+              audio: {
+                url: 'http://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/demo/sample.wav?Expires=1',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(audioBytes, { status: 200 }))
+
+    const outputPath = join(root, 'upgraded.wav')
+    await synthesizeAliyunTts({
+      text: '测试 HTTP 升级 HTTPS',
+      apiKey: 'sk-test-key',
+      outputPath,
+      fetch: mockFetch,
+    })
+
+    expect(String(mockFetch.mock.calls[1]?.[0])).toBe(
+      'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/demo/sample.wav?Expires=1',
+    )
+    expect(await readFile(outputPath)).toEqual(audioBytes)
+  })
+
   it('rejects untrusted non-Alibaba audio redirect URLs', async () => {
     const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
       new Response(

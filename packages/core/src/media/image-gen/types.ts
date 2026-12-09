@@ -4,7 +4,6 @@ export type SubscriptionImageProvider =
   | 'grok_subscription'
   | 'aliyun_image'
   | 'volcengine_image'
-  | 'minimax_image'
 
 export const ACP_IMAGE_PROVIDERS = [
   'gpt_subscription',
@@ -15,7 +14,6 @@ export const ACP_IMAGE_PROVIDERS = [
 export const CLOUD_IMAGE_PROVIDERS = [
   'volcengine_image',
   'aliyun_image',
-  'minimax_image',
 ] as const
 
 export type ImageGenerationPreference = 'auto' | SubscriptionImageProvider
@@ -31,7 +29,6 @@ export interface ImageProviderStatus {
     | 'gemini_cli'
     | 'aliyun_dashscope'
     | 'volcengine_ark'
-    | 'minimax_api'
     | 'none'
   label: string
   model?: string

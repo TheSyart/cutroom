@@ -24,7 +24,6 @@ export const imageProviderPreference = z.enum([
   'grok_subscription',
   'aliyun_image',
   'volcengine_image',
-  'minimax_image',
 ])
 export const imageQuality = z.enum(['standard', 'high'])
 const preferences = z.object({
@@ -60,8 +59,7 @@ export class ImageGenerationConfigStore {
     gemini_subscription: disconnected('Antigravity 订阅'),
     grok_subscription: disconnected('Grok 订阅'),
     volcengine_image: disconnected('火山 Seedream'),
-    aliyun_image: disconnected('阿里云万相'),
-    minimax_image: disconnected('MiniMax Image'),
+    aliyun_image: disconnected('阿里云千问图像'),
   }
   private checkedAt = 0
   private detecting: Promise<void> | undefined
@@ -137,8 +135,7 @@ export class ImageGenerationConfigStore {
           gemini_subscription: 'Antigravity 订阅',
           grok_subscription: 'Grok 订阅',
           volcengine_image: '火山 Seedream',
-          aliyun_image: '阿里云万相',
-          minimax_image: 'MiniMax Image',
+          aliyun_image: '阿里云千问图像',
         }
         return {
           ...disconnected(labels[provider]),
@@ -152,16 +149,14 @@ export class ImageGenerationConfigStore {
       read('grok_subscription'),
       read('volcengine_image'),
       read('aliyun_image'),
-      read('minimax_image'),
     ])
-      .then(([gpt, gemini, grok, volc, aliyun, minimax]) => {
+      .then(([gpt, gemini, grok, volc, aliyun]) => {
         this.providers = {
           gpt_subscription: gpt,
           gemini_subscription: gemini,
           grok_subscription: grok,
           volcengine_image: volc,
           aliyun_image: aliyun,
-          minimax_image: minimax,
         }
         this.checkedAt = Date.now()
       })

@@ -176,7 +176,7 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     expect((upload.get('file') as File).type).toBe('audio/wav')
     expect(upload.get('x-oss-object-acl')).toBe('private')
     expect(JSON.parse(String(calls[2]?.[1]?.body))).toMatchObject({
-      model: 'fun-asr',
+      model: 'qwen-audio-3.1-asr-flash-filetrans',
       input: { file_urls: ['oss://' + upload.get('key')] },
       parameters: { vocabulary: { 北京: 5 } },
     })

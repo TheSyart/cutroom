@@ -26,7 +26,7 @@ export type SeedAudioMode =
   'text_to_audio' | 'reference_to_audio' | 'dubbing_video' | 'separate_audio'
 
 export interface SeedAudioReferenceAudio {
-  /** Local file path (2–30s WAV/MP3, <=10MB) OR `speaker://...` URI */
+  /** Local file path (2–30s WAV/MP3, <=15MB) OR `speaker://...` URI */
   pathOrUri: string
   /** Optional display label for logging / prompt clarity */
   label?: string
@@ -48,12 +48,20 @@ export interface SeedAudioRequest {
   targetLanguage?: string
   /** Required for separate_audio: local audio file path */
   separateAudioPath?: string
-  /** Expected duration in seconds (for cost estimation) */
+  /** Expected duration in seconds (for local cost estimation only; max 360s) */
   estimatedDurationSec?: number
   /** Expected stem count for separate_audio (1–6, default 2) */
   estimatedStemCount?: number
   /** Sample rate (default 48000) */
   sampleRate?: 24000 | 48000
+  /** Native speech rate adjustment (-50..100, supported on text_to_audio / reference_to_audio) */
+  speechRate?: number
+  /** Native loudness adjustment (-50..100, supported on text_to_audio / reference_to_audio) */
+  loudnessRate?: number
+  /** Native pitch adjustment (-50..100, supported on text_to_audio / reference_to_audio) */
+  pitchRate?: number
+  /** Request official sentence-level SRT & word-level JSONL subtitles from Volcengine Ark */
+  includeSubtitles?: boolean
 }
 
 export interface SeedAudioCostEstimate {
@@ -91,7 +99,36 @@ export interface SeedAudioOutcome {
 const ARK_AUDIO_ENDPOINT =
   'https://ark.cn-beijing.volces.com/api/v3/contents/generations'
 const MAX_INLINE_MEDIA_BYTES = 50 * 1024 * 1024
+const MAX_REFERENCE_AUDIO_BYTES = 15 * 1024 * 1024
+const MIN_REFERENCE_AUDIO_SECONDS = 2
+const MAX_REFERENCE_AUDIO_SECONDS = 30
 const MAX_DOWNLOAD_BYTES = 160 * 1024 * 1024
+
+function probeWavDurationFromBuffer(buf: Buffer): number | null {
+  if (
+    buf.length < 44 ||
+    buf.toString('ascii', 0, 4) !== 'RIFF' ||
+    buf.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
+    return null
+  }
+  let offset = 12
+  let byteRate = 0
+  let dataBytes = 0
+  while (offset + 8 <= buf.length) {
+    const chunkId = buf.toString('ascii', offset, offset + 4)
+    const chunkSize = buf.readUInt32LE(offset + 4)
+    const bodyStart = offset + 8
+    if (chunkId === 'fmt ' && chunkSize >= 16 && bodyStart + 16 <= buf.length) {
+      byteRate = buf.readUInt32LE(bodyStart + 8)
+    } else if (chunkId === 'data') {
+      dataBytes = Math.min(chunkSize, buf.length - bodyStart)
+    }
+    offset = bodyStart + chunkSize + (chunkSize % 2)
+  }
+  if (!byteRate || !dataBytes) return null
+  return dataBytes / byteRate
+}
 
 export const SEED_AUDIO_SUPPORTED_DUBBING_LANGUAGES = [
   'zh',
@@ -282,6 +319,10 @@ export function validateSeedAudioRequest(req: SeedAudioRequest): void {
 function encodeLocalMediaDataUri(
   filePath: string,
   fallbackMime: string,
+  options?: {
+    maxBytes?: number
+    validateReferenceAudio?: boolean
+  },
 ): string {
   if (/^(https?:\/\/|speaker:\/\/|data:)/i.test(filePath)) {
     return filePath
@@ -293,18 +334,33 @@ function encodeLocalMediaDataUri(
     )
   }
   const buf = readFileSync(filePath)
-  if (!buf.length || buf.length > MAX_INLINE_MEDIA_BYTES) {
+  const maxBytes = options?.maxBytes ?? MAX_INLINE_MEDIA_BYTES
+  if (!buf.length || buf.length > maxBytes) {
+    const limitMb = Math.round(maxBytes / (1024 * 1024))
     throw new EmperorError(
-      '参考媒体文件为空或超过 50 MiB 上限。',
+      `参考媒体文件为空或超过 ${limitMb} MiB 上限。`,
       'seed_audio_input_too_large',
     )
   }
   const ext = extname(filePath).toLowerCase()
+  if (options?.validateReferenceAudio && ext === '.wav') {
+    const duration = probeWavDurationFromBuffer(buf)
+    if (
+      duration !== null &&
+      (duration < MIN_REFERENCE_AUDIO_SECONDS ||
+        duration > MAX_REFERENCE_AUDIO_SECONDS)
+    ) {
+      throw new EmperorError(
+        `Seed Audio 1.5 参考音频时长须在 ${MIN_REFERENCE_AUDIO_SECONDS}–${MAX_REFERENCE_AUDIO_SECONDS} 秒之间（当前 ${duration.toFixed(2)} 秒）。`,
+        'seed_audio_invalid_input',
+      )
+    }
+  }
   const mime =
     ext === '.wav'
       ? 'audio/wav'
       : ext === '.mp3'
-        ? 'audio/mpeg'
+        ? 'audio/mp3'
         : ext === '.m4a'
           ? 'audio/mp4'
           : ext === '.mp4'
@@ -392,7 +448,10 @@ export class SeedAudioService {
     } else if (req.mode === 'reference_to_audio') {
       content.push({ type: 'text', text: req.prompt!.trim() })
       for (const ref of req.referenceAudios ?? []) {
-        const uri = encodeLocalMediaDataUri(ref.pathOrUri, 'audio/wav')
+        const uri = encodeLocalMediaDataUri(ref.pathOrUri, 'audio/wav', {
+          maxBytes: MAX_REFERENCE_AUDIO_BYTES,
+          validateReferenceAudio: true,
+        })
         content.push({
           type: 'audio_url',
           role: 'reference_audio',
@@ -436,11 +495,38 @@ export class SeedAudioService {
       })
     }
 
+    const audioConfig: Record<string, unknown> = {
+      sample_rate: req.sampleRate ?? 48000,
+    }
+    if (req.mode === 'text_to_audio' || req.mode === 'reference_to_audio') {
+      if (
+        typeof req.speechRate === 'number' &&
+        Number.isFinite(req.speechRate)
+      ) {
+        audioConfig.speech_rate = req.speechRate
+      }
+      if (
+        typeof req.loudnessRate === 'number' &&
+        Number.isFinite(req.loudnessRate)
+      ) {
+        audioConfig.loudness_rate = req.loudnessRate
+      }
+      if (
+        typeof req.pitchRate === 'number' &&
+        Number.isFinite(req.pitchRate)
+      ) {
+        audioConfig.pitch_rate = req.pitchRate
+      }
+    }
+
     return {
       model,
       content,
       output_format: 'wav',
-      audio_config: { sample_rate: req.sampleRate ?? 48000 },
+      audio_config: audioConfig,
+      ...(req.includeSubtitles
+        ? { include: ['subtitles.srt', 'subtitles.jsonl'] }
+        : {}),
       ...(req.mode === 'dubbing_video'
         ? { dubbing_config: { target_language: req.targetLanguage!.trim() } }
         : {}),
@@ -620,13 +706,26 @@ export class SeedAudioService {
         })
       }
 
-      const subs = contentObj?.subtitles as Record<string, unknown> | undefined
-      const subtitlesSrt = await this.fetchOptionalSubtitleText(
-        subs?.srt ?? subs?.srt_url,
-        signal,
-      )
+      const rawSubs = contentObj?.subtitles
+      let srtRef: unknown
+      let jsonlRef: unknown
+      if (Array.isArray(rawSubs)) {
+        for (const item of rawSubs) {
+          if (!item || typeof item !== 'object') continue
+          const entry = item as Record<string, unknown>
+          const fmt = String(entry.format ?? '').toLowerCase()
+          const url = entry.url ?? entry.text
+          if (fmt === 'srt' && srtRef === undefined) srtRef = url
+          else if (fmt === 'jsonl' && jsonlRef === undefined) jsonlRef = url
+        }
+      } else if (rawSubs && typeof rawSubs === 'object') {
+        const subs = rawSubs as Record<string, unknown>
+        srtRef = subs.srt ?? subs.srt_url
+        jsonlRef = subs.jsonl ?? subs.jsonl_url
+      }
+      const subtitlesSrt = await this.fetchOptionalSubtitleText(srtRef, signal)
       const subtitlesJsonl = await this.fetchOptionalSubtitleText(
-        subs?.jsonl ?? subs?.jsonl_url,
+        jsonlRef,
         signal,
       )
 

@@ -26,6 +26,33 @@ import type {
   ResourceSource,
 } from './resource-library'
 
+const VOICEOVER_OPERATIONS = new Set([
+  'synthesizeSpeech',
+  'generateVoiceover',
+  'seedAudio:reference_to_audio',
+  'seedAudio:dubbing_video',
+])
+const VOICEOVER_PROVIDERS = new Set([
+  'aliyun-qwen-tts',
+  'aliyun_dashscope_tts',
+  'volcengine_doubao_tts',
+  'qwen-local-tts',
+  'macos-say',
+])
+
+export function isProjectOnlyVoiceoverAsset(asset: VideoAsset): boolean {
+  if (asset.kind !== 'audio') return false
+  const origin = asset.origin
+  if (!origin || origin.kind !== 'generated') return false
+  if (origin.operation && VOICEOVER_OPERATIONS.has(origin.operation)) {
+    return true
+  }
+  if (origin.provider && VOICEOVER_PROVIDERS.has(origin.provider)) {
+    return true
+  }
+  return false
+}
+
 const scannedAsset = z.object({
   assetId: z.string(),
   name: z.string(),
@@ -337,6 +364,10 @@ export class ResourceLibraryScan {
           }
           if (a.origin?.kind !== 'generated' && !a.generation) {
             entry.reason = '没有 AI 生成记录'
+            continue
+          }
+          if (isProjectOnlyVoiceoverAsset(a)) {
+            entry.reason = '文字转音频/口播配音仅保留在当前工程，不入全局资源库'
             continue
           }
           const uses = data.facts.uses.filter((u) => u.assetId === a.id)

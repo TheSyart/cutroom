@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MediaSuiteConfigService } from './media-suite-config'
 import { VideoGenService } from './video-gen-service'
 
-describe('VideoGenService (standalone video capability plumbing)', () => {
+describe('VideoGenService (dual-cloud Wan 3.0 + Seedance 2.5)', () => {
   const dirs: string[] = []
   const makeRoot = () => {
     const dir = mkdtempSync(join(tmpdir(), 'cutroom-videogen-test-'))
@@ -19,66 +20,70 @@ describe('VideoGenService (standalone video capability plumbing)', () => {
   it('saves and masks API keys without returning plaintext', () => {
     const svc = new VideoGenService(makeRoot())
     const saved = svc.saveConfig({
-      minimax: {
-        apiKey: 'mm-secret-1234567890abcd',
-        model: 'MiniMax-H3',
-        resolution: '2K',
-      },
       seedance: {
         apiKey: 'ark-secret-abcdefgh1234',
-        model: 'doubao-seedance-2-5-260628',
+        model: 'doubao-seedance-2-5',
         ratio: '16:9',
       },
     })
 
-    expect(saved.minimax.hasApiKey).toBe(true)
-    expect(saved.minimax.apiKeyMask).not.toContain('1234567890')
-    expect(saved.minimax.resolution).toBe('2K')
     expect(saved.seedance.hasApiKey).toBe(true)
     expect(saved.seedance.apiKeyMask).not.toContain('abcdefgh')
+    expect(saved.seedance.model).toBe('doubao-seedance-2-5')
   })
 
-  it('invokes MiniMax H3 submit + status check cleanly', async () => {
+  it('invokes Aliyun Wan 3.0 submit + status check cleanly', async () => {
     const mockFetch = vi.fn(async (url: string | URL) => {
       const s = String(url)
-      if (s.includes('/v2/video_generation')) {
+      if (s.includes('/video-generation/video-synthesis')) {
         return new Response(
           JSON.stringify({
-            task_id: 'mm-task-001',
-            base_resp: { status_code: 0 },
+            output: { task_id: 'wan-task-001', task_status: 'PENDING' },
           }),
           { status: 200 },
         )
       }
-      if (s.includes('/v2/query/video_generation')) {
+      if (s.includes('/api/v1/tasks/wan-task-001')) {
         return new Response(
-          JSON.stringify({ task_id: 'mm-task-001', status: 'Processing' }),
+          JSON.stringify({
+            output: { task_id: 'wan-task-001', task_status: 'RUNNING' },
+          }),
           { status: 200 },
         )
       }
       return new Response('unexpected', { status: 500 })
     })
 
+    const root = makeRoot()
+    const suite = new MediaSuiteConfigService(root)
+    suite.saveConfig({
+      aliyun: {
+        apiKey: 'sk-ali-test-123456',
+        workspaceId: 'llm-ws01',
+        videoModel: 'wan3.0-video',
+      },
+      routing: { videoProvider: 'aliyun' },
+    })
     const svc = new VideoGenService(
-      makeRoot(),
+      root,
       null,
       mockFetch as unknown as typeof fetch,
+      suite,
     )
-    svc.saveConfig({ minimax: { apiKey: 'mm-key-test-123456' } })
 
     const outcome = await svc.testInvoke({
-      provider: 'minimax_h3',
+      provider: 'aliyun_wan',
       prompt: 'golden sunset over ocean',
       pollOnce: true,
     })
 
     expect(outcome.ok).toBe(true)
-    expect(outcome.taskId).toBe('mm-task-001')
-    expect(outcome.status).toBe('Processing')
+    expect(outcome.taskId).toBe('wan-task-001')
+    expect(outcome.status).toBe('RUNNING')
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 
-  it('resumes a submitted H3 job and records the original without another submission', async () => {
+  it('resumes a submitted Seedance job and records the original without another submission', async () => {
     const bytes = Uint8Array.from([
       0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109,
     ])
@@ -86,25 +91,23 @@ describe('VideoGenService (standalone video capability plumbing)', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         Response.json({
-          task: {
-            status: 'succeeded',
-            content: { url: 'https://cdn.example/video' },
-          },
+          status: 'succeeded',
+          content: { video_url: 'https://cdn.example/video.mp4' },
         }),
       )
       .mockResolvedValueOnce(new Response(bytes))
     const svc = new VideoGenService(makeRoot(), null, request)
-    svc.saveConfig({ minimax: { apiKey: 'test' } })
+    svc.saveConfig({ seedance: { apiKey: 'test-ark-key' } })
     const result = await svc.awaitResult({
-      provider: 'minimax_h3',
-      taskId: 'ready',
+      provider: 'volcengine_seedance',
+      taskId: 'cgt-ready',
       prompt: '静止星野',
     })
     expect(result.receiptId).toBeTruthy()
     expect(readFileSync(result.savedPath!)).toEqual(Buffer.from(bytes))
     expect(request.mock.calls.map(([url]) => url)).toEqual([
-      'https://api.minimaxi.com/v2/query/video_generation/ready',
-      'https://cdn.example/video',
+      'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/cgt-ready',
+      'https://cdn.example/video.mp4',
     ])
   })
 

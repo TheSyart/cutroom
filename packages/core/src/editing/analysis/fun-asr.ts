@@ -57,10 +57,18 @@ function ossUrl(value: string) {
 export async function transcribeFunAsr(options: {
   wav: string
   apiKey: string
+  model?: string
+  workspaceId?: string
+  region?: 'cn-beijing' | 'ap-southeast-1'
   hotwords?: string[]
   language: 'auto' | 'zh' | 'en'
   signal?: AbortSignal
 }) {
+  const model = options.model?.trim() || 'qwen-audio-3.1-asr-flash-filetrans'
+  const region = options.region ?? 'cn-beijing'
+  const taskBase = options.workspaceId?.trim()
+    ? `https://${options.workspaceId.trim()}.${region}.maas.aliyuncs.com/api/v1`
+    : base
   const timeout = AbortSignal.timeout(30 * 60 * 1000)
   const signal = options.signal
     ? AbortSignal.any([timeout, options.signal])
@@ -91,9 +99,14 @@ export async function transcribeFunAsr(options: {
     signal.throwIfAborted()
     const policy = uploadPolicy.parse(
       await (
-        await request(base + '/uploads?action=getPolicy&model=fun-asr', {
-          headers: bearer,
-        })
+        await request(
+          base +
+            '/uploads?action=getPolicy&model=' +
+            encodeURIComponent(model),
+          {
+            headers: bearer,
+          },
+        )
       ).json(),
     ).data
     stage = '上传音轨'
@@ -138,7 +151,7 @@ export async function transcribeFunAsr(options: {
         : {}),
     }
     const submission = await request(
-      base + '/services/audio/asr/transcription',
+      taskBase + '/services/audio/asr/transcription',
       {
         method: 'POST',
         headers: {
@@ -148,7 +161,7 @@ export async function transcribeFunAsr(options: {
           'X-DashScope-OssResourceResolve': 'enable',
         },
         body: JSON.stringify({
-          model: 'fun-asr',
+          model,
           input: { file_urls: ['oss://' + key] },
           parameters,
         }),
@@ -163,7 +176,7 @@ export async function transcribeFunAsr(options: {
       .parse(await submission.json())
     stage = '查询转写任务'
     for (;;) {
-      const response = await request(base + '/tasks/' + task_id, {
+      const response = await request(taskBase + '/tasks/' + task_id, {
         headers: bearer,
       })
       const { output } = z

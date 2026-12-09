@@ -17,6 +17,7 @@ export interface VolcengineAsrOptions {
   accessToken?: string
   speechApiKey?: string
   resourceId?: string
+  hotwords?: string[]
   language: 'auto' | 'zh' | 'en'
   signal?: AbortSignal
   fetchImpl?: typeof fetch
@@ -83,6 +84,10 @@ export async function transcribeVolcengineAsr(
         enable_itn: true,
         enable_punc: true,
         show_utterances: true,
+        enable_speaker_info: true,
+        ...(options.hotwords?.length
+          ? { corpus: { context: options.hotwords.join(' ') } }
+          : {}),
         ...(options.language !== 'auto'
           ? { language: options.language === 'zh' ? 'zh-CN' : 'en-US' }
           : {}),
