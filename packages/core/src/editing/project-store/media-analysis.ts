@@ -707,7 +707,7 @@ export class ProjectAnalysis {
             canvas,
             frames: [relFrame],
             probes: [],
-            captions: [captionAt(relFrame)],
+            captions: [captionAt(timelineFrame)],
             signal: input.signal,
           },
         )

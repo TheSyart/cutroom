@@ -1588,3 +1588,89 @@ it('Batch 3C: blocks video_motion_finish when inspectWork reports a severe bound
   })
   expect(committed.status).toBe('committed')
 })
+
+it('Phase D: inspectTimelineFrames passes project timelineFrame (not scene-local relFrame) to captionAt for Act 2+', async () => {
+  const capturedCaptions: Array<{
+    sceneId: string
+    frames: number[]
+    cueIds: Array<string | null>
+  }> = []
+  const inspectMotionScene = vi.fn(async (scene, opts) => {
+    capturedCaptions.push({
+      sceneId: scene.id,
+      frames: opts.frames,
+      cueIds: (opts.captions ?? []).map(
+        (c: { cueId?: string } | null) => c?.cueId ?? null,
+      ),
+    })
+    return {
+      frames: opts.frames,
+      issues: [],
+      minRenderedFontPx: 32,
+      staticDetected: false,
+      motionChanged: true,
+      emptyDetected: false,
+      contactSheetJpeg: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+    }
+  })
+  const { service, sessionId, ctx, input, validate } =
+    await fixture(inspectMotionScene)
+  await service.setMotionEnabled({ sessionId, enabled: true })
+  validate.mockImplementation(async (_scene, frame) => ({
+    pixelHash: 'frame-' + frame,
+    nonEmptyPixels: 100,
+    issues: [],
+  }))
+  const proj0 = await service.inspect(sessionId)
+  await service.mutateBatch({
+    sessionId,
+    expectedRevision: proj0.project.revision,
+    commands: [
+      {
+        type: 'replaceSubtitles',
+        cues: [
+          { start: 0.2, end: 2.8, text: 'Act 1 caption' },
+          { start: 2.9, end: 5.8, text: 'Act 2 caption' },
+        ],
+      },
+    ],
+  })
+  const proj1 = await service.inspect(sessionId)
+  const act2Begin = await service.motion.begin(ctx, {
+    ...input,
+    sceneId: 'act2_scene',
+    startFrame: 90,
+    durationFrames: 90,
+    expectedRevision: proj1.project.revision,
+    expectedVersion: 0,
+  })
+  const act2Draw = await service.motion.object(ctx, {
+    workId: act2Begin.workId,
+    expectedSeq: act2Begin.seq,
+    object,
+  })
+  const act2Audit = await service.motion.inspectWork(ctx, {
+    workId: act2Begin.workId,
+    expectedSeq: act2Draw.seq,
+  })
+  await service.motion.finish(ctx, {
+    workId: act2Begin.workId,
+    expectedSeq: act2Audit.seq,
+  })
+
+  capturedCaptions.length = 0
+  const result = await service.inspectTimelineFrames({
+    sessionId,
+    times: [4.5],
+  })
+  expect(result.frames).toHaveLength(1)
+  expect(result.frames[0]?.captionText).toBe('Act 2 caption')
+  expect(capturedCaptions).toHaveLength(1)
+  expect(capturedCaptions[0]?.frames).toEqual([45])
+  const afterProj = await service.inspect(sessionId)
+  const act2CueId = afterProj.project.subtitles.find(
+    (s) => s.text === 'Act 2 caption',
+  )?.id
+  expect(act2CueId).toBeDefined()
+  expect(capturedCaptions[0]?.cueIds).toEqual([act2CueId])
+})

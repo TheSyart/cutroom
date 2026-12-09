@@ -515,7 +515,7 @@ export function createResourceTools(
       name: 'video_resource_search',
       category: 'editing',
       description:
-        'Search reusable AI sound effects, voiceovers, character voices (kind="voice"), images or footage by kind, keywords, provider, model, name and purpose before generating. Omit query to browse. Use resourceId to read provenance, voice bindings, or add a reference.',
+        'Search reusable AI sound effects, BGM, character voices (kind="voice"), images or footage by kind, keywords, provider, model, name and purpose before generating. Omit query to browse. Use resourceId to read provenance, voice bindings, or add a reference.',
       input: z
         .object({
           kind: mediaKind.optional(),
