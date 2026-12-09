@@ -1631,7 +1631,7 @@ async function renderVideoFiles(
   }
   const srtPath = await writeSrtCompanion(snapshot, destination, options)
   if (options.recordWorkspaceOutput) {
-    for (const file of [destination, srtPath]) {
+    for (const file of [destination, audioPath, srtPath]) {
       if (!file) continue
       await recordWorkspaceOutput(snapshot, file).catch((error: unknown) => {
         logger.warn('Video export receipt could not be saved', {

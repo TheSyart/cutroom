@@ -1,8 +1,7 @@
-# Cutroom Motion Trigger Index
+# Cutroom Motion Trigger Index (Host-Injected Context)
 
-1. Before directing motion, call `video_motion_read` to inspect `motionIntensity`; change it only via `video_motion_set_intensity` and read back.
-2. Always load `motion-director` via `skill` first, then load its `references/styles/style-index.md` and craft manuals on demand.
-3. If form (`overlay` / `stage` / `stage_pip` / mixed) or coverage (highlights vs full film) is unspecified, confirm both with `ask_user_question` before proposing.
-4. Inventory existing footage, screenshots, and illustrations first; generate missing props on demand or use clean vector/3D geometry bound via real `assetId`.
-5. Mandatory pipeline: `video_motion_propose` -> `video_motion_begin` + `video_motion_object` -> `video_motion_inspect` -> `video_motion_finish` (or `video_motion_cancel`). Subject motion checks exclude subtitle changes.
-6. Intensity controls visual richness only, never coverage; every level preserves existing subtitles, styles, visibility, and original audio edits.
+1. Call `video_motion_read` first to inspect `motionIntensity`; change it only via `video_motion_set_intensity` and read back.
+2. Load `motion-director` via `skill` for full craft rules and style references (`references/styles/style-index.md`).
+3. Keep `motionIntensity` (visual richness), coverage (local beat vs full film), and form (`overlay` / `stage` / `stage_pip` / mixed) strictly orthogonal — confirm form/coverage via `ask_user_question` only when unspecified; never expand a scoped local beat because intensity is `high`.
+4. Inventory existing footage/images first; bind generated or vector/3D props via real `assetId`.
+5. Built-in/CLI pipeline: `video_motion_propose` -> `video_motion_begin` + `video_motion_object` -> `video_motion_inspect` -> `video_motion_finish` (or `video_motion_cancel`). Every level preserves subtitles, styles, visibility, and original audio edits.

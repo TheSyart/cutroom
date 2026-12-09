@@ -39,13 +39,27 @@ function isSilentPicture(clipId: string, refs: ReturnType<typeof references>) {
   )
 }
 
+function bindingSubtitleIds(binding: NarrationBinding): string[] {
+  const seen = new Set<string>([binding.subtitleId])
+  const out = [binding.subtitleId]
+  for (const extra of binding.subtitleIds ?? []) {
+    if (!seen.has(extra)) {
+      seen.add(extra)
+      out.push(extra)
+    }
+  }
+  return out
+}
+
 export function setNarrationBinding(
   project: VideoProject,
   binding: NarrationBinding,
 ) {
   const refs = references(project)
   if (!isSynthesis(binding, refs)) invalid('只能绑定有合成旁白回执的声音片段。')
-  if (!refs.captions.has(binding.subtitleId)) invalid('找不到旁白绑定的字幕。')
+  const cueIds = bindingSubtitleIds(binding)
+  if (cueIds.some((cueId) => !refs.captions.has(cueId)))
+    invalid('找不到旁白绑定的字幕。')
   if (binding.pictureClipIds?.some((clipId) => !isSilentPicture(clipId, refs)))
     invalid('联动切点只接受图片或无声画面。')
   if (binding.motionSceneIds?.some((sceneId) => !refs.scenes.has(sceneId)))
@@ -53,10 +67,12 @@ export function setNarrationBinding(
   const retained = (project.narrationBindings ?? []).filter(
     (row) => row.segmentId !== binding.segmentId,
   )
+  const incomingCueSet = new Set(cueIds)
   if (
     retained.some(
       (row) =>
-        row.clipId === binding.clipId || row.subtitleId === binding.subtitleId,
+        row.clipId === binding.clipId ||
+        bindingSubtitleIds(row).some((cid) => incomingCueSet.has(cid)),
     )
   )
     invalid('这段旁白或字幕已绑定到另一个分句。')
@@ -83,12 +99,15 @@ export function reconcileNarrationBindings(
     )
   }
   project.narrationBindings = project.narrationBindings.flatMap((row) => {
-    if (
-      !isSynthesis(row, refs) ||
-      !refs.captions.has(row.subtitleId) ||
-      changedSource(row.clipId)
+    if (!isSynthesis(row, refs) || changedSource(row.clipId)) return []
+    const survivingSubtitles = bindingSubtitleIds(row).filter((cid) =>
+      refs.captions.has(cid),
     )
-      return []
+    if (!survivingSubtitles.length) return []
+    row.subtitleId = survivingSubtitles[0]!
+    if (row.subtitleIds) {
+      row.subtitleIds = survivingSubtitles
+    }
     if (row.motionSceneIds)
       row.motionSceneIds = row.motionSceneIds.filter((key) =>
         refs.scenes.has(key),
@@ -122,7 +141,7 @@ export function retimeNarrationSegment(
   for (const row of selections) {
     if (!isSynthesis(row, refs)) invalid('合成旁白的绑定需要重新确认。')
     clips.add(row.clipId)
-    subtitles.add(row.subtitleId)
+    for (const cid of bindingSubtitleIds(row)) subtitles.add(cid)
     for (const key of row.pictureClipIds ?? []) {
       if (!isSilentPicture(key, refs)) invalid('顺延会影响原声。请先调整绑定。')
       clips.add(key)

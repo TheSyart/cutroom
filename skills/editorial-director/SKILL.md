@@ -27,38 +27,60 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 
 | Film Type | Signal | Specialist Pipeline |
 | --- | --- | --- |
-| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film | `precision-editing` -> `subtitle-craft` -> `camera-and-transitions` (B-roll / J-L cuts) -> `audio-designer` -> `motion-director` (`overlay` / `stage_pip`) |
-| **2. Product Screencast / Demo** | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` |
-| **3. Lifestyle / Documentary Vlog** | Real-world scenes, reactions, ambient sound | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `audio-designer` -> light `subtitle-craft` |
-| **4. Topic / Script-First Motion Short** | Empty project or voiceover-driven narrative | Spoken script + `audio-designer` (audition -> full voiceover) -> `subtitle-craft` -> `motion-director` (multi-act `stage` 2.5D/3D) -> `video-cover` |
+| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness) |
+| **2. Product Screencast / Demo** | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness) |
+| **3. Lifestyle / Documentary Vlog** | Real-world scenes, reactions, ambient sound | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness) |
+| **4. Topic / Script-First Motion Short** | Empty project or voiceover-driven narrative | Spoken script + `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). *Invoke `video-cover` ONLY when explicitly requested.* |
 
 ### Core Directing Grammar
 
-- **0–3s Hook**: Open with the sharpest tension, visual contrast, concrete number, or direct question — never waste the first 5 seconds on throat-clearing ("Hello everyone, today I want to...").
+- **0–3s Hook (Short-Form Baseline)**: For short-form explainers, reviews, and social feeds, open within 0–3s on clear tension, visual contrast, a concrete metric, or a direct question instead of generic throat-clearing ("Hello everyone..."). Documentaries, lectures, or atmospheric Vlogs may intentionally breathe longer when the pacing serves the story.
 - **4-Beat Narrative Arc**: Setup (problem/stakes, ~15%) -> Escalation (evidence/steps, ~50%) -> Turn (contrast/proof/twist, ~20%) -> Payoff (takeaway/CTA, ~15%).
-- **3–5s Audiovisual Breath**: Every 3–5 seconds the viewer should experience a meaningful visual or rhythmic shift — a tight cut, B-roll cutaway, camera punch-in, kinetic callout, or intentional beat pause. Avoid static 15-second dead stretches.
+- **3–5s Audiovisual Shift (Short-Form Baseline)**: In fast-paced short/mid-form edits, target a visual or rhythmic shift every 3–5 seconds (tight cut, B-roll cutaway, camera punch-in, kinetic callout, or earned pause). Long-form lectures or contemplative Vlogs may hold longer uninterrupted beats when visually engaging.
 - **Act-by-Act Cadence**: Keep act boundaries explicit in `video_structure_apply` (`set_outline` -> `upsert_chapter` -> `upsert_scene`) using immutable source-range anchors so later edits never drift.
 
 ## 4. Execution Loop & Minimal Tool Examples
 
-1. **Inventory & Diagnose**: Read project tree, media metadata, frames, and transcripts.
+1. **Inventory & Diagnose**: Read project tree (`video_tree_read`), media metadata, frames, transcripts, and structured production artifacts (`video_handoff_read({ view: "artifacts" })` or `video_analyze_workspace({})`).
 2. **Align Direction**: Summarize observed footage and propose 2–3 concrete editorial angles (hook, target length, tone, visual form).
-3. **Lock Structure**: Write confirmed outline and chapters via `video_structure_apply`:
+3. **Lock Structure**: Write confirmed outline and chapters via `video_structure_apply` (replace placeholder `expectedRevision` and IDs with values read from the project):
    ```json
    {
-     "operations": [
-       { "type": "set_outline", "status": "confirmed", "contentSummary": "2-min tool teardown", "direction": "Hook on benchmark delta, then 3 concrete proofs" },
-       { "type": "upsert_chapter", "id": "ch-1", "title": "Act 1: The 23x Speedup Hook", "order": 0 }
-     ]
+     "expectedRevision": 2,
+     "ops": [
+       {
+         "op": "set_outline",
+         "outline": {
+           "status": "confirmed",
+           "contentSummary": "2-min tool teardown",
+           "direction": "Hook on benchmark delta, then 3 concrete proofs"
+         }
+       },
+       {
+         "op": "upsert_chapter",
+         "chapter": {
+           "id": "ch-1",
+           "code": "CH1",
+           "title": "Act 1: The 23x Speedup Hook"
+         },
+         "index": 0
+       }
+     ],
+     "summary": "Confirm outline and Act 1 chapter"
    }
    ```
-4. **Execute Specialist Sequence**: Run spoken/voiceover lock -> visual/camera/motion pass -> subtitle craft -> final mix & loudness.
+4. **Execute Specialist Sequence**:
+   - **Step A (Lock Sound Spine)**: Clean real speech (`precision-editing` + `video_speech_audit`) OR lock synthesized voiceover (`audio-designer`).
+   - **Step B (Caption Timing + Visual/Camera/Motion Mutual Calibration)**: Draft timed captions (`subtitle-craft`), place B-roll/camera (`camera-and-transitions`) and/or motion (`motion-director`), then re-verify caption safe zones & overlaps on composited frames.
+   - **Step C (Final Mix & Loudness)**: Add earned SFX/BGM, configure music ducking, and lock master loudness (`audio-designer`).
+   - **Step D (Optional Only)**: Run `video-cover` or `platform-publish` **only when explicitly requested by the user**.
 5. **Composite QA & Export**: Inspect real composited frames across every act with `video_inspect_frames({ target: "timeline", times: [...] })`, verify loudness, then export via `video_export`.
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: Confirm open creative tradeoffs with `ask_user_question`; trigger autonomous whole-film runs with `video_start_precision_edit`; propose motion via `video_motion_propose`.
-- **External MCP (Antigravity / Codex / Claude Code)**: Bind the target project via `cutroom_project` (keep default `focus: false` unless intentionally foregrounding); skip `video_motion_propose`; import local media/images directly with `video_import_assets`; if real spoken deletion hits desktop narrative confirmation, poll or cancel cleanly with `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })` and leave director context via `video_handoff_note`.
+- **Built-in Agent (60 tools)**: Confirm open creative tradeoffs with `ask_user_question`; for an autonomous whole-film precision pass call `video_start_precision_edit` as the **sole tool** on that turn (do not mix with `todo_write`); propose motion via `video_motion_propose`; reconnect moved originals with `video_reconnect_assets`.
+- **Managed CLI (`cli-bridge` turn, 58 tools)**: Same 56 domain tools plus `todo_write` and `ask_user_question` (including precision runs, `video_motion_propose`, and `video_reconnect_assets`); loads synced workspace skills directly instead of calling the `skill` tool.
+- **Standalone External MCP (`cutroom-mcp`, 34 direct tools)**: Bind the project via `cutroom_project` (keep default `focus: false` unless intentionally foregrounding); uses direct `video_edit_preview` / `video_edit_apply`, `video_structure_apply`, `video_motion_begin..finish` (no `video_motion_propose`, no `video_start_precision_edit`, no `video_reconnect_assets`); import media with `video_import_assets`; handle narrative confirmation via `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })`; exchange notes/artifacts via `video_handoff_read` / `video_handoff_note`.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 

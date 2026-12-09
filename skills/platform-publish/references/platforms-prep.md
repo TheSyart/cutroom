@@ -6,7 +6,7 @@ All encoding runs through generic `video_export` (zero platform-specific forms i
 
 - `#PL1` Bilibili / YouTube / Xiaohongshu / Douyin Pre-Flight Matrix
 
-### PL1 · Bilibili / YouTube / Xiaohongshu / Douyin Pre-Flight Matrix
+### PL1 · Bilibili / YouTube / Xiaohongshu / Douyin Pre-Flight Matrix *(Specs last verified: 2026-12-10; confirm live platform limits if guidelines change)*
 
 | Platform | Recommended Video Ratio | Recommended Cover Ratios | Copy & Metadata Guidelines | Safe-Zone & Loudness Reminders |
 | --- | --- | --- | --- | --- |

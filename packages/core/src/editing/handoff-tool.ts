@@ -6,17 +6,56 @@ import { handoffHistory } from '../bridge/handoff-history'
 import { defineTool, ToolError } from '../harness/tools/definition'
 import { appendDirectorNote, readDirectorNotes } from './director-notes'
 import { projectOperation } from './mcp-operation'
+import {
+  discoverProductionArtifacts,
+  inferArtifactFormat,
+  productionArtifactRoleSchema,
+  productionArtifactStatusSchema,
+  upsertProductionArtifacts,
+} from './production-artifacts'
+import {
+  readProjectManifest,
+  updateProjectLineage,
+  type ProjectLineage,
+} from './project-manifest'
 import type { VideoProjectToolDeps } from './project-tool-types'
-import { safeWorkspaceFile, workspaceInputs } from './workspace-inputs'
+import {
+  readWorkspaceOutputReceipts,
+  registerVerifiedLegacyExportReceipt,
+  safeWorkspaceFile,
+  verifyLegacyExportReceipt,
+  workspaceInputs,
+} from './workspace-inputs'
 
 const input = z
   .object({
-    view: z.enum(['history', 'documents', 'document', 'notes']),
+    view: z.enum(['history', 'documents', 'document', 'notes', 'artifacts']),
+    role: productionArtifactRoleSchema.optional(),
     query: z.string().trim().min(1).max(200).optional(),
     fromSeq: z.number().int().nonnegative().optional(),
     seq: z.number().int().nonnegative().optional(),
     path: z.string().min(1).max(4096).optional(),
     offset: z.number().int().nonnegative().optional(),
+  })
+  .strict()
+
+const artifactRegistrationSchema = z
+  .object({
+    role: productionArtifactRoleSchema,
+    path: z.string().trim().min(1).max(4096),
+    status: productionArtifactStatusSchema.optional(),
+    label: z.string().trim().min(1).max(160).optional(),
+  })
+  .strict()
+
+const lineagePatchSchema = z
+  .object({
+    sourceProjectId: z.string().trim().min(1).max(128).optional(),
+    sourceProjectName: z.string().trim().min(1).max(200).optional(),
+    baseRevision: z.number().int().nonnegative().optional(),
+    variantLabel: z.string().trim().min(1).max(120).optional(),
+    variantNote: z.string().trim().min(1).max(400).optional(),
+    evidence: z.enum(['explicit', 'cloned', 'unknown']).optional(),
   })
   .strict()
 
@@ -27,10 +66,20 @@ const noteInput = z
     goal: z.string().trim().max(400).optional(),
     styleDirective: z.string().trim().max(400).optional(),
     author: z.string().trim().min(1).max(120).optional(),
+    artifacts: z.array(artifactRegistrationSchema).max(20).optional(),
+    lineage: lineagePatchSchema.optional(),
+    registerLegacyExportReceipt: z
+      .union([z.boolean(), z.string().trim().min(1).max(256)])
+      .optional(),
   })
   .strict()
 const pageSize = 12_000
-const acceptsDocument = (ext: string) => ext === '.md' || ext === '.json'
+const acceptsDocument = (ext: string) =>
+  ext === '.md' ||
+  ext === '.json' ||
+  ext === '.txt' ||
+  ext === '.srt' ||
+  ext === '.vtt'
 
 async function readDocument(
   root: string,
@@ -84,7 +133,7 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
   return defineTool({
     name: 'video_handoff_read',
     description:
-      'Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. documents lists project JSON and Markdown, optionally matching query in the path. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
+      'Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. artifacts lists structured production files by logical role (script, shotbook, brief, review, delivery, reference) plus verified workspace output receipts; pass optional role to filter. documents lists project Markdown/JSON/text/caption documents alongside discovered productionArtifacts. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
     input,
     category: 'editing',
     isConcurrencySafe: () => true,
@@ -132,17 +181,70 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
         const directorNotes = await readDirectorNotes(root)
         return JSON.stringify({ ...identity, directorNotes })
       }
-      if (args.view === 'document') {
-        const page = await readDocument(root, args.path, offset)
-        return JSON.stringify({ ...identity, ...page })
+      if (args.view === 'artifacts') {
+        const [allArtifacts, outputReceipts, legacyCandidate, manifest] =
+          await Promise.all([
+            discoverProductionArtifacts(root, snapshot.project.projectId),
+            readWorkspaceOutputReceipts(root, snapshot.project.projectId),
+            verifyLegacyExportReceipt(snapshot),
+            readProjectManifest(root),
+          ])
+        const artifacts = allArtifacts.filter(
+          (entry) =>
+            (!args.role || entry.role === args.role) &&
+            (!query ||
+              entry.path.toLocaleLowerCase().includes(query) ||
+              (entry.label?.toLocaleLowerCase().includes(query) ?? false)),
+        )
+        return JSON.stringify({
+          ...identity,
+          artifacts,
+          outputReceipts,
+          lineage:
+            manifest?.projectId === snapshot.project.projectId
+              ? (manifest.lineage ?? null)
+              : null,
+          ...(legacyCandidate &&
+          !outputReceipts.some((r) => r.path === legacyCandidate.path)
+            ? { verifiedLegacyReceiptCandidate: legacyCandidate }
+            : {}),
+        })
       }
-      const documents = await workspaceInputs(root, 1000, acceptsDocument)
+      if (args.view === 'document') {
+        const [page, artifacts] = await Promise.all([
+          readDocument(root, args.path, offset),
+          discoverProductionArtifacts(root, snapshot.project.projectId),
+        ])
+        const matched = artifacts.find((entry) => entry.path === page.path)
+        return JSON.stringify({
+          ...identity,
+          ...page,
+          format: matched?.format ?? inferArtifactFormat(page.path) ?? 'text',
+          ...(matched
+            ? {
+                role: matched.role,
+                status: matched.status,
+                ...(matched.revision !== undefined
+                  ? { artifactRevision: matched.revision }
+                  : {}),
+                source: matched.source,
+              }
+            : {}),
+        })
+      }
+      const [documents, productionArtifacts] = await Promise.all([
+        workspaceInputs(root, 1000, acceptsDocument),
+        discoverProductionArtifacts(root, snapshot.project.projectId),
+      ])
       const paths = documents.filter(
         (path) => !query || path.toLocaleLowerCase().includes(query),
       )
       return JSON.stringify({
         ...identity,
         paths: paths.slice(offset, offset + 40),
+        productionArtifacts: productionArtifacts.filter(
+          (entry) => !args.role || entry.role === args.role,
+        ),
         indexAtLimit: documents.length === 1000,
         nextOffset: offset + 40 < paths.length ? offset + 40 : null,
       })
@@ -156,7 +258,7 @@ export function createDirectorNoteTool(
   return defineTool({
     name: 'video_handoff_note',
     description:
-      'Record a concise shared director note (.cutroom/director-notes.json) so both the in-app Cutroom Agent and external MCP Agents (Codex, Claude Code, Cursor, etc.) stay aligned on creative direction, completed milestones, and the next editing focus.',
+      'Record a concise shared director note (.cutroom/director-notes.json), optionally register/confirm structured production artifacts (.cutroom/production-index.json, e.g. script JSON or SHOTBOOK.md by role), or verify and formally register a whitelisted legacy export receipt (production/导出回执.json) so both the in-app Cutroom Agent and external MCP Agents stay aligned.',
     input: noteInput,
     category: 'editing',
     isConcurrencySafe: () => false,
@@ -180,6 +282,50 @@ export function createDirectorNoteTool(
           styleDirective: args.styleDirective,
         },
       )
+      let registeredArtifacts: Awaited<
+        ReturnType<typeof upsertProductionArtifacts>
+      >['entries'] | undefined
+      if (args.artifacts?.length) {
+        const updatedIndex = await upsertProductionArtifacts(
+          snapshot.projectPath,
+          snapshot.project.projectId,
+          args.artifacts.map((item) => ({
+            ...item,
+            revision: snapshot.project.revision,
+          })),
+        )
+        registeredArtifacts = updatedIndex.entries
+      }
+      let registeredLegacyReceipt: Awaited<
+        ReturnType<typeof registerVerifiedLegacyExportReceipt>
+      > | undefined
+      if (args.registerLegacyExportReceipt) {
+        const receiptPath =
+          typeof args.registerLegacyExportReceipt === 'string'
+            ? args.registerLegacyExportReceipt
+            : 'production/导出回执.json'
+        registeredLegacyReceipt = await registerVerifiedLegacyExportReceipt(
+          snapshot,
+          receiptPath,
+        )
+        if (!registeredLegacyReceipt) {
+          throw new ToolError(
+            `无法校验并登记旧导出回执「${receiptPath}」：文件不在白名单、工程 ID 不匹配、格式无效或目标媒体字节校验未通过。`,
+            'invalid_legacy_export_receipt',
+          )
+        }
+      }
+      let updatedLineage: ProjectLineage | null | undefined
+      if (args.lineage) {
+        updatedLineage = await updateProjectLineage(
+          snapshot.projectPath,
+          snapshot.project.projectId,
+          {
+            ...args.lineage,
+            evidence: args.lineage.evidence ?? 'explicit',
+          },
+        )
+      }
       return JSON.stringify({
         projectId: snapshot.project.projectId,
         revision: snapshot.project.revision,
@@ -187,6 +333,11 @@ export function createDirectorNoteTool(
         totalNotes: document.notes.length,
         goal: document.goal ?? null,
         styleDirective: document.styleDirective ?? null,
+        ...(registeredArtifacts ? { productionArtifacts: registeredArtifacts } : {}),
+        ...(updatedLineage !== undefined ? { lineage: updatedLineage } : {}),
+        ...(registeredLegacyReceipt
+          ? { registeredExportOutput: registeredLegacyReceipt }
+          : {}),
       })
     },
   })

@@ -13,6 +13,7 @@ export const narrationBindingSchema = z
     assetId: id,
     clipId: id,
     subtitleId: id,
+    subtitleIds: linkedIds,
     voiceParams: z
       .object({
         provider: id,

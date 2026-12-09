@@ -462,6 +462,10 @@ export function createPrecisionTools(deps: PrecisionToolOptions) {
           totalAssets: project.assets.length,
           missingAssetIds,
           referenceFiles: await deps.runs.references(sessionId, scope),
+          productionArtifacts: await deps.runs.productionArtifacts(
+            sessionId,
+            scope,
+          ),
         })
       }
       const asset = snapshot.project.assets.find(

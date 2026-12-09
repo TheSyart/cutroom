@@ -263,6 +263,13 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   workspace_path_not_file: '目标路径不是文件。',
   workspace_media_unsupported: '这个位置是目录，没有可以显示的内容。',
   workspace_agent_running: '这个工作区有 Agent 正在运行，等它结束后再试。',
+  artifact_not_found: '找不到指定的工程制作资料文件，请核对路径。',
+  invalid_artifact_path: '制作资料路径必须在当前工程允许的相对路径范围内。',
+  invalid_artifact_format:
+    '制作资料仅支持 Markdown、JSON、TXT、SRT 或 VTT 格式。',
+  invalid_legacy_export_receipt:
+    '旧导出回执无法通过白名单或文件字节校验，未自动登记。',
+  tts_invalid_param: '语音合成参数不合法或单位不明确，请按规范传参。',
   turn_already_reverted: '这些改动已经撤销过。',
   turn_file_not_recorded: '这份改动记录里没有这个文件。',
   turn_file_unknown: '这个文件不在这份改动记录里。',

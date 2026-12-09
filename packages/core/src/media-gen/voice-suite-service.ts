@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
+import { findExecutable } from '../editing/analysis/paths'
 import { EmperorError } from '../errors'
 import type { GeneratedResourceLibrary } from '../media/resource-library'
 import {
@@ -41,14 +42,68 @@ export interface WordTimestamp {
   endSec: number
 }
 
+export type SpeechRateUnit = 'multiplier' | 'percent'
+export type PitchUnit = 'multiplier' | 'semitones'
+export type TtsTimestampStatus =
+  | 'word_timestamps'
+  | 'srt_subtitles'
+  | 'disabled'
+  | 'unavailable'
+
+export interface AliyunHotFix {
+  pronunciation?: Array<Record<string, string>>
+  replace?: Array<Record<string, string>>
+}
+
+export interface TtsIgnoredParam {
+  param: string
+  reason: string
+}
+
+export interface TtsAudioFormatReceipt {
+  requestedSampleRate: number
+  upstreamFormat: 'wav' | 'mp3'
+  upstreamSampleRate: number
+  outputFormat: 'wav' | 'mp3'
+  outputSampleRate: number
+  transcoded: boolean
+}
+
+export interface TtsEffectiveParams {
+  speechRateMultiplier: number
+  speechRatePercent: number
+  speechRateUnit: SpeechRateUnit
+  pitchMultiplier: number
+  pitchSemitones: number
+  pitchUnit: PitchUnit
+  loudness: number
+  aliyunVolume: number
+  sampleRate: number
+  enableTimestamps: boolean
+  language?: string
+  languageHints?: string[]
+  instruct?: string
+  seed?: number
+  enableSsml?: boolean
+  hotFixApplied?: boolean
+  emotion?: string
+  emotionScale?: number
+  silenceDurationMs?: number
+  disableMarkdownFilter?: boolean
+  enableLatexTn?: boolean
+}
+
+export const DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE = 'longanhuan_v3.1'
+export const ALIYUN_SEED_MAX = 65_535
+
 export interface UnifiedTtsRequest {
   text: string
   /** Optional explicit cloud override (`aliyun` / `volcengine`); defaults to `routing.ttsProvider`. */
   provider?: MediaSuiteVendorId
   language?: 'auto' | 'zh' | 'en'
-  /** Explicit language hints (Aliyun `language_hints`, e.g. `['zh','en']`; Volcengine `explicit_language`) */
+  /** Explicit language hints (Aliyun `language_hints`, first element used; Volcengine `explicit_language`) */
   languageHints?: string[]
-  /** Optional preset voice name or bound speaker ID (e.g. `S_xxxxxxxx`, `qwen-audio-3.1-tts-plus-...`) */
+  /** Optional preset voice name or bound speaker ID (e.g. `S_xxxxxxxx`, `longanhuan_v3.1`, `qwen-audio-3.1-tts-plus-...`) */
   voice?: string
   /** Optional Character Voice resourceId from GeneratedResourceLibrary (`kind: 'voice'`) */
   voiceResourceId?: string
@@ -58,22 +113,28 @@ export interface UnifiedTtsRequest {
   styleHint?: string
   /**
    * Unified speaking speed control.
-   * Preferred: rate multiplier `0.5`–`2.0` (`1.0` normal, `1.1` = +10% faster).
-   * Also tolerates Volcengine percentage `-50`..`100` (`0` normal, `15` = +15% faster) when `value <= 0` or `value > 2`.
+   * Preferred: rate multiplier `0.5`–`2.0` (`1.0` normal, `1.1` = +10% faster) with `speechRateUnit: 'multiplier'`.
+   * Or Volcengine percentage `-50`..`100` (`0` normal, `15` = +15% faster) with `speechRateUnit: 'percent'`.
    */
   speechRate?: number
-  /** Unified pitch multiplier `0.5`–`2.0` (`1.0` default; mapped to `-12..12` semitones on Volcengine) */
+  /** Explicit unit for `speechRate` (`'multiplier'` = `0.5..2.0`, `'percent'` = `-50..100`). */
+  speechRateUnit?: SpeechRateUnit
+  /** Unified pitch control (`0.5`–`2.0` multiplier or `-12`..`12` semitones via `pitchUnit`). */
   pitch?: number
+  /** Explicit unit for `pitch` (`'multiplier'` = `0.5..2.0`, `'semitones'` = `-12..12`). */
+  pitchUnit?: PitchUnit
   /** Unified loudness/volume adjustment `-50`..`100` (`0` default; mapped to `0..100` volume on Aliyun) */
   loudness?: number
   /** Target output sample rate in Hz (e.g. `24000` or `48000`; default `48000`) */
   sampleRate?: number
   /** Request word/sentence timestamps from the TTS provider (default `true`) */
   enableTimestamps?: boolean
-  /** Aliyun `qwen-audio-3.1-tts-plus` reproducible random seed */
+  /** Aliyun `qwen-audio-3.1-tts-plus` reproducible random seed (`0`–`65535`) */
   seed?: number
   /** Aliyun SSML support (`<break time="300ms"/>`, phonetic tags) */
   enableSsml?: boolean
+  /** Aliyun `hot_fix` pronunciation/text-replacement rules (does not alter project captions) */
+  hotFix?: AliyunHotFix
   /** Volcengine explicit emotion tag (e.g. `neutral`, `happy`, `excited`, `calm`) */
   emotion?: string
   /** Volcengine emotion intensity `1`–`5` */
@@ -104,11 +165,19 @@ export interface UnifiedTtsResult {
   voiceName?: string
   /** Effective voice actually applied by backend (`null` when fallback ignores requested voice) */
   effectiveVoice?: string | null
-  /** Millisecond-accurate word timestamps when supported by backend (e.g. Aliyun Qwen-Audio-3.1) */
+  /** Millisecond-accurate word timestamps when supported by backend */
   wordTimestamps?: WordTimestamp[]
   /** Official SRT subtitles when returned by backend (e.g. Seed Audio 1.5) */
   subtitlesSrt?: string
-  /** Non-fatal warnings surfaced to caller (e.g. voice preset ignored on Seed Audio fallback) */
+  /** Explicit timestamp availability status */
+  timestampStatus: TtsTimestampStatus
+  /** Normalized effective parameters sent to the upstream engine */
+  effectiveParams: TtsEffectiveParams
+  /** Parameters passed by caller that are unsupported or partially applied on the active vendor/model */
+  ignoredParams?: TtsIgnoredParam[]
+  /** Distinguishes requested sample rate, upstream wire format, and local output format */
+  audioFormat: TtsAudioFormatReceipt
+  /** Non-fatal warnings surfaced to caller */
   warnings?: string[]
   bytes: number
 }
@@ -125,45 +194,139 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n))
 }
 
-/** Converts unified `speechRate` into Aliyun multiplier (`0.5`..`2.0`) and Volcengine percent (`-50`..`100`). */
-export function resolveSpeechRate(value?: number): {
+/**
+ * Converts unified `speechRate` into Aliyun multiplier (`0.5`..`2.0`) and Volcengine percent (`-50`..`100`).
+ * Supports explicit `unit` (`'multiplier'` or `'percent'`) and eliminates discontinuous boundary jumps
+ * by rejecting ambiguous values like `2.5` or `2.51` when `unit` is omitted.
+ */
+export function resolveSpeechRate(
+  value?: number,
+  unit?: SpeechRateUnit,
+): {
   aliyunRate: number
   volcSpeechRate: number
+  unitUsed: SpeechRateUnit
 } {
-  if (value === undefined || !Number.isFinite(value)) {
-    return { aliyunRate: 1.0, volcSpeechRate: 0 }
+  if (value === undefined) {
+    return { aliyunRate: 1.0, volcSpeechRate: 0, unitUsed: unit ?? 'multiplier' }
   }
-  if (value > 0 && value <= 2.5) {
-    const aliyunRate = Math.round(clamp(value, 0.5, 2.0) * 100) / 100
+  if (!Number.isFinite(value)) {
+    throw new EmperorError('speechRate 必须为有限数值。', 'tts_invalid_param')
+  }
+  if (unit === 'multiplier') {
+    if (value < 0.5 || value > 2.0) {
+      throw new EmperorError(
+        `speechRate（multiplier 倍率）必须在 0.5 到 2.0 之间，当前为 ${value}。若要传百分比（-50..100），请显式传入 speechRateUnit: "percent"。`,
+        'tts_invalid_param',
+      )
+    }
+    const aliyunRate = Math.round(value * 100) / 100
     const volcSpeechRate = Math.round(clamp((aliyunRate - 1) * 100, -50, 100))
-    return { aliyunRate, volcSpeechRate }
+    return { aliyunRate, volcSpeechRate, unitUsed: 'multiplier' }
   }
-  const volcSpeechRate = Math.round(clamp(value, -50, 100))
-  const aliyunRate =
-    Math.round(clamp(1 + volcSpeechRate / 100, 0.5, 2.0) * 100) / 100
-  return { aliyunRate, volcSpeechRate }
+  if (unit === 'percent') {
+    if (value < -50 || value > 100) {
+      throw new EmperorError(
+        `speechRate（percent 百分比）必须在 -50 到 100 之间，当前为 ${value}。`,
+        'tts_invalid_param',
+      )
+    }
+    const volcSpeechRate = Math.round(value)
+    const aliyunRate =
+      Math.round(clamp(1 + volcSpeechRate / 100, 0.5, 2.0) * 100) / 100
+    return { aliyunRate, volcSpeechRate, unitUsed: 'percent' }
+  }
+  // Legacy implicit-unit compatibility with strict ambiguity rejection
+  if (value === 0) {
+    return { aliyunRate: 1.0, volcSpeechRate: 0, unitUsed: 'percent' }
+  }
+  if (value >= 0.5 && value <= 2.0) {
+    const aliyunRate = Math.round(value * 100) / 100
+    const volcSpeechRate = Math.round(clamp((aliyunRate - 1) * 100, -50, 100))
+    return { aliyunRate, volcSpeechRate, unitUsed: 'multiplier' }
+  }
+  if ((value >= -50 && value < 0) || (value >= 5 && value <= 100)) {
+    const volcSpeechRate = Math.round(value)
+    const aliyunRate =
+      Math.round(clamp(1 + volcSpeechRate / 100, 0.5, 2.0) * 100) / 100
+    return { aliyunRate, volcSpeechRate, unitUsed: 'percent' }
+  }
+  throw new EmperorError(
+    `speechRate=${value} 单位不明确或超出范围。请使用倍率 0.5–2.0（或显式传 speechRateUnit: "multiplier"），或显式传 speechRateUnit: "percent"（-50..100）。`,
+    'tts_invalid_param',
+  )
 }
 
-/** Converts unified `pitch` multiplier (`0.5`..`2.0`) into Aliyun `pitch` and Volcengine semitones (`-12`..`12`). */
-export function resolvePitch(value?: number): {
+/**
+ * Converts unified `pitch` into Aliyun multiplier (`0.5`..`2.0`) and Volcengine semitones (`-12`..`12`).
+ * Supports explicit `unit` (`'multiplier'` or `'semitones'`) and rejects ambiguous values (e.g. `3` without `pitchUnit`).
+ */
+export function resolvePitch(
+  value?: number,
+  unit?: PitchUnit,
+): {
   aliyunPitch: number
   volcPitchSemitones: number
+  unitUsed: PitchUnit
 } {
-  if (value === undefined || !Number.isFinite(value)) {
-    return { aliyunPitch: 1.0, volcPitchSemitones: 0 }
+  if (value === undefined) {
+    return {
+      aliyunPitch: 1.0,
+      volcPitchSemitones: 0,
+      unitUsed: unit ?? 'multiplier',
+    }
   }
-  if (value > 0 && value <= 2.5) {
-    const aliyunPitch = Math.round(clamp(value, 0.5, 2.0) * 100) / 100
+  if (!Number.isFinite(value)) {
+    throw new EmperorError('pitch 必须为有限数值。', 'tts_invalid_param')
+  }
+  if (unit === 'multiplier') {
+    if (value < 0.5 || value > 2.0) {
+      throw new EmperorError(
+        `pitch（multiplier 倍率）必须在 0.5 到 2.0 之间，当前为 ${value}。若要传半音（-12..12），请显式传入 pitchUnit: "semitones"。`,
+        'tts_invalid_param',
+      )
+    }
+    const aliyunPitch = Math.round(value * 100) / 100
     const volcPitchSemitones = Math.round(
       clamp(12 * Math.log2(aliyunPitch), -12, 12),
     )
-    return { aliyunPitch, volcPitchSemitones }
+    return { aliyunPitch, volcPitchSemitones, unitUsed: 'multiplier' }
   }
-  const volcPitchSemitones = Math.round(clamp(value, -12, 12))
-  const aliyunPitch =
-    Math.round(clamp(Math.pow(2, volcPitchSemitones / 12), 0.5, 2.0) * 100) /
-    100
-  return { aliyunPitch, volcPitchSemitones }
+  if (unit === 'semitones') {
+    if (value < -12 || value > 12) {
+      throw new EmperorError(
+        `pitch（semitones 半音）必须在 -12 到 12 之间，当前为 ${value}。`,
+        'tts_invalid_param',
+      )
+    }
+    const volcPitchSemitones = Math.round(value)
+    const aliyunPitch =
+      Math.round(clamp(Math.pow(2, volcPitchSemitones / 12), 0.5, 2.0) * 100) /
+      100
+    return { aliyunPitch, volcPitchSemitones, unitUsed: 'semitones' }
+  }
+  // Legacy implicit-unit compatibility without 2 -> +12st vs 3 -> +3st jump
+  if (value === 0) {
+    return { aliyunPitch: 1.0, volcPitchSemitones: 0, unitUsed: 'semitones' }
+  }
+  if (value >= 0.5 && value <= 2.0) {
+    const aliyunPitch = Math.round(value * 100) / 100
+    const volcPitchSemitones = Math.round(
+      clamp(12 * Math.log2(aliyunPitch), -12, 12),
+    )
+    return { aliyunPitch, volcPitchSemitones, unitUsed: 'multiplier' }
+  }
+  if (value >= -12 && value < 0) {
+    const volcPitchSemitones = Math.round(value)
+    const aliyunPitch =
+      Math.round(clamp(Math.pow(2, volcPitchSemitones / 12), 0.5, 2.0) * 100) /
+      100
+    return { aliyunPitch, volcPitchSemitones, unitUsed: 'semitones' }
+  }
+  throw new EmperorError(
+    `pitch=${value} 单位不明确或超出范围。请使用倍率 0.5–2.0（或显式传 pitchUnit: "multiplier"），或显式传 pitchUnit: "semitones"（-12..12）。`,
+    'tts_invalid_param',
+  )
 }
 
 /** Converts unified `loudness` (`-50`..`100`, `0` default) into Aliyun `volume` (`0`..`100`, `50` default) and Volcengine `loudness_rate`. */
@@ -171,12 +334,261 @@ export function resolveLoudness(value?: number): {
   aliyunVolume: number
   volcLoudnessRate: number
 } {
-  if (value === undefined || !Number.isFinite(value)) {
+  if (value === undefined) {
     return { aliyunVolume: 50, volcLoudnessRate: 0 }
   }
-  const volcLoudnessRate = Math.round(clamp(value, -50, 100))
+  if (!Number.isFinite(value) || value < -50 || value > 100) {
+    throw new EmperorError(
+      `loudness 必须在 -50 到 100 之间，当前为 ${value}。`,
+      'tts_invalid_param',
+    )
+  }
+  const volcLoudnessRate = Math.round(value)
   const aliyunVolume = Math.round(clamp(50 + volcLoudnessRate / 2, 0, 100))
   return { aliyunVolume, volcLoudnessRate }
+}
+
+const QWEN_LEGACY_PRESET_VOICES = new Set([
+  'cherry',
+  'ethan',
+  'ryan',
+  'serena',
+  'vivian',
+  'uncle_fu',
+  'chelsie',
+])
+
+export function isVolcV2Resource(resourceId: string): boolean {
+  return /^seed-(tts|icl)-2\./i.test(resourceId.trim())
+}
+
+/**
+ * Resolves and validates the effective Aliyun voice ID for a given model so
+ * `qwen-audio-3.1-tts-plus` defaults to official system voice `longanhuan_v3.1`
+ * instead of failing locally on `'Cherry'`, while still blocking genuinely
+ * incompatible cross-model or legacy preset combinations.
+ */
+export function resolveAliyunTtsVoice(
+  model: string,
+  requestedVoice?: string,
+  configuredVoice?: string,
+): string {
+  const explicit = requestedVoice?.trim() || configuredVoice?.trim() || ''
+  const isQwen31 = model.startsWith('qwen-audio-3.1-tts')
+  const isCosy35 = model.startsWith('cosyvoice-v3.5')
+  const isCosyAny = model.startsWith('cosyvoice')
+  const isLegacyQwenHttp = model === 'qwen3-tts-flash' || model === 'qwen-tts'
+
+  if (isQwen31) {
+    if (!explicit) return DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE
+    const lower = explicit.toLowerCase()
+    if (QWEN_LEGACY_PRESET_VOICES.has(lower)) {
+      throw new EmperorError(
+        `模型 ${model} 不支持旧版预设音色「${explicit}」。请留空使用默认官方系统音色 ${DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE}、指定官方 3.1 系统音色（如 longanhuan_v3.1 / longanlingxin_v3.1）、传入音色库 voiceResourceId（自动复刻），或切换模型为 qwen3-tts-flash。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    if (/^long[a-z0-9_-]+$/i.test(explicit) && !/_v3\.1$/i.test(explicit)) {
+      throw new EmperorError(
+        `模型 ${model} 不支持旧版 CosyVoice 系统音色「${explicit}」。请使用 3.1 系统音色（如 longanhuan_v3.1 / longanlingxin_v3.1）或传入音色库 voiceResourceId。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    if (
+      /^(cosyvoice-|qwen-audio-3\.0-)/i.test(explicit) ||
+      (/^qwen-audio-3\.1-tts-/i.test(explicit) &&
+        !explicit.startsWith(`${model}-`))
+    ) {
+      throw new EmperorError(
+        `复刻音色「${explicit}」不属于当前模型 ${model}，无法跨模型复用。请传入音色库 voiceResourceId 为当前模型自动注册绑定，或切换至对应模型。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    return explicit
+  }
+
+  if (isCosy35 || isCosyAny) {
+    if (!explicit) {
+      throw new EmperorError(
+        `模型 ${model} 未指定音色。请传入音色库 voiceResourceId（自动复刻），或将阿里云 TTS 模型切换为 qwen-audio-3.1-tts-plus（默认系统音色 ${DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE}）。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    const lower = explicit.toLowerCase()
+    if (
+      QWEN_LEGACY_PRESET_VOICES.has(lower) ||
+      /_v3\.1$/i.test(explicit) ||
+      /^qwen-audio-/i.test(explicit) ||
+      (isCosy35 && /^long[a-z0-9_-]*$/i.test(explicit))
+    ) {
+      throw new EmperorError(
+        `模型 ${model} 仅支持对应的复刻音色 ID，不支持音色「${explicit}」。请传入音色库 voiceResourceId（自动复刻）或切换阿里云 TTS 模型。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    if (/^cosyvoice-/i.test(explicit) && !explicit.startsWith(`${model}-`)) {
+      throw new EmperorError(
+        `复刻音色「${explicit}」不属于当前模型 ${model}，无法跨模型复用。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    return explicit
+  }
+
+  if (isLegacyQwenHttp) {
+    if (!explicit) return 'Cherry'
+    if (
+      /_v3\.1$/i.test(explicit) ||
+      /^(qwen-audio-|cosyvoice-)/i.test(explicit)
+    ) {
+      throw new EmperorError(
+        `模型 ${model} 不支持 Qwen-Audio/CosyVoice 音色「${explicit}」。请使用预设音色（如 Cherry / Ethan）或切换模型为 qwen-audio-3.1-tts-plus。`,
+        'tts_voice_model_mismatch',
+      )
+    }
+    return explicit
+  }
+
+  return explicit || DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE
+}
+
+function parseVolcWordEntries(
+  words: unknown,
+  out: WordTimestamp[],
+): void {
+  if (!Array.isArray(words)) return
+  for (const raw of words) {
+    if (!raw || typeof raw !== 'object') continue
+    const w = raw as Record<string, unknown>
+    const label =
+      typeof w.word === 'string'
+        ? w.word
+        : typeof w.text === 'string'
+          ? w.text
+          : null
+    if (!label) continue
+    // Explicit millisecond keys (`begin_time` / `time_begin`) vs second keys (`startTime` / `start_time`)
+    let startSec: number | null = null
+    let endSec: number | null = null
+    if (typeof w.begin_time === 'number' && typeof w.end_time === 'number') {
+      startSec = w.begin_time / 1000
+      endSec = w.end_time / 1000
+    } else if (
+      typeof w.time_begin === 'number' &&
+      typeof w.time_end === 'number'
+    ) {
+      startSec = w.time_begin / 1000
+      endSec = w.time_end / 1000
+    } else {
+      const st =
+        typeof w.startTime === 'number'
+          ? w.startTime
+          : typeof w.start_time === 'number'
+            ? w.start_time
+            : null
+      const en =
+        typeof w.endTime === 'number'
+          ? w.endTime
+          : typeof w.end_time === 'number'
+            ? w.end_time
+            : null
+      if (st !== null && en !== null) {
+        const isMs = w.unit === 'ms' || w.time_unit === 'ms'
+        startSec = isMs ? st / 1000 : st
+        endSec = isMs ? en / 1000 : en
+      }
+    }
+    if (
+      startSec !== null &&
+      endSec !== null &&
+      Number.isFinite(startSec) &&
+      Number.isFinite(endSec) &&
+      endSec > startSec
+    ) {
+      out.push({ text: label, startSec, endSec })
+    }
+  }
+}
+
+export function parseVolcUnidirectionalStream(rawText: string): {
+  audioBuffer: Buffer
+  wordTimestamps: WordTimestamp[]
+} {
+  const chunks: Buffer[] = []
+  const wordTimestamps: WordTimestamp[] = []
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    let trimmed = rawLine.trim()
+    if (!trimmed) continue
+    if (trimmed.startsWith('event:') || trimmed.startsWith('id:')) continue
+    if (trimmed.startsWith('data:')) {
+      trimmed = trimmed.slice(5).trim()
+      if (!trimmed || trimmed === '[DONE]') continue
+    }
+    let obj: Record<string, unknown>
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (!parsed || typeof parsed !== 'object') continue
+      obj = parsed as Record<string, unknown>
+    } catch {
+      continue
+    }
+    const code = typeof obj.code === 'number' ? obj.code : 0
+    if (code && code !== 20000000) {
+      throw new EmperorError(
+        `火山豆包语音合成失败（code ${code}）：${typeof obj.message === 'string' ? obj.message : ''}`,
+        'tts_failed',
+      )
+    }
+    if (typeof obj.data === 'string' && obj.data) {
+      chunks.push(Buffer.from(obj.data, 'base64'))
+    }
+    const sentence =
+      obj.sentence && typeof obj.sentence === 'object'
+        ? (obj.sentence as Record<string, unknown>)
+        : null
+    if (sentence) {
+      if (Array.isArray(sentence.words) && sentence.words.length > 0) {
+        parseVolcWordEntries(sentence.words, wordTimestamps)
+      } else if (typeof sentence.text === 'string' && sentence.text.trim()) {
+        parseVolcWordEntries([sentence], wordTimestamps)
+      }
+    }
+    // Some V3 events nest subtitle/alignment payload inside `addition` / `additions`
+    const rawAddition = obj.addition ?? obj.additions
+    let additionObj: Record<string, unknown> | null = null
+    if (typeof rawAddition === 'string' && rawAddition.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawAddition)
+        if (parsed && typeof parsed === 'object') {
+          additionObj = parsed as Record<string, unknown>
+        }
+      } catch {
+        // ignore non-JSON addition
+      }
+    } else if (rawAddition && typeof rawAddition === 'object') {
+      additionObj = rawAddition as Record<string, unknown>
+    }
+    if (additionObj) {
+      if (Array.isArray(additionObj.words)) {
+        parseVolcWordEntries(additionObj.words, wordTimestamps)
+      }
+      const frontend =
+        additionObj.frontend && typeof additionObj.frontend === 'object'
+          ? (additionObj.frontend as Record<string, unknown>)
+          : null
+      if (frontend && Array.isArray(frontend.words)) {
+        parseVolcWordEntries(frontend.words, wordTimestamps)
+      }
+      const addSentence =
+        additionObj.sentence && typeof additionObj.sentence === 'object'
+          ? (additionObj.sentence as Record<string, unknown>)
+          : null
+      if (addSentence && Array.isArray(addSentence.words)) {
+        parseVolcWordEntries(addSentence.words, wordTimestamps)
+      }
+    }
+  }
+  return { audioBuffer: Buffer.concat(chunks), wordTimestamps }
 }
 
 function isDashScopeWsModel(model: string): boolean {
@@ -438,8 +850,14 @@ export class VoiceSuiteService {
         'tts_failed',
       )
     }
-    const { aliyunRate } = resolveSpeechRate(params.req.speechRate)
-    const { aliyunPitch } = resolvePitch(params.req.pitch)
+    const { aliyunRate } = resolveSpeechRate(
+      params.req.speechRate,
+      params.req.speechRateUnit,
+    )
+    const { aliyunPitch } = resolvePitch(
+      params.req.pitch,
+      params.req.pitchUnit,
+    )
     const { aliyunVolume } = resolveLoudness(params.req.loudness)
     const sampleRate = params.req.sampleRate ?? 48000
     const enableTimestamps = params.req.enableTimestamps ?? true
@@ -457,7 +875,8 @@ export class VoiceSuiteService {
       wsParams.instruction = params.req.styleHint.trim().slice(0, 1000)
     }
     if (params.req.languageHints?.length) {
-      wsParams.language_hints = params.req.languageHints
+      // DashScope only processes the first element of language_hints
+      wsParams.language_hints = [params.req.languageHints[0]!]
     } else if (params.req.language && params.req.language !== 'auto') {
       wsParams.language_hints = [params.req.language]
     }
@@ -466,6 +885,13 @@ export class VoiceSuiteService {
     }
     if (params.req.enableSsml !== undefined) {
       wsParams.enable_ssml = params.req.enableSsml
+    }
+    if (
+      params.req.hotFix &&
+      (params.req.hotFix.pronunciation?.length ||
+        params.req.hotFix.replace?.length)
+    ) {
+      wsParams.hot_fix = params.req.hotFix
     }
 
     return await new Promise<{ audio: Buffer; wordTimestamps: WordTimestamp[] }>(
@@ -804,6 +1230,39 @@ export class VoiceSuiteService {
     if (!text) {
       throw new EmperorError('配音文本不能为空。', 'tts_invalid_input')
     }
+    // Normalize & validate prosody parameters once up front across all branches
+    const rate = resolveSpeechRate(req.speechRate, req.speechRateUnit)
+    const pitch = resolvePitch(req.pitch, req.pitchUnit)
+    const loudness = resolveLoudness(req.loudness)
+    const requestedSampleRate = req.sampleRate ?? 48000
+    const enableTimestamps = req.enableTimestamps ?? true
+    if (req.seed !== undefined) {
+      if (
+        !Number.isInteger(req.seed) ||
+        req.seed < 0 ||
+        req.seed > ALIYUN_SEED_MAX
+      ) {
+        throw new EmperorError(
+          `seed 必须为 0 到 ${ALIYUN_SEED_MAX} 之间的整数，当前为 ${req.seed}。`,
+          'tts_invalid_param',
+        )
+      }
+    }
+    const baseEffectiveParams: TtsEffectiveParams = {
+      speechRateMultiplier: rate.aliyunRate,
+      speechRatePercent: rate.volcSpeechRate,
+      speechRateUnit: rate.unitUsed,
+      pitchMultiplier: pitch.aliyunPitch,
+      pitchSemitones: pitch.volcPitchSemitones,
+      pitchUnit: pitch.unitUsed,
+      loudness: loudness.volcLoudnessRate,
+      aliyunVolume: loudness.aliyunVolume,
+      sampleRate: requestedSampleRate,
+      enableTimestamps,
+      ...(req.language ? { language: req.language } : {}),
+      ...(req.styleHint?.trim() ? { instruct: req.styleHint.trim() } : {}),
+    }
+
     const raw = this.suite.loadRaw()
     const effectiveVoiceResourceId =
       req.voiceResourceId ||
@@ -820,26 +1279,55 @@ export class VoiceSuiteService {
     }
     const voiceName = voiceRecord?.name ?? req.voice
 
+    const collectSeedIgnored = (): TtsIgnoredParam[] => {
+      const ignored: TtsIgnoredParam[] = []
+      if (req.seed !== undefined)
+        ignored.push({ param: 'seed', reason: 'Seed Audio 1.5 不支持 seed 固定种子。' })
+      if (req.enableSsml !== undefined)
+        ignored.push({ param: 'enableSsml', reason: 'Seed Audio 1.5 不支持 SSML。' })
+      if (req.hotFix)
+        ignored.push({ param: 'hotFix', reason: 'Seed Audio 1.5 不支持 hot_fix 发音热修复。' })
+      if (req.emotion)
+        ignored.push({ param: 'emotion', reason: 'Seed Audio 1.5 通过 styleHint 自然语言控制情感，不接受结构化 emotion 字段。' })
+      if (req.emotionScale !== undefined)
+        ignored.push({ param: 'emotionScale', reason: 'Seed Audio 1.5 不支持 emotionScale。' })
+      if (req.silenceDurationMs !== undefined)
+        ignored.push({ param: 'silenceDurationMs', reason: 'Seed Audio 1.5 不支持 silenceDurationMs。' })
+      if (req.disableMarkdownFilter !== undefined)
+        ignored.push({ param: 'disableMarkdownFilter', reason: 'Seed Audio 1.5 不支持 disableMarkdownFilter。' })
+      if (req.enableLatexTn !== undefined)
+        ignored.push({ param: 'enableLatexTn', reason: 'Seed Audio 1.5 不支持 enableLatexTn。' })
+      return ignored
+    }
+
     // Expressive acting / laughs / zero-shot character performance via independent Seed Audio 1.5
     if (req.performance === 'expressive' && this.seedAudio.isReady()) {
       const stylePrefix = req.styleHint ? `（${req.styleHint}）` : ''
-      const { volcSpeechRate } = resolveSpeechRate(req.speechRate)
-      const { volcPitchSemitones } = resolvePitch(req.pitch)
-      const { volcLoudnessRate } = resolveLoudness(req.loudness)
       const seedSampleRate: 24000 | 48000 | undefined =
         req.sampleRate === 24000 || req.sampleRate === 48000
           ? req.sampleRate
           : undefined
       const seedExtra = {
-        ...(req.speechRate !== undefined ? { speechRate: volcSpeechRate } : {}),
+        ...(req.speechRate !== undefined
+          ? { speechRate: rate.volcSpeechRate }
+          : {}),
         ...(req.loudness !== undefined
-          ? { loudnessRate: volcLoudnessRate }
+          ? { loudnessRate: loudness.volcLoudnessRate }
           : {}),
         ...(req.pitch !== undefined
-          ? { pitchRate: Math.round((volcPitchSemitones / 12) * 100) }
+          ? { pitchRate: Math.round((pitch.volcPitchSemitones / 12) * 100) }
           : {}),
         ...(seedSampleRate ? { sampleRate: seedSampleRate } : {}),
-        includeSubtitles: req.enableTimestamps ?? true,
+        includeSubtitles: enableTimestamps,
+      }
+      const ignoredParams = collectSeedIgnored()
+      const seedAudioFormat: TtsAudioFormatReceipt = {
+        requestedSampleRate,
+        upstreamFormat: 'wav',
+        upstreamSampleRate: seedSampleRate ?? 48000,
+        outputFormat: 'wav',
+        outputSampleRate: seedSampleRate ?? 48000,
+        transcoded: false,
       }
       if (voiceRecord) {
         const samplePath = await this.library.originalPath(voiceRecord.id)
@@ -865,9 +1353,18 @@ export class VoiceSuiteService {
           model: outcome.model,
           voiceResourceId: voiceRecord.id,
           voiceName: voiceRecord.name,
+          effectiveVoice: voiceRecord.name,
           ...(outcome.subtitlesSrt
             ? { subtitlesSrt: outcome.subtitlesSrt }
             : {}),
+          timestampStatus: !enableTimestamps
+            ? 'disabled'
+            : outcome.subtitlesSrt
+              ? 'srt_subtitles'
+              : 'unavailable',
+          effectiveParams: baseEffectiveParams,
+          ...(ignoredParams.length ? { ignoredParams } : {}),
+          audioFormat: seedAudioFormat,
           bytes: outcome.tracks[0].bytes,
         }
       }
@@ -889,7 +1386,16 @@ export class VoiceSuiteService {
         provider: outcome.provider,
         model: outcome.model,
         voiceName,
+        effectiveVoice: voiceName ?? null,
         ...(outcome.subtitlesSrt ? { subtitlesSrt: outcome.subtitlesSrt } : {}),
+        timestampStatus: !enableTimestamps
+          ? 'disabled'
+          : outcome.subtitlesSrt
+            ? 'srt_subtitles'
+            : 'unavailable',
+        effectiveParams: baseEffectiveParams,
+        ...(ignoredParams.length ? { ignoredParams } : {}),
+        audioFormat: seedAudioFormat,
         bytes: outcome.tracks[0].bytes,
       }
     }
@@ -922,31 +1428,80 @@ export class VoiceSuiteService {
             req.cloneOptions,
             signal,
           )
-        : req.voice?.trim() || cfg.ttsVoice || 'Cherry'
+        : resolveAliyunTtsVoice(model, req.voice, cfg.ttsVoice)
 
-      if (
-        (model === 'cosyvoice-v3.5-plus' ||
-          model === 'qwen-audio-3.1-tts-plus') &&
-        !voiceRecord
-      ) {
-        const qwenPresetVoices = new Set([
-          'cherry',
-          'ethan',
-          'ryan',
-          'serena',
-          'vivian',
-          'uncle_fu',
-          'chelsie',
-        ])
-        if (
-          qwenPresetVoices.has(voice.toLowerCase()) ||
-          /^long[a-z0-9_-]*$/i.test(voice)
-        ) {
-          throw new EmperorError(
-            `模型 ${model} 仅支持对应的复刻音色 ID，不支持预设音色「${voice}」。请传入音色库 voiceResourceId（自动复刻）或将阿里云 TTS 模型切换为 qwen3-tts-flash。`,
-            'tts_voice_model_mismatch',
-          )
+      const ignoredParams: TtsIgnoredParam[] = []
+      const warnings: string[] = []
+      if (req.emotion)
+        ignoredParams.push({
+          param: 'emotion',
+          reason: '阿里云百炼请使用 instruct 自然语言指令控制情感，不使用火山 emotion 字段。',
+        })
+      if (req.emotionScale !== undefined)
+        ignoredParams.push({
+          param: 'emotionScale',
+          reason: '阿里云百炼不支持 emotionScale 字段。',
+        })
+      if (req.silenceDurationMs !== undefined)
+        ignoredParams.push({
+          param: 'silenceDurationMs',
+          reason: '阿里云百炼不支持 silenceDurationMs，请使用 SSML <break/> 控制停顿。',
+        })
+      if (req.disableMarkdownFilter !== undefined)
+        ignoredParams.push({
+          param: 'disableMarkdownFilter',
+          reason: '阿里云百炼不支持 disableMarkdownFilter 字段。',
+        })
+      if (req.enableLatexTn !== undefined)
+        ignoredParams.push({
+          param: 'enableLatexTn',
+          reason: '阿里云百炼不支持 enableLatexTn 字段。',
+        })
+      let appliedLanguageHints: string[] | undefined
+      if (req.languageHints?.length) {
+        appliedLanguageHints = [req.languageHints[0]!]
+        if (req.languageHints.length > 1) {
+          const msg = `阿里云百炼 language_hints 当前仅处理首项「${req.languageHints[0]}」，已忽略其余 ${req.languageHints.length - 1} 项。`
+          ignoredParams.push({ param: 'languageHints[1..]', reason: msg })
+          warnings.push(msg)
         }
+      } else if (req.language && req.language !== 'auto') {
+        appliedLanguageHints = [req.language]
+      }
+      const hasHotFix = Boolean(
+        req.hotFix &&
+          (req.hotFix.pronunciation?.length || req.hotFix.replace?.length),
+      )
+      if (!useWsCloneModel) {
+        if (req.speechRate !== undefined)
+          ignoredParams.push({ param: 'speechRate', reason: `模型 ${model} 的多模态 HTTP 接口不支持 speechRate。` })
+        if (req.pitch !== undefined)
+          ignoredParams.push({ param: 'pitch', reason: `模型 ${model} 的多模态 HTTP 接口不支持 pitch。` })
+        if (req.loudness !== undefined)
+          ignoredParams.push({ param: 'loudness', reason: `模型 ${model} 的多模态 HTTP 接口不支持 loudness。` })
+        if (req.seed !== undefined)
+          ignoredParams.push({ param: 'seed', reason: `模型 ${model} 的多模态 HTTP 接口不支持 seed。` })
+        if (req.enableSsml !== undefined)
+          ignoredParams.push({ param: 'enableSsml', reason: `模型 ${model} 的多模态 HTTP 接口不支持 enableSsml。` })
+        if (hasHotFix)
+          ignoredParams.push({ param: 'hotFix', reason: `模型 ${model} 的多模态 HTTP 接口不支持 hot_fix。` })
+      }
+      const effectiveParams: TtsEffectiveParams = {
+        ...baseEffectiveParams,
+        ...(appliedLanguageHints ? { languageHints: appliedLanguageHints } : {}),
+        ...(useWsCloneModel && req.seed !== undefined ? { seed: req.seed } : {}),
+        ...(useWsCloneModel && req.enableSsml !== undefined
+          ? { enableSsml: req.enableSsml }
+          : {}),
+        ...(useWsCloneModel && hasHotFix ? { hotFixApplied: true } : {}),
+      }
+      const aliyunAudioFormat: TtsAudioFormatReceipt = {
+        requestedSampleRate,
+        upstreamFormat: 'wav',
+        upstreamSampleRate: requestedSampleRate,
+        outputFormat: 'wav',
+        outputSampleRate: requestedSampleRate,
+        transcoded: false,
       }
 
       // Real production path for Qwen-Audio-3.1 / 3.0 / CosyVoice: DashScope duplex WebSocket
@@ -977,6 +1532,15 @@ export class VoiceSuiteService {
           voiceName: voiceRecord?.name ?? voice,
           effectiveVoice: voice,
           ...(wordTimestamps.length ? { wordTimestamps } : {}),
+          timestampStatus: !enableTimestamps
+            ? 'disabled'
+            : wordTimestamps.length
+              ? 'word_timestamps'
+              : 'unavailable',
+          effectiveParams,
+          ...(ignoredParams.length ? { ignoredParams } : {}),
+          audioFormat: aliyunAudioFormat,
+          ...(warnings.length ? { warnings } : {}),
           bytes: audio.length,
         }
       }
@@ -991,9 +1555,6 @@ export class VoiceSuiteService {
           : req.language === 'zh'
             ? 'Chinese'
             : 'Auto'
-      const { aliyunRate } = resolveSpeechRate(req.speechRate)
-      const { aliyunPitch } = resolvePitch(req.pitch)
-      const { aliyunVolume } = resolveLoudness(req.loudness)
       const res = await this.fetchImpl(endpoint, {
         method: 'POST',
         headers: {
@@ -1015,20 +1576,22 @@ export class VoiceSuiteService {
             ? {
                 parameters: {
                   format: 'wav',
-                  sample_rate: req.sampleRate ?? 48000,
-                  rate: aliyunRate,
-                  pitch: aliyunPitch,
-                  volume: aliyunVolume,
+                  sample_rate: requestedSampleRate,
+                  rate: rate.aliyunRate,
+                  pitch: pitch.aliyunPitch,
+                  volume: loudness.aliyunVolume,
                   ...(req.styleHint?.trim()
                     ? { instruction: req.styleHint.trim() }
                     : {}),
-                  ...(req.enableTimestamps !== undefined
-                    ? { word_timestamp_enabled: req.enableTimestamps }
+                  ...(appliedLanguageHints
+                    ? { language_hints: appliedLanguageHints }
                     : {}),
+                  word_timestamp_enabled: enableTimestamps,
                   ...(req.seed !== undefined ? { seed: req.seed } : {}),
                   ...(req.enableSsml !== undefined
                     ? { enable_ssml: req.enableSsml }
                     : {}),
+                  ...(hasHotFix ? { hot_fix: req.hotFix } : {}),
                 },
               }
             : {}),
@@ -1036,6 +1599,7 @@ export class VoiceSuiteService {
       })
       const contentType = res.headers.get('content-type') ?? ''
       let buf: Buffer | null = null
+      const wordTimestamps: WordTimestamp[] = []
       if (res.ok && contentType.includes('audio/')) {
         buf = Buffer.from(await res.arrayBuffer())
       } else {
@@ -1045,6 +1609,25 @@ export class VoiceSuiteService {
         >
         const out = data.output as Record<string, unknown> | undefined
         const audio = out?.audio as Record<string, unknown> | undefined
+        const sentence = out?.sentence as
+          | { words?: Array<{ text?: string; begin_time?: number; end_time?: number }> }
+          | undefined
+        if (Array.isArray(sentence?.words)) {
+          for (const w of sentence.words) {
+            if (
+              typeof w.text === 'string' &&
+              typeof w.begin_time === 'number' &&
+              typeof w.end_time === 'number' &&
+              w.end_time > w.begin_time
+            ) {
+              wordTimestamps.push({
+                text: w.text,
+                startSec: w.begin_time / 1000,
+                endSec: w.end_time / 1000,
+              })
+            }
+          }
+        }
         if (res.ok && typeof audio?.data === 'string' && audio.data) {
           buf = Buffer.from(audio.data, 'base64')
         } else if (res.ok && typeof audio?.url === 'string' && audio.url) {
@@ -1079,6 +1662,16 @@ export class VoiceSuiteService {
         voiceResourceId: voiceRecord?.id,
         voiceName: voiceRecord?.name ?? voice,
         effectiveVoice: voice,
+        ...(wordTimestamps.length ? { wordTimestamps } : {}),
+        timestampStatus: !enableTimestamps
+          ? 'disabled'
+          : wordTimestamps.length
+            ? 'word_timestamps'
+            : 'unavailable',
+        effectiveParams,
+        ...(ignoredParams.length ? { ignoredParams } : {}),
+        audioFormat: aliyunAudioFormat,
+        ...(warnings.length ? { warnings } : {}),
         bytes: buf.length,
       }
     }
@@ -1098,6 +1691,7 @@ export class VoiceSuiteService {
         vCfg.speechAuthMode,
         Boolean(voiceRecord),
       )
+      const isV2 = isVolcV2Resource(resourceId)
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'X-Api-Resource-Id': resourceId,
@@ -1112,19 +1706,44 @@ export class VoiceSuiteService {
         headers['X-Api-Key'] = vCfg.speechApiKey
       }
 
-      const { volcSpeechRate } = resolveSpeechRate(req.speechRate)
-      const { volcPitchSemitones } = resolvePitch(req.pitch)
-      const { volcLoudnessRate } = resolveLoudness(req.loudness)
+      const ignoredParams: TtsIgnoredParam[] = []
+      const warnings: string[] = []
+      if (req.seed !== undefined)
+        ignoredParams.push({
+          param: 'seed',
+          reason: '火山豆包语音不支持固定 seed 字段（仅阿里云百炼支持）。',
+        })
+      if (req.enableSsml !== undefined)
+        ignoredParams.push({
+          param: 'enableSsml',
+          reason: '火山豆包语音不支持阿里云 enableSsml 字段。',
+        })
+      if (req.hotFix)
+        ignoredParams.push({
+          param: 'hotFix',
+          reason: '火山豆包语音不支持阿里云 hot_fix 字段。',
+        })
+      if (req.emotionScale !== undefined && !req.emotion?.trim()) {
+        const msg = 'emotionScale 需要配合 emotion 情感标签使用，未提供 emotion 时仅记录但可能不生效。'
+        ignoredParams.push({ param: 'emotionScale', reason: msg })
+        warnings.push(msg)
+      }
+
       const isRealNetwork = this.fetchImpl === fetch
-      // Request MP3 on live network and transcode via FFmpeg to single-header 48kHz WAV
+      // Request 24kHz MP3 on live network and transcode via FFmpeg to single-header WAV
       // (avoids multi-RIFF-header corruption across chunked JSONL WAV frames).
-      const reqFormat = isRealNetwork ? 'mp3' : 'wav'
+      const reqFormat: 'mp3' | 'wav' = isRealNetwork ? 'mp3' : 'wav'
+      const upstreamSampleRate =
+        requestedSampleRate === 48000 && !isRealNetwork ? 48000 : 24000
       const audioParams: Record<string, unknown> = {
         format: reqFormat,
-        sample_rate: req.sampleRate === 48000 && !isRealNetwork ? 48000 : 24000,
-        speech_rate: volcSpeechRate,
-        loudness_rate: volcLoudnessRate,
-        enable_timestamp: req.enableTimestamps ?? true,
+        sample_rate: upstreamSampleRate,
+        speech_rate: rate.volcSpeechRate,
+        loudness_rate: loudness.volcLoudnessRate,
+        // Volcengine 2.0 (`seed-tts-2.0` / `seed-icl-2.0`) uses `enable_subtitle`; 1.0 uses `enable_timestamp`.
+        ...(isV2
+          ? { enable_subtitle: enableTimestamps }
+          : { enable_timestamp: enableTimestamps }),
       }
       if (req.emotion?.trim()) {
         audioParams.emotion = req.emotion.trim()
@@ -1140,7 +1759,13 @@ export class VoiceSuiteService {
         disable_markdown_filter: req.disableMarkdownFilter ?? true,
       }
       if (req.styleHint?.trim()) {
-        additionsObj.context_texts = [req.styleHint.trim()]
+        if (isV2) {
+          additionsObj.context_texts = [req.styleHint.trim()]
+        } else {
+          const msg = `火山 1.0 资源 ${resourceId} 不支持 context_texts 表演指令（仅 seed-tts-2.0 / seed-icl-2.0 支持）。`
+          ignoredParams.push({ param: 'instruct', reason: msg })
+          warnings.push(msg)
+        }
       }
       if (req.languageHints?.length) {
         additionsObj.explicit_language =
@@ -1161,8 +1786,24 @@ export class VoiceSuiteService {
       if (req.enableLatexTn !== undefined) {
         additionsObj.enable_latex_tn = req.enableLatexTn
       }
-      if (volcPitchSemitones !== 0) {
-        additionsObj.post_process = { pitch: volcPitchSemitones }
+      if (pitch.volcPitchSemitones !== 0) {
+        additionsObj.post_process = { pitch: pitch.volcPitchSemitones }
+      }
+
+      const effectiveParams: TtsEffectiveParams = {
+        ...baseEffectiveParams,
+        ...(req.languageHints?.length ? { languageHints: req.languageHints } : {}),
+        ...(req.emotion?.trim() ? { emotion: req.emotion.trim() } : {}),
+        ...(req.emotionScale !== undefined
+          ? { emotionScale: clamp(req.emotionScale, 1, 5) }
+          : {}),
+        ...(req.silenceDurationMs !== undefined
+          ? { silenceDurationMs: Math.round(clamp(req.silenceDurationMs, 0, 30_000)) }
+          : {}),
+        disableMarkdownFilter: req.disableMarkdownFilter ?? true,
+        ...(req.enableLatexTn !== undefined
+          ? { enableLatexTn: req.enableLatexTn }
+          : {}),
       }
 
       const res = await this.fetchImpl(
@@ -1190,71 +1831,25 @@ export class VoiceSuiteService {
         )
       }
       const rawText = await res.text()
-      const chunks: Buffer[] = []
-      const wordTimestamps: WordTimestamp[] = []
-      for (const line of rawText.split(/\r?\n/)) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        try {
-          const obj = JSON.parse(trimmed) as {
-            code?: number
-            message?: string
-            data?: string
-            sentence?: {
-              words?: Array<{
-                word?: string
-                text?: string
-                startTime?: number
-                endTime?: number
-                start_time?: number
-                end_time?: number
-              }>
-            }
-          }
-          if (obj.code && obj.code !== 0 && obj.code !== 20000000) {
-            throw new EmperorError(
-              `火山豆包语音合成失败（code ${obj.code}）：${obj.message || ''}`,
-              'tts_failed',
-            )
-          }
-          if (typeof obj.data === 'string' && obj.data) {
-            chunks.push(Buffer.from(obj.data, 'base64'))
-          }
-          const words = obj.sentence?.words
-          if (Array.isArray(words)) {
-            for (const w of words) {
-              const label = w.word ?? w.text
-              const st = w.startTime ?? w.start_time
-              const en = w.endTime ?? w.end_time
-              if (
-                typeof label === 'string' &&
-                typeof st === 'number' &&
-                typeof en === 'number'
-              ) {
-                wordTimestamps.push({
-                  text: label,
-                  startSec: st > 1000 ? st / 1000 : st,
-                  endSec: en > 1000 ? en / 1000 : en,
-                })
-              }
-            }
-          }
-        } catch (err) {
-          if (err instanceof EmperorError) throw err
-          // ignore non-JSON frames
-        }
-      }
-      const rawBuf = Buffer.concat(chunks)
+      const { audioBuffer: rawBuf, wordTimestamps } =
+        parseVolcUnidirectionalStream(rawText)
       if (!rawBuf.length) {
         throw new EmperorError('火山豆包 TTS 未返回音频数据。', 'tts_failed')
       }
+
+      const timestampStatus: TtsTimestampStatus = !enableTimestamps
+        ? 'disabled'
+        : wordTimestamps.length > 0
+          ? 'word_timestamps'
+          : 'unavailable'
 
       const outPath = join(this.outputDir, `doubao-${randomUUID()}.wav`)
       if (reqFormat === 'mp3') {
         const tmpMp3 = outPath.replace(/\.wav$/, '.mp3')
         writeFileSync(tmpMp3, rawBuf, { mode: 0o600 })
+        const ffmpegBin = findExecutable('ffmpeg') ?? 'ffmpeg'
         const conv = spawnSync(
-          'ffmpeg',
+          ffmpegBin,
           [
             '-y',
             '-hide_banner',
@@ -1263,7 +1858,7 @@ export class VoiceSuiteService {
             '-i',
             tmpMp3,
             '-ar',
-            String(req.sampleRate ?? 48000),
+            String(requestedSampleRate),
             '-ac',
             '1',
             '-c:a',
@@ -1286,6 +1881,18 @@ export class VoiceSuiteService {
             voiceName: voiceRecord?.name ?? speaker,
             effectiveVoice: speaker,
             ...(wordTimestamps.length ? { wordTimestamps } : {}),
+            timestampStatus,
+            effectiveParams,
+            ...(ignoredParams.length ? { ignoredParams } : {}),
+            audioFormat: {
+              requestedSampleRate,
+              upstreamFormat: 'mp3',
+              upstreamSampleRate,
+              outputFormat: 'mp3',
+              outputSampleRate: upstreamSampleRate,
+              transcoded: false,
+            },
+            ...(warnings.length ? { warnings } : {}),
             bytes: rawBuf.length,
           }
         }
@@ -1299,6 +1906,18 @@ export class VoiceSuiteService {
           voiceName: voiceRecord?.name ?? speaker,
           effectiveVoice: speaker,
           ...(wordTimestamps.length ? { wordTimestamps } : {}),
+          timestampStatus,
+          effectiveParams,
+          ...(ignoredParams.length ? { ignoredParams } : {}),
+          audioFormat: {
+            requestedSampleRate,
+            upstreamFormat: 'mp3',
+            upstreamSampleRate,
+            outputFormat: 'wav',
+            outputSampleRate: requestedSampleRate,
+            transcoded: true,
+          },
+          ...(warnings.length ? { warnings } : {}),
           bytes: wavBytes,
         }
       }
@@ -1313,21 +1932,50 @@ export class VoiceSuiteService {
         voiceName: voiceRecord?.name ?? speaker,
         effectiveVoice: speaker,
         ...(wordTimestamps.length ? { wordTimestamps } : {}),
+        timestampStatus,
+        effectiveParams,
+        ...(ignoredParams.length ? { ignoredParams } : {}),
+        audioFormat: {
+          requestedSampleRate,
+          upstreamFormat: 'wav',
+          upstreamSampleRate,
+          outputFormat: 'wav',
+          outputSampleRate: upstreamSampleRate,
+          transcoded: false,
+        },
+        ...(warnings.length ? { warnings } : {}),
         bytes: rawBuf.length,
       }
     }
 
     // If Doubao Speech credentials are absent, fall back to Seed Audio 1.5 when Ark key exists
+    const seedFallbackIgnored = collectSeedIgnored()
+    const seedFallbackFormat: TtsAudioFormatReceipt = {
+      requestedSampleRate,
+      upstreamFormat: 'wav',
+      upstreamSampleRate: requestedSampleRate === 24000 ? 24000 : 48000,
+      outputFormat: 'wav',
+      outputSampleRate: requestedSampleRate === 24000 ? 24000 : 48000,
+      transcoded: false,
+    }
     if (voiceRecord && (this.seedAudio.isReady() || vCfg.arkApiKey)) {
       const samplePath = await this.library.originalPath(voiceRecord.id)
-      const { volcSpeechRate } = resolveSpeechRate(req.speechRate)
       const outcome = await this.seedAudio.generate(
         {
           mode: 'reference_to_audio',
           prompt: `请参考 @音频1 的音色清晰自然地朗读：“${text}”`,
           referenceAudios: [{ pathOrUri: samplePath, label: voiceRecord.name }],
-          speechRate: volcSpeechRate,
-          includeSubtitles: req.enableTimestamps ?? true,
+          speechRate: rate.volcSpeechRate,
+          ...(req.loudness !== undefined
+            ? { loudnessRate: loudness.volcLoudnessRate }
+            : {}),
+          ...(req.pitch !== undefined
+            ? { pitchRate: Math.round((pitch.volcPitchSemitones / 12) * 100) }
+            : {}),
+          ...(req.sampleRate === 24000 || req.sampleRate === 48000
+            ? { sampleRate: req.sampleRate }
+            : {}),
+          includeSubtitles: enableTimestamps,
           estimatedDurationSec: Math.max(3, Math.ceil(text.length / 4.5)),
         },
         signal,
@@ -1342,7 +1990,18 @@ export class VoiceSuiteService {
         model: outcome.model,
         voiceResourceId: voiceRecord.id,
         voiceName: voiceRecord.name,
+        effectiveVoice: voiceRecord.name,
         ...(outcome.subtitlesSrt ? { subtitlesSrt: outcome.subtitlesSrt } : {}),
+        timestampStatus: !enableTimestamps
+          ? 'disabled'
+          : outcome.subtitlesSrt
+            ? 'srt_subtitles'
+            : 'unavailable',
+        effectiveParams: baseEffectiveParams,
+        ...(seedFallbackIgnored.length
+          ? { ignoredParams: seedFallbackIgnored }
+          : {}),
+        audioFormat: seedFallbackFormat,
         bytes: outcome.tracks[0].bytes,
       }
     }
@@ -1351,13 +2010,21 @@ export class VoiceSuiteService {
       const styleClause = req.styleHint?.trim()
         ? `（风格要求：${req.styleHint.trim()}）`
         : ''
-      const { volcSpeechRate } = resolveSpeechRate(req.speechRate)
       const outcome = await this.seedAudio.generate(
         {
           mode: 'text_to_audio',
           prompt: `自然清晰中文人声旁白朗读${styleClause}：“${text}”`,
-          speechRate: volcSpeechRate,
-          includeSubtitles: req.enableTimestamps ?? true,
+          speechRate: rate.volcSpeechRate,
+          ...(req.loudness !== undefined
+            ? { loudnessRate: loudness.volcLoudnessRate }
+            : {}),
+          ...(req.pitch !== undefined
+            ? { pitchRate: Math.round((pitch.volcPitchSemitones / 12) * 100) }
+            : {}),
+          ...(req.sampleRate === 24000 || req.sampleRate === 48000
+            ? { sampleRate: req.sampleRate }
+            : {}),
+          includeSubtitles: enableTimestamps,
           estimatedDurationSec: Math.max(3, Math.ceil(text.length / 4.5)),
         },
         signal,
@@ -1379,6 +2046,16 @@ export class VoiceSuiteService {
         voiceName: undefined,
         effectiveVoice: null,
         ...(outcome.subtitlesSrt ? { subtitlesSrt: outcome.subtitlesSrt } : {}),
+        timestampStatus: !enableTimestamps
+          ? 'disabled'
+          : outcome.subtitlesSrt
+            ? 'srt_subtitles'
+            : 'unavailable',
+        effectiveParams: baseEffectiveParams,
+        ...(seedFallbackIgnored.length
+          ? { ignoredParams: seedFallbackIgnored }
+          : {}),
+        audioFormat: seedFallbackFormat,
         ...(warnings.length ? { warnings } : {}),
         bytes: outcome.tracks[0].bytes,
       }

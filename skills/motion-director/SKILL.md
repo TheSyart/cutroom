@@ -12,27 +12,35 @@ Direct motion graphics that explain ideas through **tactile materiality, authent
 - Use before planning, proposing, authoring, revising, or visually auditing any Cutroom motion scene (`overlay`, `stage`, `stage_pip`, or native `scene3d`).
 - First load `references/styles/style-index.md` to pick **one cohesive primary style family** (light/dark alternation within the same family is encouraged), then load only the needed `#ID` style anchor and craft manual via `skill("motion-director", reference="references/...")`.
 
-## 2. Hard Redlines
+## 2. Hard Redlines (Blocking Gates vs Aesthetic Defaults)
 
-1. **Zero cheap AI-slop aesthetics**: Strictly forbid dark backgrounds with purple-blue glowing orbs, stacked `backdrop-filter` glassmorphism cards, glowing neon dashed borders, generic sci-fi HUD rings, or meaningless floating particle backgrounds.
-2. **Zero static card walls**: Never lay out 3–4 text cards fading up together like a PowerPoint slide. Establish empty physical slots first and drop modules in on spoken beats + `growPath` connectors, OR transform bullet lists into **3D physical apparatus metaphors** (`references/craft-progressive-ui.md#U4`).
-3. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, etc.). Use exact official SVG `<path>` vectors (for 20-layer CSS `translateZ` 3D extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External URLs are blocked by sandbox CSP (`img-src data:`).
-4. **No hand-rolled Canvas2D painter's-algorithm 3D**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use **HTML/SVG + CSS `preserve-3d`** as primary 2.5D/3D craft, or Cutroom's native `scene3d` for standalone pure-geometry 3D scenes (`references/craft-3d-and-logos.md#L3`).
-5. **Dynamic multi-aspect safe zones & graded audit compliance**: Never hardcode one landscape pixel coordinate blindly; adapt content bounds to canvas ratio (`16:9` / `9:16` / `4:3` / `3:4`), active caption clearance, top-right watermark margin, and `stage_pip` inset. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` and clear every `error` (severe `bounds_overflow` on visible elements or `text_below_floor`; completely offscreen pan-track stops are exempt — `references/sandbox-runtime-contract.md#S4`).
-6. **Never ship blind**: Complex multi-act motion MUST be visually verified across key frames (browser preview + headless frame inspection + Cutroom `video_motion_inspect` + `video_inspect_frames({ target: "timeline", times })`) before finishing.
+### Blocking Runtime & Audit Gates (Mandatory — Never Bypass)
+1. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, etc.). Use exact official SVG `<path>` vectors (for 20-layer CSS `translateZ` 3D extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External URLs are blocked by sandbox CSP (`img-src data:`).
+2. **No hand-rolled Canvas2D painter's-algorithm 3D**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use **HTML/SVG + CSS `preserve-3d`** as primary 2.5D/3D craft, or Cutroom's native `scene3d` for standalone pure-geometry 3D scenes (`references/craft-3d-and-logos.md#L3`).
+3. **Dynamic multi-aspect safe zones & graded audit compliance**: Never hardcode one landscape pixel coordinate blindly; adapt content bounds to canvas ratio (`16:9` / `9:16` / `4:3` / `3:4`), active caption clearance, top-right watermark margin, and `stage_pip` inset. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` and clear every `error` (severe `bounds_overflow` on visible elements or `text_below_floor`; completely offscreen pan-track stops are exempt — `references/sandbox-runtime-contract.md#S4`).
+4. **Never ship blind**: Complex or multi-act motion MUST be visually verified across key frames (`video_motion_inspect({ includeMobileCheck: true })` + `video_inspect_frames({ target: "timeline", times })`) before finishing.
+
+### Aesthetic Style Defaults (Unless Explicitly Requested by User Theme)
+5. **Avoid cheap AI-slop clichés by default**: Do NOT default to dark backgrounds with purple-blue glowing orbs, stacked `backdrop-filter` glassmorphism cards, neon dashed borders, or meaningless floating particles (only use neon/sci-fi/HUD visual vocabulary when the user's explicit genre or reference requests it).
+6. **Avoid static PowerPoint card walls**: Prefer empty physical slots + beat-timed module drops + `growPath` connectors, OR **3D physical apparatus metaphors** (`references/craft-progressive-ui.md#U4`).
 
 ## 3. Editorial / Craft Decision Tree
 
-### 4-Tier `motionIntensity` Policy
+### Orthogonal Policy: `motionIntensity` × Coverage × Form
 
-Always inspect `motionIntensity` first via `video_motion_read` (change only with `video_motion_set_intensity` and read back). Intensity controls visual richness only — NEVER coverage; every tier preserves existing subtitles, styles, visibility, and original audio edits.
+Always inspect `motionIntensity` first via `video_motion_read` (change only with `video_motion_set_intensity` and read back). Keep three axes strictly independent:
+- **`motionIntensity`** (`none` | `low` | `medium` | `high`): controls **visual craft richness ONLY** — NEVER alters requested coverage (a `high`-intensity local highlight keeps its exact requested start/end range and NEVER expands to full film; `high` works for both a single local beat and a full multi-act film).
+- **Coverage**: targeted local beat/section vs multi-act full film (always honor explicit user time bounds).
+- **Form**: `overlay` (over live footage), `stage` (full-frame authored canvas), `stage_pip` (stage content authored here; real presenter window/camera framing owned by `camera-and-transitions` `cameraClips`/`updateMotionPip`), or native `scene3d`.
 
-| `motionIntensity` | Best Fit | Visual Strategy |
-| --- | --- | --- |
-| `none` | Pure live-action / no graphics | Author zero motion scenes |
-| `low` | Restrained talking-head / interviews | Clean keyword emphasis, minimal lower-thirds, crisp data callouts (`overlay`) |
-| `medium` | Reviews, tutorials, product demos | Targeted `overlay` highlights + `stage_pip` 2.5D UI or schematic explainers on key beats |
-| `high` | Topic explainers / motion-first shorts | Full multi-act `stage` narrative: industrial hardware, 20-layer 3D logos, live 2.5D UI, 3D physical metaphors |
+Every tier preserves existing subtitles, styles, visibility, and original audio edits.
+
+| `motionIntensity` | Visual Craft Richness (Independent of Coverage) |
+| --- | --- |
+| `none` | Author zero motion scenes |
+| `low` | Clean keyword emphasis, minimal lower-thirds, crisp data callouts |
+| `medium` | Structured 2.5D UI callouts, schematic diagrams, targeted connectors & badges |
+| `high` | Tactile industrial hardware, 20-layer 3D extruded logos, live 2.5D UI, 3D physical metaphors (for either a scoped local beat or multi-act full film) |
 
 ### Fast Style Family Routing (Details in `references/styles/style-index.md`)
 
@@ -52,24 +60,32 @@ Always inspect `motionIntensity` first via `video_motion_read` (change only with
 3. **Prototype Multi-Act Scenes in Browser Studio (Recommended for `high` / multi-act)**: Build a deterministic `1920×1080` single-page preview (`renderStageAtAbsTime(absT)` + `?stageOnly=1&t=...`), visually audit key frames in headless Chromium, and fix clipping/overflow/scale issues before compiling.
 4. **Author into Cutroom Scenes**:
    - Keep consecutive acts tightly joined (`prev.startFrame + prev.durationFrames === next.startFrame`; set `extendToProjectEnd: true` on the final act when appropriate).
-   - Obey `references/sandbox-runtime-contract.md` (`draw(root, t, frame, gsap, cm)`, prepend `* { transition: none !important; animation: none !important; }`, zero cross-frame DOM state).
+   - Obey `references/sandbox-runtime-contract.md` (`draw(root, t, frame, gsap, cm)`, prepend `* { transition: none !important; animation: none !important; }`, zero cross-frame DOM state). Replace placeholder `<scene-id>`, `expectedVersion`, and `expectedRevision` with values from `video_motion_read`:
    ```json
    {
+     "sceneId": "<scene-id>",
+     "name": "Act 1 Workbench Reveal",
+     "story": "Establish empty ceramic cartridge slots then drop in the 20-layer 3D logo on beat 1.",
      "mode": "stage",
      "startFrame": 0,
      "durationFrames": 180,
-     "designBrief": "Industrial hardware ceramic workbench with 20-layer 3D logo reveal and empty-slot cartridge drop",
+     "expectedVersion": 0,
+     "expectedRevision": 4,
      "background": "#f4f1ea",
-     "expectedRevision": 4
+     "designBrief": {
+       "look": "Braun industrial hardware ceramic workbench with 20-layer 3D logo reveal and empty-slot drop",
+       "palette": ["#f4f1ea", "#131418", "#c84b31"]
+     }
    }
    ```
    Call `video_motion_begin` -> `video_motion_object` (with valid `markers`) -> `video_motion_inspect({ includeMobileCheck: true })` -> verify `audit.issues` has zero `error` -> `video_motion_finish` (or `video_motion_cancel`).
 5. **Composite Timeline Verification**: After finishing acts, run `video_inspect_frames({ target: "timeline", times: [...] })` to verify the real rendered composition with footage, motion, and subtitles together.
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
 - **Built-in Agent**: If form (`overlay` / `stage` / `stage_pip` / mixed) or coverage (highlights vs full film) is unspecified, confirm both via `ask_user_question` first, then run `video_motion_propose` before `video_motion_begin`.
-- **External MCP (Antigravity / Codex / Claude Code)**: Skip `video_motion_propose`; call `video_motion_read` -> `video_motion_begin` (pass `replaceActiveDraft: true` or call `video_motion_cancel` if a prior draft exists) -> `video_motion_object` -> `video_motion_inspect` -> `video_motion_finish`. Both paths receive MCP image blocks from `video_motion_inspect` and `video_inspect_frames({ target: "timeline", times })`.
+- **Managed CLI (`cli-bridge` turn)**: Has the same full motion toolset (`video_motion_read`, `video_motion_propose`, `video_motion_begin..finish`, `video_motion_part_*`, `video_motion_inspect_film`) plus `ask_user_question`.
+- **Standalone External MCP (`cutroom-mcp`)**: Exposes `video_motion_set_intensity`, `video_motion_read`, `video_motion_begin`, `video_motion_object`, `video_motion_inspect`, `video_motion_finish`, `video_motion_cancel` (and `video_scene3d_*`), WITHOUT `video_motion_propose` or `video_motion_part_*`. Pass `replaceActiveDraft: true` (or call `video_motion_cancel`) if a prior draft exists. All surfaces receive MCP image blocks from `video_motion_inspect` and `video_inspect_frames({ target: "timeline", times })`.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 

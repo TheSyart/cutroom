@@ -19,6 +19,7 @@ import {
   readProjectManifest,
   readProjectStamps,
   sanitizeProjectFolderName,
+  updateProjectLineage,
   writeProjectManifest,
   type ProjectManifest,
 } from './project-manifest'
@@ -189,5 +190,52 @@ describe('project-manifest', () => {
     await utimes(timelinePath, later, later)
     const updatedStamps = await readProjectStamps(root, 'timeline.json')
     expect(isProjectStatsFresh(manifest, updatedStamps)).toBe(false)
+  })
+
+  it('FL-03: persists and updates explicit project lineage/variant metadata without breaking legacy manifests', async () => {
+    const manifest: ProjectManifest = {
+      schemaVersion: 1,
+      projectId: 'proj-v6',
+      name: '不卷模型卷调度-v6全篇3D成片',
+      createdAt: '2026-12-08T01:00:00.000Z',
+      updatedAt: '2026-12-08T02:00:00.000Z',
+      lastOpenedAt: '2026-12-08T03:00:00.000Z',
+      settings: defaultProjectSettings(),
+      stats: {
+        timelineRevision: 12,
+        timelineMtimeMs: 1_700_000_000_000,
+        assetsDirMtimeMs: 1_700_000_000_100,
+        assetCount: 4,
+        clipCount: 2,
+        subtitleCount: 15,
+        durationSeconds: 120,
+        sourceDurationSeconds: 120,
+        sizeBytes: 1024,
+      },
+    }
+    await writeProjectManifest(root, manifest)
+    expect((await readProjectManifest(root))?.lineage).toBeUndefined()
+
+    const updated = await updateProjectLineage(root, 'proj-v6', {
+      sourceProjectId: 'proj-v5',
+      sourceProjectName: '不卷模型卷调度-本人音色成片-正式版',
+      baseRevision: 8,
+      variantLabel: 'v6-3d-console',
+      variantNote: '升级为全篇 3D 工业控制台成片',
+      evidence: 'explicit',
+    })
+    expect(updated).toMatchObject({
+      sourceProjectId: 'proj-v5',
+      baseRevision: 8,
+      variantLabel: 'v6-3d-console',
+      evidence: 'explicit',
+    })
+    expect((await readProjectManifest(root))?.lineage).toEqual(updated)
+    expect(
+      await updateProjectLineage(root, 'wrong-id', {
+        variantLabel: 'noop',
+        evidence: 'explicit',
+      }),
+    ).toBeNull()
   })
 })

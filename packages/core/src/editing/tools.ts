@@ -75,7 +75,11 @@ export type {
   VideoProjectToolDeps,
   VideoProjectToolEvent,
 } from './project-tool-types'
-import { splitTranscriptSegment } from './analysis/captions'
+import {
+  buildSubtitlesFromSpeechTiming,
+  type SpeechTimingSource,
+  type TimedSpeechCue,
+} from './analysis/captions'
 import { projectOperation } from './mcp-operation'
 import type { VideoProjectToolDeps } from './project-tool-types'
 
@@ -263,12 +267,27 @@ const synthesizeSpeechInput = z
     languageHints: z.array(z.string().trim().min(1).max(16)).max(4).optional(),
     instruct: z.string().trim().min(1).max(1000).optional(),
     speechRate: finite.min(-50).max(100).optional(),
+    speechRateUnit: z.enum(['multiplier', 'percent']).optional(),
     pitch: finite.min(-12).max(12).optional(),
+    pitchUnit: z.enum(['multiplier', 'semitones']).optional(),
     loudness: finite.min(-50).max(100).optional(),
     sampleRate: z.union([z.literal(24000), z.literal(48000)]).optional(),
     enableTimestamps: z.boolean().optional(),
-    seed: z.number().int().min(0).max(2_147_483_647).optional(),
+    seed: z.number().int().min(0).max(65_535).optional(),
     enableSsml: z.boolean().optional(),
+    hotFix: z
+      .object({
+        pronunciation: z
+          .array(z.record(z.string().min(1).max(64), z.string().min(1).max(128)))
+          .max(50)
+          .optional(),
+        replace: z
+          .array(z.record(z.string().min(1).max(64), z.string().min(1).max(128)))
+          .max(50)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     emotion: z.string().trim().min(1).max(40).optional(),
     emotionScale: finite.min(1).max(5).optional(),
     silenceDurationMs: finite.min(0).max(30_000).optional(),
@@ -1752,7 +1771,7 @@ export function createVideoProjectTools(
   const synthesizeSpeech = defineTool({
     name: 'video_synthesize_speech',
     description:
-      'Generate narration or cloned character voiceover into the current project media pool (one-off voiceovers are NOT archived into the Global Resource Library). Uses the active Media Engine vendor (Aliyun `qwen-audio-3.1-tts-plus` or Volcengine Doubao Voice Clone 2.0 `seed-icl-2.0`, strictly isolated). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) or a bound speaker ID (e.g. `S_...`) to reuse a cloned voice. Freely tune prosody & quality via `speechRate` (0.5–2.0 multiplier or -50..100%), `pitch`, `loudness`, `instruct` (natural-language tone/style prompt), `languageHints`, `sampleRate` (48000 default), `enableTimestamps`, Aliyun `seed`/`enableSsml`, and Volcengine `emotion`/`emotionScale`/`silenceDurationMs`/`disableMarkdownFilter`/`enableLatexTn`. Set `performance="expressive"` only when Seed Audio 1.5 expressive acting is explicitly needed. Set engine=macos-say for offline macOS speech.',
+      'Generate spoken narration or cloned character voiceover into the current project media pool (one-off voiceovers are saved in this project only and are NEVER archived into the Global Resource Library; max 2,000 chars per call—split longer scripts along natural chapter/sentence boundaries). Uses the active Media Engine vendor (Aliyun `qwen-audio-3.1-tts-plus` defaulting to `longanhuan_v3.1`, or Volcengine Doubao `seed-icl-2.0` / `seed-tts-2.0`). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) or a bound speaker ID (e.g. `S_...`) to reuse a cloned voice. Control synthesis with explicit units: `speechRate` + `speechRateUnit` (`multiplier` 0.5–2.0 or `percent` -50..100), `pitch` + `pitchUnit` (`multiplier` 0.5–2.0 or `semitones` -12..12), `loudness` (-50..100), `instruct`, `language`, `languageHints` (Aliyun uses first entry only), `sampleRate` (24000|48000), `enableTimestamps` (returns real word timings used when `addSubtitle:true`), Aliyun-only `seed` (0–65535)/`enableSsml`/`hotFix`, and Volcengine-only `emotion`/`emotionScale`/`silenceDurationMs`/`disableMarkdownFilter`/`enableLatexTn`. Set `performance="expressive"` only for Seed Audio 1.5 expressive acting; `engine="macos-say"` for offline macOS speech.',
     category: 'editing',
     input: synthesizeSpeechInput,
     isConcurrencySafe: () => false,
@@ -1831,7 +1850,7 @@ export function createVideoProjectTools(
           projectPath: current.projectPath,
           recipient: provider,
         },
-        reason: `使用${engineLabel} 生成配音并归档至资源库：${args.text.slice(0, 60)}`,
+        reason: `使用${engineLabel} 生成当前工程配音（仅保存在本工程，不写入全局资源库）：${args.text.slice(0, 60)}`,
         signal: context.signal,
       })
       if (outcome !== 'allowed-once')
@@ -1849,12 +1868,15 @@ export function createVideoProjectTools(
               languageHints: args.languageHints,
               styleHint: args.instruct,
               speechRate: args.speechRate,
+              speechRateUnit: args.speechRateUnit,
               pitch: args.pitch,
+              pitchUnit: args.pitchUnit,
               loudness: args.loudness,
               sampleRate: args.sampleRate,
               enableTimestamps: args.enableTimestamps,
               seed: args.seed,
               enableSsml: args.enableSsml,
+              hotFix: args.hotFix,
               emotion: args.emotion,
               emotionScale: args.emotionScale,
               silenceDurationMs: args.silenceDurationMs,
@@ -1905,49 +1927,71 @@ export function createVideoProjectTools(
             )
             const actualDuration = asset?.duration ?? estimatedFallbackDuration
             const durationSource: 'probed' | 'estimated' =
-              asset?.duration !== null &&
-              asset?.duration !== undefined &&
-              Math.abs(asset.duration - estimatedFallbackDuration) > 1e-3
+              asset?.duration !== null && asset?.duration !== undefined
                 ? 'probed'
                 : 'estimated'
             let placedClipId: string | null = null
             const placedSubtitleIds: string[] = []
+            let subtitleTimingSource: SpeechTimingSource | undefined
+            const placedSubtitleCues: Array<TimedSpeechCue & { id: string }> = []
+            let narrationBinding: import('./narration-binding-schema').NarrationBinding | undefined
             let latestProject = saved.project
             if (args.insertAtTime !== undefined && !target) {
+              const clipStart = Math.max(0, args.insertAtTime)
               const placeCommands: VideoProjectCommand[] = [
                 {
                   type: 'addClip',
                   assetId: id,
-                  timelineStart: Math.max(0, args.insertAtTime),
+                  timelineStart: clipStart,
                   sourceIn: 0,
                   sourceOut: actualDuration,
                   placement: 'available',
                 },
               ]
+              const builtSubtitleDrafts: TimedSpeechCue[] = []
               if (args.addSubtitle) {
-                const start = Math.max(0, args.insertAtTime)
-                const end = Math.round((start + actualDuration) * 1000) / 1000
-                const splitCues = splitTranscriptSegment({
-                  start,
-                  end,
-                  text: args.text.trim(),
-                })
-                const cues = (
-                  splitCues.length
-                    ? splitCues
-                    : [{ start, end, text: args.text.trim().slice(0, 500) }]
-                ).map((c) => ({
-                  start: Math.round(c.start * 1000) / 1000,
-                  end: Math.round(c.end * 1000) / 1000,
-                  text: c.text,
-                }))
-                for (const cue of cues) {
-                  placeCommands.push({
-                    type: 'addSubtitle',
-                    start: cue.start,
-                    end: cue.end,
-                    text: cue.text,
+                let subStart = clipStart
+                let subEnd = Math.round((clipStart + actualDuration) * 1000) / 1000
+                const sortedExisting = [...saved.project.subtitles].sort(
+                  (a, b) => a.start - b.start,
+                )
+                for (const existing of sortedExisting) {
+                  if (existing.end <= subStart + 1e-6) continue
+                  if (existing.start >= subEnd - 1e-6) break
+                  if (existing.start > subStart + 0.05) {
+                    subEnd = Math.round(existing.start * 1000) / 1000
+                    break
+                  }
+                  subStart = Math.round(existing.end * 1000) / 1000
+                }
+                if (subEnd - subStart >= 0.05) {
+                  const built = buildSubtitlesFromSpeechTiming({
+                    text: args.text.trim(),
+                    start: clipStart,
+                    duration: actualDuration,
+                    wordTimestamps: synth.wordTimestamps,
+                    subtitlesSrt: synth.subtitlesSrt,
                   })
+                  subtitleTimingSource = built.timingSource
+                  for (const cue of built.cues) {
+                    const clampedStart = Math.max(subStart, cue.start)
+                    const clampedEnd = Math.min(subEnd, cue.end)
+                    if (clampedEnd - clampedStart < 0.05) continue
+                    const finalStart = Math.round(clampedStart * 1000) / 1000
+                    const finalEnd = Math.round(clampedEnd * 1000) / 1000
+                    builtSubtitleDrafts.push({
+                      start: finalStart,
+                      end: finalEnd,
+                      text: cue.text,
+                      ...(cue.words ? { words: cue.words } : {}),
+                    })
+                    placeCommands.push({
+                      type: 'addSubtitle',
+                      start: finalStart,
+                      end: finalEnd,
+                      text: cue.text,
+                    })
+                  }
                 }
               }
               const placed = deps.service.mutateBatch
@@ -1968,8 +2012,53 @@ export function createVideoProjectTools(
               latestProject = placed.project
               placedClipId = placed.selectedClipId ?? null
               const priorSubIds = new Set(saved.project.subtitles.map((s) => s.id))
-              for (const s of placed.project.subtitles) {
-                if (!priorSubIds.has(s.id)) placedSubtitleIds.push(s.id)
+              const addedSubs = placed.project.subtitles
+                .filter((s) => !priorSubIds.has(s.id))
+                .sort((a, b) => a.start - b.start)
+              for (const [idx, s] of addedSubs.entries()) {
+                placedSubtitleIds.push(s.id)
+                const draft = builtSubtitleDrafts[idx]
+                placedSubtitleCues.push({
+                  id: s.id,
+                  start: s.start,
+                  end: s.end,
+                  text: s.text,
+                  ...(draft?.words ? { words: draft.words } : {}),
+                })
+              }
+              if (placedClipId && placedSubtitleIds.length > 0) {
+                const effectiveVoice =
+                  (typeof synth.effectiveVoice === 'string' &&
+                  synth.effectiveVoice.trim()
+                    ? synth.effectiveVoice.trim()
+                    : synth.voiceName?.trim()) || undefined
+                const binding: import('./narration-binding-schema').NarrationBinding =
+                  {
+                    segmentId: `nar-${placedClipId.slice(0, 8)}`,
+                    scriptText: args.text.trim().slice(0, 2500),
+                    assetId: id,
+                    clipId: placedClipId,
+                    subtitleId: placedSubtitleIds[0]!,
+                    ...(placedSubtitleIds.length > 1
+                      ? { subtitleIds: placedSubtitleIds }
+                      : {}),
+                    voiceParams: {
+                      provider: synth.provider,
+                      ...(effectiveVoice ? { voice: effectiveVoice } : {}),
+                      ...(synth.effectiveParams.speechRateMultiplier
+                        ? { rate: synth.effectiveParams.speechRateMultiplier }
+                        : {}),
+                    },
+                  }
+                const bound = await deps.service.mutate({
+                  sessionId,
+                  expectedRevision: latestProject.revision,
+                  command: { type: 'setNarrationBinding', binding },
+                  mutation: { source: 'agent-edit', summary: '绑定旁白与字幕' },
+                  signal: context.signal,
+                })
+                latestProject = bound.project
+                narrationBinding = binding
               }
             }
             deps.emit({
@@ -1979,9 +2068,11 @@ export function createVideoProjectTools(
               selectedClipId: placedClipId,
               totalDuration: timelineLayout(latestProject).totalDuration,
             })
+            const wordsForReceipt = synth.wordTimestamps?.slice(0, 500)
             return JSON.stringify({
               assetId: id,
               projectId: current.project.projectId,
+              storageScope: 'project_only',
               ...(target && {
                 runId: target.runId,
                 generation: target.generation,
@@ -1995,6 +2086,11 @@ export function createVideoProjectTools(
               ...(placedSubtitleIds.length
                 ? { subtitleIds: placedSubtitleIds }
                 : {}),
+              ...(subtitleTimingSource ? { subtitleTimingSource } : {}),
+              ...(placedSubtitleCues.length
+                ? { subtitleCues: placedSubtitleCues }
+                : {}),
+              ...(narrationBinding ? { narrationBinding } : {}),
               provider: synth.provider,
               model: synth.model,
               voice: synth.voiceName ?? null,
@@ -2002,8 +2098,20 @@ export function createVideoProjectTools(
                 synth.effectiveVoice !== undefined
                   ? synth.effectiveVoice
                   : (synth.voiceName ?? null),
+              timestampStatus: synth.timestampStatus,
+              effectiveParams: synth.effectiveParams,
+              ...(synth.ignoredParams?.length
+                ? { ignoredParams: synth.ignoredParams }
+                : {}),
+              audioFormat: synth.audioFormat,
               ...(synth.wordTimestamps?.length
-                ? { wordTimestampsCount: synth.wordTimestamps.length }
+                ? {
+                    wordTimestampsCount: synth.wordTimestamps.length,
+                    wordTimestamps: wordsForReceipt,
+                    ...(synth.wordTimestamps.length > 500
+                      ? { wordTimestampsTruncated: true }
+                      : {}),
+                  }
                 : {}),
               ...(synth.subtitlesSrt ? { subtitlesSrt: synth.subtitlesSrt } : {}),
               ...(synth.warnings?.length ? { warnings: synth.warnings } : {}),
@@ -2039,12 +2147,15 @@ export function createVideoProjectTools(
           languageHints: args.languageHints,
           instruct: args.instruct,
           speechRate: args.speechRate,
+          speechRateUnit: args.speechRateUnit,
           pitch: args.pitch,
+          pitchUnit: args.pitchUnit,
           loudness: args.loudness,
           sampleRate: args.sampleRate,
           enableTimestamps: args.enableTimestamps,
           seed: args.seed,
           enableSsml: args.enableSsml,
+          hotFix: args.hotFix,
           emotion: args.emotion,
           emotionScale: args.emotionScale,
           silenceDurationMs: args.silenceDurationMs,
@@ -2063,9 +2174,11 @@ export function createVideoProjectTools(
           selectedClipId: result.clipId,
           totalDuration: timelineLayout(result.project).totalDuration,
         })
+        const wordsForReceipt = result.wordTimestamps?.slice(0, 500)
         return JSON.stringify({
           assetId: result.asset.id,
           projectId: current.project.projectId,
+          storageScope: 'project_only',
           ...(target && { runId: target.runId, generation: target.generation }),
           ...(args.location && { location: args.location }),
           displayName: result.asset.displayName,
@@ -2076,12 +2189,41 @@ export function createVideoProjectTools(
           ...(result.subtitleIds?.length
             ? { subtitleIds: result.subtitleIds }
             : {}),
+          ...(result.subtitleTimingSource
+            ? { subtitleTimingSource: result.subtitleTimingSource }
+            : {}),
+          ...(result.subtitleCues?.length
+            ? { subtitleCues: result.subtitleCues }
+            : {}),
+          ...(result.narrationBinding
+            ? { narrationBinding: result.narrationBinding }
+            : {}),
           provider: result.provider,
           model: result.model,
           voice: result.voice || null,
           ...(result.effectiveVoice !== undefined
             ? { effectiveVoice: result.effectiveVoice }
             : {}),
+          ...(result.timestampStatus
+            ? { timestampStatus: result.timestampStatus }
+            : {}),
+          ...(result.effectiveParams
+            ? { effectiveParams: result.effectiveParams }
+            : {}),
+          ...(result.ignoredParams?.length
+            ? { ignoredParams: result.ignoredParams }
+            : {}),
+          ...(result.audioFormat ? { audioFormat: result.audioFormat } : {}),
+          ...(result.wordTimestamps?.length
+            ? {
+                wordTimestampsCount: result.wordTimestamps.length,
+                wordTimestamps: wordsForReceipt,
+                ...(result.wordTimestamps.length > 500
+                  ? { wordTimestampsTruncated: true }
+                  : {}),
+              }
+            : {}),
+          ...(result.subtitlesSrt ? { subtitlesSrt: result.subtitlesSrt } : {}),
           ...(result.warnings?.length ? { warnings: result.warnings } : {}),
           revision: result.project.revision,
         })

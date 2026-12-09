@@ -17,7 +17,7 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
 - **Zero "clean subtitle, dirty audio" (`subtitle_audio_mismatch`)**: NEVER rewrite captions cleanly to mask uncut repeats, stutters, or self-corrections on the audio track.
 - **Never guess cut timestamps from coarse sentences**: Always inspect word-level `speechIssues` / `includeTokens: true` before cutting.
 - **Atomic source-coordinate cuts**: Use `cutSourceRanges` (immutable source seconds) in one batch — NEVER chain dozens of shifting `splitClip` + `rippleDeleteRange` calls.
-- **Mandatory post-cut audit loop**: A spoken cut is NEVER done until `video_speech_audit` reports `summary.highIssues === 0`, `summary.longPauses === 0`, and `summary.subtitleMismatches === 0`.
+- **Mandatory post-cut audit loop**: A spoken cut is NEVER done until `video_speech_audit` reports `summary.highIssues === 0`, `summary.subtitleMismatches === 0`, and zero unmotivated `longPauses` (any intentionally retained dramatic/reaction pause must be explicitly justified).
 - **No undocumented backward jumps or Frankenstein splicing**: Source `sourceIn` must stay monotonically increasing unless `coldOpenHook: true` or `allowNonLinear: true` is declared; never splice isolated `< 0.55s` fragments or `< 0.8s` borrowed conjunctions.
 
 ## 3. Editorial / Craft Decision Tree
@@ -29,7 +29,7 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
    - Explicit corrections (`"不对"`, `"说错了"`, `"重来"`, `"不是"`, `"等等"`) MUST remove both the cue word and the entire mistaken preceding phrase.
    - **Implicit rapid restarts** (e.g. `"kimi q -> kimi k3 -> kimi k3.1 pro"`, `"月持不 -> 月持不住 -> 月持不够"`, `"撞到 pro 限额 -> 撞到 pro 限制"`): keep ONLY the final clean delivery.
 3. **Repeated Sentences (`sentence_repeat`)**: Consecutive repeated or paraphrased takes (even across ASR periods/question marks or breaths) — keep the single clearest, most fluent delivery (usually the last take).
-4. **Long Dead-Air Silences (`long_pause`)**: Tighten internal pauses `>= 0.55s` down to a natural `0.18–0.24s` breath (preserve intentional dramatic pauses `0.35–0.50s` only when earned).
+4. **Long Dead-Air Silences (`long_pause`)**: Treat `>= 0.55s` as a **detection candidate threshold**, NOT a mechanical zero-out rule. Tighten genuine dead-air stalls down to a natural `0.18–0.24s` breath, while intentionally preserving earned dramatic beats, punchline suspenses, or natural reaction pauses (`0.35–0.90s`) and noting the editorial reason.
 5. **Stutters & False Starts (`stutter` / `false_start`)**: Unpunctuated restarts (e.g. `"那你可以在那你可以在一个套餐..."`) and abandoned half-sentences.
 
 ### Structural vs In-Order Cleanup Routing
@@ -59,14 +59,15 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
 4. **Mandatory Audit & Re-Cut Loop**: Call `video_speech_audit({})` immediately after applying cuts. Inspect `summary.highIssues`, `splicePairs`, and `narrativeIssues`. If any residual or newly created cross-splice stutter exists, run a follow-up `cutSourceRanges` pass and re-audit until clean.
 5. **Hand Off to Captions & Final Verify**: Generate/align subtitles (following `subtitle-craft`) only after the audio passes audit, then run one final `video_speech_audit({})` to confirm `subtitleMismatches === 0`. Report verified cuts with clickable timestamps (e.g., `[01:02.40](#ve-cut-62.40)`).
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: Call `todo_write` upfront with a 1–2 sentence `approach` and ordered steps. When asking the user about ambiguous spoken phrases or strategy tradeoffs, use `ask_user_question` (`selection_mode: "decision"` per target; `"independent_checklist"` only for disjoint `target_ids`). For whole-film autonomous runs, call `video_start_precision_edit` and carry `runId` / `generation` through `video_stage_edit` and `video_review_draft`.
-- **External MCP**: Inspect via `video_project_read` + `video_transcribe`, preview with `video_edit_preview`, and apply with `video_edit_apply`. If a structural cut triggers desktop narrative confirmation and returns `narrative_confirmation_pending`, manage it via `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })` without hanging.
+- **Built-in Agent**: For an autonomous whole-film precision pass, call `video_start_precision_edit` as the **sole tool** on that turn (do NOT call `todo_write` alongside or before it); once inside an active run, track steps with `todo_write` and carry `runId` / `generation` through `video_stage_edit` and `video_review_draft`. For direct multi-step spoken cleanup (outside a precision run), call `todo_write` upfront. Use `ask_user_question` (`selection_mode: "decision"` per target; `"independent_checklist"` only for disjoint `target_ids`) only when editorial tradeoffs are genuinely ambiguous.
+- **Managed CLI (`cli-bridge` turn)**: Has the same precision run tools (`video_start_precision_edit`, `video_analyze_workspace`, `video_stage_edit`, `video_review_draft`) plus `todo_write` and `ask_user_question`; follow the exact same sole-tool launch discipline.
+- **Standalone External MCP (`cutroom-mcp`)**: Does NOT expose `video_start_precision_edit` or draft-run tools. Inspect via `video_project_read` + `video_transcribe({ detectIssues: true })`, preview with `video_edit_preview`, apply with `video_edit_apply`, and audit with `video_speech_audit`. If a structural cut triggers desktop narrative confirmation (`narrative_confirmation_pending`), manage it via `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })`.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 
-- [ ] `video_speech_audit` reports `highIssues === 0`, `longPauses === 0`, and `subtitleMismatches === 0`.
+- [ ] `video_speech_audit` reports `highIssues === 0`, `subtitleMismatches === 0`, and zero unmotivated `longPauses` (any retained narrative/reaction pauses explicitly noted).
 - [ ] All `splicePairs` checked for causal continuity and zero dangling pronouns (`"这种"`, `"他"`, `"这件事"`).
 - [ ] Zero `narrative_backward_jump`, `narrative_duplicate_source`, `narrative_micro_fragment` (`< 0.55s`), or `subtitle_duplicate_clause`.
 - [ ] Any user-flagged segment (e.g., `1:00–1:16`) verified clean at 10ms token resolution.

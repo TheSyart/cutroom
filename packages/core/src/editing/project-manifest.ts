@@ -93,6 +93,18 @@ export const projectStatsSnapshotSchema = z
   })
   .strict()
 
+export const projectLineageSchema = z
+  .object({
+    sourceProjectId: z.string().trim().min(1).max(128).optional(),
+    sourceProjectName: z.string().trim().min(1).max(200).optional(),
+    baseRevision: z.number().int().nonnegative().optional(),
+    variantLabel: z.string().trim().min(1).max(120).optional(),
+    variantNote: z.string().trim().min(1).max(400).optional(),
+    evidence: z.enum(['explicit', 'cloned', 'unknown']).default('explicit'),
+    recordedAt: isoTimestamp,
+  })
+  .strict()
+
 export const projectManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -103,6 +115,7 @@ export const projectManifestSchema = z
     lastOpenedAt: isoTimestamp,
     settings: projectBaseSettingsSchema,
     cover: projectCoverMetaSchema.optional(),
+    lineage: projectLineageSchema.optional(),
     stats: projectStatsSnapshotSchema,
   })
   .strict()
@@ -112,6 +125,7 @@ export type ProjectResolutionPreset = z.infer<
 >
 export type ProjectBaseSettings = z.infer<typeof projectBaseSettingsSchema>
 export type ProjectCoverMeta = z.infer<typeof projectCoverMetaSchema>
+export type ProjectLineage = z.infer<typeof projectLineageSchema>
 export type ProjectStatsSnapshot = z.infer<typeof projectStatsSnapshotSchema>
 export type ProjectManifest = z.infer<typeof projectManifestSchema>
 
@@ -242,6 +256,25 @@ export async function writeProjectManifest(
   await writeJsonAtomic(resolve(root, PROJECT_MANIFEST_FILE), validated, {
     mode: 0o600,
   })
+}
+
+export async function updateProjectLineage(
+  root: string,
+  projectId: string,
+  patch: Omit<ProjectLineage, 'recordedAt'> & { recordedAt?: string },
+): Promise<ProjectLineage | null> {
+  const manifest = await readProjectManifest(root)
+  if (!manifest || manifest.projectId !== projectId) return null
+  const nextLineage = projectLineageSchema.parse({
+    ...(manifest.lineage ?? {}),
+    ...patch,
+    recordedAt: patch.recordedAt ?? new Date().toISOString(),
+  })
+  await writeProjectManifest(root, {
+    ...manifest,
+    lineage: nextLineage,
+  })
+  return nextLineage
 }
 
 export async function readProjectCoverFile(

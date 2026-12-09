@@ -128,7 +128,16 @@ interface RunResult {
 }
 
 import type { MediaSuiteConfigService } from '../../media-gen/media-suite-config'
-import type { VoiceSuiteService } from '../../media-gen/voice-suite-service'
+import type {
+  AliyunHotFix,
+  PitchUnit,
+  SpeechRateUnit,
+  TtsAudioFormatReceipt,
+  TtsEffectiveParams,
+  TtsIgnoredParam,
+  TtsTimestampStatus,
+  VoiceSuiteService,
+} from '../../media-gen/voice-suite-service'
 
 export interface VideoAnalysisServiceOptions {
   stateRoot: string
@@ -408,12 +417,15 @@ export class VideoAnalysisService {
     languageHints?: string[]
     instruct?: string
     speechRate?: number
+    speechRateUnit?: SpeechRateUnit
     pitch?: number
+    pitchUnit?: PitchUnit
     loudness?: number
     sampleRate?: number
     enableTimestamps?: boolean
     seed?: number
     enableSsml?: boolean
+    hotFix?: AliyunHotFix
     emotion?: string
     emotionScale?: number
     silenceDurationMs?: number
@@ -430,6 +442,10 @@ export class VideoAnalysisService {
     effectiveVoice?: string | null
     wordTimestamps?: Array<{ text: string; startSec: number; endSec: number }>
     subtitlesSrt?: string
+    timestampStatus?: TtsTimestampStatus
+    effectiveParams?: TtsEffectiveParams
+    ignoredParams?: TtsIgnoredParam[]
+    audioFormat?: TtsAudioFormatReceipt
     warnings?: string[]
   }> {
     checkCancelled(options.signal)
@@ -462,12 +478,15 @@ export class VideoAnalysisService {
             languageHints: options.languageHints,
             styleHint: options.instruct,
             speechRate: options.speechRate,
+            speechRateUnit: options.speechRateUnit,
             pitch: options.pitch,
+            pitchUnit: options.pitchUnit,
             loudness: options.loudness,
             sampleRate: options.sampleRate,
             enableTimestamps: options.enableTimestamps,
             seed: options.seed,
             enableSsml: options.enableSsml,
+            hotFix: options.hotFix,
             emotion: options.emotion,
             emotionScale: options.emotionScale,
             silenceDurationMs: options.silenceDurationMs,
@@ -478,7 +497,13 @@ export class VideoAnalysisService {
         )
         try {
           options.onProgress?.(80, '正在处理合成音频…')
-          if (status.ffmpegPath) {
+          const requestedRate = options.sampleRate ?? 48000
+          let finalAudioFormat = result.audioFormat
+          const alreadyTargetWav =
+            result.extension === '.wav' &&
+            result.audioFormat.outputFormat === 'wav' &&
+            result.audioFormat.outputSampleRate === requestedRate
+          if (status.ffmpegPath && !alreadyTargetWav) {
             await this.run(
               status.ffmpegPath,
               [
@@ -491,7 +516,7 @@ export class VideoAnalysisService {
                 '-ac',
                 '1',
                 '-ar',
-                String(options.sampleRate ?? 48000),
+                String(requestedRate),
                 '-c:a',
                 'pcm_s16le',
                 options.outputPath,
@@ -502,6 +527,12 @@ export class VideoAnalysisService {
                 timeoutMs: 60_000,
               },
             )
+            finalAudioFormat = {
+              ...result.audioFormat,
+              outputFormat: 'wav',
+              outputSampleRate: requestedRate,
+              transcoded: true,
+            }
           } else {
             await writeFile(
               options.outputPath,
@@ -535,6 +566,12 @@ export class VideoAnalysisService {
             ...(result.subtitlesSrt
               ? { subtitlesSrt: result.subtitlesSrt }
               : {}),
+            timestampStatus: result.timestampStatus,
+            effectiveParams: result.effectiveParams,
+            ...(result.ignoredParams?.length
+              ? { ignoredParams: result.ignoredParams }
+              : {}),
+            audioFormat: finalAudioFormat,
             ...(result.warnings?.length ? { warnings: result.warnings } : {}),
           }
         } finally {

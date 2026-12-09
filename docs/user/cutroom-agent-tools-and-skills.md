@@ -2,10 +2,23 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户、Skill 作者和工具开发者<br>
-> 最后核验：2026-12-09<br>
-> 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[内置 Skill](../../skills/)
+> 最后核验：2026-12-10<br>
+> 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[工程工具定义](../../packages/core/src/editing/tools.ts)、[托管 CLI 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts)、[独立 MCP 会话](../../packages/core/src/bridge/external-mcp-session.ts)、[内置 Skill](../../skills/)
 
-下表列出普通剪辑和自主精剪使用的 48 个视频、开放平台与抖音只读工具、4 个会话辅助工具和 7 个随包制作 Skill。每轮开放的工具随工程状态、运行模式和模型配置变化。
+下表列出 Cutroom 内置 Agent 使用的 **56 个视频、资源库、开放平台与抖音只读领域工具**、**4 个宿主会话工具**（合计 60 个）以及 **8 个随包制作 Skill**。每轮实际可见工具随工程状态、运行模式（普通剪辑 vs 自主精剪）与接入入口（内置 Agent / 托管 CLI / 独立 MCP）变化。
+
+## 提示词与上下文真实注入通道
+
+Cutroom 采用三层解耦结构（宿主规则 → 8 角色业务 Skill → 按需 `#ID` 工艺手册），但六类入口在运行时分属不同注入通道：
+
+| 入口文件 / 模块 | 实际运行时角色 | 注入时机与对象 |
+| --- | --- | --- |
+| `templates/agent/persona.md` | **静态 `system` 人格层** | 内置 Agent 会话启动时写入固定 system prefix（[assembler.ts](../../packages/core/src/harness/prompt/assembler.ts)）。 |
+| `VIDEO_EDITING_PROMPT`（`host-core.ts`） | **运行时动态上下文快照**（`order: 120`） | 绑定视频工程时随会话上下文注入（[video-tools-installer.ts](../../packages/core/src/harness/host/video-tools-installer.ts)）。 |
+| `templates/agent/motion/SKILL.md` | **宿主注入动效触发指引**（`order: 122`） | 随绑定编辑上下文注入，仅作轻量触发索引；完整动效正文仍由 `skill("motion-director")` 按需加载。 |
+| `PRECISION_EDITING_PROMPT`（`precision-runtime.ts`） | **精剪运行期动态快照**（`order: 121`） | 仅在自主精剪任务运行中注入，控制阶段门禁与草稿回读。 |
+| `cutroomCliTurnPrompt`（`cli-bridge-coordinator.ts`） | **托管 CLI 每轮前置指令** | 应用内选择 Codex / Claude Code / Antigravity CLI 时注入每轮前缀，并同步 8 个内置 Skill 到工作目录。 |
+| `direct-project` / `make-topic-film`（`external-mcp-session.ts`） | **独立 MCP 提示词模板**（`role: "user"`） | 外部客户端连接 `cutroom-mcp` 并调用 `prompts/get` 时返回的用户消息模板，不直接改写外部宿主 system prompt。 |
 
 ## 按任务找入口
 
@@ -20,26 +33,39 @@
 
 ## 工具目录
 
-### 工程、时间线与音视频 · 16 个
+### 工程、时间线、交接与音视频 · 18 个
 
 | 工具                      | 用途                                                                                                                                           | 普通剪辑                 | 自主精剪运行中                                 |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------- |
 | `video_project_read`      | 读当前工程、素材、轨道、片段、字幕、参数和版本；可指定 `measureMasterAudio` 实测混音                                                           | 可用                     | 可用；读草稿用 `video_analyze_workspace`       |
 | `video_tree_read`         | 读取章节、分幕、时间范围及素材与动效归属。`includeMediaProcess:true` 可查生成与放置状态、失败原因和调用 ID                                     | 可用                     | 可读草稿结构                                   |
-| `video_structure_apply`   | 原子更新大纲、章节、场景和编排理由                                                                                                             | 可用                     | 隐藏                                           |
-| `video_import_assets`     | 把选定的本地素材登记到工程                                                                                                                     | 可用                     | 隐藏                                           |
+| `video_structure_apply`   | 原子更新大纲、章节、场景和编排理由（参数为 `ops` 数组，每项以 `op` 区分）                                                                      | 可用                     | 隐藏                                           |
+| `video_import_assets`     | 把选定的本地视频、音频、图片素材登记到工程                                                                                                     | 可用                     | 隐藏                                           |
 | `video_reconnect_assets`  | 按文件指纹重连离线视频                                                                                                                         | 可用                     | 隐藏                                           |
-| `video_handoff_read`      | 搜索本工程早期对话、决策和操作回执，列出并读取 JSON、制作方案和验收 Markdown                                                                   | 可用                     | 可用                                           |
-| `video_edit_preview`      | 在当前工程试算一条编辑命令，返回前后差异                                                                                                       | 可用                     | 可用；试算草稿用 `video_preview_edit`          |
-| `video_edit_apply`        | 向当前工程写入一条编辑命令                                                                                                                     | 可用                     | 由 `video_stage_edit` 批量写草稿               |
+| `video_handoff_read`      | 搜索本工程早期对话、决策和操作回执；按 `view: "artifacts"` 按角色发现制作资料、工程谱系与输出回执；按 `documents`/`document` 读 Markdown/JSON  | 可用                     | 可用                                           |
+| `video_handoff_note`      | 写入跨端共享导演备忘录（`.cutroom/director-notes.json`），可选登记制作资料索引、工程变体谱系或校验登记旧 `导出回执.json`                     | 可用                     | 可用                                           |
+| `video_edit_preview`      | 在当前工程试算一条或一批编辑命令，返回前后差异                                                                                                 | 可用                     | 可用；试算草稿用 `video_preview_edit`          |
+| `video_edit_apply`        | 向当前工程写入一条或一批编辑命令（含 `setNarrationBinding` / `retimeNarrationSegment`）                                                        | 可用                     | 由 `video_stage_edit` 批量写草稿               |
 | `video_edit_history`      | 撤销或重做本次应用运行期间的工程编辑                                                                                                           | 可用                     | 隐藏                                           |
 | `video_project_focus`     | 定位片段、播放头或字幕，打开参数或字幕详情，试听一句字幕，设置或读取预览清晰度                                                                 | 可用                     | 可用，可定位当前草稿                           |
 | `video_transcribe`        | 转写单个素材，返回带时间的语句、可用的词级时间戳和口播缺陷候选                                                                                 | 可用                     | 隐藏；通过精剪分析和审片流程获取语音证据       |
 | `video_speech_audit`      | 检查当前时间线保留的原声，找残留口癖、重复、长停顿和字幕不一致                                                                                 | 可用                     | 可用；审查已渲染草稿用 `video_review_draft`    |
-| `video_inspect_frames`    | 从工程图片或视频指定源时间取帧，供模型看图                                                                                                     | 可用                     | 由精剪读片和证据工具承担                       |
-| `video_synthesize_speech` | 生成旁白并登记到素材库。需要指定幕或动效对象时使用 `location`                                                                                  | 可同步放到音轨并生成字幕 | 可先生成素材，再由 `video_stage_edit` 放入草稿 |
-| `video_export`            | 导出当前工程 MP4，按作业查询、列举或取消；可回读文件大小、时长、音视频流和 SHA-256。精剪期间通过 `video_finish_draft` 交付已审文件，再查询作业 | 可用                     | 查询与回读                                     |
-| `video_export_settings`   | 读写工程默认导出参数，`brandOutro` 控制最终视频的 2 秒静音片尾。可在写入后独立回读                                                             | 可用                     | 可用                                           |
+| `video_inspect_frames`    | 从工程图片、视频源时间或合成时间线（`target: "timeline"`）取帧，供模型看图                                                                     | 可用                     | 由精剪读片和证据工具承担                       |
+| `video_synthesize_speech` | 在**当前工程内**生成配音（绝不入全局资源库；单次上限 2,000 字），返回词级时间戳、有效参数、忽略项与格式回执，落字幕时优先使用真实时序并自动绑定旁白 | 可同步放到音轨并生成字幕 | 可先生成素材，再由 `video_stage_edit` 放入草稿 |
+| `video_generate_sound`    | 通过 Seed Audio 1.5 生成音效、环境声、音轨分离或视频配音                                                                                       | 可用                     | 可用                                           |
+| `video_export`            | 导出当前工程 MP4，按作业查询、列举或取消；回读大小、时长、音视频流和 SHA-256 并写入输出指纹                                                    | 可用                     | 查询与回读                                     |
+| `video_export_settings`   | 读写工程默认导出参数，`brandOutro` 控制最终视频的 2 秒静音片尾，`exportSrt` 控制伴随字幕                                                       | 可用                     | 可用                                           |
+
+### 全局资源库 · 6 个
+
+| 工具 | 用途 | 可用条件 |
+| --- | --- | --- |
+| `video_resource_search` | 按类型（`voice` / `audio` / `image` / `video`）与关键词检索可复用资源库原件与角色音色 | 普通与精剪 |
+| `video_resource_read` | 读取资源库条目的详细元数据与云端音色绑定 | 普通与精剪 |
+| `video_resource_use` | 将资源库条目引入当前工程时间线/素材池 | 普通与精剪 |
+| `video_resource_collect` | 从工程素材提取可复用 SFX/BGM 或 10–20s 角色音色样本入库（单次 TTS 口播不得入库） | 普通与精剪 |
+| `video_resource_remove` | 移除资源库条目（仅内置 Agent 与托管 CLI） | 普通与精剪 |
+| `video_resource_generate` | 生成可复用视觉道具并归档资源库（仅内置 Agent 与托管 CLI） | 需生图服务就绪 |
 
 结构剪辑先从候选时间线读取实际字幕，结合原声转写核对引入、指代、问答及结语。重排口播或删除必留段时，预演返回 `narrativeReview`，其中包含候选字幕、源段证据与删改范围。核对后以相同候选提交，由工程会话发起结构确认。普通顺剪去口误可继续直接执行。
 
@@ -151,7 +177,7 @@
 | [subtitle-craft](../../skills/subtitle-craft/SKILL.md)                   | 字幕断句、中英排版、高亮与 `.srt` 交付 | ASR 热词与同音纠错、14–18 字语义断行、按源时间计算 `highlight.words` 定点改词、多画幅安全区与预设样式覆盖                                                                              |
 | [camera-and-transitions](../../skills/camera-and-transitions/SKILL.md)   | 景别/B-roll、J/L-cut、录屏与 Vlog 运镜 | 录屏「起因→操作→结果」与 `cameraClips` 推拉停稳、Vlog 环境声与反应镜头、B-roll 切入与 `stage_pip` 人物小窗编排                                                                          |
 | [motion-director](../../skills/motion-director/SKILL.md)                 | 设计、制作、修改和审看 2.5D/3D 动效    | 浮层、全屏舞台与人像小窗；含视觉红线、多画幅分级审计、按需检索风格索引与核心工艺手册                                                                                                   |
-| [audio-designer](../../skills/audio-designer/SKILL.md)                   | 配音、音色复刻、音效、混音与响度       | 双云 2026 指定 TTS（豆包复刻 2.0 / 阿里 Qwen-Audio-3.1-TTS-Plus）与 16 项自由参数、Seed Audio 1.5 上限与规范、**单次配音绝不入全局资源库**、闪避与 `-18.1 LUFS` 响度闭环               |
+| [audio-designer](../../skills/audio-designer/SKILL.md)                   | 配音、音色复刻、音效、混音与响度       | 双云 2026 指定 TTS（豆包复刻 2.0 / 阿里 Qwen-Audio-3.1-TTS-Plus）、显式单位参数与真实词级时序闭环、Seed Audio 1.5 边界、**单次配音绝不入全局资源库**、闪避与响度闭环               |
 | [video-cover](../../skills/video-cover/SKILL.md)                         | 生成、扩比例、改版与整理封面           | 7 套高点击风格矩阵、16:9 主图先行再同集 `expand` 扩四比例、真实 Logo/人像参考隔离、文字白名单与像素复核                                                                                |
 | [platform-publish](../../skills/platform-publish/SKILL.md)               | 检查授权、出片与平台发布编排           | 先读 `platform_list` 授权与能力边界，统一走通用 `video_export` 出片；覆盖 B 站/YouTube/小红书/抖音预检，无发布能力时如实返回 `unavailable`                                             |
 
@@ -159,8 +185,17 @@
 
 工程可以追加自己的 Skill，加载优先级为工程 `.cutroom/skills`、用户 Skill 目录、应用内置目录。另有一份随工程剪辑上下文注入的[动效触发指南](../../templates/agent/motion/SKILL.md)，供 Agent 决定何时加载导演 Skill，未列入内置 Skill 清单。[加载规则](../../packages/core/src/skills/file-loader.ts)
 
-## 外部 CLI 可以用哪些
+## 三大接入入口能力矩阵（内置 Agent · 托管 CLI · 独立 MCP）
 
-在工程底部的模型选择器切换 Codex、Claude Code 或 agy。继续同一工程时，新的提供方会收到当前工程修订、此前的用户要求、已提交的工程操作与待办。原生会话缓存和应用重启均可沿工程绑定的 Cutroom 对话继续。需要核对早期原话时，可以说「找出我最早对太阳标注的要求，再读回第三幕旋臂现在的时长」。
+不同入口暴露的工具清单与工作流边界并不相同，执行时须严格以各自入口实际暴露的工具与宿主门禁为准：
 
-外部 CLI 通过 Cutroom MCP 调用当前工程可见工具。桥接清单含 55 个视频、开放平台与抖音只读工具及 `todo_write`、`ask_user_question`。图片与封面取决于本机服务配置，精剪工具还取决于当前任务和草稿状态。导出参数、重连原片、3D 场景编辑和整片动效采样均可通过对应工具操作。已同步的 8 个制作 Skill 由各 CLI 在工作目录中读取。[MCP 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)
+| 维度 | 内置 Agent（60 工具） | 托管 CLI（`cli-bridge`，58 工具） | 独立外部 MCP（`cutroom-mcp`，34 工具） |
+| --- | --- | --- | --- |
+| **工程选择与绑定** | 绑定当前工程会话 | 绑定当前工程会话 | 通过 `cutroom_project`（`list`/`open`/`create`/`status`，默认 `focus: false`） |
+| **Skill 加载来源** | 工程 `.cutroom/skills` > 用户 `<stateRoot>/skills` > 内置 `skills/`（`skill` 工具返回来源与摘要） | 自动同步 8 个内置 Skill 到 `.agents/skills` / `.claude/skills`（每轮注入前置指令） | 依赖外部宿主自身或 MCP Prompt（`direct-project` / `make-topic-film`） |
+| **整片自主精剪** | 支持（单工具调用 `video_start_precision_edit` 启动 12 项精剪流程） | 支持（与内置 Agent 相同 12 项精剪工具） | 不开放精剪草稿流程；统一走 `video_project_read` + `video_transcribe` + `video_edit_preview` / `video_edit_apply` + `video_speech_audit` |
+| **动效制作路径** | `video_motion_read` → `video_motion_propose` → `video_motion_begin` + `video_motion_object` → `video_motion_inspect` → `video_motion_finish`（含 `video_motion_part_*` / `inspect_film`） | 与内置 Agent 相同 | 直接事务：`video_motion_read` → `video_motion_begin` + `video_motion_object` → `video_motion_inspect` → `video_motion_finish` / `cancel`（不含 `propose` / `part_*` / `inspect_film`） |
+| **离线素材重连** | 支持 `video_reconnect_assets` | 支持 `video_reconnect_assets` | 不含 `video_reconnect_assets`；使用 `video_import_assets` 导入本地媒体，或在应用内重连后经 `video_handoff_read` 续接 |
+| **抖音只读与会话交互** | 含 `douyin_*`、`todo_write`、`ask_user_question`、`skill`、`web_search` | 含 `douyin_*`、`todo_write`、`ask_user_question`（不含 `skill`、`web_search`） | 故意隔离个人 `douyin_*` 与 `todo_write` / `ask_user_question`；通过 `video_handoff_read` / `video_handoff_note` 与应用内双向交接 |
+
+参考事实源：[托管 CLI 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts) · [独立 MCP 会话](../../packages/core/src/bridge/external-mcp-session.ts) · [交接历史](../../packages/core/src/bridge/handoff-history.ts)

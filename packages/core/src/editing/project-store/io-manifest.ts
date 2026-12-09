@@ -365,6 +365,7 @@ export class ProjectManifestWriter {
           : (existing?.lastOpenedAt ?? project.updatedAt),
         settings,
         ...(cover ? { cover } : {}),
+        ...(existing?.lineage ? { lineage: existing.lineage } : {}),
         stats,
       }
       await writeProjectManifest(root, manifest)

@@ -5,9 +5,25 @@ import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { splitTranscriptSegment } from '../analysis/captions'
+import {
+  buildSubtitlesFromSpeechTiming,
+  type SpeechTimingSource,
+  type TimedSpeechCue,
+} from '../analysis/captions'
+import type {
+  AliyunHotFix,
+  PitchUnit,
+  SpeechRateUnit,
+  TtsAudioFormatReceipt,
+  TtsEffectiveParams,
+  TtsIgnoredParam,
+  TtsTimestampStatus,
+  WordTimestamp,
+} from '../../media-gen/voice-suite-service'
 import { resolveCanvasSize } from '../canvas-size'
 import { motionInspectionCaptions } from '../motion-authoring'
+import type { NarrationBinding } from '../narration-binding-schema'
+import { setNarrationBinding } from '../narration-bindings'
 import { MIN_CLIP_SECONDS, timelineLayout } from '../timeline'
 import type {
   AnalysisConfig,
@@ -162,12 +178,15 @@ export class ProjectAnalysis {
     languageHints?: string[]
     instruct?: string
     speechRate?: number
+    speechRateUnit?: SpeechRateUnit
     pitch?: number
+    pitchUnit?: PitchUnit
     loudness?: number
     sampleRate?: number
     enableTimestamps?: boolean
     seed?: number
     enableSsml?: boolean
+    hotFix?: AliyunHotFix
     emotion?: string
     emotionScale?: number
     silenceDurationMs?: number
@@ -184,11 +203,20 @@ export class ProjectAnalysis {
       clipId: string | null
       subtitleId: string | null
       subtitleIds?: string[]
+      subtitleTimingSource?: SpeechTimingSource
+      subtitleCues?: Array<TimedSpeechCue & { id: string }>
+      narrationBinding?: NarrationBinding
       durationSource: 'probed' | 'estimated'
       provider: string
       model: string
       voice: string
       effectiveVoice?: string | null
+      wordTimestamps?: WordTimestamp[]
+      subtitlesSrt?: string
+      timestampStatus?: TtsTimestampStatus
+      effectiveParams?: TtsEffectiveParams
+      ignoredParams?: TtsIgnoredParam[]
+      audioFormat?: TtsAudioFormatReceipt
       warnings?: string[]
     }
   > {
@@ -255,12 +283,15 @@ export class ProjectAnalysis {
         languageHints: input.languageHints,
         instruct: input.instruct,
         speechRate: input.speechRate,
+        speechRateUnit: input.speechRateUnit,
         pitch: input.pitch,
+        pitchUnit: input.pitchUnit,
         loudness: input.loudness,
         sampleRate: input.sampleRate,
         enableTimestamps: input.enableTimestamps,
         seed: input.seed,
         enableSsml: input.enableSsml,
+        hotFix: input.hotFix,
         emotion: input.emotion,
         emotionScale: input.emotionScale,
         silenceDurationMs: input.silenceDurationMs,
@@ -332,6 +363,13 @@ export class ProjectAnalysis {
         let clipId: string | null = null
         let subtitleId: string | null = null
         const subtitleIds: string[] = []
+        let subtitleTimingSource: SpeechTimingSource | undefined
+        const subtitleCues: Array<TimedSpeechCue & { id: string }> = []
+        let narrationBinding: NarrationBinding | undefined
+        const generatedWords =
+          'wordTimestamps' in generated ? generated.wordTimestamps : undefined
+        const generatedSrt =
+          'subtitlesSrt' in generated ? generated.subtitlesSrt : undefined
         if (input.insertAtTime !== undefined || input.trackId) {
           let track = input.trackId
             ? next.tracks.find(
@@ -401,32 +439,66 @@ export class ProjectAnalysis {
                 subStart = Math.round(cue.end * 1000) / 1000
               }
               if (subEnd - subStart >= 0.05) {
-                const splitCues = splitTranscriptSegment({
-                  start: subStart,
-                  end: subEnd,
+                const built = buildSubtitlesFromSpeechTiming({
                   text: input.text.trim(),
+                  start,
+                  duration,
+                  wordTimestamps: generatedWords,
+                  subtitlesSrt: generatedSrt,
                 })
-                const finalCues = splitCues.length
-                  ? splitCues
-                  : [
-                      {
-                        start: subStart,
-                        end: subEnd,
-                        text: input.text.trim().slice(0, 500),
-                      },
-                    ]
-                for (const cue of finalCues) {
+                subtitleTimingSource = built.timingSource
+                for (const cue of built.cues) {
+                  const clampedStart = Math.max(subStart, cue.start)
+                  const clampedEnd = Math.min(subEnd, cue.end)
+                  if (clampedEnd - clampedStart < 0.05) continue
                   const id = randomUUID()
                   subtitleIds.push(id)
+                  const finalStart = Math.round(clampedStart * 1000) / 1000
+                  const finalEnd = Math.round(clampedEnd * 1000) / 1000
                   next.subtitles.push({
                     id,
-                    start: Math.round(cue.start * 1000) / 1000,
-                    end: Math.round(cue.end * 1000) / 1000,
+                    start: finalStart,
+                    end: finalEnd,
                     text: cue.text,
+                  })
+                  subtitleCues.push({
+                    id,
+                    start: finalStart,
+                    end: finalEnd,
+                    text: cue.text,
+                    ...(cue.words ? { words: cue.words } : {}),
                   })
                 }
                 subtitleId = subtitleIds[0] ?? null
                 next.subtitles.sort((a, b) => a.start - b.start)
+                if (clipId && subtitleId) {
+                  const effectiveVoice =
+                    'effectiveVoice' in generated &&
+                    typeof generated.effectiveVoice === 'string' &&
+                    generated.effectiveVoice.trim()
+                      ? generated.effectiveVoice.trim()
+                      : generated.voice?.trim() || undefined
+                  const effectiveRate =
+                    'effectiveParams' in generated &&
+                    generated.effectiveParams?.speechRateMultiplier
+                      ? generated.effectiveParams.speechRateMultiplier
+                      : undefined
+                  const binding: NarrationBinding = {
+                    segmentId: `nar-${clipId.slice(0, 8)}`,
+                    scriptText: input.text.trim().slice(0, 2500),
+                    assetId: asset.id,
+                    clipId,
+                    subtitleId,
+                    ...(subtitleIds.length > 1 ? { subtitleIds } : {}),
+                    voiceParams: {
+                      provider: generated.provider,
+                      ...(effectiveVoice ? { voice: effectiveVoice } : {}),
+                      ...(effectiveRate ? { rate: effectiveRate } : {}),
+                    },
+                  }
+                  setNarrationBinding(next, binding)
+                  narrationBinding = binding
+                }
               }
             }
           }
@@ -456,6 +528,9 @@ export class ProjectAnalysis {
           clipId,
           subtitleId,
           ...(subtitleIds.length ? { subtitleIds } : {}),
+          ...(subtitleTimingSource ? { subtitleTimingSource } : {}),
+          ...(subtitleCues.length ? { subtitleCues } : {}),
+          ...(narrationBinding ? { narrationBinding } : {}),
           durationSource,
           provider: generated.provider,
           model: generated.model,
@@ -463,6 +538,20 @@ export class ProjectAnalysis {
           ...('effectiveVoice' in generated &&
           generated.effectiveVoice !== undefined
             ? { effectiveVoice: generated.effectiveVoice }
+            : {}),
+          ...(generatedWords?.length ? { wordTimestamps: generatedWords } : {}),
+          ...(generatedSrt ? { subtitlesSrt: generatedSrt } : {}),
+          ...('timestampStatus' in generated && generated.timestampStatus
+            ? { timestampStatus: generated.timestampStatus }
+            : {}),
+          ...('effectiveParams' in generated && generated.effectiveParams
+            ? { effectiveParams: generated.effectiveParams }
+            : {}),
+          ...('ignoredParams' in generated && generated.ignoredParams?.length
+            ? { ignoredParams: generated.ignoredParams }
+            : {}),
+          ...('audioFormat' in generated && generated.audioFormat
+            ? { audioFormat: generated.audioFormat }
             : {}),
           ...('warnings' in generated && generated.warnings?.length
             ? { warnings: generated.warnings }

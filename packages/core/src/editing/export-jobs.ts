@@ -14,6 +14,7 @@ import { portableDigest, PROJECT_PRIVATE_DIR } from './project-layout'
 import { readProjectManifest } from './project-manifest'
 import { DEFAULT_PROJECT_FPS } from './timebase'
 import type { VideoProjectResult } from './types'
+import { recordWorkspaceOutput } from './workspace-inputs'
 
 export const exportPresetFields = {
   resolutionPreset: z.enum(['canvas', '720p', '1080p', '2k', '4k']),
@@ -278,12 +279,25 @@ export class ExportJobService {
           },
         })
         job.output = await outputReceipt(root, result.path, options.ffmpegPath)
-        if (result.audioPath && result.audioPath !== result.path)
+        await recordWorkspaceOutput(snapshot, result.path, {
+          sha256: job.output.sha256,
+          sizeBytes: job.output.sizeBytes,
+          revision: job.revision,
+          source: 'export',
+        }).catch(() => undefined)
+        if (result.audioPath && result.audioPath !== result.path) {
           job.audioOutput = await outputReceipt(
             root,
             result.audioPath,
             options.ffmpegPath,
           )
+          await recordWorkspaceOutput(snapshot, result.audioPath, {
+            sha256: job.audioOutput.sha256,
+            sizeBytes: job.audioOutput.sizeBytes,
+            revision: job.revision,
+            source: 'export',
+          }).catch(() => undefined)
+        }
         if (result.srtPath)
           job.srtPath = portablePath(root, await realpath(result.srtPath))
         job.progress = 100
@@ -359,6 +373,12 @@ export class ExportJobService {
       progress: 100,
       output,
     })
+    await recordWorkspaceOutput(snapshot, path, {
+      sha256: output.sha256,
+      sizeBytes: output.sizeBytes,
+      revision: snapshot.project.revision,
+      source: 'managed',
+    }).catch(() => undefined)
   }
 
   async status(snapshot: VideoProjectResult, jobId: string): Promise<JobView> {

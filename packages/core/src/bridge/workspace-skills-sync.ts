@@ -4,7 +4,15 @@
  * the exact same editing craft, publishing boundaries and quality gates as
  * Cutroom's native agent.
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CliBridgeId } from './types'
@@ -70,4 +78,31 @@ export function syncWorkspaceSkills(
     synced.push(skillName)
   }
   return synced
+}
+
+export interface SyncedWorkspaceSkillReceipt {
+  name: (typeof CUTROOM_BRIDGE_SKILLS)[number]
+  source: 'synced_builtin' | 'missing'
+  path: string
+  sha256: string | null
+}
+
+/** Returns provenance + content digest of every Cutroom skill synced for a Managed CLI workspace. */
+export function inspectSyncedWorkspaceSkills(
+  workspaceDir: string,
+  cliId: CliBridgeId,
+): SyncedWorkspaceSkillReceipt[] {
+  const targetRoot = workspaceSkillsTargetDir(workspaceDir, cliId)
+  return CUTROOM_BRIDGE_SKILLS.map((name) => {
+    const file = join(targetRoot, name, 'SKILL.md')
+    if (!existsSync(file)) {
+      return { name, source: 'missing', path: file, sha256: null }
+    }
+    const body = readFileSync(file, 'utf8')
+    const sha256 = createHash('sha256')
+      .update(body)
+      .digest('hex')
+      .slice(0, 16)
+    return { name, source: 'synced_builtin', path: file, sha256 }
+  })
 }

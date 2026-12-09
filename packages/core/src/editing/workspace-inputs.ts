@@ -22,17 +22,34 @@ const referenceExts = new Set(['.txt', '.md', '.srt', '.vtt'])
 const receiptFolder = '.cutroom'
 const receiptFile = `${receiptFolder}/output-receipts.json`
 const receiptLocks = new Map<string, Promise<unknown>>()
+const receiptEntrySchema = z.object({
+  path: z.string().min(1).max(4096),
+  fingerprint: z.string().min(1).max(4500),
+  sizeBytes: z.number().int().positive().optional(),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  revision: z.number().int().nonnegative().optional(),
+  recordedAt: z.string().max(64).optional(),
+  source: z.enum(['export', 'managed', 'verified_legacy_receipt']).optional(),
+})
 const receiptSchema = z.object({
   projectId: z.string().min(1).max(128),
-  outputs: z
-    .array(
-      z.object({
-        path: z.string().min(1).max(4096),
-        fingerprint: z.string().min(1).max(4500),
-      }),
-    )
-    .max(2000),
+  outputs: z.array(receiptEntrySchema).max(2000),
 })
+
+export type WorkspaceOutputReceipt = z.infer<typeof receiptEntrySchema>
+
+export interface VerifiedLegacyReceipt {
+  projectId: string
+  revision: number | null
+  path: string
+  sizeBytes: number
+  sha256: string
+  receiptPath: string
+  verified: true
+}
 
 export interface WorkspaceMediaCandidate {
   path: string
@@ -124,13 +141,75 @@ export async function sourceFileFingerprint(
   ])
 }
 
-export function editingReferences(files: readonly string[]): string[] {
-  return files
-    .filter((file) => referenceExts.has(extname(file).toLowerCase()))
-    .slice(0, 100)
+export function editingReferences(
+  files: readonly string[],
+  extraPaths: readonly string[] = [],
+): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const push = (file: string) => {
+    const lower = file.toLowerCase()
+    if (lower === 'timeline.json' || lower === 'video-edit.json') return
+    if (seen.has(file)) return
+    seen.add(file)
+    out.push(file)
+  }
+  for (const file of extraPaths) push(file)
+  for (const file of files) {
+    if (referenceExts.has(extname(file).toLowerCase())) push(file)
+  }
+  return out.slice(0, 100)
 }
 
-async function outputReceipts(root: string, projectId: string) {
+function parseLocalFingerprintTuple(
+  fingerprint: string,
+): [string, string, string, string, string] | null {
+  try {
+    const parsed = JSON.parse(fingerprint)
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 5 &&
+      parsed.every((item) => typeof item === 'string')
+    ) {
+      return parsed as [string, string, string, string, string]
+    }
+  } catch {
+    // not a local tuple
+  }
+  return null
+}
+
+/**
+ * Matches a stored output fingerprint against the live file fingerprint.
+ * Tolerates benign macOS `ctimeNs` metadata updates (e.g. Spotlight/xattr)
+ * ONLY when path, size, mtimeNs, AND inode all match identically; any byte
+ * overwrite or file replacement changes size/mtimeNs/ino and is rejected.
+ */
+function fingerprintMatches(
+  stored: string,
+  current: string | undefined,
+): boolean {
+  if (!current) return false
+  if (stored === current) return true
+  const a = parseLocalFingerprintTuple(stored)
+  const b = parseLocalFingerprintTuple(current)
+  if (!a || !b) return false
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+}
+
+export async function readWorkspaceOutputReceipts(
+  root: string,
+  projectId: string,
+): Promise<WorkspaceOutputReceipt[]> {
+  const canonicalRoot = await realpath(root).catch(() => null)
+  if (!canonicalRoot) return []
+  return outputReceipts(canonicalRoot, projectId)
+}
+
+async function outputReceipts(
+  root: string,
+  projectId: string,
+): Promise<WorkspaceOutputReceipt[]> {
   const path = await safeWorkspaceFile(root, receiptFile)
   if (!path || (await lstat(path)).size > 12 * 1024 * 1024) return []
   const raw: unknown = await readFile(path, 'utf8')
@@ -142,10 +221,67 @@ async function outputReceipts(root: string, projectId: string) {
     : []
 }
 
-/** Records the exact in-workspace file produced by the explicit export action. */
+async function exportJobOutputs(
+  root: string,
+  projectId: string,
+): Promise<Map<string, { sizeBytes: number; sha256: string }>> {
+  const result = new Map<string, { sizeBytes: number; sha256: string }>()
+  const folder = `${receiptFolder}/export-jobs`
+  const directory = await safeWorkspaceFile(root, folder, true)
+  if (!directory) return result
+  const entries = await readdir(directory, { withFileTypes: true }).catch(
+    () => [],
+  )
+  for (const entry of entries
+    .filter((item) => item.isFile() && item.name.endsWith('.json'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(-200)) {
+    const file = await safeWorkspaceFile(root, `${folder}/${entry.name}`)
+    if (!file) continue
+    try {
+      const info = await lstat(file)
+      if (!info.isFile() || info.size > 1024 * 1024) continue
+      const parsed = JSON.parse(await readFile(file, 'utf8')) as {
+        projectId?: unknown
+        status?: unknown
+        output?: { path?: unknown; sizeBytes?: unknown; sha256?: unknown }
+        audioOutput?: { path?: unknown; sizeBytes?: unknown; sha256?: unknown }
+      }
+      if (parsed.projectId !== projectId || parsed.status !== 'succeeded')
+        continue
+      for (const media of [parsed.output, parsed.audioOutput]) {
+        if (
+          media &&
+          typeof media.path === 'string' &&
+          typeof media.sizeBytes === 'number' &&
+          media.sizeBytes > 0 &&
+          typeof media.sha256 === 'string' &&
+          /^[a-f0-9]{64}$/.test(media.sha256)
+        ) {
+          const normalized = media.path.split('\\').join('/')
+          result.set(normalized, {
+            sizeBytes: media.sizeBytes,
+            sha256: media.sha256,
+          })
+        }
+      }
+    } catch {
+      // ignore malformed export job record
+    }
+  }
+  return result
+}
+
+/** Records the exact in-workspace file produced by an explicit or verified export action. */
 export async function recordWorkspaceOutput(
   snapshot: VideoProjectResult,
   absolutePath: string,
+  meta?: {
+    sha256?: string
+    sizeBytes?: number
+    revision?: number
+    source?: WorkspaceOutputReceipt['source']
+  },
 ): Promise<void> {
   const root = await realpath(snapshot.projectPath)
   const path = relative(root, absolutePath).split(sep).join('/')
@@ -162,6 +298,15 @@ export async function recordWorkspaceOutput(
     .then(async () => {
       const fingerprint = await sourceFileFingerprint(root, path)
       if (!fingerprint) return
+      const abs = await safeWorkspaceFile(root, path)
+      if (!abs) return
+      const stat = await lstat(abs)
+      const sizeBytes = meta?.sizeBytes ?? stat.size
+      const sha256 =
+        meta?.sha256 ??
+        (sizeBytes > 0 && sizeBytes <= 512 * 1024 * 1024
+          ? await digestFile(abs, sizeBytes)
+          : undefined)
       const directory = join(root, receiptFolder)
       await mkdir(directory, { recursive: true })
       if (!(await safeWorkspaceFile(root, receiptFolder, true)))
@@ -170,9 +315,18 @@ export async function recordWorkspaceOutput(
           'output_receipt_unavailable',
         )
       const existing = await outputReceipts(root, snapshot.project.projectId)
+      const entry: WorkspaceOutputReceipt = {
+        path,
+        fingerprint,
+        ...(sizeBytes > 0 ? { sizeBytes } : {}),
+        ...(sha256 ? { sha256 } : {}),
+        revision: meta?.revision ?? snapshot.project.revision,
+        recordedAt: new Date().toISOString(),
+        source: meta?.source ?? 'export',
+      }
       const outputs = [
         ...existing.filter((output) => output.path !== path),
-        { path, fingerprint },
+        entry,
       ].slice(-2000)
       await writeJsonAtomic(
         join(root, receiptFile),
@@ -186,6 +340,133 @@ export async function recordWorkspaceOutput(
   } finally {
     if (receiptLocks.get(root) === operation) receiptLocks.delete(root)
   }
+}
+
+const LEGACY_EXPORT_RECEIPT_WHITELIST = new Set([
+  'production/导出回执.json',
+  'production/export-receipt.json',
+])
+
+/**
+ * Strictly adapts and verifies a whitelisted legacy `导出回执.json` file
+ * (supporting both `{ projectId, revision, path, sha256 }` and
+ * `{ kind: "done", path, revision, sizeBytes }` shapes). Rejects malformed JSON,
+ * mismatched project IDs, symlinked/escaping targets, or modified file bytes.
+ */
+export async function verifyLegacyExportReceipt(
+  snapshot: VideoProjectResult,
+  receiptRelativePath = 'production/导出回执.json',
+): Promise<VerifiedLegacyReceipt | null> {
+  const normalizedReceipt = receiptRelativePath.replace(/\\/g, '/').trim()
+  if (!LEGACY_EXPORT_RECEIPT_WHITELIST.has(normalizedReceipt)) return null
+  const root = await realpath(snapshot.projectPath).catch(() => null)
+  if (!root) return null
+  const receiptAbs = await safeWorkspaceFile(root, normalizedReceipt)
+  if (!receiptAbs) return null
+  let raw: Record<string, unknown>
+  try {
+    const info = await lstat(receiptAbs)
+    if (!info.isFile() || info.size > 512 * 1024) return null
+    const parsed = JSON.parse(await readFile(receiptAbs, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return null
+    raw = parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+
+  // Project ID check when present in receipt
+  if (raw.projectId !== undefined) {
+    if (
+      typeof raw.projectId !== 'string' ||
+      raw.projectId !== snapshot.project.projectId
+    ) {
+      return null
+    }
+  }
+
+  if (typeof raw.path !== 'string' || !raw.path.trim()) return null
+  const rawTarget = raw.path.trim()
+  let relTarget: string
+  if (rawTarget.startsWith('/')) {
+    const resolvedTarget = resolve(rawTarget)
+    if (!resolvedTarget.startsWith(`${root}${sep}`)) return null
+    relTarget = relative(root, resolvedTarget).split(sep).join('/')
+  } else {
+    relTarget = rawTarget.replace(/\\/g, '/')
+  }
+  if (
+    !relTarget ||
+    relTarget.startsWith('../') ||
+    relTarget === '..' ||
+    relTarget.split('/').some((part) => !part || part.startsWith('.'))
+  ) {
+    return null
+  }
+  if (!kinds.has(extname(relTarget).toLowerCase())) return null
+  const targetAbs = await safeWorkspaceFile(root, relTarget)
+  if (!targetAbs) return null
+  const targetInfo = await lstat(targetAbs).catch(() => null)
+  if (!targetInfo?.isFile() || targetInfo.size <= 0) return null
+
+  const declaredSha =
+    typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(raw.sha256)
+      ? raw.sha256.toLowerCase()
+      : null
+  const declaredSize =
+    typeof raw.sizeBytes === 'number' &&
+    Number.isInteger(raw.sizeBytes) &&
+    raw.sizeBytes > 0
+      ? raw.sizeBytes
+      : null
+  const declaredRevision =
+    typeof raw.revision === 'number' &&
+    Number.isInteger(raw.revision) &&
+    raw.revision >= 0
+      ? raw.revision
+      : null
+
+  // Require verifiable byte-level evidence (SHA-256 OR explicit done receipt + matching sizeBytes)
+  const hasDoneReceiptEvidence =
+    raw.kind === 'done' && declaredSize !== null && declaredRevision !== null
+  if (!declaredSha && !hasDoneReceiptEvidence) return null
+  if (declaredSize !== null && targetInfo.size !== declaredSize) return null
+
+  const actualSha = await digestFile(targetAbs, targetInfo.size)
+  if (!actualSha) return null
+  if (declaredSha && actualSha !== declaredSha) return null
+
+  return {
+    projectId: snapshot.project.projectId,
+    revision: declaredRevision,
+    path: relTarget,
+    sizeBytes: targetInfo.size,
+    sha256: actualSha,
+    receiptPath: normalizedReceipt,
+    verified: true,
+  }
+}
+
+/** Verifies a whitelisted legacy export receipt and registers it into `.cutroom/output-receipts.json`. */
+export async function registerVerifiedLegacyExportReceipt(
+  snapshot: VideoProjectResult,
+  receiptRelativePath = 'production/导出回执.json',
+): Promise<VerifiedLegacyReceipt | null> {
+  const verified = await verifyLegacyExportReceipt(
+    snapshot,
+    receiptRelativePath,
+  )
+  if (!verified) return null
+  const root = await realpath(snapshot.projectPath)
+  const targetAbs = await safeWorkspaceFile(root, verified.path)
+  if (!targetAbs) return null
+  await recordWorkspaceOutput(snapshot, targetAbs, {
+    sha256: verified.sha256,
+    sizeBytes: verified.sizeBytes,
+    revision: verified.revision ?? snapshot.project.revision,
+    source: 'verified_legacy_receipt',
+  })
+  return verified
 }
 
 async function legacyReviewSizes(root: string): Promise<Map<number, string[]>> {
@@ -244,14 +525,13 @@ export async function workspaceMediaInventory(
   const root = await realpath(snapshot.projectPath)
   const sources = snapshot.project.assets
   const registered = new Set(sources.map((asset) => resolve(root, asset.path)))
-  const [files, storedOutputs, legacyReviews] = await Promise.all([
+  const [files, storedOutputs, jobOutputs, legacyReviews] = await Promise.all([
     workspaceInputs(root),
     outputReceipts(root, snapshot.project.projectId),
+    exportJobOutputs(root, snapshot.project.projectId),
     legacyReviewSizes(root),
   ])
-  const receipts = new Map(
-    storedOutputs.map((output) => [output.path, output.fingerprint]),
-  )
+  const receipts = new Map(storedOutputs.map((output) => [output.path, output]))
   const outputHashes = new Map<string, string | undefined>()
   const outputs: WorkspaceMediaCandidate[] = []
   const unresolved: WorkspaceMediaCandidate[] = []
@@ -262,10 +542,32 @@ export async function workspaceMediaInventory(
     const absolute = await safeWorkspaceFile(root, path)
     if (!absolute) continue
     const candidate = { path, kind, displayName: basename(path) }
-    const fingerprint = receipts.get(path)
+    const receipt = receipts.get(path)
+    const liveFingerprint = await sourceFileFingerprint(root, path)
     let isOutput =
-      Boolean(fingerprint) &&
-      fingerprint === (await sourceFileFingerprint(root, path))
+      Boolean(receipt) && fingerprintMatches(receipt!.fingerprint, liveFingerprint)
+    if (!isOutput && receipt?.sha256) {
+      const { size } = await lstat(absolute)
+      if (
+        (receipt.sizeBytes === undefined || size === receipt.sizeBytes) &&
+        size <= comparisonBytes
+      ) {
+        comparisonBytes -= size
+        const hash = await digestFile(absolute, size)
+        if (hash && hash === receipt.sha256) isOutput = true
+      }
+    }
+    if (!isOutput) {
+      const jobMedia = jobOutputs.get(path)
+      if (jobMedia) {
+        const { size } = await lstat(absolute)
+        if (size === jobMedia.sizeBytes && size <= comparisonBytes) {
+          comparisonBytes -= size
+          const hash = await digestFile(absolute, size)
+          if (hash && hash === jobMedia.sha256) isOutput = true
+        }
+      }
+    }
     if (!isOutput && kind === 'video') {
       const { size } = await lstat(absolute)
       const matches = legacyReviews.get(size)
@@ -284,7 +586,7 @@ export async function workspaceMediaInventory(
         }
       }
     }
-    // Receipts and matching review bytes identify previous renders.
+    // Receipts, export jobs, and matching review bytes identify previous renders.
     if (isOutput) outputs.push(candidate)
     else unresolved.push(candidate)
   }

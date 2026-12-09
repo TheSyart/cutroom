@@ -313,12 +313,27 @@ export function createSkillTool(source: SkillSource): ToolDefinition {
         throw new ToolError(
           `skill "${name}" is not available for model invocation`,
         )
-      if (reference !== undefined)
+      if (reference !== undefined) {
+        const refContent = await readSkillReference(skill, reference)
         return {
-          content: await readSkillReference(skill, reference),
-          meta: { name, source: skill.source, root: skill.root, reference },
+          content: refContent,
+          meta: {
+            name,
+            source: skill.source,
+            root: skill.root,
+            reference,
+            sha256: createHash('sha256')
+              .update(refContent)
+              .digest('hex')
+              .slice(0, 16),
+          },
         }
+      }
       const content = renderSkillContent(skill)
+      const sha256 = createHash('sha256')
+        .update(content)
+        .digest('hex')
+        .slice(0, 16)
       if (
         !reload &&
         context.agent &&
@@ -326,11 +341,22 @@ export function createSkillTool(source: SkillSource): ToolDefinition {
       )
         return {
           content: `本会话已加载技能 ${name}。可继续执行；需要核对原文时传 reload: true。`,
-          meta: { name, alreadyLoaded: true },
+          meta: {
+            name,
+            source: skill.source,
+            root: skill.root,
+            sha256,
+            alreadyLoaded: true,
+          },
         }
       return {
         content,
-        meta: { name: skill.name, source: skill.source, root: skill.root },
+        meta: {
+          name: skill.name,
+          source: skill.source,
+          root: skill.root,
+          sha256,
+        },
       }
     },
   })

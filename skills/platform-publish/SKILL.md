@@ -1,7 +1,6 @@
 ---
 name: platform-publish
-description: Inspect authorized open platforms via platform_list, export the final MP4 with generic video_export, run platform_publish or deliver verified video/cover/copy handoff packets for Douyin, Bilibili, YouTube, and Xiaohongshu with zero fabricated uploads.
-order: 125
+description: Inspect authorized open platforms via platform_list, export the final MP4 with generic video_export, run platform_publish only when capabilities.publish is true, or deliver verified video/cover/copy handoff packets for Douyin, Bilibili, YouTube, and Xiaohongshu with zero fabricated uploads.
 ---
 
 # Cutroom Platform Publish
@@ -24,18 +23,18 @@ Orchestrate final export verification, multi-platform delivery prep, and officia
 
 | User Request | Path | Load Reference |
 | --- | --- | --- |
-| Publish to Douyin | Check `platform_list` (`id: "douyin"`, `state: "connected"`) -> generic `video_export` -> call `platform_publish` -> on `unavailable: true`, deliver verified MP4 path + copy + cover for manual Creator Studio upload | `references/douyin.md#D1`, `#D2` |
-| Prepare for Bilibili / YouTube / Xiaohongshu / multi-platform | Run generic `video_export`, verify aspect ratio, cover ratios, title length, tags/chapters, safe zones, and loudness targets | `references/platforms-prep.md#PL1` |
+| Publish to Douyin (or any connected platform) | Always inspect `platform_list` first for live `state` AND `capabilities.publish` -> run generic `video_export` -> call `platform_publish` ONLY if `capabilities.publish === true`; when `capabilities.publish === false` (current Douyin adapter baseline), deliver verified MP4 path + copy + cover for manual Creator Studio upload | `references/douyin.md#D1`, `#D2` |
+| Prepare for Bilibili / YouTube / Xiaohongshu / multi-platform | Run generic `video_export`, verify aspect ratio, cover ratios, title length, tags/chapters, safe zones, and loudness targets (specs last verified 2026-12-10) | `references/platforms-prep.md#PL1` |
 | Unspecified target platform | Call `platform_list`, present connected/publishable platforms (or prep options), and let the user pick | `references/platforms-prep.md#PL1` |
 
 ## 4. Execution Loop & Minimal Tool Examples
 
-1. **Inspect Platforms**: Call `platform_list({})` and inspect `state`, `currentVersion`, `updateAvailable`, `checkError`, and `capabilities` (`publish: boolean`).
+1. **Inspect Live Capabilities**: Call `platform_list({})` and read `state`, `currentVersion`, `updateAvailable`, `checkError`, and `capabilities.publish`. Never assume `capabilities.publish` from memory.
 2. **Export Final MP4**: Call `video_export({ action: "start", expectedRevision })` and wait/verify via `status` / `list`, recording exact `output.path`, `sizeBytes`, and duration.
-3. **Publish or Hand Off**:
+3. **Publish (when `capabilities.publish === true`) or Deliver Manual Handoff (when `capabilities.publish === false`)**:
    ```json
    {
-     "platform": "douyin",
+     "platform": "<platform-id-with-publish-true>",
      "videoPath": "/abs/path/to/exported.mp4",
      "title": "User-confirmed title",
      "description": "User-confirmed description",
@@ -43,14 +42,14 @@ Orchestrate final export verification, multi-platform delivery prep, and officia
      "coverPath": "/abs/path/to/cover.png"
    }
    ```
-   - If `published === true`: report the real receipt.
-   - If `unavailable === true`: clearly state the platform CLI capability boundary and hand the user the exact MP4 path, cover path, confirmed title/description/topics, and manual upload instructions.
-   - On failure: report the real error code; never retry through unregistered channels.
+   - If `capabilities.publish === false` (e.g., current Douyin read-only CLI adapter): do NOT promise automated upload; hand the user the verified MP4 path, cover path, confirmed title/description/topics, and manual Creator Studio instructions directly.
+   - If `capabilities.publish === true`: call `platform_publish` and report the real receipt verbatim (`published === true` only); on `unavailable === true` or failure, report the exact error code and fall back to manual handoff without using unregistered channels.
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: Confirm title/topics/platform selection with `ask_user_question` when unspecified; personal read tools (e.g., `douyin_video_list` / `douyin_video_text` / `douyin_favorites`) are available only in built-in ACP sessions.
-- **External MCP**: Calls `platform_list`, `video_export`, and `platform_publish` directly against the bound project; personal Douyin account read tools remain intentionally isolated from external MCP clients.
+- **Built-in Agent**: Confirm title/topics/platform selection with `ask_user_question` when unspecified; personal read tools (`douyin_video_list` / `douyin_video_text` / `douyin_favorites`) are available in built-in sessions.
+- **Managed CLI (`cli-bridge` turn)**: Same `platform_list`, `video_export`, `platform_publish`, `ask_user_question`, and personal read tools when permitted.
+- **Standalone External MCP (`cutroom-mcp`)**: Calls `platform_list`, `video_export`, and `platform_publish` directly against the bound project; personal Douyin account read tools remain intentionally isolated from external MCP clients.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 

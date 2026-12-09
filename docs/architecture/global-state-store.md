@@ -2,21 +2,31 @@
 
 > 文档状态：Active<br>
 > 面向读者：用户、开发者、支持人员<br>
-> 最后核验：2026-12-09<br>
-> 事实源：[工程读写与撤销](../../packages/core/src/editing/project-store.ts)、[工程设置](../../packages/core/src/editing/project-manifest.ts)、[精剪任务](../../packages/core/src/editing/edit-run.ts)、[旧工程迁移](../../packages/core/src/editing/project-layout.ts)、[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[桌面配置](../../desktop/src/main/config.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)
+> 最后核验：2026-12-10<br>
+> 事实源：[工程读写与撤销](../../packages/core/src/editing/project-store.ts)、[工程设置与谱系](../../packages/core/src/editing/project-manifest.ts)、[导出作业](../../packages/core/src/editing/export-jobs.ts)、[输出回执与素材扫描](../../packages/core/src/editing/workspace-inputs.ts)、[制作资料索引](../../packages/core/src/editing/production-artifacts.ts)、[精剪任务](../../packages/core/src/editing/edit-run.ts)、[旧工程迁移](../../packages/core/src/editing/project-layout.ts)、[用户配置迁移](../../packages/core/src/runtime/cutroom-profile-migration.ts)、[桌面配置](../../desktop/src/main/config.ts)、[媒体缓存](../../packages/core/src/editing/media-cache.ts)
 
 ## 复制、备份工程
 
-复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材目录 `assets/` 和时间线。新导入的视频在 `assets/` 内使用指向原片的链接，搬迁时还要复制实际原片。重新打开后如导入的视频显示离线，点「重新链接」并选择原片或所在文件夹。新工程写入 `timeline.json`，旧工程可以继续使用 `video-edit.json`。导出到其他位置的视频和独立音频需要单独备份。
+复制整个工程文件夹，包括隐藏的 `.cutroom/`、素材目录 `assets/` 和时间线。新导入的视频在 `assets/` 内使用指向原片的链接，搬迁时还要复制实际原片。重新打开后如导入的视频显示离线，点「重新链接」并选择原片或所在文件夹。新工程写入 `timeline.json`，旧工程继续兼容 `video-edit.json`（优先读取先匹配的既有清单，不破坏旧工程）。导出到工程外的视频和独立音频需要单独备份。
 
 通过「全局资源库」添加的素材引用资源库中的原件。备份时还要保存本机数据目录下的 `resource-library/`，其中含目录数据库和原件。[资源库实现](../../packages/core/src/media/resource-library.ts)
 
-| 工程内的位置                                         | 恢复后可取回的内容                                                                                                |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `.cutroom/project.json`                              | 工程名称、画幅、帧率、动效强度和默认导出设置，包括是否添加品牌片尾。                                              |
-| `.cutroom/workspace.json`                            | 绑定工程的 `chatSessionId`、时间线文件名及动效强度。会话正文位于数据目录的 `sessions/<chatSessionId>/log.jsonl`。 |
-| `.cutroom/precision/`                                | 精剪任务记录。`latest.json` 指向最近任务，每个任务的 `run.json` 保存带签名的基础时间线、草稿和任务状态。          |
-| `.cutroom/analysis/transcripts/`、`.cutroom/skills/` | 工程转写结果和项目专用 Skills。                                                                                   |
+### 工程内文件事实源、触发条件与恢复边界
+
+| 工程内的位置 | 类别 | 事实源 / 镜像角色 | 产生条件 | 备份与恢复边界 |
+| --- | --- | --- | --- | --- |
+| `timeline.json`（新工程）/ `video-edit.json`（旧兼容） | **必需** | **唯一剪辑事实源**：资产清单、轨道、片段、字幕、镜头、动效场景、`narrationBindings` 与可选持久化 `structure`（已确认大纲/章节/场景；未保存时结构树按时间线实时推导）。 | 工程创建与每次编辑保存 | 必须备份。普通编辑的撤销/重做栈在 Core 进程内存中，重开后从已保存时间线继续。 |
+| `.cutroom/project.json` | **必需** | **工程元数据与设置事实源**：名称、画幅、帧率、默认导出设置（含 `brandOutro`、`exportSrt`）、封面摘要、统计快照及可选 `lineage`（同题变体来源工程 ID、基准修订与说明；未知历史关系保持缺省）。 | 工程创建、设置更新与保存同步 | 必须备份。与 `timeline.json` 的 `projectId` 一致。 |
+| `.cutroom/workspace.json` | **必需** | **会话绑定与轻量镜像**：绑定 `chatSessionId`、`manifest`（指向 `timeline.json` 或 `video-edit.json`）、编辑权限及同步后的 `motionIntensity` 镜像。 | 打开/绑定工程会话 | 必须备份；会话正文位于本机数据目录 `sessions/<chatSessionId>/log.jsonl`。 |
+| `.cutroom/director-notes.json` | 按功能生成 | **跨端导演备忘录**：内置 Agent 与外部 MCP 共享的阶段目标、风格指令与交接摘要。 | 调用 `video_handoff_note` | 建议随工程备份。 |
+| `.cutroom/production-index.json` | 按功能生成 | **制作资料角色索引**：按逻辑角色（`script` / `shotbook` / `brief` / `review` / `delivery` / `reference`）、格式、确认状态与对应修订登记工程内自定义文件名（如 `generated-inputs/口播.json`、`production/SHOTBOOK.md`）；旧工程缺索引时按安全白名单回退。 | 登记制作资料（`video_handoff_note`） | 建议随工程备份；不复制整份时间线。 |
+| `.cutroom/export-jobs/<jobId>.json` | 按功能生成 | **正式导出作业历史**：每次手动/Agent/托管导出的参数、路径、大小、音视频流信息与 SHA-256，用于查询导出历史与核验文件是否变动。 | 每次正式 `video_export` 或托管交付 | 建议随工程备份；外部路径成片需另行备份文件本体。 |
+| `.cutroom/output-receipts.json` | 按功能生成 | **工程内输出指纹表**：记录工程内已导出成片的相对路径、文件指纹与 SHA-256，用于在扫描工作区素材时把既有成片归入 `outputs` 而非 `unresolved` 待导入素材。 | 工程内导出或显式校验登记旧 `导出回执.json` | 建议随工程备份；文件字节被篡改或替换后自动失效。 |
+| `.cutroom/precision/film.json` 与 `<runId>/run.json` | 按功能生成 | **自主精剪运行记录**：`film.json` 为采用版本指针（`{ runId, revision }`），`latest.json` 指向最近任务，`<runId>/run.json` 保存带本机 HMAC 签名的基础时间线、草稿代次与审片证据。 | 启动自主精剪或完成托管交付 | 恢复既有未完成精剪或「恢复开工前版本」须同时保留本机 `precision-run.key`。 |
+| `covers/`、伴随 `.srt`、`.cutroom/skills/` | 按功能生成 | 封面版本集、显式导出的伴随字幕与项目专用 Skill 覆盖。 | 显式生成封面、开启 `exportSrt` 或添加工程 Skill | 随工程目录一并备份。 |
+| `.cutroom/analysis/transcripts/` | **可重建缓存** | 单素材转写与词级时间戳缓存（按文件签名与内容摘要校验）。 | 调用 `video_transcribe` 或语音审计 | 可删除重建，不影响已保存的时间线与字幕。 |
+
+> 宿主动效触发指引（`templates/agent/motion/SKILL.md`）随应用打包并在绑定工程会话时由宿主注入运行时上下文，不属于工程目录内的持久文件。
 
 普通时间线的撤销、重做栈保存在 Core 进程内存中。重启应用或在新进程中打开备份后，从已保存的时间线继续编辑。完全托管成功交付后，若工程仍是交付时的修订且没有正在运行的剪辑任务，可从「新成片」恢复开工前的时间线。要保留可独立打开的版本，需备份工程目录及所链接的原片。
 

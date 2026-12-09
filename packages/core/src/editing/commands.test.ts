@@ -209,6 +209,52 @@ describe('video project commands', () => {
         binding: { ...binding, clipId: clip.id, assetId: clip.assetId },
       }),
     ).toThrow(/合成旁白/)
+
+    // FL-05: multi-cue subtitleIds shift together on retime and survive partial cue deletion cleanly
+    const multiBase = structuredClone(base)
+    multiBase.subtitles = [
+      { id: 'c-1', start: 1, end: 1.5, text: '第一句。' },
+      { id: 'c-2', start: 1.5, end: 2.0, text: '第二句。' },
+    ]
+    const multiBound = applyVideoProjectCommand(multiBase, {
+      type: 'setNarrationBinding',
+      binding: {
+        segmentId: 'seg-multi',
+        scriptText: '第一句。第二句。',
+        assetId: 'speech',
+        clipId: 'voice-line',
+        subtitleId: 'c-1',
+        subtitleIds: ['c-1', 'c-2'],
+        voiceParams: {
+          provider: 'macos-say',
+          voice: 'Tingting',
+          rate: 1.12,
+        },
+      },
+    }).project
+    const shiftedMulti = applyVideoProjectCommand(multiBound, {
+      type: 'retimeNarrationSegment',
+      segmentId: 'seg-multi',
+      offset: 0.5,
+    }).project
+    expect(shiftedMulti.subtitles.map((c) => [c.start, c.end])).toEqual([
+      [1.5, 2.0],
+      [2.0, 2.5],
+    ])
+    // Deleting primary subtitle promotes surviving cue cleanly without dangling reference
+    const prunedPrimary = applyVideoProjectCommand(shiftedMulti, {
+      type: 'deleteSubtitle',
+      subtitleId: 'c-1',
+    }).project
+    expect(prunedPrimary.narrationBindings).toHaveLength(1)
+    expect(prunedPrimary.narrationBindings![0]!.subtitleId).toBe('c-2')
+    expect(prunedPrimary.narrationBindings![0]!.subtitleIds).toEqual(['c-2'])
+    // Deleting the last surviving subtitle removes the binding cleanly
+    const prunedAll = applyVideoProjectCommand(prunedPrimary, {
+      type: 'deleteSubtitle',
+      subtitleId: 'c-2',
+    }).project
+    expect(prunedAll.narrationBindings).toEqual([])
   })
 
   it('patches sound metadata on one clip and preserves unspecified values in both edit paths', () => {

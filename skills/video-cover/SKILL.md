@@ -32,7 +32,9 @@ Direct high-CTR video covers and promotional posters inside the bound Cutroom pr
 | `ink-editorial` | Paper-and-ink / `纸本墨线`, retro newspaper, hand-drawn editorial essays & posters | Warm fibrous ivory paper, pen-and-ink cross-hatching, bold brush black + vermilion lettering | `references/ink-editorial.md#V1` |
 | `photo-comic-impact` | Expressive reaction vlogs / `真人漫画张力风`, dramatic stories with real faces | Unretouched photographic subject with crisp white cutout edge, bold black-outlined yellow/white type, red comic bursts | `references/photo-comic-impact.md#V1` |
 | `chalk-garden` | Chalkboard / `粉笔风`, structured classroom explainers | Dark slate board, natural white chalk strokes, pale yellow accents, generous breathing room | `references/style-chalk-and-voxel.md#CHALK` |
-| `voxel-craft` | Voxel / pixel / `方块像素风`, sandbox & playful builder stories | Crafted isometric voxel props (never official Minecraft IP/logos), crisp block edges, warm wood & sky light | `references/style-chalk-and-voxel.md#VOXEL` |
+| `voxel-craft` *(built-in preset key: `minecraft-pixel`)* | Voxel / pixel / `方块像素风`, sandbox & playful builder stories | Crafted isometric voxel props (never official Minecraft IP/logos), crisp block edges, warm wood & sky light | `references/style-chalk-and-voxel.md#VOXEL` |
+
+> Built-in structured preset keys in `cover-brief.ts`: `ink-editorial`, `photo-comic-impact`, `chalk-garden`, `minecraft-pixel`. Styles `industrial-tech`, `bold-editorial-type`, and `split-comparison` pass through as explicit style directives paired with their reference manual snippets above.
 
 ### Layout Modes & Ratio Defaults
 
@@ -85,17 +87,20 @@ Style and materials: <selected style reference snippet>.
 Constraints: Integrated artwork and crisp lettering; accurate ZH/EN glyphs; zero unlisted readable text, watermarks, malformed faces/hands, or props obstructing lettering.
 ```
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
 - **Built-in Agent**: Discuss style/copy choices with `ask_user_question` only when materially ambiguous; link saved sets with `[查看封面](#ve-cover-SET_ID)`.
-- **External MCP**: Import local logos/portraits directly with `video_import_assets`, call `video_cover` (`generate` -> `expand` -> `setMain` / `cleanupDrafts` / `export`), and inspect every returned cover asset directly via `video_inspect_frames({ assetId, times: [0] })`.
+- **Managed CLI (`cli-bridge` turn)**: Same `video_cover`, `video_import_assets`, `video_inspect_frames`, and `ask_user_question` flow.
+- **Standalone External MCP (`cutroom-mcp`)**: Import local logos/portraits directly with `video_import_assets`, call `video_cover` (`generate` -> `expand` -> `setMain` / `cleanupDrafts` / `export`), and inspect every returned cover asset directly via `video_inspect_frames({ assetId, times: [0] })`.
 
-## 6. Pre-Delivery Checklist & Reference Index
+## 6. Pre-Delivery Checklist & Human-Review Receipt
 
-- [ ] Every requested ratio verified for actual pixel dimensions and aspect ratio match.
-- [ ] Every final image visually inspected via `video_inspect_frames` (full-res and thumbnail legibility).
-- [ ] Zero spelling errors, zero unlisted text, zero reference leakage, and safe margins intact.
-- [ ] Actual provider/model metadata and saved paths reported honestly.
+For every delivered ratio (`16:9` / `4:3` / `3:4` / `9:16`), record and report a concise per-ratio verification receipt:
+- [ ] **Exact dimensions & ratio**: Actual pixel `width × height` matches requested aspect ratio (`<= 0.1%` rounding unless exact pixels requested).
+- [ ] **Verbatim text check**: Every rendered glyph matches the allowlist with zero spelling errors, gibberish, or unlisted watermarks.
+- [ ] **Person / brand fidelity**: Identity/brand references match faithfully with zero cross-reference leakage.
+- [ ] **Thumbnail readability**: Visually inspected via `video_inspect_frames` at full scale AND evaluated for small-card feed legibility; highlight any items needing human sign-off before calling `setMain`.
+- [ ] **History & provenance**: Keep prior versions intact unless `cleanupDrafts` is requested; report actual provider/model and saved paths honestly.
 
 **On-demand references** (load via `skill("video-cover", reference="references/file.md#ID")`):
 - [references/style-industrial-tech.md](references/style-industrial-tech.md) — `#V1` Visual Spec & Composition, `#V2` Prompt Addition & Checks

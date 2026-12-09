@@ -1,6 +1,6 @@
 ---
 name: audio-designer
-description: Create and direct narration, clone character voices on dual-cloud 2026 TTS (Volcengine Doubao Voice Clone 2.0 & Aliyun Qwen-Audio-3.1-TTS-Plus), tune all 16 prosody controls, apply Seed Audio 1.5 for SFX/ambience/expressive audio, protect original dialogue, bind speech to captions, and verify ducking and loudness in Cutroom.
+description: Create and direct narration, clone character voices on dual-cloud 2026 TTS (Volcengine Doubao Voice Clone 2.0 & Aliyun Qwen-Audio-3.1-TTS-Plus), tune vendor-validated synthesis controls with explicit units, apply Seed Audio 1.5 for SFX/ambience/expressive audio, protect original dialogue, bind speech to captions, and verify ducking and loudness in Cutroom.
 ---
 
 # Cutroom Audio Designer
@@ -15,33 +15,38 @@ Own every sound layer in the film: voiceover synthesis, voice cloning, prosody d
 ## 2. Hard Redlines
 
 - **IRON LAW — One-off TTS voiceover NEVER enters the Global Resource Library**: Generated TTS voiceover files belong strictly inside the current project timeline/media pool. ONLY reusable **voice profiles** (`kind: "voice"`), reusable **SFX/BGM** (`kind: "audio"`), and reusable visual props belong in the Global Resource Library. Never archive episodic spoken narration clips into the global catalog.
-- **Never fabricate model limits or pricing**: Rely strictly on tool schemas and the verified dual-cloud 2026 facts below.
-- **Never recommend retired blind-test losers**: Do NOT use `qwen-audio-3.1-tts-next` (overly slow & theatrical), `cosyvoice-v3.5-flash` (weak voice fidelity), or `qwen-audio-3.0-tts-plus` (superseded by 3.1) for routine narration.
-- **No silent `atempo` time-stretching**: Never force-speed generated narration with FFmpeg `atempo` without explicit user consent — tune `speechRate` / `instruct` and re-synthesize instead.
+- **Never fabricate model limits, pricing, or listening test claims**: Rely strictly on tool schemas, returned receipts (`effectiveParams`, `ignoredParams`, `audioFormat`, `timestampStatus`), and dated vendor contracts below. Always verify real prosody and timbre on a short sample audition rather than assuming fixed outcomes.
+- **Avoid deprecated/superseded TTS models**: Prefer the designated dual-cloud models (`seed-icl-2.0` / `seed-tts-2.0` on Volcengine; `qwen-audio-3.1-tts-plus` on Aliyun) over legacy `qwen-audio-3.0-tts-plus` or `cosyvoice-v3.5-flash` unless the user explicitly specifies them.
+- **No silent `atempo` time-stretching**: Never force-speed generated narration with FFmpeg `atempo` without explicit user consent — tune `speechRate` (with explicit `speechRateUnit`) / `instruct` and re-synthesize instead.
 - **No blind SFX spam**: Place sound effects only on earned structural beats (transitions, metric hits, mechanical reveals); avoid cluttering spoken sentences.
 
 ## 3. Editorial / Craft Decision Tree
 
-### Designated Dual-Cloud 2026 TTS Stack (Blind-Test Verified)
+### Designated Dual-Cloud 2026 TTS Stack *(Contract checked 2026-12-10; verify live pricing/latency in vendor console)*
 
-| Provider & Model | Strengths & Cost | Voice & Auth Contract |
+| Provider & Model | Audio / Protocol Contract | Voice & Auth Contract |
 | --- | --- | --- |
-| **Volcengine Doubao Voice Clone 2.0 (`seed-icl-2.0`)** *(Primary fast/cost-effective)* | ~`¥0.45–1.35` per 10-min spoken script, RTF `~0.12` (~2.9s for 24s speech) | Requires dedicated **Doubao OpenSpeech API Key** (separate from Ark Key). Reuse existing console `S_xxxx` speaker IDs directly, or train via `/api/v3/tts/voice_clone` (<= 10 MB audio). On postpaid `custom_speaker_id`, pass `demoText` to audition `demo_audio` FREE before first formal synthesis charges the voice slot. |
-| **Aliyun `qwen-audio-3.1-tts-plus`** *(Fully automatic clone + ms word timestamps)* | ~`¥0.84` per 10-min spoken script, zero slot fee, native 48 kHz WAV + `word_timestamp_enabled: true` | Single `DASHSCOPE_API_KEY` runs `getPolicy -> temp oss:// -> voice-enrollment -> WebSocket 48kHz WAV`. **Model<->Voice coupling**: `qwen-audio-3.1-tts-plus` / `cosyvoice-v3.5-plus` require their matching cloned voice ID (reject `Cherry` or legacy `long*` presets); fall back to `qwen3-tts-flash` only when no cloned voice exists. |
-| **Seed Audio 1.5 (`video_generate_sound`)** *(SFX / Ambience / Expressive only)* | ~`¥1.00/min` (specialized modes: `referenceVideo` ¥6/min, `dubbingVideo` ¥4/min, `separateAudio` ¥0.35/min/track) | Use for SFX (`text_to_audio`, 1–5s), ambience, audio separation, video dubbing, or expressive acting (`performance: "expressive"`). **Exact limits**: max **360s**, Cutroom full prompt max **2,400 chars**, reference audio **2–30s & <= 15 MiB** (48 kHz WAV). `estimatedDurationSec` is cost-estimation only — control speed via `speechRate` (`-50..100`) and get official captions via `includeSubtitles: true`. |
+| **Volcengine Doubao 2.0 (`seed-icl-2.0` / `seed-tts-2.0`)** | V3 unidirectional HTTP (`/api/v3/tts/unidirectional`) using `enable_subtitle` for 2.0 word timestamps (`enable_timestamp` is legacy 1.0 only). Production requests **24 kHz MP3** upstream and transcodes locally to **48 kHz WAV** (inspect receipt `audioFormat` to distinguish upstream vs output format; never mistake transcoded WAV for native 48 kHz). | Requires dedicated **Doubao OpenSpeech API Key** (separate from Ark Key). Reuse existing `S_xxxx` speaker IDs directly, or train via `/api/v3/tts/voice_clone` (`<= 10 MB` audio). Optional `cloneOptions.demoText` auditions during explicit voice enrollment; `instruct` (`context_texts`) applies on 2.0 resources only. |
+| **Aliyun `qwen-audio-3.1-tts-plus`** | DashScope duplex WebSocket returning native **48 kHz WAV** + millisecond word timestamps (`word_timestamp_enabled`). `seed` is strictly `[0, 65535]`; `language_hints` processes ONLY the first element; supports `hot_fix` pronunciation/replacement overrides without altering project subtitle text. | Single `DASHSCOPE_API_KEY` runs `getPolicy -> temp oss:// -> voice-enrollment -> WebSocket`. When `voice` & `voiceResourceId` are omitted, defaults to official system voice `longanhuan_v3.1` (also supports `longanlingxin_v3.1` and matching enrolled clones). Rejects legacy `Cherry` / `longanyang` / cross-model clone IDs locally. |
+| **Seed Audio 1.5 (`video_generate_sound`)** *(SFX / Ambience / Expressive only)* | Use for SFX (`text_to_audio`, 1–5s), ambience, audio separation, video dubbing, or expressive acting (`performance: "expressive"`). **Hard limits**: max **360s**, Cutroom full prompt max **2,400 chars**, reference audio **2–30s & <= 15 MiB** (48 kHz WAV). | `estimatedDurationSec` is cost-estimation only — control speed via `speechRate` (`-50..100`) and request official captions via `includeSubtitles: true`. |
 
-### Full Open Prosody Parameter Surface (`video_synthesize_speech`)
+### Synthesis Control Surface (`video_synthesize_speech` — max 2,000 chars/call)
 
-- **Cross-cloud unified**: `speechRate` (`0.5–2.0`, recommended Aliyun `1.08` / Volcengine `1.10–1.15`; also accepts Volcengine `-50..100`), `instruct` (natural-language delivery direction; free on Volcengine), `pitch`, `loudness` (`-50..100`), `language` / `languageHints` (prevents ZH/EN misreads), `sampleRate` (default `48000`), `enableTimestamps` (default `true`).
-- **Aliyun-specific**: `seed` (fixed random seed for consistent local retakes), `enableSsml` (fine `<break/>` pauses and heteronym control).
-- **Volcengine-specific**: `emotion` / `emotionScale` (`1–5`), `silenceDurationMs` (trailing breath), `disableMarkdownFilter` (default `true` so `*`/`#` are never read aloud), `enableLatexTn` (spoken math normalization).
+- **Voice & mode selection**: `voice`, `voiceResourceId` (reusable profile from `video_resource_search({ kind: "voice" })`), `performance` (`standard` | `expressive`), `cloneOptions`.
+- **Cross-cloud synthesis controls (8 fields + 2 explicit units)**:
+  - `speechRate` + `speechRateUnit` (`"multiplier"` `0.5–2.0`, default recommended; or `"percent"` `-50..100` — always pass `speechRateUnit` when outside `0.5–2.0` to avoid ambiguity).
+  - `pitch` + `pitchUnit` (`"multiplier"` `0.5–2.0` or `"semitones"` `-12..12` — always pass `pitchUnit` for semitones).
+  - `loudness` (`-50..100`, `0` default), `instruct` (natural-language tone/delivery), `language` / `languageHints` (Aliyun uses first entry only), `sampleRate` (`24000` | `48000`, default `48000`), `enableTimestamps` (default `true`).
+- **Aliyun-only controls (3 fields)**: `seed` (`0–65535` integer), `enableSsml`, `hotFix` (`{ pronunciation?, replace? }` for technical terms while keeping confirmed script & subtitle text intact).
+- **Volcengine-only controls (5 fields)**: `emotion`, `emotionScale` (`1–5`, pair with `emotion`), `silenceDurationMs` (`0–30000`), `disableMarkdownFilter` (default `true`), `enableLatexTn`.
+- **Receipt audit**: Always inspect returned `effectiveParams`, `ignoredParams`, `timestampStatus`, `audioFormat`, `subtitleTimingSource`, and `storageScope: "project_only"`.
 
-### Long-Form Narration SOP (Prevent 15-Clip Speed Drift)
+### Long-Form Narration SOP (Respecting 2,000-Char Tool Limit)
 
 1. **Voice source**: Reuse an existing voice profile via `video_resource_search({ kind: "voice" })` (`voiceResourceId`), or extract 10–20s of clean dry speech via `video_resource_collect({ assetId, asVoice: { start, end } })`.
-2. **20-Second Opening Audition**: Synthesize ONLY the opening beat first to lock three parameters: timbre fidelity, natural pacing (use `speechRate` + concrete rhythm cues; NEVER write `"语速适中"` or `"播音腔"`, which trigger sluggish announcer delivery), and crisp emphasis.
-3. **Full-Script or Chapter Generation**: Once the 20s audition passes, synthesize the full script in one pass (or 2–3 natural chapter passes reusing identical parameters) — NEVER chop a 2-minute script into 15 mismatched fragments.
-4. **Verify Receipt & Audio**: Always read back returned `provider`, `model`, `effectiveVoice`, and `warnings`; check duration and silence ratio, then hand timestamps/SRT to `subtitle-craft`.
+2. **Short Opening Audition (~15–20s)**: Synthesize ONLY the opening beat first to lock timbre fidelity, natural pacing (`speechRate` + `speechRateUnit` + concrete rhythm cues; avoid vague `"播音腔"`), and technical term pronunciation (use Aliyun `hotFix` if needed).
+3. **Chapter-Scale Generation (`<= 2,000` chars/call)**: Once the audition passes, synthesize short scripts in one call, or split scripts exceeding 2,000 characters along natural chapter/paragraph boundaries reusing identical voice and prosody parameters — avoid chopping a 2-minute script into 15 tiny mismatched fragments.
+4. **Verify Receipt & Subtitle Handoff**: Always read back `provider`, `model`, `effectiveVoice`, `effectiveParams`, `ignoredParams`, `audioFormat`, `timestampStatus`, and `wordTimestamps` / `subtitleCues` / `subtitlesSrt`. When `addSubtitle: true`, Cutroom uses real `wordTimestamps` or `subtitlesSrt` first (`subtitleTimingSource: "word_timestamps" | "srt_subtitles"`) and falls back to `"estimated"` only when timing is unavailable. Bind narration segments via `setNarrationBinding` when retiming or visual sync is needed (`references/mixing-and-ducking.md#A4`).
 
 ## 4. Execution Loop & Minimal Tool Examples
 
@@ -56,22 +61,26 @@ Own every sound layer in the film: voiceover synthesis, voice cloning, prosody d
      "text": "实测三并发无头渲染，六张重型三维帧只用了九点二秒。",
      "voiceResourceId": "<voice-profile-id>",
      "speechRate": 1.12,
+     "speechRateUnit": "multiplier",
      "instruct": "自然口语分享，节奏明快，重音清晰，不要播音腔",
-     "enableTimestamps": true
+     "enableTimestamps": true,
+     "insertAtTime": 0,
+     "addSubtitle": true
    }
    ```
-   Verify `provider`, `model`, `effectiveVoice`, and `warnings` in the receipt.
-3. **Place, Duck & Measure**: Mark dialogue/narration clips with `audioUsage: { role: "narration" | "dialogue" }`, enable `ducking` on music beds (`references/mixing-and-ducking.md#A2`), use source-time `gainKeyframes` (`#A3`) where fine envelopes are needed, measure master loudness via `video_project_read({ measureMasterAudio: true })`, and apply `setMasterLoudness` (`#A1`).
+   Verify `provider`, `model`, `effectiveVoice`, `effectiveParams`, `ignoredParams`, `timestampStatus`, `subtitleTimingSource`, `audioFormat`, and `storageScope` in the receipt.
+3. **Place, Bind, Duck & Measure**: Mark dialogue/narration clips with `audioUsage: { role: "narration" | "dialogue" }`, enable `ducking` on music beds (`references/mixing-and-ducking.md#A2`), use source-time `gainKeyframes` (`#A3`) where fine envelopes are needed, record `setNarrationBinding` (`#A4`) for retimable narration segments, measure master loudness via `video_project_read({ measureMasterAudio: true })`, and apply `setMasterLoudness` (`#A1`).
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: Confirm voice choice or major tonal shifts with `ask_user_question`; in precision runs measure loudness via `video_analyze_workspace({ measureMasterAudio: true })` and stage `setMasterLoudness` cleanly.
-- **External MCP**: Query global voices/SFX exclusively via `video_resource_search` / `video_resource_read` / `video_resource_use` / `video_resource_collect` (NEVER touch SQLite directly). Place clips via `video_edit_preview` -> `video_edit_apply`, and verify loudness with `video_project_read({ measureMasterAudio: true })`.
+- **Built-in Agent**: Confirm voice choice or major tonal shifts with `ask_user_question`; in precision runs register narration first, then place into the draft via `video_stage_edit`, and measure loudness via `video_analyze_workspace({ measureMasterAudio: true })`.
+- **Managed CLI (`cli-bridge` turn)**: Same `video_synthesize_speech`, `video_generate_sound`, `video_resource_*`, and precision/direct editing tools plus `ask_user_question`.
+- **Standalone External MCP (`cutroom-mcp`)**: Query global voices/SFX exclusively via `video_resource_search` / `video_resource_read` / `video_resource_use` / `video_resource_collect` (NEVER touch SQLite directly). Synthesize directly into the bound project, place clips via `video_edit_preview` -> `video_edit_apply`, and verify loudness with `video_project_read({ measureMasterAudio: true })`.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 
-- [ ] Receipt `provider`, `model`, `effectiveVoice`, and `warnings` verified for every synthesized track.
-- [ ] Zero one-off TTS voiceover clips archived into the Global Resource Library.
+- [ ] Receipt `provider`, `model`, `effectiveVoice`, `effectiveParams`, `ignoredParams`, `timestampStatus`, `audioFormat`, and `warnings` verified for every synthesized track.
+- [ ] Zero one-off TTS voiceover clips archived into the Global Resource Library (`storageScope === "project_only"`).
 - [ ] Music beds duck cleanly (`roles: ["narration", "dialogue"]`) with zero pumping or masked speech.
 - [ ] Master loudness measured via `measureMasterAudio: true` (`encoded.integratedLufs` near target, `encoded.truePeakDbtp <= -1 dBTP`).
 - [ ] Exported AAC stream audited end-to-end with zero clicks, pops, or speed drift.

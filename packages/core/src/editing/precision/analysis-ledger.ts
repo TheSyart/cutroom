@@ -26,6 +26,11 @@ import {
   type SourceNoteQuery,
 } from '../source-notes'
 import {
+  discoverProductionArtifacts,
+  inferArtifactFormat,
+  type DiscoveredProductionArtifact,
+} from '../production-artifacts'
+import {
   editingReferences,
   safeWorkspaceFile,
   workspaceInputs,
@@ -456,13 +461,31 @@ export abstract class AnalysisLedgerMixin extends EditRunBase {
       captionTargets: review?.captions?.targets ?? [],
     }
   }
+  async productionArtifacts(
+    sessionId: string,
+    scope: string,
+  ): Promise<DiscoveredProductionArtifact[]> {
+    const { root, run } = await this.require(sessionId, scope)
+    return discoverProductionArtifacts(root, run.base.projectId)
+  }
+
   async references(sessionId: string, scope: string): Promise<string[]> {
-    const { root } = await this.require(sessionId, scope)
-    return editingReferences(await workspaceInputs(root))
+    const { root, run } = await this.require(sessionId, scope)
+    const [files, artifacts] = await Promise.all([
+      workspaceInputs(root),
+      discoverProductionArtifacts(root, run.base.projectId),
+    ])
+    return editingReferences(
+      files,
+      artifacts.map((entry) => entry.path),
+    )
   }
 
   async reference(sessionId: string, scope: string, name: string) {
-    const available = await this.references(sessionId, scope)
+    const [available, artifacts] = await Promise.all([
+      this.references(sessionId, scope),
+      this.productionArtifacts(sessionId, scope),
+    ])
     if (!available.includes(name))
       fail(
         available.length
@@ -477,8 +500,21 @@ export abstract class AnalysisLedgerMixin extends EditRunBase {
     if (!info.isFile() || info.size > 1024 * 1024)
       fail('参考文件不可读或超过大小限制。', 'edit_reference_invalid')
     const text = await readRegular(path)
+    const artifact = artifacts.find((entry) => entry.path === name)
+    const format = artifact?.format ?? inferArtifactFormat(name) ?? 'text'
     return {
       reference: name,
+      format,
+      ...(artifact
+        ? {
+            role: artifact.role,
+            status: artifact.status,
+            ...(artifact.revision !== undefined
+              ? { revision: artifact.revision }
+              : {}),
+            source: artifact.source,
+          }
+        : {}),
       text: text?.slice(0, 12_000) ?? '',
       truncated: (text?.length ?? 0) > 12_000,
     }

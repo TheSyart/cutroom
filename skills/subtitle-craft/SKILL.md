@@ -14,8 +14,10 @@ Own every caption decision after the spoken audio track is audited clean: ASR tr
 
 ## 2. Hard Redlines
 
-- **Audio fidelity first**: NEVER hide uncut stutters, repeats, or self-corrections by polishing subtitle text; `video_speech_audit` MUST confirm `subtitleMismatches === 0` after every subtitle write.
-- **Exact schema field (`cues`)**: `replaceSubtitles` takes **`cues`** (with `start`, `end`, `text`, optional `style` / `highlight`), NEVER `subtitles` or `items`.
+- **Proportional verification**:
+  - **Wording or timing writes** (`replaceSubtitles`, `addSubtitle`, `updateSubtitle.text/start/end/highlight`): NEVER hide uncut stutters, repeats, or self-corrections by polishing subtitle text; run `video_speech_audit` to confirm `subtitleMismatches === 0` plus inspect rendered frames.
+  - **Pure style writes** (`setCaptionStyle` or `updateSubtitle.style` only, with text and timing untouched): do NOT force redundant speech re-audits — verify target scope readback (`effectiveStyle`, inherited vs overridden cues, untouched original audio, undoability) and visually inspect composited frames via `video_inspect_frames({ target: "timeline", times })`.
+- **Exact schema fields**: `replaceSubtitles` takes **`cues`** (each `{ start, end, text, highlight? }` — NO `style` field on `cues`; NEVER `subtitles` or `items`). Per-cue styling uses `updateSubtitle.style` (`null` restores project inheritance). `highlight` ALWAYS requires hex `color` (`#RRGGBB`) and monotonic UTF-16 `words` (`[{ from, to, start, end }]`).
 - **Single-cue override discipline**: Use `setCaptionStyle` for project-wide caption styling and `updateSubtitle.style` for partial single-cue overrides (`null` restores inheritance); always read back `effectiveStyle`.
 - **Never obstruct faces or motion headlines**: Keep captions inside aspect-ratio safe zones and clear of chins, lower-thirds, and platform UI chrome.
 - **Verify visually, not just in JSON**: Inspect rendered frames at cue start, highlight peak, and cue end with `video_inspect_frames({ target: "timeline", times })`.
@@ -31,28 +33,32 @@ Own every caption decision after the spoken audio track is audited clean: ASR tr
 ## 4. Execution Loop & Minimal Tool Examples
 
 1. **Read Audio & Captions**: Inspect current timeline clips, `sourceIn`/`timelineStart`/`speed`, existing subtitles, and caption presets via `video_project_read`.
-2. **Transcribe or Normalize**: Run `video_transcribe({ assetId, includeTokens: true })` (or reuse official TTS `subtitlesSrt` / `wordTimestamps` for voiceover shorts). Normalize brand terms, numbers, and punctuation without altering spoken meaning.
-3. **Apply Cues or Targeted Updates**:
+2. **Transcribe or Normalize**: Run `video_transcribe({ assetId, includeTokens: true })` (or reuse `wordTimestamps` / `subtitleCues` / `subtitlesSrt` returned directly by `video_synthesize_speech` for voiceover shorts). Normalize brand terms, numbers, and punctuation without altering spoken meaning.
+3. **Apply Cues or Targeted Updates** (replace `<subtitle-id>` with the real ID from `video_project_read`; UTF-16 offsets `8..13` slice `"9.2 秒"` in `"实测响应缩短到 9.2 秒"`):
    ```json
    {
      "type": "updateSubtitle",
-     "subtitleId": "sub-12",
+     "subtitleId": "<subtitle-id>",
      "text": "实测响应缩短到 9.2 秒",
      "highlight": {
-       "words": [{ "from": 7, "to": 12, "start": 0.84, "end": 1.42 }]
+       "color": "#FACC15",
+       "words": [{ "from": 8, "to": 13, "start": 0.84, "end": 1.42 }]
      }
    }
    ```
-4. **Audit Sync & Visual Frames**: Run `video_speech_audit({})` (`subtitleMismatches === 0`), read back `effectiveStyle`, and visually inspect rendered frames with `video_inspect_frames({ target: "timeline", times: [...] })`. For targeted fixes, verify one `video_edit_history({ action: "undo" })` cleanly restores the original cue when testing undoability.
+4. **Verify Proportionally**:
+   - For text/timing/highlight edits: run `video_speech_audit({})` (`subtitleMismatches === 0`) and inspect rendered frames at cue start/highlight peak/end via `video_inspect_frames({ target: "timeline", times: [...] })`.
+   - For pure style edits: read back `effectiveStyle` + target scope via `video_project_read`, verify original audio/other cues remain intact, and inspect rendered timeline frames. Verify `video_edit_history({ action: "undo" })` when testing undoability.
 
-## 5. Built-in Agent vs External MCP
+## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: Mark the subtitle step with `stage: "captions"` in `todo_write`. When confirming ambiguous spellings across multiple cues, ask **one `selection_mode: "decision"` question per cue** via `ask_user_question` (never mix conflicting options for the same cue in a checklist).
-- **External MCP**: Read captions via `video_project_read`, preview via `video_edit_preview`, commit via `video_edit_apply`, and inspect real composited caption frames via `video_inspect_frames({ target: "timeline", times })`.
+- **Built-in Agent**: Mark the subtitle step with `stage: "captions"` in `todo_write` on multi-step edits (skip unnecessary ceremony for a single direct style tweak). When confirming ambiguous spellings across multiple cues, ask **one `selection_mode: "decision"` question per cue** via `ask_user_question`.
+- **Managed CLI (`cli-bridge` turn)**: Same caption commands (`setCaptionStyle`, `replaceSubtitles`, `updateSubtitle`) plus `todo_write` / `ask_user_question` and `video_inspect_frames`.
+- **Standalone External MCP (`cutroom-mcp`)**: Read captions via `video_project_read`, preview via `video_edit_preview`, commit via `video_edit_apply`, and inspect real composited caption frames via `video_inspect_frames({ target: "timeline", times })`.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 
-- [ ] `video_speech_audit` reports `subtitleMismatches === 0`.
+- [ ] Text/timing edits pass `video_speech_audit` (`subtitleMismatches === 0`); pure style edits verified via `effectiveStyle` scope readback and rendered frames.
 - [ ] Every line fits 14–18 CJK chars (or <= 42 Latin chars), max 2 lines, with zero orphan characters or mid-word splits.
 - [ ] Brand names, numbers, and mixed ZH/EN spacing are consistent across the whole film.
 - [ ] All `highlight.words` (`from`/`to`/`start`/`end`) match the corrected string and audio alignment, verified on rendered frames before/during/after the word.
