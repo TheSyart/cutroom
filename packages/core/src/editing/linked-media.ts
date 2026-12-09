@@ -19,6 +19,15 @@ export function isLinkedVideoSource(path: string): boolean {
   return formats.has(extname(path).toLowerCase())
 }
 
+export function isImportableMediaSource(path: string): boolean {
+  const ext = extname(path).toLowerCase()
+  return (
+    formats.has(ext) ||
+    libraryExtensions.audio.has(ext) ||
+    libraryExtensions.image.has(ext)
+  )
+}
+
 export function isManagedVideoPath(path: string): boolean {
   return managedVideo.test(path)
 }

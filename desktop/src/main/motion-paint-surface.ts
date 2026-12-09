@@ -509,6 +509,8 @@ export const motionSurfaces = {
   prefetch: new PaintSurface(),
   prefetchForeground: new PaintSurface(),
   validating: new PaintSurface(),
+  validatingWorker2: new PaintSurface(),
+  validatingWorker3: new PaintSurface(),
   utility: new PaintSurface(),
   exporting: new PaintSurface(),
 }

@@ -12,9 +12,8 @@ import { listCameraClips } from './camera'
 import { masterAudioReceipt } from './master-audio-receipt'
 import { createCoverTool } from './cover-tool'
 /** Agent tools over the bound video project: read, preview, edit, history, focus. */
-import { createHash, randomUUID } from 'node:crypto'
-import { readFile, rm } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 import { z } from 'zod'
 import { createResourceTools } from './resource-tools'
 import { createGenerateSoundTool } from './sound-generation-tool'
@@ -76,6 +75,8 @@ export type {
   VideoProjectToolDeps,
   VideoProjectToolEvent,
 } from './project-tool-types'
+import { splitTranscriptSegment } from './analysis/captions'
+import { projectOperation } from './mcp-operation'
 import type { VideoProjectToolDeps } from './project-tool-types'
 
 const id = z.string().trim().min(1).max(128)
@@ -112,6 +113,7 @@ const speechAuditInput = z
   .strict()
 const framesInput = z
   .object({
+    target: z.enum(['asset', 'timeline']).optional(),
     assetId: id.optional(),
     clipId: id.optional(),
     times: z
@@ -122,9 +124,13 @@ const framesInput = z
     count: z.number().int().min(1).max(MAX_FRAMES).optional(),
   })
   .strict()
-  .refine((value) => Boolean(value.assetId || value.clipId), {
-    message: 'assetId or clipId is required',
-  })
+  .refine(
+    (value) =>
+      value.target === 'timeline' || Boolean(value.assetId || value.clipId),
+    {
+      message: 'assetId or clipId is required unless target is "timeline"',
+    },
+  )
 const readInput = z
   .object({
     narrativePage: narrativePageSchema.optional(),
@@ -137,17 +143,25 @@ const readInput = z
 const previewInput = z
   .object({
     ...narrativePreviewFields,
+    pendingNarrativeAction: z.enum(['status', 'cancel']).optional(),
     command: agentEditCommandSchema.optional(),
     commands: z.array(agentEditCommandSchema).min(1).max(100).optional(),
   })
   .strict()
-  .refine((v) => Boolean(v.command) !== Boolean(v.commands), {
-    message: '请传入 command 或 commands 数组。',
-  })
+  .refine(
+    (v) =>
+      Boolean(v.pendingNarrativeAction) ||
+      Boolean(v.command) !== Boolean(v.commands),
+    {
+      message:
+        '请传入 command / commands 数组，或使用 pendingNarrativeAction 查询/取消待确认状态。',
+    },
+  )
 
 const applyInput = z
   .object({
     expectedRevision: z.number().int().nonnegative().optional(),
+    approvalTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
     ...narrativeWriteFields,
     command: agentEditCommandSchema.optional(),
     commands: z.array(agentEditCommandSchema).min(1).max(100).optional(),
@@ -246,7 +260,31 @@ const synthesizeSpeechInput = z
       .optional(),
     performance: z.enum(['standard', 'expressive']).optional(),
     language: z.enum(['auto', 'zh', 'en']).optional(),
-    instruct: z.string().trim().min(1).max(300).optional(),
+    languageHints: z.array(z.string().trim().min(1).max(16)).max(4).optional(),
+    instruct: z.string().trim().min(1).max(1000).optional(),
+    speechRate: finite.min(-50).max(100).optional(),
+    pitch: finite.min(-12).max(12).optional(),
+    loudness: finite.min(-50).max(100).optional(),
+    sampleRate: z.union([z.literal(24000), z.literal(48000)]).optional(),
+    enableTimestamps: z.boolean().optional(),
+    seed: z.number().int().min(0).max(2_147_483_647).optional(),
+    enableSsml: z.boolean().optional(),
+    emotion: z.string().trim().min(1).max(40).optional(),
+    emotionScale: finite.min(1).max(5).optional(),
+    silenceDurationMs: finite.min(0).max(30_000).optional(),
+    disableMarkdownFilter: z.boolean().optional(),
+    enableLatexTn: z.boolean().optional(),
+    cloneOptions: z
+      .object({
+        voicePrefix: z.string().trim().min(1).max(10).optional(),
+        customSpeakerId: z.string().trim().min(8).max(256).optional(),
+        demoText: z.string().trim().min(4).max(300).optional(),
+        referenceText: z.string().trim().min(1).max(1000).optional(),
+        enableAudioDenoise: z.boolean().optional(),
+        disableVolumeNormalization: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     insertAtTime: finite.nonnegative().max(86_400).optional(),
     addSubtitle: z.boolean().optional(),
     displayName: z.string().trim().min(1).max(160).optional(),
@@ -655,13 +693,52 @@ export function createVideoProjectTools(
 ): ToolDefinition[] {
   const narrative = new NarrativeReviewGate()
   const approvedSeams = new Map<string, string[]>()
-  function narrativeFor(
+  async function narrativeFor(
     sessionId: string,
     current: VideoProjectResult,
     after: VideoProject,
     commands: readonly VideoProjectCommand[],
     protectedSections?: ProtectedSection[],
   ) {
+    const isAssemble = commands.some(
+      (command) => command.type === 'assembleRoughCut',
+    )
+    // Layered narrative gate (M5):
+    // 1. Bootstrapping an empty timeline (e.g. adding initial voiceover / clips) without assembleRoughCut needs no narrative card.
+    if (!isAssemble && current.project.clips.length === 0) return undefined
+    // 2. Pure audio-track / generated voiceover assembly or replacement that leaves all video clips intact needs no narrative card.
+    const videoClipsOf = (project: VideoProject) =>
+      project.clips.filter((clip) => {
+        const asset = project.assets.find((a) => a.id === clip.assetId)
+        return asset?.kind === 'video'
+      })
+    const beforeVideoClips = videoClipsOf(current.project)
+    const afterVideoClips = videoClipsOf(after)
+    const videoClipsUnchanged =
+      JSON.stringify(beforeVideoClips) === JSON.stringify(afterVideoClips)
+    if (!isAssemble && videoClipsUnchanged) {
+      // Only audio/image clips changed — verify we are not deleting a transcribed spoken original clip
+      const beforeClipIds = new Set(after.clips.map((c) => c.id))
+      const removedClips = current.project.clips.filter(
+        (c) => !beforeClipIds.has(c.id),
+      )
+      if (!removedClips.length) return undefined
+      const allGeneratedOrUntranscribed = await (async () => {
+        const assetIds = [...new Set(removedClips.map((c) => c.assetId))]
+        const cachedTranscripts = await deps.service.transcripts(
+          current,
+          assetIds,
+        )
+        return removedClips.every((clip) => {
+          const asset = current.project.assets.find((a) => a.id === clip.assetId)
+          if (!asset) return true
+          if (asset.origin?.kind === 'generated') return true
+          const tr = cachedTranscripts.get(asset.id)
+          return !tr || tr.segments.length === 0
+        })
+      })()
+      if (allGeneratedOrUntranscribed) return undefined
+    }
     return compareNarrative({
       scope: [
         sessionId,
@@ -676,7 +753,7 @@ export function createVideoProjectTools(
         JSON.stringify([current.project.projectId, current.project.revision]),
         protectedSections,
       ),
-      assemble: commands.some((command) => command.type === 'assembleRoughCut'),
+      assemble: isAssemble,
       transcripts: (ids) => deps.service.transcripts(current, ids),
       brief: async () =>
         (await readEditingBrief(current.projectPath))?.markdown,
@@ -800,6 +877,12 @@ export function createVideoProjectTools(
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
+      if (args.pendingNarrativeAction === 'status') {
+        return JSON.stringify(narrative.pendingStatus(sessionId))
+      }
+      if (args.pendingNarrativeAction === 'cancel') {
+        return JSON.stringify(narrative.cancelPending(sessionId))
+      }
       const current = await deps.service.inspect(sessionId)
       const list = args.commands ?? (args.command ? [args.command] : [])
       try {
@@ -961,11 +1044,16 @@ export function createVideoProjectTools(
         list,
         args.protectedSections,
       )
+      const activeOp = projectOperation.getStore()
+      const approvalTimeoutMs =
+        args.approvalTimeoutMs ??
+        (activeOp?.source === 'external_mcp' ? 60_000 : undefined)
       await narrative.confirm(
         sessionId,
         review,
         args.narrativeReviewId,
         narrativeAnswerer(deps.narrativeQuestions, context),
+        approvalTimeoutMs ? { timeoutMs: approvalTimeoutMs } : undefined,
       )
       if (review) {
         context.signal.throwIfAborted()
@@ -1341,7 +1429,7 @@ export function createVideoProjectTools(
   const inspectFrames = defineTool({
     name: 'video_inspect_frames',
     description:
-      'Inspect one project image at time 0, or up to 6 source frames from a project video, with the current vision model. Project media permission identifies the recipient and requested frames.',
+      'Inspect frames with the current vision model or external MCP client. Pass `assetId`/`clipId` (default `target: "asset"`) to inspect source frames or an image at time 0, OR pass `target: "timeline"` with `times` (timeline seconds, up to 6) to inspect actual composited project frames (video + motion scenes + project subtitles).',
     category: 'editing',
     input: framesInput,
     isConcurrencySafe: () => false,
@@ -1355,6 +1443,93 @@ export function createVideoProjectTools(
         )
       const sessionId = sessionOf(context)
       const current = await deps.service.inspect(sessionId)
+      if (args.target === 'timeline') {
+        if (!deps.service.inspectTimelineFrames)
+          throw new ToolError(
+            '当前宿主不支持时间线合成帧查看。',
+            'frames_unsupported',
+          )
+        const total = Math.max(0.2, timelineLayout(current.project).totalDuration)
+        const count = args.count ?? 3
+        const times =
+          args.times ??
+          Array.from({ length: count }, (_, index) =>
+            Math.min(
+              total,
+              Math.round(((total * (index + 0.5)) / count) * 100) / 100,
+            ),
+          )
+        const outcome = await deps.approval.request({
+          agent,
+          callId: context.callId,
+          toolName: 'video_inspect_frames',
+          projectMedia: {
+            projectId: current.project.projectId,
+            projectPath: current.projectPath,
+            recipient: recipient.scope,
+          },
+          reason: `将工程「${current.project.name}」的 ${times.length} 张时间线合成画面（时间线 ${times.map(timeText).join('、')}）发送给 ${recipient.label}。`,
+          risk: 'disclosure',
+          signal: context.signal,
+        })
+        if (outcome !== 'allowed-once')
+          throw new ToolError('关键帧发送未获授权。', 'frame_disclosure_denied')
+        context.signal.throwIfAborted()
+        try {
+          const { frames, skippedTimes } =
+            await deps.service.inspectTimelineFrames({
+              sessionId,
+              times,
+              signal: context.signal,
+              expected: {
+                projectId: current.project.projectId,
+                projectPath: current.projectPath,
+                revision: current.project.revision,
+              },
+            })
+          const content: ContentBlock[] = []
+          for (const frame of frames) {
+            const ext = frame.mime === 'image/png' ? 'png' : 'jpg'
+            const stored = deps.attachments.save({
+              raw: frame.bytes,
+              name: `timeline-${frame.time.toFixed(2)}.${ext}`,
+              mime: frame.mime,
+            })
+            const size = imageDimensions(frame.bytes)
+            content.push({
+              type: 'image',
+              recipientScope: recipient.scope,
+              attachment: {
+                attachmentId: stored.id,
+                mediaType: stored.mime,
+                bytes: stored.size,
+                ...(size ?? {}),
+              },
+            })
+          }
+          const meta = {
+            target: 'timeline',
+            projectId: current.project.projectId,
+            revision: current.project.revision,
+            frames: frames.map((f) => ({
+              time: f.time,
+              source: f.source,
+              ...(f.sceneId ? { sceneId: f.sceneId } : {}),
+              ...(f.captionText ? { captionText: f.captionText } : {}),
+            })),
+            skippedTimes,
+            note: '关键帧按工程时间线合成抽取（含动效层与字幕）；图片只用于本次分析。',
+          }
+          content.push({ type: 'text', text: JSON.stringify(meta) })
+          return { content, meta: { videoFrames: meta } }
+        } catch (cause) {
+          const code = (cause as { code?: unknown })?.code
+          throw new ToolError(
+            cause instanceof Error ? cause.message : String(cause),
+            typeof code === 'string' ? code : 'frames_failed',
+          )
+        }
+      }
       const asset = assetOf(current.project, args)
       if (asset.kind === 'audio')
         throw new ToolError('音频素材没有可查看的画面。', 'frames_unsupported')
@@ -1577,7 +1752,7 @@ export function createVideoProjectTools(
   const synthesizeSpeech = defineTool({
     name: 'video_synthesize_speech',
     description:
-      'Generate narration or character voiceover and archive it into Global Resource Library with provider/model provenance. Uses the active Media Engine vendor for standard speech (strictly isolated, zero cross-mixing). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) to reuse a saved Character Voice, and set `performance="expressive"` (when Seed Audio 1.5 is enabled) for laughs, sighs or emotional acting lines. Set engine=macos-say for offline macOS speech. For precision edits provide runId and generation and omit insertAtTime.',
+      'Generate narration or cloned character voiceover and archive it into Global Resource Library with provider/model provenance. Uses the active Media Engine vendor (Aliyun `qwen-audio-3.1-tts-plus` or Volcengine Doubao Voice Clone 2.0 `seed-icl-2.0`, strictly isolated). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) or a bound speaker ID (e.g. `S_...`) to reuse a cloned voice. Freely tune prosody & quality via `speechRate` (0.5–2.0 multiplier or -50..100%), `pitch`, `loudness`, `instruct` (natural-language tone/style prompt), `languageHints`, `sampleRate` (48000 default), `enableTimestamps`, Aliyun `seed`/`enableSsml`, and Volcengine `emotion`/`emotionScale`/`silenceDurationMs`/`disableMarkdownFilter`/`enableLatexTn`. Set `performance="expressive"` only when Seed Audio 1.5 expressive acting is explicitly needed. Set engine=macos-say for offline macOS speech.',
     category: 'editing',
     input: synthesizeSpeechInput,
     isConcurrencySafe: () => false,
@@ -1602,24 +1777,48 @@ export function createVideoProjectTools(
       const useVoiceSuite = Boolean(
         deps.voiceSuite &&
         args.engine !== 'macos-say' &&
-        !suiteRaw?.offlineSpeech &&
-        (args.voiceResourceId || args.performance === 'expressive'),
+        (args.voiceResourceId ||
+          suiteRaw?.defaultVoiceResourceId ||
+          args.performance === 'expressive'),
       )
+      const resolvedCloudProvider = (() => {
+        if (!suiteRaw) return null
+        if (suiteRaw.routing.ttsProvider === 'aliyun') return 'aliyun'
+        const v = suiteRaw.volcengine
+        const hasDoubao = Boolean(
+          (v.speechAuthMode === 'api_key' && v.speechApiKey) ||
+          (v.appId && v.accessToken),
+        )
+        if (hasDoubao) return 'volcengine_doubao_tts'
+        if (deps.seedAudio?.isReady()) return 'volcengine_seed_audio'
+        return 'volcengine'
+      })()
+      const expectedAnalysisProvider = useVoiceSuite
+        ? undefined
+        : args.engine === 'macos-say'
+          ? 'macos-say'
+          : (await deps.service.analysisStatus()).ttsProvider
       const provider = useVoiceSuite
         ? args.performance === 'expressive' && deps.seedAudio?.isReady()
           ? 'volcengine_seed_audio'
-          : (suiteRaw?.activeProvider ?? 'aliyun')
-        : (args.engine ?? (await deps.service.analysisStatus()).ttsProvider)
+          : (suiteRaw?.routing.ttsProvider ?? 'aliyun')
+        : args.engine === 'macos-say'
+          ? 'macos-say'
+          : (resolvedCloudProvider ?? expectedAnalysisProvider ?? 'aliyun-qwen-tts')
       const engineLabel =
         (
           {
             'macos-say': 'macOS 系统语音',
-            'aliyun-qwen-tts': '当前主力媒体引擎语音',
+            'aliyun-qwen-tts': '阿里云百炼语音',
             'qwen-local-tts': '本地 Qwen3-TTS',
             aliyun: '阿里云百炼语音',
             volcengine: '火山引擎语音',
+            volcengine_doubao_tts: '火山引擎豆包语音 TTS',
             minimax: 'MiniMax Speech',
-            volcengine_seed_audio: '火山方舟 Seed Audio 1.5（表演模式）',
+            volcengine_seed_audio:
+              args.performance === 'expressive'
+                ? '火山方舟 Seed Audio 1.5（表演模式）'
+                : '火山方舟 Seed Audio 1.5（回退文生音频）',
           } as Record<string, string>
         )[provider] ?? provider
       const outcome = await deps.approval.request({
@@ -1647,41 +1846,30 @@ export function createVideoProjectTools(
               voiceResourceId: args.voiceResourceId,
               performance: args.performance,
               language: args.language,
+              languageHints: args.languageHints,
               styleHint: args.instruct,
+              speechRate: args.speechRate,
+              pitch: args.pitch,
+              loudness: args.loudness,
+              sampleRate: args.sampleRate,
+              enableTimestamps: args.enableTimestamps,
+              seed: args.seed,
+              enableSsml: args.enableSsml,
+              emotion: args.emotion,
+              emotionScale: args.emotionScale,
+              silenceDurationMs: args.silenceDurationMs,
+              disableMarkdownFilter: args.disableMarkdownFilter,
+              enableLatexTn: args.enableLatexTn,
+              cloneOptions: args.cloneOptions,
             },
             context.signal,
           )
           const displayName =
             args.displayName?.trim() ||
             `配音 · ${synth.voiceName ?? '旁白'} · ${args.text.slice(0, 18)}`
-          let resourceId: string | undefined
           try {
-            if (deps.resourceLibrary) {
-              const bytes = await readFile(synth.savedPath)
-              const sha = createHash('sha256').update(bytes).digest('hex')
-              const resRec = await deps.resourceLibrary.importOriginal({
-                kind: 'audio',
-                name: displayName,
-                purpose: args.text.slice(0, 120),
-                originalPath: synth.savedPath,
-                expectedSha256: sha,
-                source: {
-                  projectId: current.project.projectId,
-                  projectName: current.project.name,
-                  assetId: 'generated',
-                  provider: synth.provider,
-                  model: synth.model,
-                  subtype: 'voiceover',
-                  ...(synth.voiceResourceId
-                    ? { voiceResourceId: synth.voiceResourceId }
-                    : {}),
-                  ...(synth.voiceName ? { voiceName: synth.voiceName } : {}),
-                  prompt: args.text,
-                  generatedAt: new Date().toISOString(),
-                },
-              })
-              resourceId = resRec.id
-            }
+            // One-off spoken narration / TTS stays scoped to this project only;
+            // only reusable character voice samples (kind: 'voice') live in the Global Resource Library.
             const id = randomUUID()
             deps.onMediaStage?.(context, 'registering')
             const write = (revision?: number) =>
@@ -1711,15 +1899,88 @@ export function createVideoProjectTools(
               write,
             ) ?? write())
             const asset = saved.project.assets.find((item) => item.id === id)
+            const estimatedFallbackDuration = Math.max(
+              1,
+              Math.ceil(args.text.length / 4.5),
+            )
+            const actualDuration = asset?.duration ?? estimatedFallbackDuration
+            const durationSource: 'probed' | 'estimated' =
+              asset?.duration !== null &&
+              asset?.duration !== undefined &&
+              Math.abs(asset.duration - estimatedFallbackDuration) > 1e-3
+                ? 'probed'
+                : 'estimated'
+            let placedClipId: string | null = null
+            const placedSubtitleIds: string[] = []
+            let latestProject = saved.project
+            if (args.insertAtTime !== undefined && !target) {
+              const placeCommands: VideoProjectCommand[] = [
+                {
+                  type: 'addClip',
+                  assetId: id,
+                  timelineStart: Math.max(0, args.insertAtTime),
+                  sourceIn: 0,
+                  sourceOut: actualDuration,
+                  placement: 'available',
+                },
+              ]
+              if (args.addSubtitle) {
+                const start = Math.max(0, args.insertAtTime)
+                const end = Math.round((start + actualDuration) * 1000) / 1000
+                const splitCues = splitTranscriptSegment({
+                  start,
+                  end,
+                  text: args.text.trim(),
+                })
+                const cues = (
+                  splitCues.length
+                    ? splitCues
+                    : [{ start, end, text: args.text.trim().slice(0, 500) }]
+                ).map((c) => ({
+                  start: Math.round(c.start * 1000) / 1000,
+                  end: Math.round(c.end * 1000) / 1000,
+                  text: c.text,
+                }))
+                for (const cue of cues) {
+                  placeCommands.push({
+                    type: 'addSubtitle',
+                    start: cue.start,
+                    end: cue.end,
+                    text: cue.text,
+                  })
+                }
+              }
+              const placed = deps.service.mutateBatch
+                ? await deps.service.mutateBatch({
+                    sessionId,
+                    expectedRevision: saved.project.revision,
+                    commands: placeCommands,
+                    mutation: { source: 'agent-edit', summary: '放置配音与字幕' },
+                    signal: context.signal,
+                  })
+                : await deps.service.mutate({
+                    sessionId,
+                    expectedRevision: saved.project.revision,
+                    command: placeCommands[0]!,
+                    mutation: { source: 'agent-edit', summary: '放置配音' },
+                    signal: context.signal,
+                  })
+              latestProject = placed.project
+              placedClipId = placed.selectedClipId ?? null
+              const priorSubIds = new Set(saved.project.subtitles.map((s) => s.id))
+              for (const s of placed.project.subtitles) {
+                if (!priorSubIds.has(s.id)) placedSubtitleIds.push(s.id)
+              }
+            }
             deps.emit({
               event: 'video_project_changed',
               session_id: sessionId,
-              revision: saved.project.revision,
-              totalDuration: timelineLayout(saved.project).totalDuration,
+              revision: latestProject.revision,
+              selectedClipId: placedClipId,
+              totalDuration: timelineLayout(latestProject).totalDuration,
             })
             return JSON.stringify({
               assetId: id,
-              resourceId,
               projectId: current.project.projectId,
               ...(target && {
                 runId: target.runId,
@@ -1728,10 +1989,25 @@ export function createVideoProjectTools(
               ...(args.location && { location: args.location }),
               displayName: asset?.displayName ?? displayName,
               duration: asset?.duration,
+              durationSource,
+              clipId: placedClipId,
+              subtitleId: placedSubtitleIds[0] ?? null,
+              ...(placedSubtitleIds.length
+                ? { subtitleIds: placedSubtitleIds }
+                : {}),
               provider: synth.provider,
               model: synth.model,
-              voice: synth.voiceName,
-              revision: saved.project.revision,
+              voice: synth.voiceName ?? null,
+              effectiveVoice:
+                synth.effectiveVoice !== undefined
+                  ? synth.effectiveVoice
+                  : (synth.voiceName ?? null),
+              ...(synth.wordTimestamps?.length
+                ? { wordTimestampsCount: synth.wordTimestamps.length }
+                : {}),
+              ...(synth.subtitlesSrt ? { subtitlesSrt: synth.subtitlesSrt } : {}),
+              ...(synth.warnings?.length ? { warnings: synth.warnings } : {}),
+              revision: latestProject.revision,
             })
           } finally {
             await rm(synth.savedPath, { force: true }).catch(() => {})
@@ -1743,7 +2019,7 @@ export function createVideoProjectTools(
           expected: {
             projectId: current.project.projectId,
             projectPath: current.projectPath,
-            provider: provider as
+            provider: expectedAnalysisProvider as
               'macos-say' | 'aliyun-qwen-tts' | 'qwen-local-tts',
           },
           engine: args.engine,
@@ -1760,46 +2036,26 @@ export function createVideoProjectTools(
           text: args.text,
           voice: args.voice,
           language: args.language,
+          languageHints: args.languageHints,
           instruct: args.instruct,
+          speechRate: args.speechRate,
+          pitch: args.pitch,
+          loudness: args.loudness,
+          sampleRate: args.sampleRate,
+          enableTimestamps: args.enableTimestamps,
+          seed: args.seed,
+          enableSsml: args.enableSsml,
+          emotion: args.emotion,
+          emotionScale: args.emotionScale,
+          silenceDurationMs: args.silenceDurationMs,
+          disableMarkdownFilter: args.disableMarkdownFilter,
+          enableLatexTn: args.enableLatexTn,
           insertAtTime: args.insertAtTime,
           addSubtitle: args.addSubtitle,
           displayName: args.displayName,
           signal: context.signal,
         })
-        let resourceId: string | undefined
-        if (deps.resourceLibrary && result.asset.path) {
-          try {
-            const absPath = isAbsolute(result.asset.path)
-              ? result.asset.path
-              : resolve(current.projectPath, result.asset.path)
-            const bytes = await readFile(absPath)
-            const sha = createHash('sha256').update(bytes).digest('hex')
-            const archived = await deps.resourceLibrary.importOriginal({
-              kind: 'audio',
-              name: result.asset.displayName,
-              purpose: args.text.slice(0, 120),
-              originalPath: absPath,
-              expectedSha256: sha,
-              source: {
-                projectId: current.project.projectId,
-                projectName: current.project.name,
-                assetId: result.asset.id,
-                provider: result.provider,
-                model: result.model ?? result.provider,
-                subtype: 'voiceover',
-                voiceName: result.voice,
-                ...(result.asset.duration
-                  ? { duration: result.asset.duration }
-                  : {}),
-                prompt: args.text,
-                generatedAt: new Date().toISOString(),
-              },
-            })
-            resourceId = archived.id
-          } catch {
-            // Keep voiceover successful even if archival cannot read file.
-          }
-        }
+        // One-off TTS voiceover audio stays in the current project only (never archived into Global Resource Library).
         deps.emit({
           event: 'video_project_changed',
           session_id: sessionId,
@@ -1809,17 +2065,24 @@ export function createVideoProjectTools(
         })
         return JSON.stringify({
           assetId: result.asset.id,
-          ...(resourceId ? { resourceId } : {}),
           projectId: current.project.projectId,
           ...(target && { runId: target.runId, generation: target.generation }),
           ...(args.location && { location: args.location }),
           displayName: result.asset.displayName,
           duration: result.asset.duration,
+          durationSource: result.durationSource,
           clipId: result.clipId,
           subtitleId: result.subtitleId,
+          ...(result.subtitleIds?.length
+            ? { subtitleIds: result.subtitleIds }
+            : {}),
           provider: result.provider,
           model: result.model,
-          voice: result.voice,
+          voice: result.voice || null,
+          ...(result.effectiveVoice !== undefined
+            ? { effectiveVoice: result.effectiveVoice }
+            : {}),
+          ...(result.warnings?.length ? { warnings: result.warnings } : {}),
           revision: result.project.revision,
         })
       } catch (cause) {

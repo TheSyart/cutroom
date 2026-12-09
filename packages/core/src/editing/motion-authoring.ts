@@ -114,6 +114,12 @@ export const motionBeginSchema = z
     startFrame: motionFrameSchema,
     durationFrames: motionFrameSchema.min(1),
     extendToProjectEnd: z.boolean().optional(),
+    replaceActiveDraft: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true, cancels any stale active motion draft in this session before starting the new scene.',
+      ),
     scene3d: scene3dSchema.optional(),
     sourceInFrame: motionFrameSchema.optional(),
     mode: motionModeSchema,
@@ -358,6 +364,90 @@ export interface MotionTarget {
   generation?: number
 }
 
+export interface GradedTextAuditInput {
+  canvasWidth: number
+  canvasHeight: number
+  layer: 'backdrop' | 'stage' | 'overlay'
+  fontSizePx?: number
+  rect?: { left: number; top: number; right: number; bottom: number }
+  frame: number
+  objectId: string
+}
+
+/**
+ * Graded multi-aspect (16:9 / 9:16 / 4:3) motion text audit thresholds shared
+ * with desktop Chromium DOM audit (Batch 3C):
+ * - Mild edge graze (4px < overflow <= 16px scaled) or slightly small caption
+ *   (0.75 * floor <= fs < floor) stays `warning`.
+ * - Severe clipping (> 16px scaled or >= 15% clipped area) or unreadable text
+ *   (< 0.75 * floor) on non-backdrop layers escalates to blocking `error`.
+ */
+export function evaluateGradedTextAudit(
+  input: GradedTextAuditInput,
+): MotionAuditIssue[] {
+  const issues: MotionAuditIssue[] = []
+  const shortSide = Math.min(input.canvasWidth, input.canvasHeight)
+  const minFontFloor = Math.max(12, Math.round(28 * (shortSide / 1080)))
+  const minFontErrorFloor = Math.max(10, Math.round(minFontFloor * 0.75))
+  const severeOverflowPx = Math.max(8, 16 * (shortSide / 1080))
+
+  if (
+    input.fontSizePx !== undefined &&
+    Number.isFinite(input.fontSizePx) &&
+    input.fontSizePx > 0 &&
+    input.fontSizePx < minFontFloor
+  ) {
+    const severeFont =
+      input.layer !== 'backdrop' && input.fontSizePx < minFontErrorFloor
+    issues.push({
+      code: 'text_below_floor',
+      severity: severeFont ? 'error' : 'warning',
+      frame: input.frame,
+      objectId: input.objectId,
+      message: severeFont
+        ? `对象「${input.objectId}」文字实际字号 ${Math.round(input.fontSizePx)}px 低于可读阻断底线 ${minFontErrorFloor}px，请放大字号。`
+        : `对象「${input.objectId}」文字实际字号 ${Math.round(input.fontSizePx)}px 低于手机端清晰建议线 ${minFontFloor}px。`,
+    })
+  }
+
+  if (input.rect) {
+    const { left, top, right, bottom } = input.rect
+    const w = Math.max(0, right - left)
+    const h = Math.max(0, bottom - top)
+    const maxOver = Math.max(
+      0,
+      -left,
+      -top,
+      right - input.canvasWidth,
+      bottom - input.canvasHeight,
+    )
+    if (maxOver > 4 && w > 0 && h > 0) {
+      const visibleW = Math.max(
+        0,
+        Math.min(right, input.canvasWidth) - Math.max(left, 0),
+      )
+      const visibleH = Math.max(
+        0,
+        Math.min(bottom, input.canvasHeight) - Math.max(top, 0),
+      )
+      const clippedRatio = 1 - (visibleW * visibleH) / (w * h)
+      const severeOverflow =
+        input.layer !== 'backdrop' &&
+        (maxOver > severeOverflowPx || clippedRatio >= 0.15)
+      issues.push({
+        code: 'bounds_overflow',
+        severity: severeOverflow ? 'error' : 'warning',
+        frame: input.frame,
+        objectId: input.objectId,
+        message: severeOverflow
+          ? `对象「${input.objectId}」文字严重超出画布边界 ${Math.round(maxOver)}px（裁切 ${Math.round(clippedRatio * 100)}%），请收进画幅安全区。`
+          : `对象「${input.objectId}」文字轻微超出画布边界 ${Math.round(maxOver)}px（可能被裁切）。`,
+      })
+    }
+  }
+  return issues
+}
+
 interface WorkSession {
   work: MotionWork
   candidate: MotionScene
@@ -371,7 +461,7 @@ interface WorkSession {
     MotionInspectionResult,
     'staticDetected' | 'emptyDetected' | 'motionChanged'
   >
-  captionCollision?: string
+  blockingInspectIssues?: MotionAuditIssue[]
   pendingEnd?: { status: 'cancelled' | 'failed'; message: string }
 }
 
@@ -679,8 +769,17 @@ export class MotionAuthoring {
       )
       if ((prior?.version ?? 0) !== args.expectedVersion)
         fail('动效版本已变化，请重新读取场景。', 'motion_version_conflict')
-      if (ongoing(this.latest(ctx.sessionId)))
-        fail('请先完成或取消当前动效制作。', 'motion_work_active')
+      const existingWork = this.latest(ctx.sessionId)
+      if (existingWork && ongoing(existingWork)) {
+        if (args.replaceActiveDraft) {
+          this.end(ctx.sessionId, '已按新请求替换前序未完成的动效草稿。')
+        } else {
+          fail(
+            `请先完成或取消当前动效制作（activeWorkId=${existingWork.id}, sceneId=${existingWork.scene?.id ?? 'unknown'}, currentSeq=${existingWork.seq}；可调用 video_motion_cancel 取消或传 replaceActiveDraft:true 显式替换）。`,
+            'motion_work_active',
+          )
+        }
+      }
       const resolvedPip =
         args.mode === 'stage_pip'
           ? (args.pip ?? prior?.pip ?? defaultMotionPip('right-portrait'))
@@ -871,7 +970,7 @@ export class MotionAuthoring {
       entry.candidate = scene
       entry.inspectedSeq = undefined
       entry.inspectedMotion = undefined
-      entry.captionCollision = undefined
+      entry.blockingInspectIssues = undefined
       const lastObj = incoming[incoming.length - 1]!
       return this.publish(ctx.sessionId, entry, {
         scene,
@@ -1050,10 +1149,10 @@ export class MotionAuthoring {
       if (!sameTarget(entry.target, latest))
         motionTargetChanged(latest, '审片期间时间线已更新。')
       signal.throwIfAborted()
-      entry.captionCollision = result.issues.find(
-        (issue) =>
-          issue.code === 'subtitle_collision' && issue.severity === 'error',
-      )?.message
+      const blocking = result.issues.filter(
+        (issue) => issue.severity === 'error',
+      )
+      entry.blockingInspectIssues = blocking.length ? blocking : undefined
       entry.inspectedMotion = {
         staticDetected: result.staticDetected,
         motionChanged: result.motionChanged,
@@ -1077,8 +1176,19 @@ export class MotionAuthoring {
   }
   finish(ctx: MotionContext, args: Step) {
     return this.change(ctx, args, 'finish', async (entry, signal) => {
-      if (entry.captionCollision)
-        fail(entry.captionCollision, 'motion_craft_violation')
+      if (entry.blockingInspectIssues?.length) {
+        const detail = entry.blockingInspectIssues
+          .slice(0, 3)
+          .map(
+            (i) =>
+              `[${i.code}${i.objectId ? `:${i.objectId}` : ''}@f${i.frame}] ${i.message}`,
+          )
+          .join('；')
+        fail(
+          `动效审片存在 ${entry.blockingInspectIssues.length} 处阻断级缺陷，请修复并重新 video_motion_inspect 后再提交：${detail}`,
+          'motion_craft_violation',
+        )
+      }
       if (this.options.inspectScene && entry.inspectedSeq !== entry.work.seq) {
         fail(
           '提交前必须先对最新绘制结果调用 video_motion_inspect 完成双审片并修复缺陷。',

@@ -259,7 +259,14 @@ export class ProjectAssetImports {
           let width: number | null = null
           let height: number | null = null
           let hasAudio: boolean | undefined
-          if (ffmpeg && source.kind !== 'image') {
+          if (source.kind === 'image') {
+            const bytes = await readFile(destination).catch(() => null)
+            const size = bytes ? imageDimensions(bytes) : null
+            if (size) {
+              width = size.width
+              height = size.height
+            }
+          } else if (ffmpeg) {
             const probed = await probeMedia(
               ffmpeg,
               linkedSource?.path ?? destination,

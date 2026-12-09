@@ -38,6 +38,12 @@ export const timelineQueryFields = {
       'Project seconds at which to sample the active camera state and resolved window in canvas pixels.',
     ),
   cameraIds: z.array(id).min(1).max(5000).optional(),
+  detail: z
+    .enum(['full', 'compact'])
+    .optional()
+    .describe(
+      'Set "compact" on large projects to return lightweight motion scene summaries without designBrief/style metadata.',
+    ),
 }
 
 type TimelineQuery = z.infer<z.ZodObject<typeof timelineQueryFields>>
@@ -237,11 +243,24 @@ export function queryTimeline(
     totalCameraClips: cameras.length,
     matchedCameraClips: cameraMatches.length,
     nextCameraOffset: cameraPage.nextOffset,
-    motionScenes: motionPage.entries.map(({ objects, ...scene }) => ({
-      ...scene,
-      objectCount: objects.length,
-      objectIds: objects.map((object) => object.id),
-    })),
+    motionScenes: motionPage.entries.map(({ objects, ...scene }) =>
+      query.detail === 'compact'
+        ? {
+            id: scene.id,
+            name: scene.name,
+            mode: scene.mode,
+            startFrame: scene.startFrame,
+            durationFrames: scene.durationFrames,
+            version: scene.version,
+            objectCount: objects.length,
+            objectIds: objects.map((object) => object.id),
+          }
+        : {
+            ...scene,
+            objectCount: objects.length,
+            objectIds: objects.map((object) => object.id),
+          },
+    ),
     totalMotionScenes: project.motionScenes?.length ?? 0,
     nextMotionOffset: motionPage.nextOffset,
     annotations: annotationPage.entries,

@@ -130,7 +130,7 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 const MAX_MCP_INLINE_IMAGE_BYTES = 4 * 1024 * 1024
 
-function mcpContentFromResult(
+export function mcpContentFromResult(
   result: ToolExecutionResult,
   readImageAttachment?: CutroomMcpHostDelegate['readImageAttachment'],
 ): Array<Record<string, unknown>> {

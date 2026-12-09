@@ -10,6 +10,7 @@ import {
 import type { VideoProjectSession } from './types'
 import type { MotionObject } from './motion'
 import { motionFrameAt } from './motion-time'
+import { evaluateGradedTextAudit } from './motion-authoring'
 import { EditRunService } from './edit-run'
 
 const folders: string[] = []
@@ -1418,4 +1419,154 @@ it('creates a 3D-only composition through the standard begin, inspect and finish
   const project = (await service.inspect(sessionId)).project
   expect(project.motionScenes?.[0]?.scene3d).toEqual(scene3d)
   expect(project.motionScenes?.[0]?.objects).toEqual([])
+})
+
+it.each([
+  ['16:9', 1920, 1080],
+  ['9:16', 1080, 1920],
+  ['4:3', 1440, 1080],
+] as const)(
+  'Batch 3C: grades bounds_overflow and text_below_floor across %s (%dx%d) and blocks finish only on severe errors',
+  async (_ratio, canvasWidth, canvasHeight) => {
+    // 1. Clean layout inside safe bounds with readable 32px text -> 0 issues
+    expect(
+      evaluateGradedTextAudit({
+        canvasWidth,
+        canvasHeight,
+        layer: 'stage',
+        fontSizePx: 32,
+        rect: { left: 80, top: 80, right: 520, bottom: 160 },
+        frame: 12,
+        objectId: 'headline',
+      }),
+    ).toEqual([])
+
+    // 2. Mild edge graze (10px <= 16px, < 15% clipped) & slightly small font (24px in [21, 28)) -> warnings only
+    const mild = evaluateGradedTextAudit({
+      canvasWidth,
+      canvasHeight,
+      layer: 'stage',
+      fontSizePx: 24,
+      rect: {
+        left: canvasWidth - 390,
+        top: 100,
+        right: canvasWidth + 10,
+        bottom: 160,
+      },
+      frame: 12,
+      objectId: 'footnote',
+    })
+    expect(mild.map((i) => [i.code, i.severity])).toEqual([
+      ['text_below_floor', 'warning'],
+      ['bounds_overflow', 'warning'],
+    ])
+
+    // 3. Severe clipping (> 16px or >= 15% clipped) & unreadable font (< 21px) -> blocking errors
+    const severe = evaluateGradedTextAudit({
+      canvasWidth,
+      canvasHeight,
+      layer: 'stage',
+      fontSizePx: 16,
+      rect: {
+        left: canvasWidth - 100,
+        top: 100,
+        right: canvasWidth + 80,
+        bottom: 160,
+      },
+      frame: 24,
+      objectId: 'clipped_title',
+    })
+    expect(severe.map((i) => [i.code, i.severity])).toEqual([
+      ['text_below_floor', 'error'],
+      ['bounds_overflow', 'error'],
+    ])
+
+    // 4. Backdrop decorative text never triggers blocking errors
+    const backdrop = evaluateGradedTextAudit({
+      canvasWidth,
+      canvasHeight,
+      layer: 'backdrop',
+      fontSizePx: 14,
+      rect: { left: -40, top: 0, right: 120, bottom: 50 },
+      frame: 0,
+      objectId: 'bg_watermark',
+    })
+    expect(backdrop.every((i) => i.severity === 'warning')).toBe(true)
+  },
+)
+
+it('Batch 3C: blocks video_motion_finish when inspectWork reports a severe bounds_overflow or text_below_floor error', async () => {
+  const inspectMotionScene = vi.fn(async () => ({
+    frames: [0, 30],
+    issues: [
+      {
+        code: 'bounds_overflow' as const,
+        severity: 'error' as 'error' | 'warning',
+        frame: 30,
+        objectId: 'line',
+        message: '对象「line」文字严重超出画布边界 60px（裁切 35%），请收进画幅安全区。',
+      },
+    ],
+    minRenderedFontPx: 32,
+    staticDetected: false,
+    motionChanged: true,
+    emptyDetected: false,
+  }))
+  const { service, sessionId, ctx, input, validate } =
+    await fixture(inspectMotionScene)
+  await service.setMotionEnabled({ sessionId, enabled: true })
+  validate.mockImplementation(async (_scene, frame) => ({
+    pixelHash: 'frame-' + frame,
+    nonEmptyPixels: 100,
+    issues: [],
+  }))
+  const begun = await service.motion.begin(ctx, input)
+  const drawn = await service.motion.object(ctx, {
+    workId: begun.workId,
+    expectedSeq: begun.seq,
+    object,
+  })
+  const audited = await service.motion.inspectWork(ctx, {
+    workId: begun.workId,
+    expectedSeq: drawn.seq,
+  })
+  await expect(
+    service.motion.finish(ctx, {
+      workId: begun.workId,
+      expectedSeq: audited.seq,
+    }),
+  ).rejects.toMatchObject({ code: 'motion_craft_violation' })
+
+  // Once fixed and re-inspected with only mild warnings, finish succeeds cleanly
+  inspectMotionScene.mockResolvedValueOnce({
+    frames: [0, 30],
+    issues: [
+      {
+        code: 'bounds_overflow' as const,
+        severity: 'warning' as const,
+        frame: 30,
+        objectId: 'line',
+        message: '对象「line」文字轻微超出画布边界 8px（可能被裁切）。',
+      },
+    ],
+    minRenderedFontPx: 32,
+    staticDetected: false,
+    motionChanged: true,
+    emptyDetected: false,
+  })
+  const begun2 = await service.motion.begin(ctx, input)
+  const fixedDraw = await service.motion.object(ctx, {
+    workId: begun2.workId,
+    expectedSeq: begun2.seq,
+    object,
+  })
+  const reAudited = await service.motion.inspectWork(ctx, {
+    workId: begun2.workId,
+    expectedSeq: fixedDraw.seq,
+  })
+  const committed = await service.motion.finish(ctx, {
+    workId: begun2.workId,
+    expectedSeq: reAudited.seq,
+  })
+  expect(committed.status).toBe('committed')
 })

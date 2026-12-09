@@ -68,8 +68,11 @@ export interface CutroomMcpHostDelegate {
     signal: AbortSignal,
     execution?: McpExecution,
   ): Promise<ToolExecutionResult>
-  /** Select the project in the desktop workspace (create/open). */
-  activateProject?: (binding: ProjectBinding) => void
+  /** Notify or select the project in the desktop workspace (create/open). */
+  activateProject?: (
+    binding: ProjectBinding,
+    options?: { focus?: boolean },
+  ) => void
   readImageAttachment?: (
     attachmentId: string,
   ) => { bytes: Buffer; mime: string } | null

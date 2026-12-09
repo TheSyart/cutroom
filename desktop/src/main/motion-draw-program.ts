@@ -423,7 +423,10 @@ export const motionDrawProgram = `(objects, config) => {
   }
   window.auditCutroomFrame = (frame) => {
     const issues = []
-    const minFontFloor = Math.round(28 * (height / 1080))
+    const shortSide = Math.min(width, height)
+    const minFontFloor = Math.max(12, Math.round(28 * (shortSide / 1080)))
+    const minFontErrorFloor = Math.max(10, Math.round(minFontFloor * 0.75))
+    const severeOverflowPx = Math.max(8, 16 * (shortSide / 1080))
     let minRenderedFontPx = null
     const mapZone = (z) => ({
       left: offsetX + z.x * scale,
@@ -483,22 +486,38 @@ export const motionDrawProgram = `(objects, config) => {
           if (Number.isFinite(fs) && fs > 0) {
             minRenderedFontPx = minRenderedFontPx === null ? fs : Math.min(minRenderedFontPx, fs)
             if (fs < minFontFloor) {
+              const severeFont = layer !== 'backdrop' && fs < minFontErrorFloor
               issues.push({
                 code: 'text_below_floor',
-                severity: 'warning',
+                severity: severeFont ? 'error' : 'warning',
                 frame,
                 objectId,
-                message: '对象「' + objectId + '」文字实际字号 ' + Math.round(fs) + 'px 低于手机端清晰红线 ' + minFontFloor + 'px。',
+                message: severeFont
+                  ? '对象「' + objectId + '」文字实际字号 ' + Math.round(fs) + 'px 低于可读阻断底线 ' + minFontErrorFloor + 'px，请放大字号。'
+                  : '对象「' + objectId + '」文字实际字号 ' + Math.round(fs) + 'px 低于手机端清晰建议线 ' + minFontFloor + 'px。',
               })
             }
           }
-          if (r.left < -4 || r.top < -4 || r.right > width + 4 || r.bottom > height + 4) {
+          const overLeft = Math.max(0, -r.left)
+          const overTop = Math.max(0, -r.top)
+          const overRight = Math.max(0, r.right - width)
+          const overBottom = Math.max(0, r.bottom - height)
+          const maxOver = Math.max(overLeft, overTop, overRight, overBottom)
+          if (maxOver > 4) {
+            const visibleW = Math.max(0, Math.min(r.right, width) - Math.max(r.left, 0))
+            const visibleH = Math.max(0, Math.min(r.bottom, height) - Math.max(r.top, 0))
+            const totalArea = r.width * r.height
+            const clippedRatio = totalArea > 0 ? 1 - (visibleW * visibleH) / totalArea : 0
+            const severeOverflow =
+              layer !== 'backdrop' && (maxOver > severeOverflowPx || clippedRatio >= 0.15)
             issues.push({
               code: 'bounds_overflow',
-              severity: 'warning',
+              severity: severeOverflow ? 'error' : 'warning',
               frame,
               objectId,
-              message: '对象「' + objectId + '」文字超出画布边界（可能被裁切）。',
+              message: severeOverflow
+                ? '对象「' + objectId + '」文字严重超出画布边界 ' + Math.round(maxOver) + 'px（裁切 ' + Math.round(clippedRatio * 100) + '%），请收进画幅安全区。'
+                : '对象「' + objectId + '」文字轻微超出画布边界 ' + Math.round(maxOver) + 'px（可能被裁切）。',
             })
           }
           if (zones.subtitleZone) {

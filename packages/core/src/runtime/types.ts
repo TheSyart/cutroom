@@ -393,6 +393,7 @@ export type RuntimeEvent = RuntimeEventEnvelope &
         project_path: string
         name: string
         source: 'external_mcp'
+        focus?: boolean
       }
     | {
         /** A Video Edit Agent tool asked the editor to select a clip / seek. */

@@ -42,44 +42,70 @@ export async function inspectMotionScene(
   const probes = options.probes ?? planMotionInspection(valid).probes
   const baselines = new Map<MotionBeatProbe, Buffer>()
   const changed = new Set<MotionBeatProbe>()
+  const sampledCounts = new Map<MotionBeatProbe, number>()
   const holdSamples = new Map<MotionBeatProbe, MotionHoldSample[]>()
   const auditFrames = [
     ...new Set([...frames, ...probes.flatMap((p) => p.frames)]),
   ].sort((a, b) => a - b)
   for (const frame of auditFrames) checkSourceFrame(valid, frame)
-  for (const frame of auditFrames) {
-    const index = frames.indexOf(frame)
-    const active = probes.filter(
-      (p) => !p.hold && p.frames.includes(frame) && !changed.has(p),
-    )
-    const subjects = [...new Set(active.map((p) => p.subject ?? null))]
-    const holds = probes.filter((p) => p.hold && p.frames.includes(frame))
-    const readingSubjects = [...new Set(holds.map((p) => p.subject ?? null))]
-    options.signal?.throwIfAborted()
-    const res = await motionSurfaces.validating.render(
-      valid,
-      frame,
-      640,
-      options.signal,
-      {
-        canvas: options.canvas,
-        assets: options.assets,
-        audit: index >= 0,
-        subjects,
-        readingSubjects,
-        inspectionCaption: valid.hideProjectCaptions
-          ? null
-          : index >= 0 && options.captions
-            ? options.captions[index]
-            : options.readingCaptions?.[frame],
-      },
-    )
+
+  // M6: Render audit frames concurrently across a bounded pool of reusable
+  // validating surfaces, then accumulate probe/audit state deterministically in frame order.
+  const pool = [
+    motionSurfaces.validating,
+    motionSurfaces.validatingWorker2,
+    motionSurfaces.validatingWorker3,
+  ].filter(Boolean)
+  const workerCount = Math.min(pool.length, Math.max(1, auditFrames.length))
+  type RenderedAudit = {
+    frame: number
+    index: number
+    active: MotionBeatProbe[]
+    holds: MotionBeatProbe[]
+    res: Awaited<ReturnType<typeof motionSurfaces.validating.render>>
+  }
+  const resultsByIdx = new Array<RenderedAudit>(auditFrames.length)
+  let nextIdx = 0
+  await Promise.all(
+    Array.from({ length: workerCount }, async (_, workerIndex) => {
+      const surface = pool[workerIndex]!
+      while (true) {
+        const currentIdx = nextIdx++
+        if (currentIdx >= auditFrames.length) break
+        const frame = auditFrames[currentIdx]!
+        const index = frames.indexOf(frame)
+        const active = probes.filter((p) => !p.hold && p.frames.includes(frame))
+        const subjects = [...new Set(active.map((p) => p.subject ?? null))]
+        const holds = probes.filter((p) => p.hold && p.frames.includes(frame))
+        const readingSubjects = [
+          ...new Set(holds.map((p) => p.subject ?? null)),
+        ]
+        options.signal?.throwIfAborted()
+        const res = await surface.render(valid, frame, 640, options.signal, {
+          canvas: options.canvas,
+          assets: options.assets,
+          audit: index >= 0,
+          subjects,
+          readingSubjects,
+          inspectionCaption: valid.hideProjectCaptions
+            ? null
+            : index >= 0 && options.captions
+              ? options.captions[index]
+              : options.readingCaptions?.[frame],
+        })
+        resultsByIdx[currentIdx] = { frame, index, active, holds, res }
+      }
+    }),
+  )
+
+  for (const { frame, index, active, holds, res } of resultsByIdx) {
     const { pixelHash, nonEmptyPixels } = analyzePngPixels(
       res.motionOnly ?? res.png,
     )
     for (const probe of active) {
       const image = res.subjects?.get(probe.subject ?? null)
       if (!image) continue
+      sampledCounts.set(probe, (sampledCounts.get(probe) ?? 0) + 1)
       const baseline = baselines.get(probe)
       if (!baseline) baselines.set(probe, image)
       else if (subjectPixelsChanged(baseline, image)) changed.add(probe)
@@ -182,8 +208,9 @@ export async function inspectMotionScene(
                 : 'hold',
         }
       }
+      const sampledCount = sampledCounts.get(probe) ?? 0
       const status =
-        probe.frames.length < 2
+        probe.frames.length < 2 || sampledCount < 2
           ? 'insufficient'
           : changed.has(probe)
             ? 'changed'

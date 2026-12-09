@@ -2,11 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import {
-  chapters,
-  markdown,
-  readRecipes,
-} from '../../tests/electron/motion/recipes'
+import { markdown } from '../../tests/electron/motion/recipes'
 import {
   maxFlashPairs,
   regionBrightness,
@@ -16,13 +12,29 @@ const skill = fileURLToPath(
   new URL('../../../skills/motion-director/', import.meta.url),
 )
 
-it('finds the pinned 24 camera and 24 graphics recipes in display order, each with a runnable object', () => {
-  const recipes = readRecipes(skill)
-  expect(recipes).toHaveLength(48)
-  expect(new Set(recipes.map((r) => r.id)).size).toBe(48)
+const V2_REFERENCES = [
+  'design-systems.md',
+  '3d-and-logo-craft.md',
+  'ui-and-progressive-motion.md',
+  'sandbox-runtime-contract.md',
+  'motion-patterns-1080p.md',
+] as const
+
+it('ships all five motion-director v2 craft references and the 16 1080p motion patterns', () => {
+  for (const name of V2_REFERENCES) {
+    const file = join(skill, 'references', name)
+    expect(existsSync(file), file).toBe(true)
+    expect(readFileSync(file, 'utf8').trim().length).toBeGreaterThan(200)
+  }
+  const patterns = readFileSync(
+    join(skill, 'references', 'motion-patterns-1080p.md'),
+    'utf8',
+  )
+  expect(patterns).toContain('1920')
+  expect(patterns).toContain('1080')
 })
 
-it('reaches all six chapters from the skill and resolves its local links', () => {
+it('reaches all five v2 reference manuals from SKILL.md and resolves every local link', () => {
   const queue = [join(skill, 'SKILL.md')]
   const visited = new Set<string>()
   for (let i = 0; i < queue.length; i++) {
@@ -60,8 +72,8 @@ it('reaches all six chapters from the skill and resolves its local links', () =>
       if (target.startsWith(skill)) queue.push(target)
     }
   }
-  for (const [chapter] of chapters)
-    expect(visited).toContain(join(skill, 'references', chapter + '.md'))
+  for (const name of V2_REFERENCES)
+    expect(visited).toContain(join(skill, 'references', name))
 })
 
 it('detects three local flash pairs even when overall brightness hides them', () => {

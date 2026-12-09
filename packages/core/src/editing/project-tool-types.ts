@@ -116,6 +116,7 @@ export interface VideoProjectToolDeps {
   > & {
     addLibraryAsset?: VideoProjectService['addLibraryAsset']
     removeLibraryAsset?: VideoProjectService['removeLibraryAsset']
+    inspectTimelineFrames?: VideoProjectService['inspectTimelineFrames']
     mutateBatch?: VideoProjectService['mutateBatch']
     importAssets?: VideoProjectService['importAssets']
     reconnectLinkedVideos?: VideoProjectService['reconnectLinkedVideos']

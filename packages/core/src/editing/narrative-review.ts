@@ -696,6 +696,14 @@ export function narrativeAnswerer(
   }
 }
 
+export interface NarrativePendingState {
+  status: 'none' | 'pending_confirmation' | 'approved'
+  proposalId?: string
+  reasons?: string[]
+  startedAt?: string
+  expiresAt?: string
+}
+
 /** One actual preview per session. An ID alone cannot sign a candidate. */
 export class NarrativeReviewGate {
   private readonly protectedBySession = new Map<
@@ -723,8 +731,50 @@ export class NarrativeReviewGate {
   }
   private readonly previews = new Map<
     string,
-    { review: NarrativeReview; approved: boolean; pending?: Promise<void> }
+    {
+      review: NarrativeReview
+      approved: boolean
+      pending?: Promise<void>
+      pendingAbort?: AbortController
+      startedAt?: string
+      expiresAt?: string
+    }
   >()
+
+  pendingStatus(sessionId: string): NarrativePendingState {
+    const saved = this.previews.get(sessionId)
+    if (!saved) return { status: 'none' }
+    if (saved.approved) {
+      return {
+        status: 'approved',
+        proposalId: saved.review.proposalId,
+        reasons: saved.review.reasons,
+      }
+    }
+    if (saved.pending) {
+      return {
+        status: 'pending_confirmation',
+        proposalId: saved.review.proposalId,
+        reasons: saved.review.reasons,
+        startedAt: saved.startedAt,
+        expiresAt: saved.expiresAt,
+      }
+    }
+    return {
+      status: 'none',
+      proposalId: saved.review.proposalId,
+      reasons: saved.review.reasons,
+    }
+  }
+
+  cancelPending(sessionId: string): { cancelled: boolean; proposalId?: string } {
+    const saved = this.previews.get(sessionId)
+    if (!saved) return { cancelled: false }
+    const proposalId = saved.review.proposalId
+    saved.pendingAbort?.abort()
+    this.previews.delete(sessionId)
+    return { cancelled: true, proposalId }
+  }
   read(sessionId: string, request: NarrativePageRequest) {
     const review = this.previews.get(sessionId)?.review
     if (!review || request.proposalId !== review.proposalId)
@@ -765,6 +815,7 @@ export class NarrativeReviewGate {
     review: NarrativeReview | undefined,
     id: string | undefined,
     ask?: ConfirmNarrative,
+    options?: { timeoutMs?: number },
   ) {
     if (!id && !review) return
     const saved = this.previews.get(sessionId)
@@ -786,15 +837,58 @@ export class NarrativeReviewGate {
           '这版结构尚未获得确认。',
           'narrative_confirmation_required',
         )
-      try {
-        saved.pending ??= Promise.resolve().then(() => ask!(review))
+      const timeoutMs = options?.timeoutMs
+      if (!saved.pending) {
+        const now = Date.now()
+        saved.startedAt = new Date(now).toISOString()
+        saved.expiresAt = timeoutMs
+          ? new Date(now + timeoutMs).toISOString()
+          : undefined
+        saved.pendingAbort = new AbortController()
+        saved.pending = Promise.resolve()
+          .then(() => ask!(review))
+          .then(() => {
+            if (this.previews.get(sessionId) === saved) {
+              saved.approved = true
+              delete saved.pending
+              delete saved.pendingAbort
+            }
+          })
+          .catch((error) => {
+            if (this.previews.get(sessionId) === saved) {
+              this.previews.delete(sessionId)
+            }
+            throw error
+          })
+      }
+      if (timeoutMs && timeoutMs > 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timedOut = Symbol('narrative_timeout')
+        const outcome = await Promise.race([
+          saved.pending,
+          new Promise<typeof timedOut>((resolve) => {
+            timer = setTimeout(() => resolve(timedOut), timeoutMs)
+            timer.unref?.()
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer)
+        })
+        if (outcome === timedOut) {
+          throw new EmperorError(
+            JSON.stringify({
+              status: 'pending_confirmation',
+              narrativeReviewId: review.proposalId,
+              reasons: review.reasons,
+              startedAt: saved.startedAt,
+              expiresAt: saved.expiresAt,
+              message:
+                '结构剪辑等待桌面端确认已超过本次等待时限；可调用 video_edit_preview({ pendingNarrativeAction: "status" }) 查询状态，或传 "cancel" 取消待确认卡片。',
+            }),
+            'narrative_confirmation_pending',
+          )
+        }
+      } else {
         await saved.pending
-      } catch (error) {
-        if (this.previews.get(sessionId) === saved)
-          this.previews.delete(sessionId)
-        throw error
-      } finally {
-        delete saved.pending
       }
       if (this.previews.get(sessionId) !== saved)
         throw new EmperorError(
@@ -805,6 +899,8 @@ export class NarrativeReviewGate {
     }
   }
   clear(sessionId: string) {
+    const saved = this.previews.get(sessionId)
+    saved?.pendingAbort?.abort()
     this.previews.delete(sessionId)
     this.protectedBySession.delete(sessionId)
   }

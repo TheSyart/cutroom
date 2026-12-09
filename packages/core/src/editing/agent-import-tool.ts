@@ -6,7 +6,10 @@ import {
   isLexicallyInside,
 } from '../harness/sandbox/protected-state'
 import { defineTool, ToolError } from '../harness/tools/definition'
-import { isLinkedVideoSource } from './linked-media'
+import {
+  isImportableMediaSource,
+  isLinkedVideoSource,
+} from './linked-media'
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { timelineLayout } from './timeline'
 import { videoProjectImportInputSchema } from './types'
@@ -25,7 +28,7 @@ export function createVideoImportTool(
   return defineTool({
     name: 'video_import_assets',
     description:
-      'Link original video files the user explicitly names or reimport a moved original to reconnect an offline asset. Pass each actual absolute filename in sourcePaths. Use video_project_read to check offline status and clip usage before acting. A byte-identical original reconnects to its existing asset ID and clips. This changes the live project and must happen before starting or restarting an autonomous precision edit.',
+      'Import local media files (video: MP4/MOV/M4V/WebM; audio: WAV/MP3/M4A/AAC/FLAC/OGG; image: PNG/JPG/JPEG/WebP/GIF) the user explicitly names, or reimport a moved original video to reconnect an offline asset. Pass each actual absolute filename in sourcePaths. Use video_project_read to check offline status and clip usage before acting. Imported images can be referenced directly in video_cover and motion scenes. A byte-identical original video reconnects to its existing asset ID and clips.',
     category: 'editing',
     input,
     timeoutMs: 30 * 60_000,
@@ -41,17 +44,17 @@ export function createVideoImportTool(
       const before = await deps.service.inspect(sessionId)
       const files = await Promise.all(
         sourcePaths.map(async (sourcePath) => {
-          if (!isAbsolute(sourcePath) || !isLinkedVideoSource(sourcePath))
+          if (!isAbsolute(sourcePath) || !isImportableMediaSource(sourcePath))
             throw new ToolError(
-              '请提供原片的绝对路径（MP4、MOV、M4V 或 WebM）。',
+              '请提供素材的绝对路径（视频 MP4/MOV/M4V/WebM、音频 WAV/MP3/M4A/AAC/FLAC/OGG 或图片 PNG/JPG/WebP/GIF）。',
               'invalid_import',
             )
           const path = await realpath(sourcePath).catch(() => null)
-          if (!path || !isLinkedVideoSource(path))
-            throw new ToolError('原片不存在或格式不受支持。', 'invalid_import')
+          if (!path || !isImportableMediaSource(path))
+            throw new ToolError('素材不存在或格式不受支持。', 'invalid_import')
           const identity = await videoFileIdentity(path)
           if (!identity)
-            throw new ToolError('原片必须是普通视频文件。', 'invalid_import')
+            throw new ToolError('导入路径必须是普通本地文件。', 'invalid_import')
           if (
             deps.protectedStateRoot &&
             (await classifyProtectedPath(path, {
@@ -109,27 +112,37 @@ export function createVideoImportTool(
       const prior = new Set(before.project.assets.map((asset) => asset.id))
       const formerlyMissing = new Set(before.missingAssetIds)
       const missing = new Set(after.missingAssetIds)
-      const assets = after.project.assets.flatMap((asset) =>
-        asset.linkedSource && distinct.includes(asset.linkedSource.path)
-          ? [
-              {
-                id: asset.id,
-                displayName: asset.displayName,
-                status: !prior.has(asset.id)
-                  ? 'linked'
-                  : formerlyMissing.has(asset.id)
-                    ? 'reconnected'
-                    : 'already_linked',
-                missing: missing.has(asset.id),
-                ...(asset.origin?.kind === 'generated' &&
-                  asset.origin.receiptId &&
-                  asset.origin.sha256 === asset.linkedSource?.sha256 && {
-                    receiptId: asset.origin.receiptId,
-                  }),
-              },
-            ]
-          : [],
-      )
+      const assets = after.project.assets.flatMap((asset) => {
+        const isLinkedMatch = Boolean(
+          asset.linkedSource && distinct.includes(asset.linkedSource.path),
+        )
+        const isNewlyImported = !prior.has(asset.id)
+        if (!isLinkedMatch && !isNewlyImported) return []
+        const isVideo = isLinkedVideoSource(asset.linkedSource?.path ?? asset.path)
+        return [
+          {
+            id: asset.id,
+            kind: asset.kind,
+            displayName: asset.displayName,
+            ...(asset.duration !== null ? { duration: asset.duration } : {}),
+            ...(asset.width !== null ? { width: asset.width } : {}),
+            ...(asset.height !== null ? { height: asset.height } : {}),
+            status: !prior.has(asset.id)
+              ? isVideo
+                ? 'linked'
+                : 'imported'
+              : formerlyMissing.has(asset.id)
+                ? 'reconnected'
+                : 'already_linked',
+            missing: missing.has(asset.id),
+            ...(asset.origin?.kind === 'generated' &&
+              asset.origin.receiptId &&
+              asset.origin.sha256 === asset.linkedSource?.sha256 && {
+                receiptId: asset.origin.receiptId,
+              }),
+          },
+        ]
+      })
       if (after.project.revision !== before.project.revision)
         deps.emit({
           event: 'video_project_changed',

@@ -377,6 +377,70 @@ export class ProjectCoverService {
       for (const attempt of reserved) active.delete(attempt.id)
     }
   }
+  async expand(
+    input: CoverRetry & { ratios: CanvasAspectRatio[] },
+    context: CoverGenerationContext = {},
+  ) {
+    const snapshot = await this.snapshot(input)
+    let reserved: Attempt[] = []
+    try {
+      const { set, attempts } = await change(snapshot, (index) => {
+        const set = findSet(index.sets, input.setId)
+        const current = present(set, snapshot)
+        const base = input.baseVariantId
+          ? current.variants.find((v) => v.id === input.baseVariantId)
+          : current.variants.find((v) => v.status === 'ready' && v.assetId)
+        if (!base || !base.assetId) {
+          fail(
+            '缺少可用于扩比例的基础封面版本（请先生成至少一张可用封面或传入有效的 baseVariantId）。',
+            'cover_base_missing',
+          )
+        }
+        const uniqueRatios = [...new Set(input.ratios)]
+        if (!uniqueRatios.length) {
+          fail('请至少指定一个要扩展的目标画幅比例。', 'cover_retry_empty')
+        }
+        const existingBusy = new Set(
+          current.variants
+            .filter((v) => v.status === 'pending')
+            .map((v) => v.ratio),
+        )
+        for (const ratio of uniqueRatios) {
+          if (existingBusy.has(ratio))
+            fail('该画幅正在生成。', 'cover_busy')
+        }
+        // Preserve existing brief ratios and append newly requested ratios in the same set
+        const nextBriefRatios = [
+          ...new Set([...(set.brief.ratios ?? []), ...uniqueRatios]),
+        ]
+        set.brief = {
+          ...set.brief,
+          ratios: nextBriefRatios,
+        }
+        // Attach the approved base variant as subject reference for cross-ratio consistency
+        const baseRefs = [...(set.brief.references ?? [])]
+        if (
+          !baseRefs.some((r) => r.assetId === base.assetId) &&
+          baseRefs.length < 8
+        ) {
+          baseRefs.push({
+            assetId: base.assetId,
+            role: 'subject',
+            note: `延展自同封面组已定稿的 ${base.ratio} v${base.version}，保持构图、主角、色彩与文案完全一致。`,
+          })
+          set.brief = { ...set.brief, references: baseRefs }
+        }
+        const bases = new Map<CanvasAspectRatio, CoverVariant>()
+        const attempts = reserve(set, uniqueRatios, input.instruction, bases)
+        reserved = attempts
+        for (const attempt of attempts) active.add(attempt.id)
+        return { set, attempts }
+      })
+      return await this.execute(snapshot, set, attempts, context)
+    } finally {
+      for (const attempt of reserved) active.delete(attempt.id)
+    }
+  }
   private async execute(
     snapshot: VideoProjectResult,
     set: StoredSet,
@@ -568,5 +632,56 @@ export class ProjectCoverService {
       await rm(directory, { recursive: true, force: true })
       throw cause
     }
+  }
+
+  /** U5: Remove superseded or failed draft variants while preserving main and latest active variants per ratio. */
+  async cleanupDrafts(
+    input: CoverBinding & { setId?: string; keepVariantIds?: string[] },
+  ): Promise<{
+    removedCount: number
+    gallery: Awaited<ReturnType<ProjectCoverService['get']>>
+  }> {
+    const snapshot = await this.snapshot(input)
+    const manifest = await readProjectManifest(snapshot.projectPath)
+    const mainAssetId =
+      manifest?.cover?.mode === 'custom' ? manifest.cover.assetId : undefined
+    let removedCount = 0
+    const keepExplicit = new Set(input.keepVariantIds ?? [])
+    await change(snapshot, (index) => {
+      const targetSets = input.setId
+        ? [findSet(index.sets, input.setId)]
+        : index.sets
+      for (const set of targetSets) {
+        const presented = present(set, snapshot)
+        const statusById = new Map(
+          presented.variants.map((v) => [v.id, v] as const),
+        )
+        const latestByRatio = new Map<CanvasAspectRatio, string>()
+        for (const variant of presented.variants) {
+          if (variant.status !== 'failed') {
+            latestByRatio.set(variant.ratio, variant.id)
+          }
+        }
+        const before = set.variants.length
+        set.variants = set.variants.filter((v) => {
+          const view = statusById.get(v.id)
+          if (!view || view.status === 'pending') return true
+          if (keepExplicit.has(v.id)) return true
+          if (mainAssetId && view.assetId === mainAssetId) return true
+          if (latestByRatio.get(v.ratio) === v.id) return true
+          return false
+        })
+        removedCount += before - set.variants.length
+      }
+      index.sets = index.sets.filter((s) => s.variants.length > 0)
+    })
+    if (removedCount > 0) {
+      this.onChanged?.({
+        sessionId: snapshot.sessionId,
+        projectId: snapshot.project.projectId,
+      })
+    }
+    const gallery = await this.get(input)
+    return { removedCount, gallery }
   }
 }

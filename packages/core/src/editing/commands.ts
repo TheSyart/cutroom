@@ -940,7 +940,15 @@ function applyCommand(
       createId(),
     )
     if (command.sourceIn !== undefined) clip.sourceIn = command.sourceIn
-    if (command.sourceOut !== undefined) clip.sourceOut = command.sourceOut
+    if (command.sourceOut !== undefined) {
+      clip.sourceOut =
+        asset.kind !== 'image' &&
+        asset.duration !== null &&
+        command.sourceOut > asset.duration &&
+        command.sourceOut <= asset.duration + 1 / 24
+          ? asset.duration
+          : command.sourceOut
+    }
     assertPlacement(
       project,
       track.id,
@@ -1126,7 +1134,16 @@ function applyCommand(
     case 'trimClip': {
       const before = clipInterval(clip)
       const sourceIn = command.sourceIn ?? clip.sourceIn
-      const sourceOut = command.sourceOut ?? clip.sourceOut
+      const rawSourceOut = command.sourceOut ?? clip.sourceOut
+      const clipAsset = project.assets.find((item) => item.id === clip.assetId)
+      const sourceOut =
+        clipAsset &&
+        clipAsset.kind !== 'image' &&
+        clipAsset.duration !== null &&
+        rawSourceOut > clipAsset.duration &&
+        rawSourceOut <= clipAsset.duration + 1 / 24
+          ? clipAsset.duration
+          : rawSourceOut
       if (asset.kind === 'image' && sourceIn !== 0)
         invalid('图片片段的源入点必须为 0。')
       if (sourceOut - sourceIn < MIN_CLIP_SECONDS - EPSILON)

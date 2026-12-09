@@ -7,6 +7,7 @@ import type {
   ProjectBinding,
 } from './cutroom-mcp-contract'
 import { sameBinding } from './external-mcp-projects'
+import { mcpContentFromResult } from './cutroom-mcp-host'
 
 const productionTools = new Set([
   'video_project_read',
@@ -15,6 +16,11 @@ const productionTools = new Set([
   'video_handoff_note',
   'video_structure_apply',
   'video_import_assets',
+  'video_inspect_frames',
+  'video_resource_search',
+  'video_resource_collect',
+  'video_resource_read',
+  'video_resource_use',
   'video_edit_preview',
   'video_edit_apply',
   'video_edit_history',
@@ -50,6 +56,11 @@ const projectTool = {
       action: { type: 'string', enum: ['list', 'open', 'create', 'status'] },
       key: { type: 'string' },
       name: { type: 'string' },
+      focus: {
+        type: 'boolean',
+        description:
+          'When true, brings this project to the foreground in Cutroom Desktop even if another project is currently open. Defaults to false (non-intrusive).',
+      },
     },
     required: ['action'],
   },
@@ -89,6 +100,9 @@ function access(
     case 'video_tree_read':
     case 'video_handoff_read':
     case 'video_edit_preview':
+    case 'video_inspect_frames':
+    case 'video_resource_search':
+    case 'video_resource_read':
     case 'video_scene3d_read':
     case 'video_motion_read':
     case 'video_motion_inspect':
@@ -108,7 +122,7 @@ function access(
         ? null
         : args.action === 'export'
           ? 'export'
-          : args.action === 'setMain'
+          : args.action === 'setMain' || args.action === 'cleanupDrafts'
             ? 'write'
             : 'generation'
     case 'video_export_settings':
@@ -150,7 +164,15 @@ export class ExternalMcpSession {
     string,
     {
       signature: string
-      result: Promise<ReturnType<typeof textResult> | ReturnType<typeof denied>>
+      result: Promise<
+        | {
+            content: Array<Record<string, unknown>>
+            isError?: boolean
+            _meta?: Record<string, unknown>
+          }
+        | ReturnType<typeof textResult>
+        | ReturnType<typeof denied>
+      >
     }
   >()
   constructor(
@@ -310,8 +332,10 @@ export class ExternalMcpSession {
       signal.throwIfAborted()
       this.project = selected
       this.selection = randomUUID()
-      // Bring the desktop workspace to the project the client just chose.
-      this.delegate.activateProject?.(selected)
+      // Notify desktop workspace; only steal foreground focus when desktop is idle or caller passed focus: true.
+      this.delegate.activateProject?.(selected, {
+        focus: args.focus === true,
+      })
       return textResult({
         projectId: selected.projectId,
         sessionId: selected.sessionId,
@@ -430,9 +454,7 @@ export class ExternalMcpSession {
         },
       )
       return {
-        content: result.content
-          .filter((block) => block.type === 'text')
-          .map((block) => ({ type: 'text' as const, text: block.text })),
+        content: mcpContentFromResult(result, this.delegate.readImageAttachment),
         isError: result.isError,
         ...(result.meta &&
         typeof result.meta === 'object' &&
@@ -492,6 +514,10 @@ export class ExternalMcpSession {
         ],
       }
     }
+    const firstText = (blocks: ReadonlyArray<Record<string, unknown>>): string | undefined => {
+      const text = blocks.find((b) => b.type === 'text' && typeof b.text === 'string')?.text
+      return typeof text === 'string' ? text : undefined
+    }
     if (uri === this.uri(binding, 'handoff')) {
       const [notesResult, historyResult] = await Promise.all([
         this.call('video_handoff_read', { view: 'notes' }, signal),
@@ -499,14 +525,14 @@ export class ExternalMcpSession {
       ])
       await this.check(binding, signal)
       if ('isError' in notesResult && notesResult.isError)
-        throw new Error(notesResult.content[0]?.text ?? '读取导演备忘录失败。')
+        throw new Error(firstText(notesResult.content) ?? '读取导演备忘录失败。')
       const notesPayload = JSON.parse(
-        notesResult.content[0]?.text ?? '{}',
+        firstText(notesResult.content) ?? '{}',
       ) as Record<string, unknown>
       const historyPayload =
         'isError' in historyResult && historyResult.isError
           ? { rows: [] }
-          : (JSON.parse(historyResult.content[0]?.text ?? '{}') as Record<
+          : (JSON.parse(firstText(historyResult.content) ?? '{}') as Record<
               string,
               unknown
             >)
@@ -533,13 +559,13 @@ export class ExternalMcpSession {
     )
     await this.check(binding, signal)
     if ('isError' in result && result.isError)
-      throw new Error(result.content[0]?.text ?? '读取失败。')
+      throw new Error(firstText(result.content) ?? '读取失败。')
     return {
       contents: [
         {
           uri,
           mimeType: 'application/json',
-          text: result.content[0]?.text ?? 'null',
+          text: firstText(result.content) ?? 'null',
         },
       ],
     }

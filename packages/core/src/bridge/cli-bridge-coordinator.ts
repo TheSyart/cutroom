@@ -59,6 +59,7 @@ export interface CliBridgeCoordinatorOptions {
   hasActiveEditRun?: (sessionId: string) => Promise<boolean>
   onProjectActivated?: (
     binding: import('./cutroom-mcp-contract').ProjectBinding,
+    options?: { focus?: boolean },
   ) => void
   adapters?: Partial<Record<CliBridgeId, CliBridgeAdapter>>
   codexHost?: CodexAppServerHost

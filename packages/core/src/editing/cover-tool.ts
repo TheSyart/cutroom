@@ -40,12 +40,20 @@ export function createCoverTool(
     name: 'video_cover',
     category: 'editing',
     description:
-      'Manage project cover versions. Load video-cover first. generate takes brief (exact title, optional subtitle/brand, subject, style, role-tagged references and ratios). get lists versions. retry takes setId, optional ratios/instruction and baseVariantId for the specific historical version to edit. setMain or export require an explicit user request. Single export takes variantId, set export omits it.',
+      'Manage project cover versions. Load video-cover first. generate takes brief (exact title, optional subtitle/brand, subject, style, role-tagged references and ratios). get lists versions. retry takes setId, optional ratios/instruction and baseVariantId for regenerating existing ratios. expand takes setId, ratios (new ratios to add inside the SAME set while preserving history), and optional baseVariantId/instruction. setMain or export require an explicit user request. Single export takes variantId, set export omits it.',
     timeoutMs: 32 * 60_000,
     isConcurrencySafe: () => false,
     input: z
       .object({
-        action: z.enum(['get', 'generate', 'retry', 'setMain', 'export']),
+        action: z.enum([
+          'get',
+          'generate',
+          'retry',
+          'expand',
+          'setMain',
+          'export',
+          'cleanupDrafts',
+        ]),
         brief: coverBriefSchema.optional(),
         setId: z.string().uuid().optional(),
         variantId: z.string().uuid().optional(),
@@ -123,6 +131,33 @@ export function createCoverTool(
             )
           approved.add(provider)
         },
+      }
+      if (args.action === 'cleanupDrafts') {
+        const res = await covers.cleanupDrafts({
+          ...binding,
+          ...(args.setId ? { setId: args.setId } : {}),
+        })
+        return JSON.stringify(res)
+      }
+      if (args.action === 'expand') {
+        if (!args.ratios?.length)
+          throw new ToolError(
+            '请指定要扩展的目标画幅比例（ratios）。',
+            'cover_retry_empty',
+          )
+        return coverResult(
+          await covers.expand(
+            {
+              ...selection,
+              baseVariantId: args.baseVariantId,
+              ratios: args.ratios,
+              instruction: args.instruction,
+            },
+            context,
+          ),
+          binding.projectId,
+          reserved,
+        )
       }
       if (args.action === 'retry')
         return coverResult(

@@ -412,6 +412,12 @@ export class VideoProjectService {
     return this.services.analysis.inspectFrames(...args)
   }
 
+  inspectTimelineFrames(
+    ...args: Parameters<ProjectAnalysis['inspectTimelineFrames']>
+  ) {
+    return this.services.analysis.inspectTimelineFrames(...args)
+  }
+
   /** Compare the most recent undo snapshot against the current live Film Structure Tree. */
   treeDiff(input: { sessionId: string }) {
     return this.services.history.treeDiff(input)
