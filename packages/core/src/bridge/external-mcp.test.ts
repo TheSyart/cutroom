@@ -658,3 +658,123 @@ it.skipIf(
   },
   60000,
 )
+
+it('GAP-1: auto-reconnects external stdio cutroom-mcp transparently after host restarts on a new port', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-reconnect-'))
+  const delegate = {
+    resolveSessionId: () => null,
+    listToolSchemas: () => [],
+    executeTool: async () => ({ content: [], isError: false }),
+  }
+  const host1 = new CutroomMcpHost(dir, delegate)
+  let host2: CutroomMcpHost | null = null
+  const client = new Client({ name: 'reconnect-client', version: '1.0.0' })
+  try {
+    const ep1 = await host1.ensureStarted()
+    const transport = new StdioClientTransport({
+      command: ep1.launcherPath,
+      args: [],
+    })
+    await client.connect(transport)
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain(
+      'cutroom_project',
+    )
+
+    // Simulate Cutroom Desktop restart: close host1, start host2 on a new ephemeral port
+    await host1.close()
+    host2 = new CutroomMcpHost(dir, delegate)
+    const ep2 = await host2.ensureStarted()
+    expect(ep2.url).not.toBe(ep1.url)
+
+    // Existing stdio client transparently reconnects and succeeds without restarting!
+    const toolsAfterRestart = await client.listTools()
+    expect(toolsAfterRestart.tools.map((t) => t.name)).toContain(
+      'cutroom_project',
+    )
+  } finally {
+    await client.close().catch(() => {})
+    await host1.close().catch(() => {})
+    await host2?.close().catch(() => {})
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('U3: aborts in-flight host call and settles cleanly when external stdio cutroom-mcp is hard-killed (SIGKILL)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-sigkill-'))
+  let toolStartedResolve!: () => void
+  const toolStarted = new Promise<void>((r) => {
+    toolStartedResolve = r
+  })
+  let abortedObserved = false
+  let settledResolve!: () => void
+  const settled = new Promise<void>((r) => {
+    settledResolve = r
+  })
+  const delegate = {
+    resolveSessionId: () => 'session-u3',
+    listToolSchemas: () => [
+      {
+        name: 'video_project_read',
+        description: 'slow read for U3 SIGKILL test',
+        parameters: { type: 'object', properties: {} },
+      },
+    ],
+    executeTool: async (
+      _sessionId: string,
+      _name: string,
+      _args: Record<string, unknown>,
+      signal: AbortSignal,
+    ) => {
+      toolStartedResolve()
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          abortedObserved = true
+          resolve()
+          return
+        }
+        signal.addEventListener(
+          'abort',
+          () => {
+            abortedObserved = true
+            resolve()
+          },
+          { once: true },
+        )
+      })
+      settledResolve()
+      return { content: [], isError: true }
+    },
+  }
+  const host = new CutroomMcpHost(dir, delegate)
+  const client = new Client({ name: 'sigkill-client', version: '1.0.0' })
+  try {
+    const ep = await host.ensureStarted()
+    const transport = new StdioClientTransport({
+      command: ep.launcherPath,
+      args: [],
+    })
+    await client.connect(transport)
+
+    const inFlight = client
+      .callTool({ name: 'video_project_read', arguments: {} })
+      .catch((err) => ({ crashed: String(err) }))
+    await toolStarted
+
+    const pid = transport.pid
+    expect(pid).toBeTruthy()
+    process.kill(pid!, 'SIGKILL')
+
+    await Promise.race([
+      settled,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('U3 host did not abort after SIGKILL')), 4000),
+      ),
+    ])
+    expect(abortedObserved).toBe(true)
+    await inFlight
+  } finally {
+    await client.close().catch(() => {})
+    await host.close().catch(() => {})
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -1492,6 +1492,24 @@ it.each([
       objectId: 'bg_watermark',
     })
     expect(backdrop.every((i) => i.severity === 'warning')).toBe(true)
+
+    // 5. Completely offscreen pan-track stop (0 visible area) does not false-trigger bounds_overflow
+    expect(
+      evaluateGradedTextAudit({
+        canvasWidth,
+        canvasHeight,
+        layer: 'stage',
+        fontSizePx: 36,
+        rect: {
+          left: canvasWidth + 400,
+          top: 120,
+          right: canvasWidth + 900,
+          bottom: 200,
+        },
+        frame: 36,
+        objectId: 'offscreen_pan_stop',
+      }),
+    ).toEqual([])
   },
 )
 

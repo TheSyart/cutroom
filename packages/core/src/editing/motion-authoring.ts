@@ -430,19 +430,21 @@ export function evaluateGradedTextAudit(
         0,
         Math.min(bottom, input.canvasHeight) - Math.max(top, 0),
       )
-      const clippedRatio = 1 - (visibleW * visibleH) / (w * h)
-      const severeOverflow =
-        input.layer !== 'backdrop' &&
-        (maxOver > severeOverflowPx || clippedRatio >= 0.15)
-      issues.push({
-        code: 'bounds_overflow',
-        severity: severeOverflow ? 'error' : 'warning',
-        frame: input.frame,
-        objectId: input.objectId,
-        message: severeOverflow
-          ? `对象「${input.objectId}」文字严重超出画布边界 ${Math.round(maxOver)}px（裁切 ${Math.round(clippedRatio * 100)}%），请收进画幅安全区。`
-          : `对象「${input.objectId}」文字轻微超出画布边界 ${Math.round(maxOver)}px（可能被裁切）。`,
-      })
+      if (visibleW > 0 && visibleH > 0) {
+        const clippedRatio = 1 - (visibleW * visibleH) / (w * h)
+        const severeOverflow =
+          input.layer !== 'backdrop' &&
+          (maxOver > severeOverflowPx || clippedRatio >= 0.15)
+        issues.push({
+          code: 'bounds_overflow',
+          severity: severeOverflow ? 'error' : 'warning',
+          frame: input.frame,
+          objectId: input.objectId,
+          message: severeOverflow
+            ? `对象「${input.objectId}」文字严重超出画布边界 ${Math.round(maxOver)}px（裁切 ${Math.round(clippedRatio * 100)}%），请收进画幅安全区。`
+            : `对象「${input.objectId}」文字轻微超出画布边界 ${Math.round(maxOver)}px（可能被裁切）。`,
+        })
+      }
     }
   }
   return issues

@@ -4,21 +4,58 @@ export function externalStdioSource(runtimeInfoPath: string) {
 import {readFileSync} from 'node:fs'
 import {createInterface} from 'node:readline'
 const infoPath=${JSON.stringify(runtimeInfoPath)}
-let endpoint, session, version
+let endpoint, session, version, initMsg, reconnecting
 const send=msg=>process.stdout.write(JSON.stringify(msg)+'\\n')
+function loadEndpoint(){
+  const next=JSON.parse(readFileSync(infoPath,'utf8'))
+  const url=new URL(next.url)
+  if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.origin!==next.url)throw new Error('Invalid Cutroom runtime URL')
+  return next
+}
+async function postJson(ep, msg, curSession, curVersion){
+  const headers={authorization:'Bearer '+ep.token,accept:'application/json, text/event-stream','content-type':'application/json'}
+  if(curSession)headers['mcp-session-id']=curSession
+  if(curVersion)headers['mcp-protocol-version']=curVersion
+  return fetch(ep.url+'/mcp',{method:'POST',headers,body:JSON.stringify(msg),redirect:'error'})
+}
+async function reconnect(){
+  if(reconnecting)return reconnecting
+  reconnecting=(async()=>{
+    if(!initMsg)throw new Error('Open Cutroom and initialize the MCP connection.')
+    const next=loadEndpoint()
+    const initResp=await postJson(next,{...initMsg,id:'cutroom-reinit-'+Date.now()},null,null)
+    if(!initResp.ok)throw new Error('Cutroom MCP reconnect failed: HTTP '+initResp.status)
+    const initReply=await initResp.json()
+    if(!initReply.result)throw new Error('Cutroom MCP reconnect rejected.')
+    const nextSession=initResp.headers.get('mcp-session-id')
+    const nextVersion=initReply.result.protocolVersion
+    await postJson(next,{jsonrpc:'2.0',method:'notifications/initialized'},nextSession,nextVersion).catch(()=>{})
+    endpoint=next
+    session=nextSession
+    version=nextVersion
+  })().finally(()=>{reconnecting=null})
+  return reconnecting
+}
 async function forward(msg){
   try{
     if(msg.method==='initialize') {
       if(session)throw new Error('Already initialized')
-      endpoint=JSON.parse(readFileSync(infoPath,'utf8'))
-      const url = new URL(endpoint.url)
-      if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.origin !== endpoint.url) throw new Error('Invalid Cutroom runtime URL')
+      initMsg=msg
+      endpoint=loadEndpoint()
     }
     if(!endpoint)throw new Error('Open Cutroom and initialize the MCP connection.')
-    const headers={authorization:'Bearer '+endpoint.token,accept:'application/json, text/event-stream','content-type':'application/json'}
-    if(session)headers['mcp-session-id']=session
-    if(version)headers['mcp-protocol-version']=version
-    const response=await fetch(endpoint.url+'/mcp',{method:'POST',headers,body:JSON.stringify(msg),redirect:'error'})
+    let response
+    try{
+      response=await postJson(endpoint,msg,session,version)
+    }catch(netErr){
+      if(msg.method==='initialize'||!initMsg)throw netErr
+      await reconnect()
+      response=await postJson(endpoint,msg,session,version)
+    }
+    if((response.status===401||response.status===404)&&msg.method!=='initialize'&&initMsg){
+      await reconnect()
+      response=await postJson(endpoint,msg,session,version)
+    }
     if(response.status===202)return
     const reply=await response.json()
     if(msg.method==='initialize' && reply.result){

@@ -27,6 +27,10 @@ import {
   useMediaAddress,
 } from '../workspace/useFileAddress'
 import Button from '../ui/Button.vue'
+import {
+  EXTERNAL_MCP_STALE_RESET_MS,
+  matchesActiveEditorEvent,
+} from './editorEventFilter'
 import EditorTopBar from './EditorTopBar.vue'
 import AgentActivityIsland, {
   type ActivityFeedEntry,
@@ -541,8 +545,11 @@ function handleCoreEvent(event: unknown): void {
   if (!event || typeof event !== 'object') return
   const data = event as Record<string, unknown>
   if (
-    !workspace.state.sessionId ||
-    data.session_id !== workspace.state.sessionId
+    !matchesActiveEditorEvent(
+      data,
+      workspace.state.sessionId,
+      project.value?.projectId,
+    )
   )
     return
   if (data.event === 'video_agent_activity') {
@@ -605,7 +612,7 @@ function handleCoreEvent(event: unknown): void {
         ) {
           agentActivity.value = null
         }
-      }, 90_000)
+      }, EXTERNAL_MCP_STALE_RESET_MS)
     }
     return
   }

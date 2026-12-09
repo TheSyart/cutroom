@@ -503,9 +503,9 @@ export const motionDrawProgram = `(objects, config) => {
           const overRight = Math.max(0, r.right - width)
           const overBottom = Math.max(0, r.bottom - height)
           const maxOver = Math.max(overLeft, overTop, overRight, overBottom)
-          if (maxOver > 4) {
-            const visibleW = Math.max(0, Math.min(r.right, width) - Math.max(r.left, 0))
-            const visibleH = Math.max(0, Math.min(r.bottom, height) - Math.max(r.top, 0))
+          const visibleW = Math.max(0, Math.min(r.right, width) - Math.max(r.left, 0))
+          const visibleH = Math.max(0, Math.min(r.bottom, height) - Math.max(r.top, 0))
+          if (maxOver > 4 && visibleW > 0 && visibleH > 0) {
             const totalArea = r.width * r.height
             const clippedRatio = totalArea > 0 ? 1 - (visibleW * visibleH) / totalArea : 0
             const severeOverflow =
