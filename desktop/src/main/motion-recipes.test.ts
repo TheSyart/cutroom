@@ -12,19 +12,29 @@ const skill = fileURLToPath(
   new URL('../../../skills/motion-director/', import.meta.url),
 )
 
-const V2_REFERENCES = [
-  'design-systems.md',
-  '3d-and-logo-craft.md',
-  'ui-and-progressive-motion.md',
+const CRAFT_REFERENCES = [
+  'craft-3d-and-logos.md',
+  'craft-progressive-ui.md',
   'sandbox-runtime-contract.md',
   'motion-patterns-1080p.md',
+  'styles/style-index.md',
+  'styles/industrial-hardware.md',
+  'styles/editorial-ink-paper.md',
+  'styles/live-ui-product.md',
+  'styles/data-telemetry.md',
+  'styles/kinetic-typography.md',
+  'styles/tactile-collage-material.md',
+  'styles/mechanical-3d-objects.md',
+  'styles/presenter-and-narrative.md',
 ] as const
 
-it('ships all five motion-director v2 craft references and the 16 1080p motion patterns', () => {
-  for (const name of V2_REFERENCES) {
+it('ships all motion-director craft manuals, 8 native style families, and 16 1080p motion patterns', () => {
+  for (const name of CRAFT_REFERENCES) {
     const file = join(skill, 'references', name)
     expect(existsSync(file), file).toBe(true)
-    expect(readFileSync(file, 'utf8').trim().length).toBeGreaterThan(200)
+    const text = readFileSync(file, 'utf8')
+    expect(text.trim().length).toBeGreaterThan(200)
+    expect(text).not.toContain('lemo-opuscar')
   }
   const patterns = readFileSync(
     join(skill, 'references', 'motion-patterns-1080p.md'),
@@ -34,7 +44,7 @@ it('ships all five motion-director v2 craft references and the 16 1080p motion p
   expect(patterns).toContain('1080')
 })
 
-it('reaches all five v2 reference manuals from SKILL.md and resolves every local link', () => {
+it('reaches every style family and craft manual from SKILL.md and resolves every local link', () => {
   const queue = [join(skill, 'SKILL.md')]
   const visited = new Set<string>()
   for (let i = 0; i < queue.length; i++) {
@@ -72,7 +82,7 @@ it('reaches all five v2 reference manuals from SKILL.md and resolves every local
       if (target.startsWith(skill)) queue.push(target)
     }
   }
-  for (const name of V2_REFERENCES)
+  for (const name of CRAFT_REFERENCES)
     expect(visited).toContain(join(skill, 'references', name))
 })
 

@@ -6,7 +6,25 @@ import { expect, it } from 'vitest'
 import { FileSkillsLoader } from '../../../skills/file-loader'
 import { createSkillTool } from './skill'
 
-it('serves each motion family, its design rules, sources and named styles through the native skill tool', async () => {
+const EXPECTED_STYLE_FAMILIES = [
+  'references/styles/industrial-hardware.md',
+  'references/styles/editorial-ink-paper.md',
+  'references/styles/live-ui-product.md',
+  'references/styles/data-telemetry.md',
+  'references/styles/kinetic-typography.md',
+  'references/styles/tactile-collage-material.md',
+  'references/styles/mechanical-3d-objects.md',
+  'references/styles/presenter-and-narrative.md',
+] as const
+
+const EXPECTED_CRAFT_MANUALS = [
+  'references/craft-3d-and-logos.md',
+  'references/craft-progressive-ui.md',
+  'references/sandbox-runtime-contract.md',
+  'references/motion-patterns-1080p.md',
+] as const
+
+it('serves the master style index, all 8 Cutroom-native style families, and all 4 craft manuals via progressive disclosure', async () => {
   const root = fileURLToPath(new URL('../../../../../../', import.meta.url))
   const stateRoot = mkdtempSync(join(tmpdir(), 'cutroom-style-references-'))
   try {
@@ -30,34 +48,46 @@ it('serves each motion family, its design rules, sources and named styles throug
         throw new Error('Expected published skill text')
       return result.content
     }
+
     const main = await read()
-    const families = [...new Set(main.match(/references\/style-[a-z-]+\.md/g))]
-    expect(families.length).toBeGreaterThanOrEqual(14)
-    const styleIds = new Set<string>()
-    for (const path of families) {
+    expect(main).toContain('references/styles/style-index.md')
+    expect(main).not.toContain('lemo-opuscar')
+
+    const styleIndex = await read('references/styles/style-index.md#INDEX')
+    for (const family of EXPECTED_STYLE_FAMILIES) {
+      expect(styleIndex).toContain(family.replace('references/styles/', ''))
+    }
+
+    const seenIds = new Set<string>()
+    for (const path of EXPECTED_STYLE_FAMILIES) {
+      expect(main).toContain(path)
       const index = await read(path)
-      const guide = await read(path + '#guide')
-      for (const key of ['造型', '动作', '返修', '验收', '真实事例'])
-        expect(guide, path).toContain(key)
-      expect(
-        guide.match(/^- .+https:\/\//gm)?.length,
-        path,
-      ).toBeGreaterThanOrEqual(3)
-      const recipe = /读取 `(references\/[\w-]+\.md#[\w-]+)`/.exec(guide)?.[1]
-      expect(recipe, path).toBeDefined()
-      expect(await read(recipe), recipe).toContain('```json')
-      for (const match of index.matchAll(/^### (L\d+) · /gm)) {
-        const id = match[1]!
-        expect(styleIds.has(id), id).toBe(false)
-        styleIds.add(id)
-        const style = await read(path + '#' + id)
-        expect(style, id).toContain('制作与验收')
-        expect(style, id).toContain(
-          'https://lemomo-ai.github.io/lemo-opuscar/zh/styles/',
-        )
+      expect(index).not.toContain('lemo-opuscar')
+      const matches = [...index.matchAll(/^### ([A-Z][A-Z0-9_-]*) · /gm)]
+      expect(matches.length, path).toBeGreaterThanOrEqual(3)
+      for (const m of matches) {
+        const id = m[1]!
+        expect(seenIds.has(id), `${path}#${id}`).toBe(false)
+        seenIds.add(id)
+        const section = await read(`${path}#${id}`)
+        expect(section.length, `${path}#${id}`).toBeGreaterThan(150)
+        expect(section).not.toContain('lemo-opuscar')
       }
     }
-    expect(styleIds.size).toBeGreaterThanOrEqual(99)
+    expect(seenIds.size).toBeGreaterThanOrEqual(24)
+
+    for (const manual of EXPECTED_CRAFT_MANUALS) {
+      expect(main).toContain(manual)
+      const index = await read(manual)
+      const matches = [...index.matchAll(/^### ([A-Z][A-Z0-9_-]*) · /gm)]
+      expect(matches.length, manual).toBeGreaterThanOrEqual(2)
+      const firstSection = await read(`${manual}#${matches[0]![1]!}`)
+      expect(firstSection.length, manual).toBeGreaterThan(150)
+    }
+
+    const contract = await read('references/sandbox-runtime-contract.md#S4')
+    expect(contract).toContain('audit.issues')
+    expect(contract).toContain('visibleW === 0')
   } finally {
     rmSync(stateRoot, { recursive: true, force: true })
   }

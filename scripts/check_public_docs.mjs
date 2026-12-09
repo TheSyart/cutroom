@@ -20,7 +20,6 @@ const allowedPrefixes = [
   'docs/release/',
   'docs/design/',
   'docs/motion-reference/',
-  'docs/motion-inspiration-catalog/',
 ]
 
 const trackedDocs = repositoryFiles(root, 'docs')
@@ -107,7 +106,6 @@ const headerProblems = [
       path.endsWith('.md') &&
       isPublicDocPath(path) &&
       !path.startsWith('docs/design/') &&
-      !path.startsWith('docs/motion-inspiration-catalog/style-') &&
       !WITHOUT_HEADER.has(path),
   ),
 ].flatMap((path) =>

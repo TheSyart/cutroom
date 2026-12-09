@@ -155,7 +155,7 @@
 | [video-cover](../../skills/video-cover/SKILL.md)                         | 生成、扩比例、改版与整理封面           | 7 套高点击风格矩阵、16:9 主图先行再同集 `expand` 扩四比例、真实 Logo/人像参考隔离、文字白名单与像素复核                                                                                |
 | [platform-publish](../../skills/platform-publish/SKILL.md)               | 检查授权、出片与平台发布编排           | 先读 `platform_list` 授权与能力边界，统一走通用 `video_export` 出片；覆盖 B 站/YouTube/小红书/抖音预检，无发布能力时如实返回 `unavailable`                                             |
 
-例如问 Cutroom Agent“怎么把品牌 Logo 做成不穿模的 3D 立体雕塑”，它可以查阅[3D 与 Logo 规范](../../skills/motion-director/references/3d-and-logo-craft.md)，给出 20 层 SVG 挤出与离线内联方案；问“镜头切换和 1080p 运镜范式”则查[原生 1080p 镜头范式](../../skills/motion-director/references/motion-patterns-1080p.md)。完整红线与参考手册见[动效导演规范](../../skills/motion-director/SKILL.md)。
+例如问 Cutroom Agent“怎么把品牌 Logo 做成不穿模的 3D 立体雕塑”，它可以查阅[3D 与 Logo 规范](../../skills/motion-director/references/craft-3d-and-logos.md)，给出 20 层 SVG 挤出与离线内联方案；问“镜头切换和 1080p 运镜范式”则查[原生 1080p 镜头范式](../../skills/motion-director/references/motion-patterns-1080p.md)。完整红线、风格索引与参考手册见[动效导演规范](../../skills/motion-director/SKILL.md)。
 
 工程可以追加自己的 Skill，加载优先级为工程 `.cutroom/skills`、用户 Skill 目录、应用内置目录。另有一份随工程剪辑上下文注入的[动效触发指南](../../templates/agent/motion/SKILL.md)，供 Agent 决定何时加载导演 Skill，未列入内置 Skill 清单。[加载规则](../../packages/core/src/skills/file-loader.ts)
 

@@ -1,45 +1,56 @@
-# Cutroom 动效沙箱运行时契约（Sandbox Runtime Contract）
+# Cutroom Motion Sandbox Runtime Contract
 
-编写 `video_motion_begin` / `video_motion_object` 前必须逐条核对本契约，避免反复报错与画面闪烁。
+Verify every clause before calling `video_motion_begin` / `video_motion_object` to prevent frame timeouts, flicker, CSP blank images, and audit rejections. Load `#S1`–`#S5` on demand.
 
----
+## Index
 
-## 1. 绘制签名与时间基准
+- `#S1` Draw Signature & Time Bases
+- `#S2` Per-Frame DOM Cloning & CSS Bans
+- `#S3` Sandbox CSP, Inline Images & 8s Frame Timeout
+- `#S4` Multi-Aspect Dynamic Safe Zones & Batch 3C Graded Audit
+- `#S5` Browser Preview Studio -> Cutroom Compiler Pipeline
 
-- 沙箱调用签名固定为 **`draw(root, t, frame, gsap, cm)`**（第一个形参是 `root`，**不是 `el`**）。
-- **时间基准区分**：
-  - `t` 等于 `frame / 30`（场景内绝对帧秒数，GSAP 时间线也按 `frame / 30` seek）。
-  - `cm.localTime` 等于 `(frame - sourceInFrame) / 30`。
-  - 若从外部浏览器工坊编译多幕，统一用 `const absT = sceneStartSec + frame / 30` 驱动确定性渲染函数，保证浏览器预览与 Cutroom 实渲逐帧一致。
+### S1 · Draw Signature & Time Bases
 
-## 2. 每帧 DOM 克隆与 CSS 禁区
+- Exact draw function signature: **`draw(root, t, frame, gsap, cm)`** — the first parameter is `root` (NOT `el`).
+- **Time bases**:
+  - `t === frame / 30` (scene-local absolute seconds; GSAP timelines seek to `frame / 30`).
+  - `cm.localTime === (frame - sourceInFrame) / 30`.
+  - When compiling multi-act scenes from a browser studio, drive deterministic rendering via `const absT = sceneStartSec + frame / 30` so browser preview and Cutroom native renders match frame-for-frame.
 
-- 运行时每一帧都会执行 `const root = templates[i].cloneNode(true)` 重建节点树：
-  1. **必须在场景 `style` 开头前置 `* { transition: none !important; animation: none !important; }`**，否则 CSS `transition` 会在每帧重绘时造成抖动或状态滞后。
-  2. 不要依赖跨帧 DOM 状态（如 `root.dataset.prev` 或闭包缓存 DOM 节点），一切视觉状态必须由 `(t, frame)` **纯函数确定性算出**。
-  3. 慎用 `cm.stamp()`：其内部会直接覆写 `containerEl.style.transform`，若容器已有 `cameraPush` 或 3D 倾斜，请在内层子元素应用位移动画。
+### S2 · Per-Frame DOM Cloning & CSS Bans
 
-## 3. 沙箱 CSP 与图片内联
+Cutroom clones templates fresh on every rendered frame (`const root = templates[i].cloneNode(true)`):
+1. **ALWAYS prepend `* { transition: none !important; animation: none !important; }`** at the top of scene `style` — otherwise CSS transitions stutter or lag behind deterministic frame seeks.
+2. **Pure deterministic rendering**: Never rely on cross-frame DOM state (`root.dataset.prev`, closure-cached DOM refs, or `Math.random()`). Every pixel MUST be a pure function of `(t, frame)`.
+3. **Careful with `cm.stamp()`**: It overwrites `containerEl.style.transform`; if a wrapper already carries `cameraPush` or 3D tilt, animate an inner child element instead.
 
-- 绘制沙箱强制执行 `img-src data:`，拒绝一切 `http://`、`https://`、`file://` 与相对路径图片。
-- 所有位图必须：① 通过 `video_motion_begin.assets` 绑定工程资产并用 `cm.asset(key)` 读取；或 ② 预缩放为 2× Retina PNG 后以 `data:image/png;base64,...` 内联。
-- 单帧绘制有 **8 秒硬超时**（`动效帧绘制超时`）：严禁在 `draw()` 内执行高分辨率巨型 base64 解码或超大模糊滤镜（`blur(>24px)` 全屏叠加）。
+### S3 · Sandbox CSP, Inline Images & 8s Frame Timeout
 
-## 4. 动态安全区规范（多画幅通用）
+- **CSP `img-src data:`**: Blocks all `http://`, `https://`, `file://`, and relative URLs. Load bitmaps strictly via `video_motion_begin.assets` (`cm.asset(key)`) or 2× Retina pre-scaled `data:image/png;base64,...` strings.
+- **8-second per-frame hard timeout**: Avoid decoding multi-megabyte raw base64 images inside `draw()` or stacking full-screen heavy blurs (`filter: blur(>24px)`).
 
-不要写死横屏单一坐标，结合工程画幅与字幕样式动态保留安全区（与 Core `motion-pip.ts` 保持一致）：
+### S4 · Multi-Aspect Dynamic Safe Zones & Batch 3C Graded Audit
 
-| 画幅 | 画布尺寸 | 底部字幕安全区保留 | 舞台主内容区裁切建议 |
+Never hardcode one landscape coordinate across all ratios — size stage containers dynamically for canvas aspect ratio, active captions, watermark clearance, and `stage_pip` bounds:
+
+| Aspect | Canvas | Subtitle / Chrome Clearance | Main Stage Content Band |
 | --- | --- | --- | --- |
-| `16:9` 横屏 | `1920 × 1080` | 底部约 `204px`（安全线 `y ≈ 876`） | 主容器硬裁 `height: 868px; overflow: hidden` |
-| `9:16` 竖屏 | `1080 × 1920` | 顶部留 `160px`，底部字幕+平台交互区留 `420px` | 主内容留在 `y ∈ [160, 1500]` |
-| `4:3` 横屏 | `1440 × 1080` | 底部约 `204px` | 主容器裁切至 `y <= 868` |
-| `stage_pip` 人像小窗 | 任意画幅 | 额外避让 `pip` 预设小窗矩形（默认右侧人像框） | 关键文字与图表全部排入非小窗内容区 |
+| `16:9` landscape | `1920 × 1080` | Bottom ~`204px` (safe line `y ≈ 876`) | Hard clip stage `height: 868px; overflow: hidden` |
+| `9:16` portrait | `1080 × 1920` | Top `160px`, bottom `420px` (captions + platform chrome) | Main content inside `y ∈ [160, 1500]` |
+| `4:3` landscape | `1440 × 1080` | Bottom ~`204px` | Clip stage to `y <= 868` |
+| `stage_pip` | Any ratio | Also clear the active `pip` presenter rectangle | Place headlines/charts cleanly outside PiP rect |
 
-## 5. 浏览器预览工坊 → Cutroom 编译模板
+**Batch 3C Multi-Aspect Graded Audit (`audit.issues`, NOT `warnings`)**:
+- `video_motion_inspect` grades `bounds_overflow` and `text_below_floor` proportionally to `canvasMinDim = Math.min(width, height)` (`textFloor = Math.round(canvasMinDim * 0.014)`, `severeOverflowPx = Math.max(24, Math.round(canvasMinDim * 0.03))`).
+- **`error` (blocks `video_motion_finish`)**: Visible text (`visibleW > 0 && visibleH > 0`) severely clipped beyond `severeOverflowPx` OR `clippedRatio >= 25%`, or font size severely below floor (`< textFloor * 0.75`).
+- **`warning` (non-blocking)**: Mild edge touches or slightly small secondary labels.
+- **Offscreen pan-track exemption**: Text stops that sit 100% outside the viewport (`visibleW === 0 || visibleH === 0`) on a wide horizontal camera pan world (`width: 5400px`) are automatically exempt and will NOT false-trigger `bounds_overflow`.
 
-1. 预览工坊单页提供确定性入口 `window.renderStageAtAbsTime(absT)` 与无边框截帧模式 `?stageOnly=1&t=12.50`。
-2. Headless Chrome 批量截关键帧并逐张视觉审查，修复所有穿模、裁切与字号问题。
-3. 编译器脚本从过审的 `index.html` 提取 `STAGE_CSS`（前置 `transition: none`）与核心渲染 JS，替换离线 `LOGO_DATA`，按 30fps 切分为首尾相接的多幕（`startFrame`, `durationFrames`, 最后一幕 `extendToProjectEnd: true`）。
-4. 每幕按 `video_motion_begin`（明确传 `expectedRevision` + `expectedVersion`；若重跑可传 `replaceActiveDraft: true`）→ `video_motion_object`（带合法 `markers`）→ `video_motion_inspect({ includeMobileCheck: true })` → 核对 **`audit.issues`**（绝非 `warnings`！）→ `video_motion_finish` 提交。
-5. 全片提交后调用 `video_inspect_frames({ target: "timeline", times })` 抽查真实带字幕的工程合成帧，与浏览器工坊同帧比对一致即可交付。
+### S5 · Browser Preview Studio -> Cutroom Compiler Pipeline
+
+1. Author a single-page `1920×1080` preview exposing `window.renderStageAtAbsTime(absT)` and frameless capture mode `?stageOnly=1&t=12.50`.
+2. Batch-capture key frames in headless Chromium and visually inspect every frame to eliminate clipping, text overflow, and scale errors.
+3. Compile from the approved HTML into contiguous 30fps Cutroom scenes (`startFrame`, `durationFrames`, optional `extendToProjectEnd: true` on the final act) with offline `LOGO_DATA` and prepended `transition: none`.
+4. Submit per act: `video_motion_begin` (passing `expectedRevision`, `expectedVersion`, or `replaceActiveDraft: true` on rework) -> `video_motion_object` (with valid `markers`) -> `video_motion_inspect({ includeMobileCheck: true })` -> check **`audit.issues`** has 0 `error` -> `video_motion_finish`.
+5. After all acts commit, run `video_inspect_frames({ target: "timeline", times })` to verify composite frames with real footage and subtitles match the browser studio.

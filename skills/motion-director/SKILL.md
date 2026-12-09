@@ -1,63 +1,96 @@
 ---
 name: motion-director
-description: Plan, prototype, author, and visually verify Cutroom motion graphics (2.5D/3D hardware craft, real SVG brand logos, live product UI choreography, progressive reveals, and stage/stage_pip/overlay scenes) with strict anti-AI-slop guardrails.
+description: Plan, prototype, author, and visually verify Cutroom 2.5D/3D motion graphics — pairing 8 distilled Cutroom-native style families (industrial hardware, editorial ink, live product UI, data telemetry, kinetic typography, tactile collage, mechanical 3D, presenter/narrative) with strict anti-AI-slop guardrails, offline official SVG/PNG logo craft, and multi-aspect graded visual audits.
 ---
 
-# Cutroom 动效导演（Motion Director v2）
+# Cutroom Motion Director
 
-> **核心信条**：动效不是把文字塞进卡片里淡入淡出，而是用**实体材质、真实官方 Logo、渐进因果连接与镜头调度**把抽象概念可视化。
+Direct motion graphics that explain ideas through **tactile materiality, authentic official brand marks, progressive causal connections, and deliberate camera choreography** — never generic text cards fading in on dark neon gradients.
 
-## 一、置顶硬红线（违反任一条即退回重做）
+## 1. Scope & Triggers
 
-1. **严禁廉价 AI 霓虹风**：禁止黑底紫蓝发光球、毛玻璃乱叠（`backdrop-filter` 堆砌）、荧光虚线框、无意义粒子背景。主视觉从 [design-systems.md](references/design-systems.md) 选用实体材质体系（Braun 陶瓷/曜石/钛金、编辑纸本墨线、清爽亮色、工程遥测）。
-2. **严禁静态卡片墙**：绝不允许把 3–4 张文字卡片一次性排开同步淡入上滑。必须先确立空间结构或空槽位，随配音节拍**逐项落位 + 生长连线（`growPath`）**，或把抽象要点转化为 **3D 实物装置隐喻**（见 [ui-and-progressive-motion.md](references/ui-and-progressive-motion.md)）。
-3. **严禁手绘敷衍山寨 Logo**：凡涉及真实品牌/软件（Cutroom、Claude、Codex、GPT、Gemini、GitHub、Meta、Figma 等），必须使用**官方 SVG 路径或官方 PNG 图标**，并通过 base64 `data:` URI 离线内联（沙箱 CSP 仅允许 `img-src data:`）；制作法见 [3d-and-logo-craft.md](references/3d-and-logo-craft.md)。
-4. **严禁手写 Canvas2D 画家算法硬拼复杂 3D**：多部件复杂 3D 场景禁止靠按面中心深度排序手写 Canvas2D 投影（必穿模）；优先使用 **HTML/SVG + CSS `preserve-3d` 多层挤出**，纯几何独立 3D 场景使用原生 `scene3d`。
-5. **动态安全区硬约束**：不得写死横屏单一像素值，按画幅（`16:9 / 9:16 / 4:3`）、字幕样式与 `stage_pip` 人像小窗动态计算内容裁切区（16:9 横屏 40px 字幕典型裁切 `height <= 868px`，字幕安全线 `y = 876px`）；角标/元数据区留出右上角品牌水印安全边距。
-6. **严禁盲写直交**：任何复杂全片或 2.5D/3D 动效，写入 Cutroom 前**必须先完成关键帧视觉审片**（浏览器预览 + Headless 截帧自查 + Cutroom `video_motion_inspect` / `video_inspect_frames(target:"timeline")` 实渲同帧核对）。
+- Use before planning, proposing, authoring, revising, or visually auditing any Cutroom motion scene (`overlay`, `stage`, `stage_pip`, or native `scene3d`).
+- First load `references/styles/style-index.md` to pick **one cohesive primary style family** (light/dark alternation within the same family is encouraged), then load only the needed `#ID` style anchor and craft manual via `skill("motion-director", reference="references/...")`.
 
----
+## 2. Hard Redlines
 
-## 二、入口分支：内置 Agent vs 外部 MCP
+1. **Zero cheap AI-slop aesthetics**: Strictly forbid dark backgrounds with purple-blue glowing orbs, stacked `backdrop-filter` glassmorphism cards, glowing neon dashed borders, generic sci-fi HUD rings, or meaningless floating particle backgrounds.
+2. **Zero static card walls**: Never lay out 3–4 text cards fading up together like a PowerPoint slide. Establish empty physical slots first and drop modules in on spoken beats + `growPath` connectors, OR transform bullet lists into **3D physical apparatus metaphors** (`references/craft-progressive-ui.md#U4`).
+3. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, etc.). Use exact official SVG `<path>` vectors (for 20-layer CSS `translateZ` 3D extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External URLs are blocked by sandbox CSP (`img-src data:`).
+4. **No hand-rolled Canvas2D painter's-algorithm 3D**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use **HTML/SVG + CSS `preserve-3d`** as primary 2.5D/3D craft, or Cutroom's native `scene3d` for standalone pure-geometry 3D scenes (`references/craft-3d-and-logos.md#L3`).
+5. **Dynamic multi-aspect safe zones & graded audit compliance**: Never hardcode one landscape pixel coordinate blindly; adapt content bounds to canvas ratio (`16:9` / `9:16` / `4:3` / `3:4`), active caption clearance, top-right watermark margin, and `stage_pip` inset. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` and clear every `error` (severe `bounds_overflow` on visible elements or `text_below_floor`; completely offscreen pan-track stops are exempt — `references/sandbox-runtime-contract.md#S4`).
+6. **Never ship blind**: Complex multi-act motion MUST be visually verified across key frames (browser preview + headless frame inspection + Cutroom `video_motion_inspect` + `video_inspect_frames({ target: "timeline", times })`) before finishing.
 
-| 环节 | Cutroom 内置 Agent | 外部 MCP（AGY / Codex / Claude Code） |
+## 3. Editorial / Craft Decision Tree
+
+### 4-Tier `motionIntensity` Policy
+
+Always inspect `motionIntensity` first via `video_motion_read` (change only with `video_motion_set_intensity` and read back). Intensity controls visual richness only — NEVER coverage; every tier preserves existing subtitles, styles, visibility, and original audio edits.
+
+| `motionIntensity` | Best Fit | Visual Strategy |
 | --- | --- | --- |
-| 方案确认 | 需明确形式（`overlay`/`stage`/`stage_pip`）与覆盖范围时用 `ask_user_question` + `video_motion_propose` | 无需 `video_motion_propose`，在对话中与用户对齐方向后直接走 `video_motion_begin` |
-| 资产复用与导入 | `video_resource_search` / `video_generate_image` / `video_import_assets` | 同样可直接调用 `video_import_assets`（支持 PNG/JPG/WAV/MP4）与 `video_resource_*` |
-| 事务提交 | `video_motion_read` → `video_motion_begin` → `video_motion_object` → `video_motion_inspect` → `video_motion_finish` | 完全一致；若上次失败遗留活跃草稿，可用 `video_motion_cancel` 或 `replaceActiveDraft: true` |
-| 实渲复核 | 审阅 `video_motion_inspect` 拼图与手机端 390px 预览 | 同样自动回传 MCP 图像块，并可调用 `video_inspect_frames({ target: "timeline", times })` 核验带字幕的工程合成帧 |
+| `none` | Pure live-action / no graphics | Author zero motion scenes |
+| `low` | Restrained talking-head / interviews | Clean keyword emphasis, minimal lower-thirds, crisp data callouts (`overlay`) |
+| `medium` | Reviews, tutorials, product demos | Targeted `overlay` highlights + `stage_pip` 2.5D UI or schematic explainers on key beats |
+| `high` | Topic explainers / motion-first shorts | Full multi-act `stage` narrative: industrial hardware, 20-layer 3D logos, live 2.5D UI, 3D physical metaphors |
 
----
+### Fast Style Family Routing (Details in `references/styles/style-index.md`)
 
-## 三、标准制作流程（5 步闭环）
+- **AI tools / hardware / engineering**: `industrial-hardware.md` (`#IH1` Braun ceramic/obsidian + light/dark alternation)
+- **Essays / satirical hooks / hand-drawn explainers**: `editorial-ink-paper.md` (`#EI1` ink & paper, `#EI2` stroke-order sketch, `#EI3` blueprint)
+- **Software demos / MCP / live workflows**: `live-ui-product.md` (`#UI1` 2.5D live window + cursor, `#UI2` terminal-to-canvas arc)
+- **Benchmarks / metrics / maps / pipelines**: `data-telemetry.md` (`#DT1` tabular telemetry, `#DT2` spatial maps, `#DT3` acoustic/circuit flows)
+- **Headlines / punchy quotes / countdowns**: `kinetic-typography.md` (`#KT1` Swiss grid, `#KT2` flash cuts & counters, `#KT3` 1080p/390px floor)
+- **Archive investigations / layered stories / print**: `tactile-collage-material.md` (`#TC1` risograph/collage, `#TC2` layered pop-up lightbox)
+- **Teardowns / layered architecture / devices**: `mechanical-3d-objects.md` (`#M3D1` exploded cutaway, `#M3D3` 3D phone & apparatus)
+- **Talking-head packaging / documentaries / characters**: `presenter-and-narrative.md` (`#PN1` `stage_pip` presenter, `#PN2` documentary framing)
 
-1. **读状态与配音节奏**：调用 `video_motion_read` 获取 `motionIntensity`（`none / low / medium / high`）、当前 `revision` 与场景 `version`；先锁定最终配音时长与字幕时间戳，绝不按臆测秒数硬写动效。
-2. **确立视觉系统与材质**：按内容气质选定 1 套主系统（如亮色暖纸 `#f4f1ea` 与深色曜石 `#131418` 有节奏交替），限定 1–2 个高克制强调色（如朱红 `#e84c1e`、翠绿 `#149a58`），并提前备齐官方 Logo SVG/PNG 与 2× Retina 角标。
-3. **浏览器工坊预演与 Headless 自查（多幕复杂动效强烈推荐）**：
-   - 先在本地 1920×1080 确定性预览页实现 `renderStageAtAbsTime(t)`（支持配音同步、分镜跳转、`?stageOnly=1&t=...` 截帧与安全线开关）。
-   - 用 Headless 浏览器对每幕核心帧截帧并逐张视觉审片，彻底清零穿模、遮挡、文字溢屏与字号过小后再编译进 Cutroom。
-4. **编译写入多幕 Cutroom 场景**：
-   - 保持各幕首尾严密衔接（`prev.startFrame + prev.durationFrames === next.startFrame`），最后一幕可设 `extendToProjectEnd: true`。
-   - 严格遵守沙箱运行时契约（见 [sandbox-runtime-contract.md](references/sandbox-runtime-contract.md)）：`draw(root, t, frame, gsap, cm)`、前置 `* { transition: none !important; }`、所有图标用离线 `data:` URI。
-5. **双轨实渲终检**：每幕 `video_motion_inspect({ includeMobileCheck: true })` 必须读取 **`audit.issues`**（非 `warnings`），清零所有 `error` 与严重裁切/字号告警；全片提交后用 `video_inspect_frames({ target: "timeline", times })` 抽查带真实底片与字幕的合成帧。
+## 4. Execution Loop & Minimal Tool Examples
 
----
+1. **Read State & Lock Audio Timing**: Call `video_motion_read` to inspect `motionIntensity`, `revision`, and `version`. Lock final voiceover/cut timestamps first — never animate against guessed durations.
+2. **Choose Style Family & Prepare Assets**: Select 1 primary style family + at most 1–2 restrained accent colors; prepare official SVG `<path>` entries and 2× Retina inline PNGs.
+3. **Prototype Multi-Act Scenes in Browser Studio (Recommended for `high` / multi-act)**: Build a deterministic `1920×1080` single-page preview (`renderStageAtAbsTime(absT)` + `?stageOnly=1&t=...`), visually audit key frames in headless Chromium, and fix clipping/overflow/scale issues before compiling.
+4. **Author into Cutroom Scenes**:
+   - Keep consecutive acts tightly joined (`prev.startFrame + prev.durationFrames === next.startFrame`; set `extendToProjectEnd: true` on the final act when appropriate).
+   - Obey `references/sandbox-runtime-contract.md` (`draw(root, t, frame, gsap, cm)`, prepend `* { transition: none !important; animation: none !important; }`, zero cross-frame DOM state).
+   ```json
+   {
+     "mode": "stage",
+     "startFrame": 0,
+     "durationFrames": 180,
+     "designBrief": "Industrial hardware ceramic workbench with 20-layer 3D logo reveal and empty-slot cartridge drop",
+     "background": "#f4f1ea",
+     "expectedRevision": 4
+   }
+   ```
+   Call `video_motion_begin` -> `video_motion_object` (with valid `markers`) -> `video_motion_inspect({ includeMobileCheck: true })` -> verify `audit.issues` has zero `error` -> `video_motion_finish` (or `video_motion_cancel`).
+5. **Composite Timeline Verification**: After finishing acts, run `video_inspect_frames({ target: "timeline", times: [...] })` to verify the real rendered composition with footage, motion, and subtitles together.
 
-## 四、四档强度对照
+## 5. Built-in Agent vs External MCP
 
-| `motionIntensity` | 适用场景 | 画面策略 |
-| --- | --- | --- |
-| `none` | 纯实拍/无动效 | 不制作动效场景 |
-| `low` | 克制口播/访谈 | 仅关键词强调、极简下三分之一名牌与清晰数据标尺 |
-| `medium` | 评测/教程/录屏 | `overlay` 局部高亮 + 关键节点 `stage_pip` 2.5D UI 或结构图解 |
-| `high` | 主题解说片/全动效短片 | 全片多幕 `stage` 连续视觉叙事：实体硬件、20 层 3D Logo、2.5D 实时产品 UI、3D 实物装置隐喻 |
+- **Built-in Agent**: If form (`overlay` / `stage` / `stage_pip` / mixed) or coverage (highlights vs full film) is unspecified, confirm both via `ask_user_question` first, then run `video_motion_propose` before `video_motion_begin`.
+- **External MCP (Antigravity / Codex / Claude Code)**: Skip `video_motion_propose`; call `video_motion_read` -> `video_motion_begin` (pass `replaceActiveDraft: true` or call `video_motion_cancel` if a prior draft exists) -> `video_motion_object` -> `video_motion_inspect` -> `video_motion_finish`. Both paths receive MCP image blocks from `video_motion_inspect` and `video_inspect_frames({ target: "timeline", times })`.
 
----
+## 6. Pre-Delivery Checklist & Reference Index
 
-## 五、按需查阅的 5 份精炼参考手册
+- [ ] One cohesive style family with zero cheap AI neon, glassmorphism piles, or static text card walls.
+- [ ] All brand logos use official SVG paths or 2× Retina offline `data:` PNGs; zero broken `http:`/`file:` images.
+- [ ] `video_motion_inspect({ includeMobileCheck: true })` checked on **`audit.issues`** with 0 blocking `error` items and crisp 390px mobile legibility (`>= 28px` body at 1080p).
+- [ ] Real composite timeline frames inspected via `video_inspect_frames({ target: "timeline", times })` verifying zero subtitle or `stage_pip` overlap.
 
-- [design-systems.md](references/design-systems.md)：Braun 实体硬件材质令牌、亮暗交替节奏、编辑墨线与克制配色规范。
-- [3d-and-logo-craft.md](references/3d-and-logo-craft.md)：20 层 CSS `translateZ` 官方 SVG 立体 Logo、离线 `data:` 管线、2× Retina 角标、CSS 3D vs `scene3d` 边界。
-- [ui-and-progressive-motion.md](references/ui-and-progressive-motion.md)：2.5D 实时产品界面 + 光标编排、空槽渐进落位 + `growPath` 连线生长、连续世界推拉与 3D 实物隐喻。
-- [sandbox-runtime-contract.md](references/sandbox-runtime-contract.md)：Cutroom 沙箱 `draw(root,t,frame,gsap,cm)` 精确契约、每帧克隆避坑、动态安全区与浏览器→Cutroom 编译器模板。
-- [motion-patterns-1080p.md](references/motion-patterns-1080p.md)：16 个原生 1920×1080 剪辑转场、运镜与图形范式。
+**Style Master Index & 8 Cutroom-Native Style Families** (load via `skill("motion-director", reference="references/styles/file.md#ID")`):
+- [references/styles/style-index.md](references/styles/style-index.md) — `#INDEX` Topic/Mood Router & Legacy 14-Archetype Mapping
+- [references/styles/industrial-hardware.md](references/styles/industrial-hardware.md) — `#IH1` Braun Ceramic/Obsidian, `#IH2` Glass Product & Clean Light, `#IH3` Accent & Contrast Discipline
+- [references/styles/editorial-ink-paper.md](references/styles/editorial-ink-paper.md) — `#EI1` Paper-and-Ink Editorial, `#EI2` Stroke-Order Whiteboard/Chalk/Plotter, `#EI3` Blueprint & Briefing Board
+- [references/styles/live-ui-product.md](references/styles/live-ui-product.md) — `#UI1` 2.5D Live Product Window & Cursor, `#UI2` Terminal-to-Canvas MCP Arc, `#UI3` Telestrator & X-Ray Focus
+- [references/styles/data-telemetry.md](references/styles/data-telemetry.md) — `#DT1` Telemetry & Animated Charts, `#DT2` Spatial Maps & Flow Fields, `#DT3` Pipelines, Circuits & Acoustic Terrain
+- [references/styles/kinetic-typography.md](references/styles/kinetic-typography.md) — `#KT1` Swiss Grid & Broadcast Titles, `#KT2` Flash Cuts & Split-Flap Counters, `#KT3` 1080p & 390px Typography Floors
+- [references/styles/tactile-collage-material.md](references/styles/tactile-collage-material.md) — `#TC1` Paper Collage, Risograph & Halftone, `#TC2` Layered Pop-Up Lightbox, `#TC3` Restrained Optical Materials
+- [references/styles/mechanical-3d-objects.md](references/styles/mechanical-3d-objects.md) — `#M3D1` Exploded Teardown & Cutaway, `#M3D2` Low-Poly & Isometric Diorama, `#M3D3` 3D Device & Physical Metaphors
+- [references/styles/presenter-and-narrative.md](references/styles/presenter-and-narrative.md) — `#PN1` Presenter Overlay & `stage_pip`, `#PN2` Documentary & Archival Narrative, `#PN3` Character Silhouette & Comic Beats
+
+**4 Core Craft Manuals** (load via `skill("motion-director", reference="references/file.md#ID")`):
+- [references/craft-3d-and-logos.md](references/craft-3d-and-logos.md) — `#L1` Official Logo Offline Pipeline, `#L2` 20-Layer `sculptLogo3D`, `#L3` CSS 3D vs `scene3d`, `#L4` Depth-Ring Anti-Clipping
+- [references/craft-progressive-ui.md](references/craft-progressive-ui.md) — `#U1` `growPath` & Empty-Slot Drop, `#U2` 2.5D Live UI & Cursor, `#U3` Continuous Pan/Zoom World, `#U4` 3D Apparatus Metaphors
+- [references/sandbox-runtime-contract.md](references/sandbox-runtime-contract.md) — `#S1` Signature & Time Bases, `#S2` Per-Frame DOM Cloning, `#S3` CSP & 8s Timeout, `#S4` Safe Zones & Batch 3C Audit, `#S5` Browser->Cutroom Pipeline
+- [references/motion-patterns-1080p.md](references/motion-patterns-1080p.md) — `#P1` Camera & Transition Patterns 1–6, `#P2` Objects, UI & Data Patterns 7–16

@@ -3,7 +3,7 @@
 > 文档状态：Active<br>
 > 面向读者：Cutroom 维护者、Skill 作者、动效开发者<br>
 > 最后核验：2026-12-09<br>
-> 事实源：[Motion Director v2](../../../skills/motion-director/SKILL.md)、[沙箱运行时契约](../../../skills/motion-director/references/sandbox-runtime-contract.md)、[3D 与 Logo 工艺](../../../skills/motion-director/references/3d-and-logo-craft.md)
+> 事实源：[Motion Director](../../../skills/motion-director/SKILL.md)、[沙箱运行时契约](../../../skills/motion-director/references/sandbox-runtime-contract.md)、[3D 与 Logo 工艺](../../../skills/motion-director/references/craft-3d-and-logos.md)
 
 本目录归档了「不卷模型卷调度」v6 成片验证通过的 1920×1080 确定性动效预览工坊与 Cutroom 编译模板，全部完成脱敏与相对路径改造，复制到任意目录即可独立运行预览。
 

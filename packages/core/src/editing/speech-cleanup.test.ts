@@ -234,7 +234,7 @@ describe('shipped built-in editing skills validation', () => {
       'precision-editing': 3,
       'subtitle-craft': 1,
       'camera-and-transitions': 2,
-      'motion-director': 2,
+      'motion-director': 13,
       'audio-designer': 1,
       'video-cover': 6,
       'platform-publish': 2,
