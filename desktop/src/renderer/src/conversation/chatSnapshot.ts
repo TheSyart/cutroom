@@ -14,6 +14,8 @@
 // or a request fact moves, the plan summary when a plan row, the todos or
 // the order move.
 import type {
+  HandoffDeliveryRecord,
+  ProviderDispatch,
   RequestContext,
   TodoBoardPayload,
   TodoItem,
@@ -35,6 +37,7 @@ import {
 } from './planSummary'
 import type {
   AssistantChatNode,
+  BridgeContinuitySummary,
   ChatNode,
   ChatSnapshot,
   ContextUsage,
@@ -43,6 +46,9 @@ import type {
 
 const EMPTY_KEYS: readonly string[] = []
 const EMPTY_TODOS: readonly TodoItem[] = []
+const EMPTY_CONTINUITY_BY_DRIVER: Readonly<
+  Record<string, BridgeContinuitySummary>
+> = {}
 
 /** Empty chat snapshot (before the first flush). */
 export const EMPTY_CHAT_SNAPSHOT: ChatSnapshot = {
@@ -55,6 +61,8 @@ export const EMPTY_CHAT_SNAPSHOT: ChatSnapshot = {
   contextUsage: null,
   timeline: EMPTY_TIMELINE,
   planSummary: null,
+  bridgeContinuity: null,
+  bridgeContinuityByDriver: EMPTY_CONTINUITY_BY_DRIVER,
 }
 
 function isFact(node: ConversationViewNode): boolean {
@@ -150,6 +158,10 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
   private turnStatus: ChatSnapshot['turnStatus'] = null
   private timeline: ConversationTimeline = EMPTY_TIMELINE
   private plan: PlanSummary | null = null
+  private bridgeContinuity: BridgeContinuitySummary | null = null
+  private bridgeContinuityByDriver: Readonly<
+    Record<string, BridgeContinuitySummary>
+  > = EMPTY_CONTINUITY_BY_DRIVER
   private current: ChatSnapshot = EMPTY_CHAT_SNAPSHOT
 
   replace(input: {
@@ -165,6 +177,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     this.refreshTodos(input.timeline)
     this.refreshUsage()
     this.refreshPlan()
+    this.refreshBridgeContinuity()
     this.refreshTimeline(input.timeline)
     return this.publish()
   }
@@ -179,12 +192,18 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     let todos = false
     let usage = false
     let plan = false
+    let bridge = false
     for (const key of input.removals) {
       const fact = this.facts.get(key)
       if (fact !== undefined) {
         this.facts.delete(key)
         if (fact.kind === 'fact:todos') todos = true
         else if (fact.kind === 'fact:request-context') usage = true
+        else if (
+          fact.kind === 'fact:bridge-dispatch' ||
+          fact.kind === 'fact:bridge-handoff'
+        )
+          bridge = true
       }
       if (this.store.delete(key)) structural = true
       if (this.usageKeys.delete(key)) usage = true
@@ -195,6 +214,11 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
         this.facts.set(node.key, node)
         if (node.kind === 'fact:todos') todos = true
         else if (node.kind === 'fact:request-context') usage = true
+        else if (
+          node.kind === 'fact:bridge-dispatch' ||
+          node.kind === 'fact:bridge-handoff'
+        )
+          bridge = true
         continue
       }
       const previous = this.store.get(node.key)
@@ -222,8 +246,9 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     if (usage) this.refreshUsage()
     if (plan || todos || (structural && this.planKeys.size > 0))
       this.refreshPlan()
+    if (bridge) this.refreshBridgeContinuity()
     this.refreshTimeline(input.timeline)
-    return changed || todos || usage || plan || structural || taskChanged
+    return changed || todos || usage || plan || bridge || structural || taskChanged
       ? this.publish()
       : this.republish()
   }
@@ -357,6 +382,86 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
     if (!deepEqual(next, this.plan)) this.plan = next
   }
 
+  private refreshBridgeContinuity(): void {
+    const dispatches: Array<{ seq: number; data: ProviderDispatch }> = []
+    const handoffs: Array<{ seq: number; data: HandoffDeliveryRecord }> = []
+    for (const fact of this.facts.values()) {
+      if (fact.kind === 'fact:bridge-dispatch') {
+        dispatches.push({
+          seq: fact.anchorSeq,
+          data: fact.data as ProviderDispatch,
+        })
+      } else if (fact.kind === 'fact:bridge-handoff') {
+        handoffs.push({
+          seq: fact.anchorSeq,
+          data: fact.data as HandoffDeliveryRecord,
+        })
+      }
+    }
+    if (dispatches.length === 0) {
+      if (this.bridgeContinuity !== null) this.bridgeContinuity = null
+      if (this.bridgeContinuityByDriver !== EMPTY_CONTINUITY_BY_DRIVER)
+        this.bridgeContinuityByDriver = EMPTY_CONTINUITY_BY_DRIVER
+      return
+    }
+    dispatches.sort((a, b) => a.seq - b.seq)
+    handoffs.sort((a, b) => a.seq - b.seq)
+
+    const handoffByTurn = new Map<string, HandoffDeliveryRecord>()
+    for (const entry of handoffs) {
+      if (entry.data.turnId) handoffByTurn.set(entry.data.turnId, entry.data)
+    }
+
+    const byDriver: Record<string, BridgeContinuitySummary> = {}
+    let latest: BridgeContinuitySummary | null = null
+    for (const entry of dispatches) {
+      const d = entry.data
+      const prev = byDriver[d.driver]
+      const sameTurn = prev !== undefined && prev.turnId === d.turnId
+      // Acceptance evidence never downgrades from accepted to uncertain.
+      const providerAcceptance =
+        sameTurn && prev.providerAcceptance === 'accepted'
+          ? 'accepted'
+          : (d.providerAcceptance ?? (sameTurn ? prev.providerAcceptance : undefined))
+      const providerTurnStatus =
+        d.providerTurnStatus ?? (sameTurn ? prev.providerTurnStatus : undefined)
+      const h = handoffByTurn.get(d.turnId)
+      const summary: BridgeContinuitySummary = {
+        driver: d.driver,
+        turnId: d.turnId,
+        outcome: d.outcome,
+        ...(d.reason ? { reason: d.reason } : {}),
+        ...(providerAcceptance ? { providerAcceptance } : {}),
+        ...(providerTurnStatus ? { providerTurnStatus } : {}),
+        ...(d.nativeSessionId !== undefined
+          ? { nativeSessionId: d.nativeSessionId }
+          : {}),
+        ...(d.bindingId !== undefined ? { bindingId: d.bindingId } : {}),
+        ...(h
+          ? {
+              handoff: {
+                state: h.state,
+                fromSeqExclusive: h.fromSeqExclusive,
+                toSeqInclusive: h.toSeqInclusive,
+                itemCount: h.itemRefs.length,
+                omittedCount: h.omittedRefs.length,
+                mediaCount: h.mediaRefs?.length ?? 0,
+                projectRevision: h.projectRevision,
+              },
+            }
+          : {}),
+        seq: entry.seq,
+      }
+      byDriver[d.driver] = summary
+      if (latest === null || summary.seq >= latest.seq) latest = summary
+    }
+
+    if (!deepEqual(latest, this.bridgeContinuity))
+      this.bridgeContinuity = latest
+    if (!deepEqual(byDriver, this.bridgeContinuityByDriver))
+      this.bridgeContinuityByDriver = byDriver
+  }
+
   private refreshTimeline(timeline: ConversationTimeline): void {
     this.timeline = timeline
     let status: ChatSnapshot['turnStatus'] = null
@@ -387,6 +492,8 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
       contextUsage: this.contextUsage,
       timeline: this.timeline,
       planSummary: this.plan,
+      bridgeContinuity: this.bridgeContinuity,
+      bridgeContinuityByDriver: this.bridgeContinuityByDriver,
     }
     return this.current
   }

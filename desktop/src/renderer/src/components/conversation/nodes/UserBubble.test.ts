@@ -159,3 +159,49 @@ it('restores legacy timeline spans in the tray, inline skills in the body, and o
     .click()
   expect(editMessage).toHaveBeenCalledWith(text, references, attachments)
 })
+
+describe('UserBubble CLI attachment delivery (A3)', () => {
+  it('shows nothing without a delivery receipt', async () => {
+    element = document.createElement('div')
+    document.body.append(element)
+    app = createApp({ render: () => h(UserBubble, { node: node({}) }) })
+    app.mount(element)
+    await nextTick()
+    expect(
+      element.querySelector('[data-testid="user-attachment-deliveries"]'),
+    ).toBeNull()
+  })
+
+  it('shows per-attachment delivery status pills', async () => {
+    element = document.createElement('div')
+    document.body.append(element)
+    app = createApp({
+      render: () =>
+        h(UserBubble, {
+          node: node({
+            attachmentDeliveries: [
+              {
+                attachmentId: 'att-1',
+                kind: 'image',
+                mime: 'image/png',
+                name: 'code.png',
+                status: 'sent',
+              },
+              {
+                attachmentId: 'att-2',
+                kind: 'image',
+                mime: 'image/png',
+                status: 'missing',
+              },
+            ],
+          }),
+        }),
+    })
+    app.mount(element)
+    await nextTick()
+    const pills = [
+      ...element.querySelectorAll<HTMLElement>('.delivery-pill'),
+    ].map((pill) => pill.textContent?.replace(/\s+/g, ''))
+    expect(pills).toEqual(['code.png已送达', 'att-2附件缺失'])
+  })
+})

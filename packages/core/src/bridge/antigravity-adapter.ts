@@ -13,6 +13,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import {
@@ -21,6 +22,12 @@ import {
   runCliCommand,
   terminateChildProcess,
 } from './cli-executable'
+import {
+  buildAttachmentFailureNotice,
+  classifyNonImageAttachment,
+  type AttachmentDeliveryItem,
+} from './attachment-delivery'
+import { buildProviderInstanceKey } from './session-bindings'
 import { syncWorkspaceSkills } from './workspace-skills-sync'
 import {
   acpCatalog,
@@ -35,6 +42,7 @@ import type {
   CliBridgeModel,
   CliBridgePermissionDecision,
   CliBridgeQuotaPool,
+  CliBridgeResumeOutcome,
   CliBridgeStatus,
   CliBridgeStreamEvent,
   CliBridgeTurnInput,
@@ -335,6 +343,163 @@ function writeWorkspaceAgyMcpConfig(
   writeFileSync(configPath, `${JSON.stringify(root, null, 2)}\n`, 'utf8')
 }
 
+class AcpRpcError extends Error {
+  constructor(
+    message: string,
+    readonly code?: number,
+  ) {
+    super(message)
+    this.name = 'AcpRpcError'
+  }
+}
+
+export interface AcpPromptCapabilities {
+  image: boolean
+  audio: boolean
+  embeddedContext: boolean
+}
+
+export function extractAcpAccountIdentity(
+  initResult: Record<string, unknown>,
+): string | null {
+  const candidates: Array<Record<string, unknown>> = []
+  for (const key of ['account', 'user']) {
+    const obj = initResult[key]
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      candidates.push(obj as Record<string, unknown>)
+    }
+  }
+  const meta =
+    initResult._meta && typeof initResult._meta === 'object'
+      ? (initResult._meta as Record<string, unknown>)
+      : null
+  if (meta?.account && typeof meta.account === 'object') {
+    candidates.push(meta.account as Record<string, unknown>)
+  }
+  const agyMeta =
+    meta?.antigravity && typeof meta.antigravity === 'object'
+      ? (meta.antigravity as Record<string, unknown>)
+      : null
+  if (agyMeta?.account && typeof agyMeta.account === 'object') {
+    candidates.push(agyMeta.account as Record<string, unknown>)
+  }
+  for (const cand of candidates) {
+    for (const idKey of ['accountId', 'userId', 'id', 'sub']) {
+      const val = cand[idKey]
+      if (typeof val === 'string' && val.trim()) {
+        return `id:${val.trim()}`
+      }
+    }
+    const email = cand.email
+    if (typeof email === 'string' && email.trim() && email.includes('@')) {
+      return `email:${email.trim().toLowerCase()}`
+    }
+  }
+  return null
+}
+
+function acpSupportsLoadSession(initResult: Record<string, unknown>): boolean {
+  const caps =
+    initResult.agentCapabilities &&
+    typeof initResult.agentCapabilities === 'object'
+      ? (initResult.agentCapabilities as Record<string, unknown>)
+      : null
+  if (!caps) return true // Backward-compatible default when minimal mocks omit agentCapabilities
+  if (caps.loadSession === false || caps.load_session === false) return false
+  if (caps.loadSession === true || caps.load_session === true) return true
+  const sessCaps =
+    (caps.sessionCapabilities && typeof caps.sessionCapabilities === 'object'
+      ? (caps.sessionCapabilities as Record<string, unknown>)
+      : null) ??
+    (caps.session_capabilities && typeof caps.session_capabilities === 'object'
+      ? (caps.session_capabilities as Record<string, unknown>)
+      : null)
+  if (sessCaps && ('load' in sessCaps || 'resume' in sessCaps)) return true
+  return false
+}
+
+function parseAcpPromptCapabilities(
+  initResult: Record<string, unknown>,
+): AcpPromptCapabilities {
+  const caps =
+    initResult.agentCapabilities &&
+    typeof initResult.agentCapabilities === 'object'
+      ? (initResult.agentCapabilities as Record<string, unknown>)
+      : null
+  const promptCaps =
+    caps?.promptCapabilities && typeof caps.promptCapabilities === 'object'
+      ? (caps.promptCapabilities as Record<string, unknown>)
+      : null
+  return {
+    image: promptCaps?.image === true,
+    audio: promptCaps?.audio === true,
+    embeddedContext: promptCaps?.embeddedContext === true,
+  }
+}
+
+export function classifyAcpSessionLoadError(error: unknown): {
+  fallback: boolean
+  outcome: CliBridgeResumeOutcome
+} {
+  const code = error instanceof AcpRpcError ? error.code : undefined
+  const msg = error instanceof Error ? error.message : String(error)
+
+  // Check auth / timeout / disconnect / quota / busy FIRST so transient errors
+  // never silently create a new ACP session and drop the old binding.
+  if (
+    /\b401\b|\b403\b|unauthoriz|unauthenticat|authentication\s+required|sign\s*in/i.test(
+      msg,
+    )
+  ) {
+    return {
+      fallback: false,
+      outcome: { outcome: 'uncertain', reason: 'unauthenticated' },
+    }
+  }
+  if (/timeout|timed\s*out|超时|etimedout/i.test(msg)) {
+    return {
+      fallback: false,
+      outcome: { outcome: 'uncertain', reason: 'timeout' },
+    }
+  }
+  if (
+    /\b429\b|\b502\b|\b503\b|\b504\b|quota|resource\.exhausted|capacity|econnreset|epipe|disconnect|已退出|busy|locked/i.test(
+      msg,
+    )
+  ) {
+    return {
+      fallback: false,
+      outcome: { outcome: 'uncertain', reason: 'disconnected' },
+    }
+  }
+  if (
+    code === -32601 ||
+    /method\s+not\s+found|session\/load.*not\s+supported|unsupported\s+method/i.test(
+      msg,
+    )
+  ) {
+    return {
+      fallback: true,
+      outcome: { outcome: 'handoff_fallback', reason: 'native_unsupported' },
+    }
+  }
+  if (
+    code === -32002 ||
+    /session\s+not\s+found|unknown\s+session|conversation\s+not\s+found|does\s+not\s+exist|invalid\s+session/i.test(
+      msg,
+    )
+  ) {
+    return {
+      fallback: true,
+      outcome: { outcome: 'handoff_fallback', reason: 'native_missing' },
+    }
+  }
+  return {
+    fallback: false,
+    outcome: { outcome: 'uncertain', reason: 'ambiguous_delivery' },
+  }
+}
+
 interface PendingRpc {
   resolve: (result: Record<string, unknown>) => void
   reject: (error: Error) => void
@@ -346,6 +511,11 @@ interface WarmAcpSession {
   key: string
   child: ChildProcess
   acpSessionId: string | null
+  verifiedInstanceKey: string | null
+  executablePath: string
+  resumeOutcome: CliBridgeResumeOutcome
+  promptTextOverride: string | null
+  promptCapabilities: AcpPromptCapabilities
   busy: boolean
   nextRpcId: number
   pendingRpcs: Map<number, PendingRpc>
@@ -398,6 +568,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
   readonly title = 'Antigravity (agy)'
   readonly executable = 'agy'
   readonly protocol = 'acp' as const
+  readonly supportsDurableBinding = true
 
   private readonly warmSessions = new Map<string, WarmAcpSession>()
   private cachedModels: CliBridgeModel[] | null = null
@@ -565,6 +736,12 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       runCommand?: typeof runCliCommand
       spawnProcess?: typeof spawn
       homeDir?: string
+      /** Optional verifiable account resolver (e.g. tests or future official CLI identity output). Never reads private credential files. */
+      resolveAccountIdentity?: (context: {
+        executablePath: string
+        initResult: Record<string, unknown>
+        homeDir: string
+      }) => string | null | Promise<string | null>
     } = {},
   ) {}
 
@@ -777,6 +954,11 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       key,
       child,
       acpSessionId: input.conversationId ?? null,
+      verifiedInstanceKey: null,
+      executablePath,
+      resumeOutcome: { outcome: 'new_session' },
+      promptTextOverride: null,
+      promptCapabilities: { image: false, audio: false, embeddedContext: false },
       busy: false,
       nextRpcId: 1,
       pendingRpcs: new Map(),
@@ -804,10 +986,11 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         if (msg.error && typeof msg.error === 'object') {
           const err = msg.error as Record<string, unknown>
           pending.reject(
-            new Error(
+            new AcpRpcError(
               typeof err.message === 'string'
                 ? err.message
                 : 'Antigravity ACP RPC error',
+              typeof err.code === 'number' ? err.code : undefined,
             ),
           )
         } else {
@@ -867,6 +1050,9 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       protocolVersion: 1,
       clientCapabilities: {},
     })
+    if (input.signal.aborted) {
+      throw new Error('Antigravity ACP turn aborted before session start.')
+    }
     const info =
       init.agentInfo && typeof init.agentInfo === 'object'
         ? (init.agentInfo as Record<string, unknown>)
@@ -874,11 +1060,60 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     if (typeof info?.version === 'string') {
       this.cachedVersion = info.version
     }
+    warm.promptCapabilities = parseAcpPromptCapabilities(init)
     this.sendJsonRpc(warm, {
       jsonrpc: '2.0',
       method: 'notifications/initialized',
       params: {},
     })
+
+    // Resolve verifiable instance identity live on this exact executing ACP connection.
+    let targetSessionId: string | null = input.conversationId ?? null
+    let resumeOutcome: CliBridgeResumeOutcome = targetSessionId
+      ? { outcome: 'native_resumed' }
+      : { outcome: 'new_session' }
+    let promptTextOverride: string | null = null
+
+    if (input.resolveNativeSessionForInstance) {
+      const effectiveHome = input.homeDir ?? this.deps.homeDir ?? homedir()
+      const profileScope =
+        process.env.AGY_CONFIG_DIR?.trim() ||
+        join(effectiveHome, '.gemini', 'antigravity-cli')
+      let rawIdentity = extractAcpAccountIdentity(init)
+      if (!rawIdentity && this.deps.resolveAccountIdentity) {
+        rawIdentity = await this.deps.resolveAccountIdentity({
+          executablePath,
+          initResult: init,
+          homeDir: effectiveHome,
+        })
+      }
+      if (input.signal.aborted) {
+        throw new Error('Antigravity ACP turn aborted before session start.')
+      }
+      if (rawIdentity && rawIdentity.trim()) {
+        const verifiedKey = buildProviderInstanceKey({
+          driver: this.id,
+          executablePath,
+          profileScope,
+          accountIdentity: rawIdentity,
+        })
+        warm.verifiedInstanceKey = verifiedKey
+        targetSessionId =
+          input.resolveNativeSessionForInstance(verifiedKey) ?? null
+        resumeOutcome = targetSessionId
+          ? { outcome: 'native_resumed' }
+          : { outcome: 'new_session' }
+      } else {
+        // Official ACP initialize does not expose a verifiable unique account
+        // identifier on this version: preserve old bindings and avoid silent adoption.
+        warm.verifiedInstanceKey = null
+        targetSessionId = null
+        resumeOutcome = {
+          outcome: 'new_session',
+          reason: 'instance_unverified',
+        }
+      }
+    }
 
     const mcpServers = [
       {
@@ -889,21 +1124,62 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       },
     ]
 
+    const loadSupported = acpSupportsLoadSession(init)
+
     const createOrLoad = async (): Promise<Record<string, unknown>> => {
-      if (input.conversationId) {
-        try {
-          const loaded = await this.requestAcp(warm, 'session/load', {
-            sessionId: input.conversationId,
-            cwd: input.workspaceDir,
-            mcpServers,
-          })
-          const sid =
-            typeof loaded.sessionId === 'string' && loaded.sessionId
-              ? loaded.sessionId
-              : input.conversationId
-          return { ...loaded, sessionId: sid }
-        } catch {
-          // Fall back to opening a new ACP session if old id expired.
+      if (targetSessionId) {
+        if (!loadSupported) {
+          resumeOutcome = {
+            outcome: 'handoff_fallback',
+            reason: 'native_unsupported',
+          }
+          promptTextOverride = input.fallbackPrompt ?? input.prompt
+        } else {
+          try {
+            const loaded = await this.requestAcp(warm, 'session/load', {
+              sessionId: targetSessionId,
+              cwd: input.workspaceDir,
+              mcpServers,
+            })
+            if (
+              typeof loaded.sessionId === 'string' &&
+              loaded.sessionId.trim() &&
+              loaded.sessionId.trim() !== targetSessionId
+            ) {
+              const mismatchErr = new Error(
+                `Antigravity ACP session/load 返回了不匹配的 sessionId (${loaded.sessionId} !== ${targetSessionId})`,
+              )
+              ;(
+                mismatchErr as Error & { resumeOutcome?: CliBridgeResumeOutcome }
+              ).resumeOutcome = {
+                outcome: 'uncertain',
+                reason: 'ambiguous_delivery',
+              }
+              throw mismatchErr
+            }
+            resumeOutcome = { outcome: 'native_resumed' }
+            return { ...loaded, sessionId: targetSessionId }
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              'resumeOutcome' in error &&
+              (error as Error & { resumeOutcome?: CliBridgeResumeOutcome })
+                .resumeOutcome
+            ) {
+              throw error
+            }
+            const classified = classifyAcpSessionLoadError(error)
+            if (!classified.fallback) {
+              const err =
+                error instanceof Error ? error : new Error(String(error))
+              ;(
+                err as Error & { resumeOutcome?: CliBridgeResumeOutcome }
+              ).resumeOutcome = classified.outcome
+              throw err
+            }
+            resumeOutcome = classified.outcome
+            promptTextOverride = input.fallbackPrompt ?? input.prompt
+          }
         }
       }
       const created = await this.requestAcp(warm, 'session/new', {
@@ -933,6 +1209,8 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
 
     const acpSessionId = String(session.sessionId)
     warm.acpSessionId = acpSessionId
+    warm.resumeOutcome = resumeOutcome
+    warm.promptTextOverride = promptTextOverride
     const state = acpModelState(session)
     const after = await selectAcpModel(
       state,
@@ -1068,14 +1346,26 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
           )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      const explicitResumeOutcome = (
+        error as Error & { resumeOutcome?: CliBridgeResumeOutcome }
+      )?.resumeOutcome
       this.disposeSession(input.sessionId)
-      input.onEvent({ type: 'error', message })
+      if (!input.signal.aborted) {
+        input.onEvent({ type: 'error', message })
+      }
       return {
         modelSelection,
         reply: '',
         conversationId: input.conversationId ?? null,
         aborted: input.signal.aborted,
-        error: message,
+        ...(input.signal.aborted ? {} : { error: message }),
+        resumeOutcome: explicitResumeOutcome ?? {
+          outcome: 'uncertain',
+          reason: 'disconnected',
+        },
+        providerAcceptance: 'rejected',
+        executablePath,
+        reportedVersion: this.cachedVersion,
       }
     }
 
@@ -1083,12 +1373,83 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
     this.turnsToday += 1
     warm.busy = true
     const acpSessionId = warm.acpSessionId!
+    const effectiveResumeOutcome = canReuse
+      ? ({ outcome: 'native_resumed' } as CliBridgeResumeOutcome)
+      : warm.resumeOutcome
     if (acpSessionId !== input.conversationId) {
       input.onEvent({ type: 'conversation_id', id: acpSessionId })
+    }
+    let effectivePrompt = input.resolveTurnPrompt
+      ? input.resolveTurnPrompt(
+          effectiveResumeOutcome.outcome === 'native_resumed'
+            ? 'resumed'
+            : 'fresh',
+        )
+      : (warm.promptTextOverride ?? input.prompt)
+    warm.promptTextOverride = null
+
+    const acpImageBlocks: Array<Record<string, unknown>> = []
+    const attachmentDeliveries: AttachmentDeliveryItem[] = []
+    for (const att of input.attachments ?? []) {
+      if (att.kind === 'image') {
+        if (att.missingReason || !att.bytes) {
+          attachmentDeliveries.push({
+            attachmentId: att.attachmentId,
+            kind: 'image',
+            mime: att.mime,
+            ...(att.name ? { name: att.name } : {}),
+            status: 'missing',
+            reason: att.missingReason ?? 'attachment_bytes_missing',
+          })
+        } else if (!warm.promptCapabilities.image) {
+          attachmentDeliveries.push({
+            attachmentId: att.attachmentId,
+            kind: 'image',
+            mime: att.mime,
+            ...(att.name ? { name: att.name } : {}),
+            status: 'unsupported',
+            reason: 'acp_image_capability_unsupported',
+          })
+        } else {
+          acpImageBlocks.push({
+            type: 'image',
+            mimeType: att.mime,
+            data: att.bytes.toString('base64'),
+          })
+          attachmentDeliveries.push({
+            attachmentId: att.attachmentId,
+            kind: 'image',
+            mime: att.mime,
+            ...(att.name ? { name: att.name } : {}),
+            status: 'sent',
+            deliveryMethod: 'acp_image_block',
+          })
+        }
+      } else {
+        attachmentDeliveries.push(classifyNonImageAttachment(att))
+      }
+    }
+    const unsupportedNotice = buildAttachmentFailureNotice(
+      attachmentDeliveries.filter((d) => d.status === 'unsupported'),
+    )
+    if (unsupportedNotice) {
+      effectivePrompt = `${effectivePrompt}\n\n${unsupportedNotice}`
     }
 
     let streamedText = ''
     let settled = false
+    let accepted = false
+
+    const emitAcceptedIfNeeded = () => {
+      if (accepted) return
+      accepted = true
+      input.onEvent({
+        type: 'turn_accepted',
+        nativeSessionId: acpSessionId,
+        resumeOutcome: effectiveResumeOutcome,
+        verifiedInstanceKey: warm.verifiedInstanceKey,
+      })
+    }
 
     return await new Promise<CliBridgeTurnOutcome>((resolve) => {
       const finish = (outcome: CliBridgeTurnOutcome) => {
@@ -1099,7 +1460,14 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         warm.onPermission = null
         warm.onExit = null
         input.signal.removeEventListener('abort', onAbort)
-        resolve({ ...outcome, modelSelection: { ...warm.modelSelection } })
+        resolve({
+          ...outcome,
+          modelSelection: { ...warm.modelSelection },
+          verifiedInstanceKey: warm.verifiedInstanceKey,
+          executablePath: warm.executablePath,
+          reportedVersion: this.cachedVersion,
+          ...(attachmentDeliveries.length > 0 ? { attachmentDeliveries } : {}),
+        })
       }
 
       const onAbort = () => {
@@ -1112,12 +1480,14 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
         } catch {
           // Ignore.
         }
-        this.disposeSession(input.sessionId)
         finish({
           reply: streamedText.trim(),
           conversationId: acpSessionId,
           aborted: true,
+          resumeOutcome: effectiveResumeOutcome,
+          providerAcceptance: accepted ? 'accepted' : 'uncertain',
         })
+        this.disposeSession(input.sessionId)
       }
 
       if (input.signal.aborted) {
@@ -1128,6 +1498,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
 
       warm.onNotification = (method, params) => {
         if (method !== 'session/update') return
+        emitAcceptedIfNeeded()
         for (const ev of decodeAcpSessionUpdate(params)) {
           if (ev.type === 'text_delta') streamedText += ev.text
           input.onEvent(ev)
@@ -1135,6 +1506,7 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       }
 
       warm.onPermission = (rpcId, params) => {
+        emitAcceptedIfNeeded()
         void this.handleAcpPermission(warm, rpcId, params, input)
       }
 
@@ -1146,14 +1518,17 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
           conversationId: acpSessionId,
           aborted: false,
           error: message,
+          resumeOutcome: effectiveResumeOutcome,
+          providerAcceptance: accepted ? 'accepted' : 'uncertain',
         })
       }
 
       void this.requestAcp(warm, 'session/prompt', {
         sessionId: acpSessionId,
-        prompt: [{ type: 'text', text: input.prompt }],
+        prompt: [{ type: 'text', text: effectivePrompt }, ...acpImageBlocks],
       })
         .then((res) => {
+          emitAcceptedIfNeeded()
           const stopReason =
             typeof res.stopReason === 'string' ? res.stopReason : 'end_turn'
           if (stopReason === 'cancelled') {
@@ -1161,6 +1536,9 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
               reply: streamedText.trim(),
               conversationId: acpSessionId,
               aborted: true,
+              resumeOutcome: effectiveResumeOutcome,
+              providerAcceptance: 'accepted',
+              providerTurnStatus: 'interrupted',
             })
             return
           }
@@ -1172,6 +1550,9 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
             reply,
             conversationId: acpSessionId,
             aborted: false,
+            resumeOutcome: effectiveResumeOutcome,
+            providerAcceptance: 'accepted',
+            providerTurnStatus: 'completed',
           })
         })
         .catch((error) => {
@@ -1180,14 +1561,17 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
             this.rateLimited = true
           }
           this.quotaFetchedAtMs = 0
-          this.disposeSession(input.sessionId)
           input.onEvent({ type: 'error', message })
           finish({
             reply: streamedText.trim(),
             conversationId: acpSessionId,
             aborted: false,
             error: message,
+            resumeOutcome: effectiveResumeOutcome,
+            providerAcceptance: accepted ? 'accepted' : 'uncertain',
+            ...(accepted ? { providerTurnStatus: 'failed' as const } : {}),
           })
+          this.disposeSession(input.sessionId)
         })
     })
   }

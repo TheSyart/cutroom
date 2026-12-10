@@ -8,6 +8,11 @@ import type {
 } from './cutroom-mcp-contract'
 import { sameBinding } from './external-mcp-projects'
 import { mcpContentFromResult } from './cutroom-mcp-host'
+import {
+  derivePersistentExternalOperationId,
+  hashPrincipal,
+  hashToolArguments,
+} from './tool-outcomes'
 
 const productionTools = new Set([
   'video_project_read',
@@ -383,8 +388,7 @@ export class ExternalMcpSession {
       binding.sessionId,
       binding.projectId,
       binding.identity,
-      name,
-      args,
+      hashToolArguments(name, args),
     ])
     const retry =
       typeof key === 'string' && key.length > 0 && key.length <= 256
@@ -426,14 +430,30 @@ export class ExternalMcpSession {
       )
         return denied('consent_denied', '未获本次工程操作授权。')
       await this.check(binding, signal)
+      const hasVerifiablePrincipal = Boolean(
+        this.projects && this.credential.trim(),
+      )
       const callId =
-        'mcp-' +
-        createHash('sha256')
-          .update(
-            JSON.stringify([this.credential, this.id, retry ?? randomUUID()]),
-          )
-          .digest('hex')
-          .slice(0, 32)
+        retry && hasVerifiablePrincipal
+          ? // Formal external MCP with explicit `_meta["cutroom/operationId"]`:
+            // strip ephemeral `this.id` so dedup & crash reconciliation survive reconnects.
+            derivePersistentExternalOperationId({
+              projectId: binding.projectId,
+              projectIdentity: binding.identity,
+              principal: this.credential,
+              clientOperationId: retry,
+            })
+          : 'mcp-' +
+            createHash('sha256')
+              .update(
+                JSON.stringify([
+                  this.credential,
+                  this.id,
+                  retry ?? randomUUID(),
+                ]),
+              )
+              .digest('hex')
+              .slice(0, 32)
       const result = await this.delegate.executeTool(
         binding.sessionId,
         name,
@@ -446,6 +466,11 @@ export class ExternalMcpSession {
           turnId: 'external-mcp-' + this.id,
           source: 'external_mcp',
           callId,
+          connectionId: this.id,
+          ...(retry ? { clientOperationId: retry } : {}),
+          ...(hasVerifiablePrincipal
+            ? { principalHash: hashPrincipal(this.credential) }
+            : {}),
           clientInfo: this.client(),
           ...(this.projects
             ? {
@@ -455,13 +480,25 @@ export class ExternalMcpSession {
             : {}),
         },
       )
+      const resultMeta =
+        result.meta && typeof result.meta === 'object' && !Array.isArray(result.meta)
+          ? (result.meta as Record<string, unknown>)
+          : null
+      const forwardedMeta: Record<string, unknown> = {}
+      if (resultMeta && 'operation' in resultMeta) {
+        forwardedMeta.operation = resultMeta.operation
+      }
+      if (resultMeta && typeof resultMeta.code === 'string') {
+        forwardedMeta.code = resultMeta.code
+      }
+      if (resultMeta && 'mediaDelivery' in resultMeta) {
+        forwardedMeta.mediaDelivery = resultMeta.mediaDelivery
+      }
       return {
         content: mcpContentFromResult(result, this.delegate.readImageAttachment),
         isError: result.isError,
-        ...(result.meta &&
-        typeof result.meta === 'object' &&
-        'operation' in result.meta
-          ? { _meta: { operation: result.meta.operation } }
+        ...(Object.keys(forwardedMeta).length > 0
+          ? { _meta: forwardedMeta }
           : {}),
       }
     }

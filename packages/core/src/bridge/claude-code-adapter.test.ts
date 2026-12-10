@@ -286,4 +286,196 @@ describe('ClaudeCodeAdapter', () => {
     expect(events.some((e) => e.type === 'text_delta')).toBe(true)
     adapter.disposeAll()
   })
+
+  it('verifies instance identity strictly, supports --resume across restart with fresh MCP, and classifies resume failures without silent retry on transient errors (A1)', async () => {
+    const workspaceDir = makeTempDir()
+    let authPayload: Record<string, unknown> = {
+      loggedIn: true,
+      authMethod: 'claude.ai',
+      email: 'director@cutroom.ai',
+      accountId: 'Claude-Acc-A',
+      configDirectory: join(workspaceDir, '.claude-profile'),
+    }
+    const spawnedArgs: string[][] = []
+    const receivedPrompts: string[] = []
+    let mode: 'ok' | 'missing' | 'auth_error' | 'mismatch' = 'ok'
+
+    const spawnProcess = vi.fn((_file: string, args: string[]) => {
+      spawnedArgs.push(args)
+      const resumeIdx = args.indexOf('--resume')
+      const resumeId = resumeIdx >= 0 ? args[resumeIdx + 1] : null
+      const child = createMockChild()
+      let buf = ''
+      child.stdin.on('data', (chunk: Buffer) => {
+        buf += chunk.toString('utf8')
+        let idx = buf.indexOf('\n')
+        while (idx !== -1) {
+          const line = buf.slice(0, idx).trim()
+          buf = buf.slice(idx + 1)
+          idx = buf.indexOf('\n')
+          if (!line) continue
+          const msg = JSON.parse(line) as Record<string, unknown>
+          if (msg.type === 'user') {
+            const content = (msg.message as { content?: string })?.content ?? ''
+            receivedPrompts.push(content)
+            if (resumeId && mode === 'missing') {
+              child.stderr.write(
+                `No conversation found with session ID: ${resumeId}\n`,
+              )
+              child.kill()
+              return
+            }
+            if (resumeId && mode === 'auth_error') {
+              child.stdout.write(
+                `${JSON.stringify({
+                  type: 'result',
+                  is_error: true,
+                  result: '401 Unauthorized: token expired',
+                })}\n`,
+              )
+              return
+            }
+            const returnedSid =
+              resumeId && mode === 'mismatch'
+                ? 'unexpected-other-session'
+                : (resumeId ?? `claude-new-${spawnedArgs.length}`)
+            child.stdout.write(
+              `${JSON.stringify({
+                type: 'stream_event',
+                session_id: returnedSid,
+                event: {
+                  type: 'content_block_delta',
+                  delta: { type: 'text_delta', text: 'ok' },
+                },
+              })}\n`,
+            )
+            child.stdout.write(
+              `${JSON.stringify({
+                type: 'result',
+                session_id: returnedSid,
+                is_error: false,
+                result: 'ok',
+              })}\n`,
+            )
+          }
+        }
+      })
+      return child as never
+    })
+
+    const adapter = new ClaudeCodeAdapter({
+      resolveExecutable: () => '/usr/local/bin/claude',
+      runCommand: async (_file, args) => {
+        if (args[0] === 'auth') {
+          return {
+            status: 0,
+            stdout: JSON.stringify(authPayload),
+            stderr: '',
+          }
+        }
+        return { status: 0, stdout: '2.1.308', stderr: '' }
+      },
+      spawnProcess: spawnProcess as never,
+    })
+
+    const savedByInstance = new Map<string, string>()
+    const run = (prompt: string, fallbackPrompt?: string) => {
+      const events: CliBridgeStreamEvent[] = []
+      return adapter
+        .runTurn({
+          sessionId: 'chat-claude-a1',
+          workspaceDir,
+          mcpLauncherPath: `/tmp/cutroom-mcp-${spawnedArgs.length + 1}`,
+          skillsSourceDir: join(workspaceDir, 'none'),
+          modelSlug: 'sonnet',
+          reasoningEffort: null,
+          prompt,
+          fallbackPrompt,
+          resolveNativeSessionForInstance: (key) =>
+            key ? (savedByInstance.get(key) ?? null) : null,
+          signal: new AbortController().signal,
+          onEvent: (e) => events.push(e),
+        })
+        .then((outcome) => ({ outcome, events }))
+    }
+
+    // 1. Cold start with verified account -> new_session + accepted.
+    const r1 = await run('首轮约束')
+    expect(r1.outcome).toMatchObject({
+      conversationId: 'claude-new-1',
+      resumeOutcome: { outcome: 'new_session' },
+      providerAcceptance: 'accepted',
+      providerTurnStatus: 'completed',
+    })
+    expect(r1.outcome.verifiedInstanceKey).toBeTruthy()
+    expect(r1.events.some((e) => e.type === 'turn_accepted')).toBe(true)
+    savedByInstance.set(r1.outcome.verifiedInstanceKey!, 'claude-new-1')
+
+    // 2. Restart / next turn with fresh MCP launcher -> passes --resume claude-new-1!
+    adapter.disposeAll()
+    const r2 = await run('续接回合')
+    expect(spawnedArgs[1]).toContain('--resume')
+    expect(spawnedArgs[1]).toContain('claude-new-1')
+    expect(r2.outcome).toMatchObject({
+      conversationId: 'claude-new-1',
+      resumeOutcome: { outcome: 'native_resumed' },
+      providerAcceptance: 'accepted',
+      providerTurnStatus: 'completed',
+    })
+
+    // 3. Case-sensitive accountId change (`Claude-Acc-a`) or unverified `oauth_token` alone -> NEVER passes --resume!
+    authPayload = {
+      loggedIn: true,
+      authMethod: 'oauth_token',
+      configDirectory: join(workspaceDir, '.claude-profile'),
+    }
+    const rUnverified = await run('未核验账号')
+    expect(spawnedArgs[2]).not.toContain('--resume')
+    expect(rUnverified.outcome).toMatchObject({
+      verifiedInstanceKey: null,
+      resumeOutcome: { outcome: 'new_session', reason: 'instance_unverified' },
+    })
+
+    // Restore verified account and test transient auth error during --resume -> NO silent retry!
+    authPayload = {
+      loggedIn: true,
+      authMethod: 'claude.ai',
+      email: 'director@cutroom.ai',
+      accountId: 'Claude-Acc-A',
+      configDirectory: join(workspaceDir, '.claude-profile'),
+    }
+    mode = 'auth_error'
+    const spawnsBeforeAuthErr = spawnedArgs.length
+    const rAuthErr = await run('鉴权失效', '带交接回退提示')
+    expect(spawnedArgs.length).toBe(spawnsBeforeAuthErr + 1)
+    expect(rAuthErr.outcome).toMatchObject({
+      conversationId: 'claude-new-1',
+      resumeOutcome: { outcome: 'uncertain', reason: 'unauthenticated' },
+      providerAcceptance: 'rejected',
+    })
+
+    // 4. Definitive missing session -> retries ONCE without --resume using fallbackPrompt!
+    mode = 'missing'
+    const spawnsBeforeMissing = spawnedArgs.length
+    const rMissing = await run('原提示', '缺失后交接提示')
+    expect(spawnedArgs.length).toBe(spawnsBeforeMissing + 2)
+    expect(spawnedArgs[spawnsBeforeMissing]).toContain('--resume')
+    expect(spawnedArgs[spawnsBeforeMissing + 1]).not.toContain('--resume')
+    expect(receivedPrompts.at(-1)).toBe('缺失后交接提示')
+    expect(rMissing.outcome).toMatchObject({
+      resumeOutcome: { outcome: 'handoff_fallback', reason: 'native_missing' },
+      providerAcceptance: 'accepted',
+      providerTurnStatus: 'completed',
+    })
+
+    // 5. Mismatched session_id returned on --resume -> never labeled native_resumed.
+    mode = 'mismatch'
+    const rMismatch = await run('不匹配测试')
+    expect(rMismatch.outcome).toMatchObject({
+      conversationId: 'claude-new-1',
+      resumeOutcome: { outcome: 'uncertain', reason: 'ambiguous_delivery' },
+      providerAcceptance: 'uncertain',
+    })
+    adapter.disposeAll()
+  })
 })

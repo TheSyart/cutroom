@@ -499,4 +499,257 @@ describe('ACP session model readback', () => {
       }),
     ).rejects.toThrow('rejected')
   })
+
+  it('enforces verified ACP identity, ignores history replay during session/load, and strictly classifies loadSession failures (A1)', async () => {
+    const workspaceDir = makeTempDir()
+    const skillsDir = join(workspaceDir, 'skills')
+    let loadSupported = true
+    let exposeAccount: Record<string, unknown> | null = {
+      accountId: 'Agy-User-A',
+      email: 'director@cutroom.ai',
+    }
+    let loadBehavior: 'ok' | 'missing' | 'rate_limit' | 'mismatch' = 'ok'
+    let newSeq = 0
+    const seenMethods: string[][] = []
+    const receivedPromptTexts: string[] = []
+
+    const spawnProcess = vi.fn(() => {
+      const child = createMockChild()
+      const methods: string[] = []
+      seenMethods.push(methods)
+      let buffer = ''
+      child.stdin.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8')
+        let idx = buffer.indexOf('\n')
+        while (idx !== -1) {
+          const line = buffer.slice(0, idx).trim()
+          buffer = buffer.slice(idx + 1)
+          idx = buffer.indexOf('\n')
+          if (!line) continue
+          const msg = JSON.parse(line) as Record<string, unknown>
+          if (typeof msg.method === 'string') methods.push(msg.method)
+          if (msg.method === 'initialize') {
+            child.stdout.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: {
+                  protocolVersion: 1,
+                  agentInfo: { version: '1.5.27' },
+                  agentCapabilities: {
+                    loadSession: loadSupported,
+                    promptCapabilities: { image: true },
+                  },
+                  ...(exposeAccount ? { _meta: { account: exposeAccount } } : {}),
+                },
+              })}\n`,
+            )
+          } else if (msg.method === 'session/new') {
+            newSeq += 1
+            child.stdout.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: { sessionId: `acp-native-${newSeq}` },
+              })}\n`,
+            )
+          } else if (msg.method === 'session/load') {
+            const params = msg.params as { sessionId: string }
+            if (loadBehavior === 'missing') {
+              child.stdout.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  error: {
+                    code: -32002,
+                    message: `Session not found: ${params.sessionId}`,
+                  },
+                })}\n`,
+              )
+            } else if (loadBehavior === 'rate_limit') {
+              child.stdout.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  error: {
+                    code: -32000,
+                    message: '429 resource.exhausted: temporary quota burst',
+                  },
+                })}\n`,
+              )
+            } else if (loadBehavior === 'mismatch') {
+              child.stdout.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  result: { sessionId: 'acp-other-wrong-id' },
+                })}\n`,
+              )
+            } else {
+              // Replay historical chunk BEFORE resolving session/load (must NOT appear in new turn reply!).
+              child.stdout.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  method: 'session/update',
+                  params: {
+                    update: {
+                      sessionUpdate: 'agent_message_chunk',
+                      content: { type: 'text', text: '[replayed history]' },
+                    },
+                  },
+                })}\n`,
+              )
+              child.stdout.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: msg.id,
+                  result: { sessionId: params.sessionId },
+                })}\n`,
+              )
+            }
+          } else if (msg.method === 'session/prompt') {
+            const params = msg.params as {
+              prompt: Array<{ type: string; text?: string }>
+            }
+            receivedPromptTexts.push(params.prompt[0]?.text ?? '')
+            child.stdout.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                method: 'session/update',
+                params: {
+                  update: {
+                    sessionUpdate: 'agent_message_chunk',
+                    content: { type: 'text', text: '本轮新回复' },
+                  },
+                },
+              })}\n`,
+            )
+            child.stdout.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: msg.id,
+                result: { stopReason: 'end_turn' },
+              })}\n`,
+            )
+          }
+        }
+      })
+      return child as never
+    })
+
+    const adapter = new AntigravityCliAdapter({
+      resolveExecutable: () => '/usr/local/bin/agy',
+      runCommand: async () => ({
+        status: 0,
+        stdout: 'Agent Client Protocol server',
+        stderr: '',
+      }),
+      spawnProcess: spawnProcess as never,
+    })
+
+    const savedByInstance = new Map<string, string>()
+    let turnIdx = 0
+    const run = (prompt: string, fallbackPrompt?: string) => {
+      turnIdx += 1
+      const events: CliBridgeStreamEvent[] = []
+      return adapter
+        .runTurn({
+          sessionId: 'chat-agy-a1',
+          workspaceDir,
+          mcpLauncherPath: `/tmp/cutroom-mcp-${turnIdx}`,
+          skillsSourceDir: skillsDir,
+          modelSlug: '',
+          reasoningEffort: null,
+          prompt,
+          fallbackPrompt,
+          resolveNativeSessionForInstance: (key) =>
+            key ? (savedByInstance.get(key) ?? null) : null,
+          signal: new AbortController().signal,
+          onEvent: (e) => events.push(e),
+        })
+        .then((outcome) => ({ outcome, events }))
+    }
+
+    // 1. Cold start with verified ACP account -> session/new + accepted.
+    const r1 = await run('首轮')
+    expect(r1.outcome).toMatchObject({
+      conversationId: 'acp-native-1',
+      resumeOutcome: { outcome: 'new_session' },
+      providerAcceptance: 'accepted',
+      providerTurnStatus: 'completed',
+    })
+    expect(r1.outcome.verifiedInstanceKey).toBeTruthy()
+    savedByInstance.set(r1.outcome.verifiedInstanceKey!, 'acp-native-1')
+
+    // 2. Restart / fresh MCP launcher -> session/load ignores replayed history, confirms native_resumed.
+    adapter.disposeAll()
+    const r2 = await run('第二轮')
+    expect(seenMethods.at(-1)).toContain('session/load')
+    expect(seenMethods.at(-1)).not.toContain('session/new')
+    expect(r2.outcome).toMatchObject({
+      conversationId: 'acp-native-1',
+      reply: '本轮新回复',
+      resumeOutcome: { outcome: 'native_resumed' },
+      providerAcceptance: 'accepted',
+      providerTurnStatus: 'completed',
+    })
+    expect(r2.outcome.reply).not.toContain('[replayed history]')
+
+    // 3. Unverified ACP instance (no account in initialize) -> never calls session/load.
+    exposeAccount = null
+    const rUnverified = await run('无身份')
+    expect(seenMethods.at(-1)).not.toContain('session/load')
+    expect(rUnverified.outcome).toMatchObject({
+      verifiedInstanceKey: null,
+      resumeOutcome: { outcome: 'new_session', reason: 'instance_unverified' },
+    })
+
+    // Restore account & test transient 429 on session/load -> uncertain, ZERO session/new!
+    exposeAccount = { accountId: 'Agy-User-A', email: 'director@cutroom.ai' }
+    loadBehavior = 'rate_limit'
+    const rTransient = await run('限流', '回退交接')
+    expect(seenMethods.at(-1)).toContain('session/load')
+    expect(seenMethods.at(-1)).not.toContain('session/new')
+    expect(rTransient.outcome).toMatchObject({
+      resumeOutcome: { outcome: 'uncertain', reason: 'disconnected' },
+      providerAcceptance: 'rejected',
+    })
+
+    // 4. Definitive -32002 Session not found -> falls back to session/new with fallbackPrompt!
+    loadBehavior = 'missing'
+    const rMissing = await run('原提示', 'ACP缺失回退交接')
+    expect(seenMethods.at(-1)).toContain('session/load')
+    expect(seenMethods.at(-1)).toContain('session/new')
+    expect(receivedPromptTexts.at(-1)).toBe('ACP缺失回退交接')
+    expect(rMissing.outcome).toMatchObject({
+      resumeOutcome: { outcome: 'handoff_fallback', reason: 'native_missing' },
+      providerAcceptance: 'accepted',
+    })
+
+    // 5. loadSession: false -> skips session/load and uses fallbackPrompt directly!
+    loadSupported = false
+    loadBehavior = 'ok'
+    const rUnsupported = await run('不支持恢复', '不支持loadSession交接')
+    expect(seenMethods.at(-1)).not.toContain('session/load')
+    expect(seenMethods.at(-1)).toContain('session/new')
+    expect(receivedPromptTexts.at(-1)).toBe('不支持loadSession交接')
+    expect(rUnsupported.outcome).toMatchObject({
+      resumeOutcome: {
+        outcome: 'handoff_fallback',
+        reason: 'native_unsupported',
+      },
+      providerAcceptance: 'accepted',
+    })
+
+    // 6. Mismatched sessionId on session/load -> uncertain, ZERO session/prompt!
+    loadSupported = true
+    loadBehavior = 'mismatch'
+    const rMismatch = await run('ID不匹配')
+    expect(seenMethods.at(-1)).not.toContain('session/prompt')
+    expect(rMismatch.outcome).toMatchObject({
+      resumeOutcome: { outcome: 'uncertain', reason: 'ambiguous_delivery' },
+      providerAcceptance: 'rejected',
+    })
+    adapter.disposeAll()
+  })
 })

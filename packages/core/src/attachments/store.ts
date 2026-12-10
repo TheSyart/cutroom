@@ -218,6 +218,10 @@ export class AttachmentStore {
     return freed
   }
 
+  resolveFilePath(ref: AttachmentRef): string {
+    return join(this.root, ref.rel_path)
+  }
+
   readBytes(ref: AttachmentRef): Buffer {
     return readFileSync(join(this.root, ref.rel_path))
   }

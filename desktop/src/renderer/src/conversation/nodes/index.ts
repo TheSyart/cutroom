@@ -16,6 +16,8 @@ import {
 import { toolDefinition } from './tool'
 import { turnFilesDefinition } from './turnFiles'
 import {
+  bridgeDispatchFactDefinition,
+  bridgeHandoffFactDefinition,
   compactionDefinition,
   requestContextFactDefinition,
   todosFactDefinition,
@@ -46,4 +48,6 @@ export const CHAT_DEFINITIONS: readonly ConversationDefinition[] = [
   delegationResultDefinition,
   todosFactDefinition,
   requestContextFactDefinition,
+  bridgeDispatchFactDefinition,
+  bridgeHandoffFactDefinition,
 ] as readonly ConversationDefinition[]

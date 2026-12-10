@@ -3,6 +3,7 @@ import { open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { handoffHistory } from '../bridge/handoff-history'
+import { projectToolOutcomes } from '../bridge/tool-outcomes'
 import { defineTool, ToolError } from '../harness/tools/definition'
 import { appendDirectorNote, readDirectorNotes } from './director-notes'
 import { projectOperation } from './mcp-operation'
@@ -29,8 +30,16 @@ import {
 
 const input = z
   .object({
-    view: z.enum(['history', 'documents', 'document', 'notes', 'artifacts']),
+    view: z.enum([
+      'history',
+      'receipts',
+      'documents',
+      'document',
+      'notes',
+      'artifacts',
+    ]),
     role: productionArtifactRoleSchema.optional(),
+    operationId: z.string().trim().min(1).max(256).optional(),
     query: z.string().trim().min(1).max(200).optional(),
     fromSeq: z.number().int().nonnegative().optional(),
     seq: z.number().int().nonnegative().optional(),
@@ -175,6 +184,83 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
           })
         }
         return JSON.stringify({ ...identity, rows, nextSeq })
+      }
+      if (args.view === 'receipts') {
+        const op = projectOperation.getStore()
+        const mediaAuthorized = op
+          ? op.source === 'external_mcp'
+            ? Boolean(op.externalBinding && op.externalScope)
+            : Boolean(op.model.trim())
+          : true
+        const projected = projectToolOutcomes(session)
+        let rows = [...projected.latestByOperationId.values()].filter(
+          (row) =>
+            (!row.projectId || row.projectId === snapshot.project.projectId) &&
+            (!args.operationId ||
+              row.operationId === args.operationId ||
+              row.subordinateIds?.clientOperationId === args.operationId),
+        )
+        if (args.fromSeq !== undefined) {
+          rows = rows.filter((row) => row.seq >= args.fromSeq!)
+        }
+        if (query) {
+          rows = rows.filter(
+            (row) =>
+              row.toolName.toLocaleLowerCase().includes(query) ||
+              row.operationId.toLocaleLowerCase().includes(query) ||
+              row.argumentsSummary.toLocaleLowerCase().includes(query),
+          )
+        }
+        const page = rows.slice(offset, offset + 20).map((row) => {
+          const mediaCount = row.mediaAttachmentIds?.length ?? 0
+          return {
+            seq: row.seq,
+            operationId: row.operationId,
+            projectId: row.projectId,
+            origin: row.origin,
+            source: row.source,
+            turnId: row.turnId,
+            toolName: row.toolName,
+            argumentsSummary: row.argumentsSummary,
+            status: row.status,
+            mutated: row.mutated,
+            revisionBefore: row.revisionBefore,
+            revisionAfter: row.revisionAfter,
+            ...(row.draft ? { draft: row.draft } : {}),
+            targets: row.targets,
+            ...(row.subordinateIds
+              ? { subordinateIds: row.subordinateIds }
+              : {}),
+            ...(row.reconcileReason
+              ? { reconcileReason: row.reconcileReason }
+              : {}),
+            ...(row.recoveredFromLastMutation
+              ? { recoveredFromLastMutation: true }
+              : {}),
+            recordedAt: row.recordedAt,
+            media:
+              mediaCount === 0
+                ? { count: 0, status: 'none' as const }
+                : mediaAuthorized
+                  ? {
+                      count: mediaCount,
+                      status: 'available' as const,
+                      attachmentIds: row.mediaAttachmentIds,
+                    }
+                  : {
+                      count: mediaCount,
+                      status: 'unavailable' as const,
+                      reason: 'media_unauthorized' as const,
+                    },
+          }
+        })
+        return JSON.stringify({
+          ...identity,
+          lastMutation: snapshot.project.lastMutation ?? null,
+          mediaAuthorized,
+          receipts: page,
+          nextOffset: offset + 20 < rows.length ? offset + 20 : null,
+        })
       }
       const root = await realpath(snapshot.projectPath)
       if (args.view === 'notes') {

@@ -27,16 +27,158 @@ import type {
   CliBridgeModel,
   CliBridgePermissionDecision,
   CliBridgePermissionRequest,
+  CliBridgeProviderAcceptance,
+  CliBridgeProviderTurnStatus,
+  CliBridgeResumeOutcome,
   CliBridgeStreamEvent,
 } from './types'
 
+export class CodexRpcError extends Error {
+  constructor(
+    message: string,
+    readonly rpcCode?: number,
+    readonly rpcData?: unknown,
+  ) {
+    super(message)
+    this.name = 'CodexRpcError'
+  }
+}
+
+export interface CodexAccountIdentity {
+  email: string | null
+  accountId: string | null
+  authType: string | null
+  /**
+   * True ONLY when the executing connection returns a unique account identifier
+   * (`email` or `accountId`). Auth method alone (e.g. `apiKey` or `chatgpt`) is
+   * never sufficient to prove account ownership across restarts.
+   */
+  verified: boolean
+}
+
+export function formatCodexAccountIdentity(
+  identity: CodexAccountIdentity,
+): string | null {
+  // Preserve opaque provider account IDs verbatim (case-sensitive); only
+  // normalize email addresses to lowercase.
+  if (identity.accountId) return `id:${identity.accountId.trim()}`
+  if (identity.email) return `email:${identity.email.trim().toLowerCase()}`
+  return null
+}
+
+export function parseCodexAccountIdentity(
+  accountRes: Record<string, unknown>,
+): CodexAccountIdentity {
+  const accountObj =
+    accountRes.account && typeof accountRes.account === 'object'
+      ? (accountRes.account as Record<string, unknown>)
+      : null
+  const nonEmpty = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() ? value.trim() : null
+  const email = nonEmpty(accountObj?.email)
+  const accountId =
+    nonEmpty(accountObj?.accountId) ??
+    nonEmpty(accountObj?.account_id) ??
+    nonEmpty(accountObj?.userId) ??
+    nonEmpty(accountObj?.user_id) ??
+    nonEmpty(accountObj?.id) ??
+    nonEmpty(accountObj?.subject) ??
+    nonEmpty(accountObj?.sub)
+  const authType = nonEmpty(accountObj?.type)
+  return {
+    email,
+    accountId,
+    authType,
+    verified: Boolean(email || accountId),
+  }
+}
+
+export function classifyCodexResumeError(
+  error: unknown,
+):
+  | { fallback: true; reason: 'native_missing' | 'native_unsupported' }
+  | {
+      fallback: false
+      reason: 'timeout' | 'disconnected' | 'unauthenticated' | 'ambiguous_delivery'
+    } {
+  const rpcCode = error instanceof CodexRpcError ? error.rpcCode : undefined
+  const message = error instanceof Error ? error.message : String(error)
+  // Classify transient / auth / disconnect / busy errors FIRST so ambiguous
+  // messages (e.g. "Cannot resume: Unauthorized" or "storage busy") NEVER
+  // silently fall back to thread/start and resend the user request.
+  if (/超时|timed?\s*out|deadline\s+exceeded/i.test(message)) {
+    return { fallback: false, reason: 'timeout' }
+  }
+  if (
+    /unauthenticated|unauthorized|not\s+logged\s+in|login\s+required|auth(?:entication)?\s+(?:required|failed|expired)|\b401\b|\b403\b/i.test(
+      message,
+    )
+  ) {
+    return { fallback: false, reason: 'unauthenticated' }
+  }
+  if (
+    /已退出|提前退出|stdin\s*is\s*unavailable|stdin\s*不可用|connection\s+closed|epipe|broken\s+pipe|disconnected|econnreset|socket\s+hang\s+up/i.test(
+      message,
+    )
+  ) {
+    return { fallback: false, reason: 'disconnected' }
+  }
+  if (
+    /\bbusy\b|\blocked\b|in\s+use|temporar(?:y|ily)|try\s+again|rate\s+limit|\b429\b|\b5\d\d\b|internal\s+error|storage\s+(?:busy|error|unavailable)|database\s+is\s+locked/i.test(
+      message,
+    )
+  ) {
+    return { fallback: false, reason: 'ambiguous_delivery' }
+  }
+  // Only definitive protocol-unsupported or target-thread-missing errors allow fallback.
+  if (
+    rpcCode === -32601 ||
+    /\bmethod\s+not\s+found\b|\bunknown\s+method\b.*thread\/resume|thread\/resume.*(?:not\s+supported|unsupported)|unsupported\s+method.*thread\/resume/i.test(
+      message,
+    )
+  ) {
+    return { fallback: true, reason: 'native_unsupported' }
+  }
+  if (
+    /\bno\s+rollout\s+found\b|\brollout\s+(?:not\s+found|missing)\b|\bthread\s+(?:id\s+)?(?:['"`]?[\w.-]+['"`]?\s+)?(?:not\s+found|does\s+not\s+exist)\b|\bconversation\s+(?:id\s+)?(?:['"`]?[\w.-]+['"`]?\s+)?(?:not\s+found|does\s+not\s+exist)\b|\bunknown\s+thread\b|\barchived\s+thread\b/i.test(
+      message,
+    )
+  ) {
+    return { fallback: true, reason: 'native_missing' }
+  }
+  return { fallback: false, reason: 'ambiguous_delivery' }
+}
+
 export interface CodexAppServerTurnInput {
   threadId?: string | null
+  /**
+   * When set, `runChatTurn` spawns an isolated connection for bound MCP turns
+   * even if `threadId` is resolved dynamically via `resolveThreadForAccount`.
+   */
+  hasDurableBindingCandidate?: boolean
+  /**
+   * Invoked on the actual executing app-server connection right after live
+   * `account/read` and BEFORE any `thread/resume`. Receives the exact
+   * `executablePath` running on that executing connection alongside the live
+   * account identity. Returns the verified `instanceKey` (or null if
+   * unverified) and the matching `threadId` (or null).
+   */
+  resolveThreadForAccount?: (
+    identity: CodexAccountIdentity,
+    context: { executablePath: string | null },
+  ) => {
+    instanceKey: string | null
+    threadId: string | null
+  }
   cwd: string
   model?: string
   modelSelection?: CliModelSelection
   effort?: string | null
   prompt: string
+  /** Optional full handoff prompt used if `thread/resume` definitively falls back to `thread/start`. */
+  fallbackPrompt?: string
+  /** Optional coordinator prompt builder invoked once resume vs fresh mode is settled (also persists `handoff-delivery: pending`). */
+  resolveTurnPrompt?: (mode: 'resumed' | 'fresh') => string
   mcpLauncherPath?: string
   developerInstructions?: string
   localImagePaths?: readonly string[]
@@ -54,6 +196,12 @@ export interface CodexAppServerTurnOutcome {
   reply: string
   aborted: boolean
   error?: string
+  resumeOutcome?: CliBridgeResumeOutcome
+  providerAcceptance?: CliBridgeProviderAcceptance
+  providerTurnStatus?: CliBridgeProviderTurnStatus
+  verifiedInstanceKey?: string | null
+  executablePath?: string | null
+  reportedVersion?: string | null
   imageGenerations: Array<{
     status: string
     savedPath?: string | null
@@ -136,6 +284,16 @@ interface ActiveThreadSink {
   modelSelection?: CliModelSelection
   threadId: string
   turnId: string | null
+  accepted: boolean
+  aborted: boolean
+  interruptSent: boolean
+  settled: boolean
+  terminalRecorded: boolean
+  confirmAccepted: (nativeTurnId?: string) => void
+  reportLateTerminal: (
+    providerTurnStatus: CliBridgeProviderTurnStatus,
+    nativeTurnId?: string,
+  ) => void
   reply: string
   toolNames: Map<string, string>
   imageGenerations: CodexAppServerTurnOutcome['imageGenerations']
@@ -148,6 +306,10 @@ export interface CodexAppServerHostDeps {
   resolveExecutable?: (name: string) => string | null
   spawnProcess?: typeof spawn
   mcpLauncherPath?: () => string | null
+  /** Grace window (ms) after Stop while `turn/start` is in flight so late `turn.id` can trigger `turn/interrupt`. */
+  abortInterruptGraceMs?: number
+  /** Bounded drain window (ms) for dedicated resumed connections after Stop so late `turn/completed` can be recorded before closing. */
+  abortTerminalDrainMs?: number
 }
 
 function summarizeApproval(
@@ -185,10 +347,25 @@ export class CodexAppServerHost {
   private nextRpcId = 1
   private readonly pendingRpcs = new Map<number, PendingRpc>()
   private readonly activeTurns = new Map<string, ActiveThreadSink>()
+  /**
+   * Aborted turns whose late confirmation (`turn/started`) or provider terminal
+   * status (`turn/completed`) has not yet arrived. Kept so late acceptance,
+   * late `turn/interrupt`, and late `turn/completed` can still be captured
+   * without streaming ordinary output into an ended turn.
+   */
+  private readonly pendingAbortedTurns = new Map<string, ActiveThreadSink>()
+  /** Threads started/loaded on this resident process that may hold Codex's exclusive rollout writer lock. */
+  private readonly residentLoadedThreads = new Set<string>()
+  /** Dedicated resumed connections kept open briefly after Stop until `turn/completed` arrives or `abortTerminalDrainMs` expires. */
+  private readonly drainingConnections = new Set<CodexAppServerHost>()
+  private onPendingAbortedDrained: (() => void) | null = null
+  private drainTimer: ReturnType<typeof setTimeout> | null = null
   private configuredMcpLauncher: string | null = null
   private userAgent: string | null = null
   private cachedQuota: CodexAccountQuotaSnapshot | null = null
   private quotaUpdatedAtMs = 0
+  private cachedIdentity: CodexAccountIdentity | null = null
+  private identityUpdatedAtMs = 0
 
   constructor(private readonly deps: CodexAppServerHostDeps = {}) {}
 
@@ -304,6 +481,8 @@ export class CodexAppServerHost {
 
       child.on('exit', (code) => {
         if (this.child === child) this.child = null
+        this.cachedIdentity = null
+        this.identityUpdatedAtMs = 0
         const exitErr = new Error(
           `Codex app-server 已退出 (code ${code ?? -1})`,
         )
@@ -313,16 +492,22 @@ export class CodexAppServerHost {
         }
         for (const [threadId, sink] of this.activeTurns) {
           this.activeTurns.delete(threadId)
-          sink.onEvent({ type: 'error', message: exitErr.message })
+          if (!sink.aborted) {
+            sink.onEvent({ type: 'error', message: exitErr.message })
+          }
           sink.resolveTurn({
             threadId,
             turnId: sink.turnId ?? '',
             reply: sink.reply.trim(),
-            aborted: false,
-            error: exitErr.message,
+            aborted: sink.aborted,
+            ...(sink.aborted ? {} : { error: exitErr.message }),
+            providerAcceptance: sink.accepted ? 'accepted' : 'uncertain',
             imageGenerations: sink.imageGenerations,
           })
         }
+        this.pendingAbortedTurns.clear()
+        this.residentLoadedThreads.clear()
+        this.notifyPendingAbortedDrainedIfEmpty()
       })
 
       const initResult = await this.request(
@@ -408,10 +593,12 @@ export class CodexAppServerHost {
       if (msg.error && typeof msg.error === 'object') {
         const err = msg.error as Record<string, unknown>
         pending.reject(
-          new Error(
+          new CodexRpcError(
             typeof err.message === 'string'
               ? err.message
               : 'Codex app-server RPC error',
+            typeof err.code === 'number' ? err.code : undefined,
+            err.data,
           ),
         )
       } else {
@@ -681,6 +868,23 @@ export class CodexAppServerHost {
     return this.cachedQuota
   }
 
+  getCachedAccountIdentity(): CodexAccountIdentity | null {
+    return this.cachedIdentity
+  }
+
+  async readAccountIdentity(): Promise<CodexAccountIdentity | null> {
+    try {
+      await this.ensureStarted()
+      const accountRes = await this.request('account/read', {}, 8_000)
+      const identity = parseCodexAccountIdentity(accountRes)
+      this.cachedIdentity = identity
+      this.identityUpdatedAtMs = Date.now()
+      return identity
+    } catch {
+      return null
+    }
+  }
+
   async readAccountQuota(
     opts: { maxAgeMs?: number } = {},
   ): Promise<CodexAccountQuotaSnapshot | null> {
@@ -745,7 +949,8 @@ export class CodexAppServerHost {
     }
     const threadId = typeof params.threadId === 'string' ? params.threadId : ''
     if (!threadId) return
-    const sink = this.activeTurns.get(threadId)
+    const sink =
+      this.activeTurns.get(threadId) ?? this.pendingAbortedTurns.get(threadId)
     if (!sink) return
 
     if (
@@ -762,11 +967,18 @@ export class CodexAppServerHost {
         params.turn && typeof params.turn === 'object'
           ? (params.turn as Record<string, unknown>)
           : null
-      if (typeof turn?.id === 'string') sink.turnId = turn.id
+      const startedId =
+        typeof turn?.id === 'string' && turn.id.trim()
+          ? turn.id.trim()
+          : undefined
+      if (startedId) sink.turnId = startedId
+      sink.confirmAccepted(startedId)
       return
     }
 
     if (method === 'item/agentMessage/delta') {
+      sink.confirmAccepted()
+      if (sink.settled) return
       const delta = typeof params.delta === 'string' ? params.delta : ''
       if (delta) {
         sink.reply += delta
@@ -779,12 +991,16 @@ export class CodexAppServerHost {
       method === 'item/reasoning/summaryTextDelta' ||
       method === 'item/reasoning/textDelta'
     ) {
+      sink.confirmAccepted()
+      if (sink.settled) return
       const delta = typeof params.delta === 'string' ? params.delta : ''
       if (delta) sink.onEvent({ type: 'thinking_delta', text: delta })
       return
     }
 
     if (method === 'item/started') {
+      sink.confirmAccepted()
+      if (sink.settled) return
       const item =
         params.item && typeof params.item === 'object'
           ? (params.item as Record<string, unknown>)
@@ -829,6 +1045,8 @@ export class CodexAppServerHost {
     }
 
     if (method === 'item/completed') {
+      sink.confirmAccepted()
+      if (sink.settled) return
       const item =
         params.item && typeof params.item === 'object'
           ? (params.item as Record<string, unknown>)
@@ -911,6 +1129,28 @@ export class CodexAppServerHost {
         typeof turn?.status === 'string' ? turn.status : 'completed'
       const turnId =
         typeof turn?.id === 'string' ? turn.id : (sink.turnId ?? '')
+      sink.confirmAccepted(turnId || undefined)
+      sink.terminalRecorded = true
+      this.activeTurns.delete(threadId)
+      this.pendingAbortedTurns.delete(threadId)
+
+      const providerTurnStatus: CliBridgeProviderTurnStatus =
+        status === 'interrupted'
+          ? 'interrupted'
+          : status === 'failed'
+            ? 'failed'
+            : 'completed'
+
+      if (sink.settled) {
+        // Turn already settled (e.g. after Stop + turn/interrupt RPC reply):
+        // report late provider terminal status so coordinator can durably record
+        // it on the original turnId without reopening or altering turn/end.
+        sink.reportLateTerminal(providerTurnStatus, turnId || undefined)
+        this.notifyPendingAbortedDrainedIfEmpty()
+        return
+      }
+      this.notifyPendingAbortedDrainedIfEmpty()
+
       if (Array.isArray(turn?.items)) {
         for (const rawItem of turn.items) {
           if (!rawItem || typeof rawItem !== 'object') continue
@@ -947,7 +1187,6 @@ export class CodexAppServerHost {
           }
         }
       }
-      this.activeTurns.delete(threadId)
 
       if (status === 'interrupted') {
         sink.resolveTurn({
@@ -955,6 +1194,8 @@ export class CodexAppServerHost {
           turnId,
           reply: sink.reply.trim(),
           aborted: true,
+          providerAcceptance: 'accepted',
+          providerTurnStatus,
           imageGenerations: sink.imageGenerations,
         })
         return
@@ -968,42 +1209,155 @@ export class CodexAppServerHost {
         const message =
           (typeof errObj?.message === 'string' ? errObj.message : null) ??
           'Codex app-server turn failed.'
-        sink.onEvent({ type: 'error', message })
+        if (!sink.aborted) {
+          sink.onEvent({ type: 'error', message })
+        }
         sink.resolveTurn({
           threadId,
           turnId,
           reply: sink.reply.trim(),
-          aborted: false,
-          error: message,
+          aborted: sink.aborted,
+          ...(sink.aborted ? {} : { error: message }),
+          providerAcceptance: 'accepted',
+          providerTurnStatus,
           imageGenerations: sink.imageGenerations,
         })
         return
       }
 
       const reply = sink.reply.trim()
+      if (sink.aborted) {
+        // User Stop was already accepted before this completion notification
+        // raced in: preserve `aborted: true` while recording providerTurnStatus.
+        sink.resolveTurn({
+          threadId,
+          turnId,
+          reply,
+          aborted: true,
+          providerAcceptance: 'accepted',
+          providerTurnStatus,
+          imageGenerations: sink.imageGenerations,
+        })
+        return
+      }
       sink.onEvent({ type: 'done', reply })
       sink.resolveTurn({
         threadId,
         turnId,
         reply,
         aborted: false,
+        providerAcceptance: 'accepted',
+        providerTurnStatus,
         imageGenerations: sink.imageGenerations,
       })
+    }
+  }
+
+  private hasPendingAbortedTurns(): boolean {
+    return (
+      this.pendingAbortedTurns.size > 0 &&
+      Boolean(this.child && !this.child.killed && this.child.exitCode === null)
+    )
+  }
+
+  private notifyPendingAbortedDrainedIfEmpty(): void {
+    if (this.pendingAbortedTurns.size > 0 || !this.onPendingAbortedDrained) {
+      return
+    }
+    const callback = this.onPendingAbortedDrained
+    this.onPendingAbortedDrained = null
+    callback()
+  }
+
+  private armPendingAbortedDrain(
+    timeoutMs: number,
+    onClosed: () => void,
+  ): void {
+    if (!this.hasPendingAbortedTurns()) {
+      this.close()
+      onClosed()
+      return
+    }
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      if (this.drainTimer !== null) {
+        clearTimeout(this.drainTimer)
+        this.drainTimer = null
+      }
+      this.onPendingAbortedDrained = null
+      this.close()
+      onClosed()
+    }
+    this.onPendingAbortedDrained = finish
+    this.drainTimer = setTimeout(finish, Math.max(0, timeoutMs))
+    this.drainTimer.unref?.()
+  }
+
+  private async releaseResidentThreadLocks(): Promise<void> {
+    if (
+      this.residentLoadedThreads.size === 0 ||
+      !this.child ||
+      this.child.killed ||
+      this.child.exitCode !== null
+    ) {
+      this.residentLoadedThreads.clear()
+      return
+    }
+    const threads = [...this.residentLoadedThreads]
+    this.residentLoadedThreads.clear()
+    // When no resident turns (chat or image_generation) are currently active,
+    // close the idle resident process immediately so Codex releases its
+    // exclusive rollout writer lock with zero delay.
+    if (this.activeTurns.size === 0 && this.pendingAbortedTurns.size === 0) {
+      const child = this.child
+      this.child = null
+      this.cachedIdentity = null
+      this.identityUpdatedAtMs = 0
+      terminateChildProcess(child)
+      return
+    }
+    for (const threadId of threads) {
+      if (this.activeTurns.has(threadId)) continue
+      await this.request('thread/unsubscribe', { threadId }, 500).catch(
+        () => undefined,
+      )
     }
   }
 
   async runChatTurn(
     input: CodexAppServerTurnInput,
   ): Promise<CodexAppServerTurnOutcome> {
-    if (input.threadId && input.mcpLauncherPath) {
-      // Codex resumes a loaded thread with its original MCP subprocess even after
-      // thread/unsubscribe. Reload that native thread on a fresh connection so
-      // this turn's capability reaches Cutroom and the expired one stays closed.
+    if (
+      (input.threadId || input.hasDurableBindingCandidate) &&
+      input.mcpLauncherPath
+    ) {
+      // Release any writer lock still held by the resident process from Turn 1
+      // before reloading the native thread on a fresh dedicated connection with
+      // this turn's fresh MCP scope.
+      await this.releaseResidentThreadLocks()
       const connection = new CodexAppServerHost(this.deps)
+      let draining = false
       try {
-        return await connection.runChatTurnOnConnection(input)
+        const outcome = await connection.runChatTurnOnConnection(input)
+        if (
+          outcome.aborted &&
+          !outcome.providerTurnStatus &&
+          connection.hasPendingAbortedTurns()
+        ) {
+          draining = true
+          this.drainingConnections.add(connection)
+          const drainMs = this.deps.abortTerminalDrainMs ?? 1_500
+          connection.armPendingAbortedDrain(drainMs, () => {
+            this.drainingConnections.delete(connection)
+          })
+        }
+        return outcome
       } finally {
-        connection.close()
+        if (!draining) {
+          connection.close()
+        }
       }
     }
     return this.runChatTurnOnConnection(input)
@@ -1013,6 +1367,22 @@ export class CodexAppServerHost {
     input: CodexAppServerTurnInput,
   ): Promise<CodexAppServerTurnOutcome> {
     await this.ensureStarted()
+    const executingExecutablePath = this.runningExecutable
+    if (input.signal.aborted) {
+      return {
+        modelSelection: input.modelSelection ?? cliModelSelection(input.model),
+        threadId: input.threadId ?? '',
+        turnId: '',
+        reply: '',
+        aborted: true,
+        resumeOutcome: { outcome: 'new_session' },
+        providerAcceptance: 'rejected',
+        verifiedInstanceKey: null,
+        executablePath: executingExecutablePath,
+        reportedVersion: this.userAgent,
+        imageGenerations: [],
+      }
+    }
 
     const selection = input.modelSelection ?? cliModelSelection(input.model)
     // A resident server may host several Cutroom projects at once.
@@ -1027,20 +1397,211 @@ export class CodexAppServerHost {
       : {}
 
     let threadId = input.threadId ?? null
+    let verifiedInstanceKey: string | null = null
+    let resumeOutcome: CliBridgeResumeOutcome = { outcome: 'new_session' }
+    let activePrompt = input.prompt
+
+    if (input.resolveThreadForAccount) {
+      try {
+        const accountRes = await this.request('account/read', {}, 8_000)
+        if (input.signal.aborted) {
+          return {
+            modelSelection: selection,
+            threadId: '',
+            turnId: '',
+            reply: '',
+            aborted: true,
+            resumeOutcome: { outcome: 'new_session' },
+            providerAcceptance: 'rejected',
+            verifiedInstanceKey: null,
+            executablePath: executingExecutablePath,
+            reportedVersion: this.userAgent,
+            imageGenerations: [],
+          }
+        }
+        const identity = parseCodexAccountIdentity(accountRes)
+        const resolved = input.resolveThreadForAccount(identity, {
+          executablePath: executingExecutablePath,
+        })
+        verifiedInstanceKey = resolved.instanceKey
+        threadId = resolved.instanceKey ? resolved.threadId : null
+        if (!resolved.instanceKey) {
+          resumeOutcome = {
+            outcome: 'new_session',
+            reason: 'instance_unverified',
+          }
+          activePrompt = input.fallbackPrompt ?? input.prompt
+        }
+      } catch (error) {
+        if (input.signal.aborted) {
+          return {
+            modelSelection: selection,
+            threadId: '',
+            turnId: '',
+            reply: '',
+            aborted: true,
+            resumeOutcome: { outcome: 'new_session' },
+            providerAcceptance: 'rejected',
+            verifiedInstanceKey: null,
+            executablePath: executingExecutablePath,
+            reportedVersion: this.userAgent,
+            imageGenerations: [],
+          }
+        }
+        const classified = classifyCodexResumeError(error)
+        if (!classified.fallback) {
+          // Account verification failed due to auth / timeout / disconnect / busy:
+          // preserve any existing durable binding, NEVER call thread/resume,
+          // and NEVER silently open a new thread.
+          const message = error instanceof Error ? error.message : String(error)
+          input.onEvent({ type: 'error', message })
+          return {
+            modelSelection: selection,
+            threadId: '',
+            turnId: '',
+            reply: '',
+            aborted: input.signal.aborted,
+            error: message,
+            resumeOutcome: {
+              outcome: 'uncertain',
+              reason: classified.reason,
+            },
+            providerAcceptance: 'rejected',
+            verifiedInstanceKey: null,
+            executablePath: executingExecutablePath,
+            reportedVersion: this.userAgent,
+            imageGenerations: [],
+          }
+        }
+        // `account/read` unsupported on this binary: identity cannot be verified;
+        // never send any old threadId and keep old bindings untouched.
+        verifiedInstanceKey = null
+        threadId = null
+        resumeOutcome = {
+          outcome: 'new_session',
+          reason: 'instance_unverified',
+        }
+        activePrompt = input.fallbackPrompt ?? input.prompt
+      }
+    }
+
+    if (input.signal.aborted) {
+      return {
+        modelSelection: selection,
+        threadId: threadId ?? '',
+        turnId: '',
+        reply: '',
+        aborted: true,
+        resumeOutcome,
+        providerAcceptance: 'rejected',
+        verifiedInstanceKey,
+        executablePath: executingExecutablePath,
+        reportedVersion: this.userAgent,
+        imageGenerations: [],
+      }
+    }
+
     if (threadId) {
+      const requestedThreadId = threadId
       try {
         selection.sent = input.model || null
-        const resumed = await this.request('thread/resume', {
-          ...mcpConfig,
-          threadId,
-          ...(input.model ? { model: input.model } : {}),
-        })
+        const resumed = await this.request(
+          'thread/resume',
+          {
+            ...mcpConfig,
+            threadId: requestedThreadId,
+            cwd: input.cwd,
+            sandbox: 'workspace-write',
+            approvalPolicy: 'on-request',
+            ...(input.model ? { model: input.model } : {}),
+            ...(input.developerInstructions
+              ? { developerInstructions: input.developerInstructions }
+              : {}),
+          },
+          25_000,
+        )
+        const resumedThread =
+          resumed.thread && typeof resumed.thread === 'object'
+            ? (resumed.thread as Record<string, unknown>)
+            : null
+        const returnedThreadId =
+          typeof resumedThread?.id === 'string' && resumedThread.id.trim()
+            ? resumedThread.id.trim()
+            : null
+        if (!returnedThreadId || returnedThreadId !== requestedThreadId) {
+          const mismatchMessage = !returnedThreadId
+            ? `Codex thread/resume 响应缺少 thread.id（期望 ${requestedThreadId}）`
+            : `Codex thread/resume 返回了不匹配的线程 ID（期望 ${requestedThreadId}，实际 ${returnedThreadId}）`
+          input.onEvent({ type: 'error', message: mismatchMessage })
+          return {
+            modelSelection: selection,
+            threadId: requestedThreadId,
+            turnId: '',
+            reply: '',
+            aborted: input.signal.aborted,
+            error: mismatchMessage,
+            resumeOutcome: {
+              outcome: 'uncertain',
+              reason: 'ambiguous_delivery',
+            },
+            providerAcceptance: 'rejected',
+            verifiedInstanceKey,
+            executablePath: executingExecutablePath,
+            reportedVersion: this.userAgent,
+            imageGenerations: [],
+          }
+        }
         if (typeof resumed.model === 'string') {
           selection.confirmed = resumed.model
           selection.source = 'thread/resume'
         }
-      } catch {
+        threadId = returnedThreadId
+        resumeOutcome = { outcome: 'native_resumed' }
+        input.onEvent({ type: 'conversation_id', id: threadId })
+      } catch (error) {
+        const classified = classifyCodexResumeError(error)
+        if (!classified.fallback) {
+          const message = error instanceof Error ? error.message : String(error)
+          input.onEvent({ type: 'error', message })
+          return {
+            modelSelection: selection,
+            threadId: requestedThreadId,
+            turnId: '',
+            reply: '',
+            aborted: input.signal.aborted,
+            error: message,
+            resumeOutcome: {
+              outcome: 'uncertain',
+              reason: classified.reason,
+            },
+            providerAcceptance: 'rejected',
+            verifiedInstanceKey,
+            executablePath: executingExecutablePath,
+            reportedVersion: this.userAgent,
+            imageGenerations: [],
+          }
+        }
         threadId = null
+        resumeOutcome = {
+          outcome: 'handoff_fallback',
+          reason: classified.reason,
+        }
+        activePrompt = input.fallbackPrompt ?? input.prompt
+      }
+    }
+    if (input.signal.aborted) {
+      return {
+        modelSelection: selection,
+        threadId: threadId ?? '',
+        turnId: '',
+        reply: '',
+        aborted: true,
+        resumeOutcome,
+        providerAcceptance: 'rejected',
+        verifiedInstanceKey,
+        executablePath: executingExecutablePath,
+        reportedVersion: this.userAgent,
+        imageGenerations: [],
       }
     }
     if (!threadId) {
@@ -1067,14 +1628,35 @@ export class CodexAppServerHost {
         selection.source = 'thread/start'
       }
       threadId = thread.id
-      input.onEvent({ type: 'conversation_id', id: threadId })
+      this.residentLoadedThreads.add(threadId)
+      if (verifiedInstanceKey || !input.resolveThreadForAccount) {
+        input.onEvent({ type: 'conversation_id', id: threadId })
+      }
     }
 
-    const outcome = await this.executeTurnOnThread(threadId, {
-      ...input,
+    if (input.resolveTurnPrompt) {
+      activePrompt = input.resolveTurnPrompt(
+        resumeOutcome.outcome === 'native_resumed' ? 'resumed' : 'fresh',
+      )
+    }
+
+    const outcome = await this.executeTurnOnThread(
+      threadId,
+      {
+        ...input,
+        prompt: activePrompt,
+        modelSelection: selection,
+      },
+      { resumeOutcome, verifiedInstanceKey },
+    )
+    return {
+      ...outcome,
       modelSelection: selection,
-    })
-    return { ...outcome, modelSelection: selection }
+      resumeOutcome,
+      verifiedInstanceKey,
+      executablePath: executingExecutablePath,
+      reportedVersion: this.userAgent,
+    }
   }
 
   async runImageGenerationTurn(
@@ -1142,6 +1724,10 @@ export class CodexAppServerHost {
   private async executeTurnOnThread(
     threadId: string,
     input: Omit<CodexAppServerTurnInput, 'threadId' | 'developerInstructions'>,
+    dispatchMeta?: {
+      resumeOutcome?: CliBridgeResumeOutcome
+      verifiedInstanceKey?: string | null
+    },
   ): Promise<CodexAppServerTurnOutcome> {
     const items: Array<Record<string, unknown>> = [
       { type: 'text', text: input.prompt },
@@ -1151,46 +1737,175 @@ export class CodexAppServerHost {
       })),
     ]
 
-    return await new Promise<CodexAppServerTurnOutcome>((resolve, reject) => {
+    return await new Promise<CodexAppServerTurnOutcome>((resolve) => {
+      if (input.signal.aborted) {
+        resolve({
+          threadId,
+          turnId: '',
+          reply: '',
+          aborted: true,
+          providerAcceptance: 'rejected',
+          imageGenerations: [],
+        })
+        return
+      }
+
+      const graceMs = this.deps.abortInterruptGraceMs ?? 1_500
+      let graceTimer: ReturnType<typeof setTimeout> | null = null
+
+      const sendInterruptIfNeeded = (
+        nativeTurnId: string | null,
+      ): Promise<void> => {
+        if (!sink.aborted || sink.interruptSent || !nativeTurnId) {
+          return Promise.resolve()
+        }
+        sink.interruptSent = true
+        return this.request(
+          'turn/interrupt',
+          {
+            threadId,
+            turnId: nativeTurnId,
+          },
+          3_000,
+        )
+          .then(() => undefined)
+          .catch(() => undefined)
+      }
+
+      const settle = (outcome: CodexAppServerTurnOutcome) => {
+        if (sink.settled) return
+        sink.settled = true
+        if (graceTimer !== null) {
+          clearTimeout(graceTimer)
+          graceTimer = null
+        }
+        input.signal.removeEventListener('abort', onAbort)
+        if (this.activeTurns.get(threadId) === sink) {
+          this.activeTurns.delete(threadId)
+        }
+        if (
+          sink.aborted &&
+          !sink.terminalRecorded &&
+          !outcome.providerTurnStatus &&
+          this.child &&
+          !this.child.killed &&
+          this.child.exitCode === null
+        ) {
+          // Keep tracking on a live resident connection until `turn/completed`
+          // arrives so late acceptance, late interrupt, and late terminal status
+          // are all captured without streaming ordinary output into the ended turn.
+          this.pendingAbortedTurns.set(threadId, sink)
+        } else if (this.pendingAbortedTurns.get(threadId) === sink) {
+          this.pendingAbortedTurns.delete(threadId)
+        }
+        resolve(outcome)
+      }
+
+      const settleAfterInterrupt = (nativeTurnId: string | null) => {
+        const interruptPromise = sendInterruptIfNeeded(nativeTurnId)
+        void Promise.race([
+          interruptPromise,
+          new Promise<void>((r) => setTimeout(r, 50)),
+        ]).then(() => {
+          settle({
+            threadId,
+            turnId: sink.turnId ?? '',
+            reply: sink.reply.trim(),
+            aborted: true,
+            providerAcceptance: sink.accepted ? 'accepted' : 'uncertain',
+            imageGenerations: sink.imageGenerations,
+          })
+        })
+      }
+
       const sink: ActiveThreadSink = {
         boundMcp: Boolean(input.mcpLauncherPath),
         signal: input.signal,
         modelSelection: input.modelSelection,
         threadId,
         turnId: null,
+        accepted: false,
+        aborted: false,
+        interruptSent: false,
+        settled: false,
+        terminalRecorded: false,
+        confirmAccepted: (nativeTurnId?: string) => {
+          if (nativeTurnId && !sink.turnId) {
+            sink.turnId = nativeTurnId
+          }
+          if (!sink.accepted) {
+            sink.accepted = true
+            // Always emit `turn_accepted` on the first valid confirmation,
+            // even after the abort grace window settled as `uncertain`, so
+            // the coordinator can durably upgrade that turn's delivery record.
+            input.onEvent({
+              type: 'turn_accepted',
+              nativeSessionId: threadId,
+              ...(sink.turnId ? { nativeTurnId: sink.turnId } : {}),
+              ...(dispatchMeta?.resumeOutcome
+                ? { resumeOutcome: dispatchMeta.resumeOutcome }
+                : {}),
+              ...(dispatchMeta?.verifiedInstanceKey !== undefined
+                ? { verifiedInstanceKey: dispatchMeta.verifiedInstanceKey }
+                : {}),
+            })
+          }
+          if (sink.aborted && sink.turnId) {
+            if (!sink.settled) {
+              settleAfterInterrupt(sink.turnId)
+            } else {
+              void sendInterruptIfNeeded(sink.turnId)
+            }
+          }
+        },
+        reportLateTerminal: (providerTurnStatus, nativeTurnId) => {
+          input.onEvent({
+            type: 'turn_terminal',
+            nativeSessionId: threadId,
+            ...(nativeTurnId ?? sink.turnId
+              ? { nativeTurnId: nativeTurnId ?? sink.turnId ?? undefined }
+              : {}),
+            providerTurnStatus,
+            ...(dispatchMeta?.resumeOutcome
+              ? { resumeOutcome: dispatchMeta.resumeOutcome }
+              : {}),
+            ...(dispatchMeta?.verifiedInstanceKey !== undefined
+              ? { verifiedInstanceKey: dispatchMeta.verifiedInstanceKey }
+              : {}),
+          })
+        },
         reply: '',
         toolNames: new Map(),
         imageGenerations: [],
         onEvent: input.onEvent,
         onPermissionRequest: input.onPermissionRequest,
-        resolveTurn: (outcome) => {
-          input.signal.removeEventListener('abort', onAbort)
-          resolve(outcome)
-        },
+        resolveTurn: settle,
       }
+      this.pendingAbortedTurns.delete(threadId)
       this.activeTurns.set(threadId, sink)
 
       const onAbort = () => {
+        if (sink.aborted) return
+        sink.aborted = true
         if (sink.turnId) {
-          void this.request('turn/interrupt', {
-            threadId,
-            turnId: sink.turnId,
-          }).catch(() => {})
+          settleAfterInterrupt(sink.turnId)
+          return
         }
-        if (this.activeTurns.get(threadId) === sink) {
-          this.activeTurns.delete(threadId)
-          sink.resolveTurn({
+        // `turn/start` is still in flight without a turn.id yet: wait up to
+        // `graceMs` so a late `turn/start` response or `turn/started` event
+        // can both record acceptance and send `turn/interrupt` on this exact
+        // connection before closing it.
+        graceTimer = setTimeout(() => {
+          graceTimer = null
+          settle({
             threadId,
             turnId: sink.turnId ?? '',
             reply: sink.reply.trim(),
             aborted: true,
+            providerAcceptance: sink.accepted ? 'accepted' : 'uncertain',
             imageGenerations: sink.imageGenerations,
           })
-        }
-      }
-      if (input.signal.aborted) {
-        onAbort()
-        return
+        }, graceMs)
       }
       input.signal.addEventListener('abort', onAbort, { once: true })
 
@@ -1205,21 +1920,58 @@ export class CodexAppServerHost {
             res.turn && typeof res.turn === 'object'
               ? (res.turn as Record<string, unknown>)
               : null
-          if (typeof turn?.id === 'string') sink.turnId = turn.id
+          const confirmedTurnId =
+            typeof turn?.id === 'string' && turn.id.trim()
+              ? turn.id.trim()
+              : null
+          if (confirmedTurnId) {
+            sink.turnId = confirmedTurnId
+            sink.confirmAccepted(confirmedTurnId)
+          }
+          // When `turn/start` returns an empty object `{}` without `turn.id`,
+          // do NOT short-circuit `graceTimer` while aborted: a subsequent
+          // `turn/started` notification may still carry the real `turn.id`.
         })
         .catch((error) => {
-          if (this.activeTurns.get(threadId) === sink) {
-            this.activeTurns.delete(threadId)
-            input.signal.removeEventListener('abort', onAbort)
-            reject(error instanceof Error ? error : new Error(String(error)))
+          const message =
+            error instanceof Error ? error.message : String(error)
+          if (!sink.aborted) {
+            sink.onEvent({ type: 'error', message })
           }
+          const acceptance = sink.accepted
+            ? 'accepted'
+            : error instanceof CodexRpcError
+              ? 'rejected'
+              : 'uncertain'
+          settle({
+            threadId,
+            turnId: sink.turnId ?? '',
+            reply: sink.reply.trim(),
+            aborted: sink.aborted || input.signal.aborted,
+            ...(sink.aborted ? {} : { error: message }),
+            providerAcceptance: acceptance,
+            imageGenerations: sink.imageGenerations,
+          })
         })
     })
   }
 
   close(): void {
+    if (this.drainTimer !== null) {
+      clearTimeout(this.drainTimer)
+      this.drainTimer = null
+    }
+    this.onPendingAbortedDrained = null
+    for (const connection of [...this.drainingConnections]) {
+      this.drainingConnections.delete(connection)
+      connection.close()
+    }
     const child = this.child
     this.child = null
+    this.cachedIdentity = null
+    this.identityUpdatedAtMs = 0
+    this.pendingAbortedTurns.clear()
+    this.residentLoadedThreads.clear()
     terminateChildProcess(child)
   }
 }

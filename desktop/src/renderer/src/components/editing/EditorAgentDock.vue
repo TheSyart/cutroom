@@ -45,6 +45,7 @@ import EditorTurnConversation from './EditorTurnConversation.vue'
 import EditingPermissionPicker from './EditingPermissionPicker.vue'
 import Modal from '../ui/Modal.vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
+import type { BridgeContinuitySummary } from '../../conversation/types'
 import {
   isEditing,
   type EditRunAction,
@@ -69,6 +70,7 @@ const emit = defineEmits<{
     film: { runId: string; exportPath: string; revision?: number } | null,
   ]
   todo: [sessionId: string, board: TodoBoardPayload | null]
+  continuity: [sessionId: string, summary: BridgeContinuitySummary | null]
   askPending: []
   viewCover: [setId: string]
   importMedia: []
@@ -165,6 +167,14 @@ const todoBoard = computed(
 watch(
   [() => props.sessionId, todoBoard],
   ([sessionId, board]) => emit('todo', sessionId, board),
+  { immediate: true },
+)
+const bridgeContinuity = computed(
+  () => conversation.value?.snapshot?.value?.bridgeContinuity ?? null,
+)
+watch(
+  [() => props.sessionId, bridgeContinuity],
+  ([sessionId, summary]) => emit('continuity', sessionId, summary),
   { immediate: true },
 )
 const pending = computed(

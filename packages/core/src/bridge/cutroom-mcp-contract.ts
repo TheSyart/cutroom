@@ -51,6 +51,12 @@ export type McpExecution = McpTurn & {
   clientInfo?: { name: string; version: string }
   externalBinding?: ProjectBinding
   externalScope?: string
+  /** Explicit `_meta["cutroom/operationId"]` supplied by the caller (subordinate ID). */
+  clientOperationId?: string
+  /** Ephemeral transport connection ID (subordinate ID, never part of durable dedup key). */
+  connectionId?: string
+  /** Sanitized hash of the verifiable caller principal. */
+  principalHash?: string
 }
 
 export interface CutroomMcpHostDelegate {

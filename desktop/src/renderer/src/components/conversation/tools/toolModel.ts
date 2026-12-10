@@ -172,10 +172,92 @@ function shellFailed(data: ToolChatData): boolean {
   )
 }
 
+export interface ToolReceiptInfo {
+  readonly status:
+    | 'needs_reconcile'
+    | 'id_conflict'
+    | 'recovered'
+    | 'media_unavailable'
+  readonly badgeLabel: string
+  readonly operationId?: string
+  readonly reconcileReason?: string
+  readonly mediaNotice?: string
+}
+
+/** Extract durable operation receipt & media authorization metadata (A2). */
+export function toolReceiptInfo(data: ToolChatData): ToolReceiptInfo | null {
+  const meta = metaOf(data)
+  if (!meta) return null
+  const code = typeof meta.code === 'string' ? meta.code : ''
+  const op =
+    typeof meta.operation === 'object' &&
+    meta.operation !== null &&
+    !Array.isArray(meta.operation)
+      ? (meta.operation as Record<string, unknown>)
+      : undefined
+  const media =
+    typeof meta.mediaDelivery === 'object' &&
+    meta.mediaDelivery !== null &&
+    !Array.isArray(meta.mediaDelivery)
+      ? (meta.mediaDelivery as Record<string, unknown>)
+      : undefined
+
+  const rawOperationId = op?.operationId ?? op?.callId
+  const operationId =
+    typeof rawOperationId === 'string' && rawOperationId !== ''
+      ? rawOperationId
+      : undefined
+  const reconcileReason =
+    typeof op?.reconcileReason === 'string' && op.reconcileReason !== ''
+      ? op.reconcileReason
+      : undefined
+  const mediaUnavailable = media?.status === 'unavailable'
+  const mediaNotice = mediaUnavailable
+    ? '当前媒体授权已失效，已保留已核实的工程提交事实。'
+    : undefined
+
+  if (code === 'needs_reconcile' || op?.status === 'needs_reconcile') {
+    return {
+      status: 'needs_reconcile',
+      badgeLabel: '待核对',
+      ...(operationId ? { operationId } : {}),
+      ...(reconcileReason ? { reconcileReason } : {}),
+      ...(mediaNotice ? { mediaNotice } : {}),
+    }
+  }
+  if (code === 'id_conflict') {
+    return {
+      status: 'id_conflict',
+      badgeLabel: '操作标识冲突',
+      ...(operationId ? { operationId } : {}),
+      ...(mediaNotice ? { mediaNotice } : {}),
+    }
+  }
+  if (op?.recoveredFromLastMutation === true) {
+    return {
+      status: 'recovered',
+      badgeLabel: '已核对恢复',
+      ...(operationId ? { operationId } : {}),
+      ...(mediaNotice ? { mediaNotice } : {}),
+    }
+  }
+  if (mediaUnavailable) {
+    return {
+      status: 'media_unavailable',
+      badgeLabel: '媒体受限',
+      ...(operationId ? { operationId } : {}),
+      ...(mediaNotice ? { mediaNotice } : {}),
+    }
+  }
+  return null
+}
+
 /** Row state: running / interrupted (stopped) / error / ok. */
 export function toolRowState(data: ToolChatData): ToolRowState {
   if (data.status === 'running') return 'running'
   if (data.status === 'interrupted') return 'stopped'
+  // Evidence-insufficient commits are pending verification, not failures.
+  if (toolReceiptInfo(data)?.status === 'needs_reconcile') return 'stopped'
   if (data.result?.isError === true) return 'error'
   if (shellFailed(data)) return 'error'
   const reason = data.subagent?.stopReason

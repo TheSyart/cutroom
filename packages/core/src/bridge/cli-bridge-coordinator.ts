@@ -24,13 +24,36 @@ import type {
   SubmitResult,
 } from '../harness/host/host'
 import { createAssistantMessage } from '../llm/message'
+import {
+  planIncrementalHandoff,
+  projectHandoffDeliveries,
+  recordHandoffDelivery,
+  type IncrementalHandoffPlan,
+} from './handoff-delivery'
 import { handoffBrief } from './handoff-history'
+import {
+  buildAttachmentFailureNotice,
+  classifyNonImageAttachment,
+  recordAttachmentDelivery,
+  type AttachmentDeliveryItem,
+  type ResolvedCliAttachment,
+} from './attachment-delivery'
 import { AntigravityCliAdapter } from './antigravity-adapter'
 import { ClaudeCodeAdapter } from './claude-code-adapter'
 import { launchCliSignInTerminal } from './cli-executable'
 import { CodexAppServerHost } from './codex-app-server-host'
 import { CodexCliAdapter } from './codex-cli-adapter'
 import { finishBridgeTool } from './tool-history'
+import {
+  normalizeWorkspaceIdentity,
+  projectSessionBindings,
+  recordProviderDispatch,
+  recordSessionBinding,
+  resolveActiveSessionBinding,
+  type ProviderDispatchOutcome,
+  type ProviderDispatchReason,
+  type ProviderSessionBinding,
+} from './session-bindings'
 import { CutroomMcpHost, CUTROOM_CLI_TURN_TOOLS } from './cutroom-mcp-host'
 import {
   inspectExternalCliMcp,
@@ -120,6 +143,7 @@ export class CliBridgeCoordinator {
   private readonly adapters: Record<CliBridgeId, CliBridgeAdapter>
   private readonly turnFinished = new Map<string, Promise<void>>()
   private readonly activeAborts = new Map<string, AbortController>()
+  /** Legacy in-memory conversation map used only by CLIs without verified durable bindings. */
   private readonly conversationIds = new Map<string, string>()
   private readonly sessionAllowedTools = new Map<string, Set<string>>()
   private readonly homeDir?: string
@@ -306,7 +330,12 @@ export class CliBridgeCoordinator {
     return true
   }
 
-  /** Dispose warm CLI sessions when switching away to a local model or closing a project. */
+  /**
+   * Dispose warm CLI processes/connections when switching away to a local model
+   * or closing a project. Verified native session bindings remain durable in
+   * the session log so returning later can resume them safely; legacy in-memory
+   * handles for unmigrated CLIs are cleared as before.
+   */
   disposeSession(sessionId: string): void {
     this.stop(sessionId)
     for (const adapter of Object.values(this.adapters)) {
@@ -343,111 +372,354 @@ export class CliBridgeCoordinator {
         'cli_bridge_busy',
       )
     }
-    if (
-      input.source !== 'video-precision-edit' &&
-      this.options.hasActiveEditRun &&
-      (await this.options.hasActiveEditRun(sessionId))
-    ) {
-      throw new EmperorError(
-        '当前工程正在运行本地精剪任务（EditRun），为避免与精剪草稿冲突，请先完成或暂停当前精剪后再使用官方 Agent 桥接模式。',
-        'cli_bridge_edit_run_conflict',
-      )
-    }
 
-    const cliId = resolveBridgeId(entry)
-    const adapter = this.adapters[cliId]
-    await this.mcpHost.ensureStarted()
-    const project = await this.options.host.bridgeProjectVersion(sessionId)
-    if (this.activeAborts.has(sessionId))
-      throw new EmperorError('该会话正在执行另一轮。', 'cli_bridge_busy')
-    if (!this.lastBoundSessionId) this.bindActiveSession(sessionId)
-
-    const agent = this.options.host.openSessionForBridge(sessionId)
-    const session = agent.session
-    const turnNumber = nextTurnNumber(session.events)
-    const turnId = `${sessionId}:${turnNumber}`
-    const convKey = `${sessionId}:${cliId}:${entry.modelId}`
-    const existingConvId = this.conversationIds.get(convKey) ?? null
-
-    const workspaceDir = join(
-      this.options.stateRoot,
-      'cli-workspaces',
-      sessionId,
-    )
-    mkdirSync(workspaceDir, { recursive: true, mode: 0o700 })
-
-    const contextPrefix = handoffBrief(session.events, project)
-    const prompt = [
-      cutroomCliTurnPrompt(),
-      contextPrefix ? `\n${contextPrefix}` : '',
-      `User request:\n${input.content}`,
-    ]
-      .filter(Boolean)
-      .join('\n')
-
-    session.append('turn/start', { turn: turnNumber, source: cliId })
-    const userMessage = this.options.host.createSubmittedUserMessage(
-      agent,
-      input,
-    )
-    const actualMessageId = userMessage.id
-    session.append('user/message', userMessage, { surfaceOp: 'append' })
-    session.append('step/start', { turn: turnNumber, step: 1 })
-
+    // Claim session execution ownership synchronously BEFORE any await so
+    // concurrent submissions cannot race into the same chat turn and stop()
+    // cancels immediately even during preflight checks.
     const abort = new AbortController()
     const onExternalAbort = () => abort.abort()
     input.signal?.addEventListener('abort', onExternalAbort, { once: true })
     if (input.signal?.aborted) abort.abort()
     this.activeAborts.set(sessionId, abort)
     let release!: () => void
-    this.turnFinished.set(
-      sessionId,
-      new Promise<void>((resolve) => {
-        release = resolve
-      }),
-    )
-    const binding = this.mcpHost.openTurn(
-      {
-        sessionId,
-        turn: turnNumber,
-        turnId,
-        source: cliId,
-        model: entry.cliBridge?.slug || entry.modelId || 'default',
-      },
-      abort.signal,
-    )
-    const providerCalls = new Map<string, { seq: number; complete: boolean }>()
-    const finishProviderCall = (
-      id: string,
-      summary: string,
-      failed: boolean,
-    ) => {
-      const call = providerCalls.get(id)
-      if (!call || call.complete) return
-      call.complete = true
-      finishBridgeTool(session, call.seq, cliId, {
-        content: [{ type: 'text', text: summary }],
-        isError: failed,
-        meta: { source: cliId },
-      })
-    }
+    const finished = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    this.turnFinished.set(sessionId, finished)
+    let turnBinding: ReturnType<CutroomMcpHost['openTurn']> | null = null
 
-    let toolCounter = 0
     try {
+      if (abort.signal.aborted) {
+        return {
+          sessionId,
+          messageId: '',
+          turnId: null,
+          content: '',
+          delivery: 'completed',
+          result: { kind: 'aborted', by: 'user', turnId: null },
+        }
+      }
+      if (
+        input.source !== 'video-precision-edit' &&
+        this.options.hasActiveEditRun &&
+        (await this.options.hasActiveEditRun(sessionId))
+      ) {
+        throw new EmperorError(
+          '当前工程正在运行本地精剪任务（EditRun），为避免与精剪草稿冲突，请先完成或暂停当前精剪后再使用官方 Agent 桥接模式。',
+          'cli_bridge_edit_run_conflict',
+        )
+      }
+      if (abort.signal.aborted) {
+        return {
+          sessionId,
+          messageId: '',
+          turnId: null,
+          content: '',
+          delivery: 'completed',
+          result: { kind: 'aborted', by: 'user', turnId: null },
+        }
+      }
+
+      const cliId = resolveBridgeId(entry)
+      const adapter = this.adapters[cliId]
+      await this.mcpHost.ensureStarted()
+      if (abort.signal.aborted) {
+        return {
+          sessionId,
+          messageId: '',
+          turnId: null,
+          content: '',
+          delivery: 'completed',
+          result: { kind: 'aborted', by: 'user', turnId: null },
+        }
+      }
+      const project = await this.options.host.bridgeProjectVersion(sessionId)
+      if (abort.signal.aborted) {
+        return {
+          sessionId,
+          messageId: '',
+          turnId: null,
+          content: '',
+          delivery: 'completed',
+          result: { kind: 'aborted', by: 'user', turnId: null },
+        }
+      }
+      if (!this.lastBoundSessionId) this.bindActiveSession(sessionId)
+
+      const agent = this.options.host.openSessionForBridge(sessionId)
+      const session = agent.session
+      const turnNumber = nextTurnNumber(session.events)
+      const turnId = `${sessionId}:${turnNumber}`
+
+      const workspaceDir = join(
+        this.options.stateRoot,
+        'cli-workspaces',
+        sessionId,
+      )
+      mkdirSync(workspaceDir, { recursive: true, mode: 0o700 })
+
+      const projectId = project?.projectId ?? null
+      const workspaceIdentity = normalizeWorkspaceIdentity(
+        project?.projectPath ?? workspaceDir,
+      )
+      const selectedModelId =
+        entry.cliBridge?.slug ??
+        (entry.modelId === 'default' ? '' : (entry.modelId ?? ''))
+      const convKey = `${sessionId}:${cliId}:${entry.modelId}`
+      const useDurableBinding = Boolean(
+        adapter.supportsDurableBinding || adapter.resolveInstanceIdentity,
+      )
+
+      let verifiedInstanceKey: string | null = null
+      let existingBinding: ProviderSessionBinding | null = null
+      let activeBinding: ProviderSessionBinding | null = null
+      let existingConvId: string | null = null
+      let hasDurableBindingCandidate = false
+
+      if (useDurableBinding) {
+        if (adapter.supportsDurableBinding) {
+          // Verify account/profile live on the exact executing connection
+          // inside adapter.runTurn() via `resolveNativeSessionForInstance`.
+          const projected = projectSessionBindings(session)
+          hasDurableBindingCandidate = [...projected.activeByScope.values()].some(
+            (b) =>
+              b.driver === cliId &&
+              b.projectId === projectId &&
+              b.workspaceIdentity === workspaceIdentity,
+          )
+        } else if (adapter.resolveInstanceIdentity) {
+          const resolvedIdentity = await adapter
+            .resolveInstanceIdentity({
+              homeDir: this.homeDir,
+              signal: abort.signal,
+            })
+            .catch(() => ({ instanceKey: null, verified: false }))
+          if (abort.signal.aborted) {
+            return {
+              sessionId,
+              messageId: '',
+              turnId: null,
+              content: '',
+              delivery: 'completed',
+              result: { kind: 'aborted', by: 'user', turnId: null },
+            }
+          }
+          if (resolvedIdentity.verified && resolvedIdentity.instanceKey) {
+            verifiedInstanceKey = resolvedIdentity.instanceKey
+            existingBinding = resolveActiveSessionBinding(session, {
+              projectId,
+              providerInstanceKey: verifiedInstanceKey,
+              workspaceIdentity,
+              driver: cliId,
+            })
+            activeBinding = existingBinding
+            existingConvId = existingBinding?.nativeSessionId ?? null
+          }
+        }
+      } else {
+        existingConvId = this.conversationIds.get(convKey) ?? null
+      }
+
+      const persistBinding = (
+        instanceKey: string | null,
+        nativeId: string,
+      ): ProviderSessionBinding | null => {
+        if (!useDurableBinding || !instanceKey || !nativeId) return activeBinding
+        activeBinding = recordSessionBinding(session, {
+          projectId,
+          providerInstanceKey: instanceKey,
+          workspaceIdentity,
+          driver: cliId,
+          nativeSessionId: nativeId,
+          ...(selectedModelId ? { modelId: selectedModelId } : {}),
+          reasoningEffort: entry.reasoningEffort ?? null,
+          existingBinding: activeBinding,
+        })
+        return activeBinding
+      }
+
+      const eventsBeforeTurn = session.events.slice()
+      const contextPrefix = handoffBrief(eventsBeforeTurn, project)
+      session.append('turn/start', { turn: turnNumber, source: cliId })
+      const userMessage = this.options.host.createSubmittedUserMessage(
+        agent,
+        input,
+      )
+      const actualMessageId = userMessage.id
+      session.append('user/message', userMessage, { surfaceOp: 'append' })
+      session.append('step/start', { turn: turnNumber, step: 1 })
+
+      // Share the exact same validated input blocks between SessionLog and CLI dispatch.
+      const validatedText = userMessage.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join('\n')
+      const requestedAttachmentIds = Array.from(
+        new Set([
+          ...(input.attachmentIds ?? []),
+          ...userMessage.content.flatMap((block) =>
+            block.type === 'image' && block.attachment?.attachmentId
+              ? [block.attachment.attachmentId]
+              : [],
+          ),
+        ]),
+      )
+      const resolvedAttachments: ResolvedCliAttachment[] =
+        requestedAttachmentIds.map((id) =>
+          this.options.host.resolveBridgeAttachment
+            ? this.options.host.resolveBridgeAttachment(id)
+            : {
+                attachmentId: id,
+                kind: 'file' as const,
+                mime: 'application/octet-stream',
+                missingReason: 'attachment_resolver_unavailable',
+              },
+        )
+      const missingNotice = buildAttachmentFailureNotice(
+        resolvedAttachments
+          .filter((a) => Boolean(a.missingReason))
+          .map((a) => ({
+            attachmentId: a.attachmentId,
+            kind: a.kind,
+            mime: a.mime,
+            ...(a.name ? { name: a.name } : {}),
+            status: 'missing' as const,
+            reason: a.missingReason,
+          })),
+      )
+
+      const userTurnBody = [validatedText || input.content, missingNotice]
+        .filter(Boolean)
+        .join('\n\n')
+      const buildPromptWithContext = (ctx: string) =>
+        [
+          cutroomCliTurnPrompt(),
+          ctx ? `\n${ctx}` : '',
+          `User request:\n${userTurnBody}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      const prompt = buildPromptWithContext(contextPrefix)
+
+      const activeHandoffPlan: { current: IncrementalHandoffPlan | null } = {
+        current: null,
+      }
+      let handoffAcceptedPreTurn = false
+      const resolveTurnPrompt = (mode: 'resumed' | 'fresh'): string => {
+        const cursor =
+          mode === 'resumed' && activeBinding
+            ? (projectHandoffDeliveries(session).byBindingId.get(
+                activeBinding.bindingId,
+              ) ?? null)
+            : null
+        const plan = planIncrementalHandoff({
+          eventsBeforeTurn,
+          project,
+          isNativeResumed: mode === 'resumed',
+          cursor,
+        })
+        activeHandoffPlan.current = plan
+        if (useDurableBinding) {
+          recordHandoffDelivery(session, {
+            id: plan.id,
+            turnId,
+            projectId,
+            targetBindingId: activeBinding?.bindingId ?? null,
+            driver: cliId,
+            nativeSessionId: activeBinding?.nativeSessionId ?? null,
+            fromSeqExclusive: plan.fromSeqExclusive,
+            toSeqInclusive: plan.toSeqInclusive,
+            projectRevision: plan.projectRevision,
+            state: 'pending',
+            itemRefs: plan.itemRefs,
+            omittedRefs: plan.omittedRefs,
+            ...(requestedAttachmentIds.length > 0
+              ? { mediaRefs: requestedAttachmentIds }
+              : {}),
+          })
+        }
+        if (mode === 'resumed' && !plan.hasDelta) {
+          return buildPromptWithContext('')
+        }
+        return buildPromptWithContext(plan.contextText)
+      }
+
+      turnBinding = this.mcpHost.openTurn(
+        {
+          sessionId,
+          turn: turnNumber,
+          turnId,
+          source: cliId,
+          model: entry.cliBridge?.slug || entry.modelId || 'default',
+        },
+        abort.signal,
+      )
+      const providerCalls = new Map<
+        string,
+        { seq: number; complete: boolean }
+      >()
+      const finishProviderCall = (
+        id: string,
+        summary: string,
+        failed: boolean,
+      ) => {
+        const call = providerCalls.get(id)
+        if (!call || call.complete) return
+        call.complete = true
+        finishBridgeTool(session, call.seq, cliId, {
+          content: [{ type: 'text', text: summary }],
+          isError: failed,
+          meta: { source: cliId },
+        })
+      }
+
+      let toolCounter = 0
+      let turnClosed = false
+      const persistedDispatch: {
+        current: {
+          outcome: ProviderDispatchOutcome
+          reason?: ProviderDispatchReason
+          providerAcceptance: 'accepted' | 'rejected' | 'uncertain'
+          providerTurnStatus?: 'completed' | 'interrupted' | 'failed'
+          bindingId: string | null
+          nativeSessionId: string | null
+        } | null
+      } = { current: null }
       const outcome = await adapter
         .runTurn({
           sessionId,
           workspaceDir,
-          mcpLauncherPath: binding.launcherPath,
+          mcpLauncherPath: turnBinding.launcherPath,
           ...(this.options.skillsSourceDir
             ? { skillsSourceDir: this.options.skillsSourceDir }
             : {}),
-          modelSlug:
-            entry.cliBridge?.slug ??
-            (entry.modelId === 'default' ? '' : (entry.modelId ?? '')),
+          ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+          modelSlug: selectedModelId,
           reasoningEffort: entry.reasoningEffort ?? null,
           prompt,
+          fallbackPrompt: prompt,
+          ...(useDurableBinding ? { resolveTurnPrompt } : {}),
+          userBlocks: userMessage.content,
+          ...(resolvedAttachments.length > 0
+            ? { attachments: resolvedAttachments }
+            : {}),
           conversationId: existingConvId,
+          ...(useDurableBinding && adapter.supportsDurableBinding
+            ? {
+                hasDurableBindingCandidate,
+                resolveNativeSessionForInstance: (liveInstanceKey: string) => {
+                  verifiedInstanceKey = liveInstanceKey
+                  existingBinding = resolveActiveSessionBinding(session, {
+                    projectId,
+                    providerInstanceKey: liveInstanceKey,
+                    workspaceIdentity,
+                    driver: cliId,
+                  })
+                  activeBinding = existingBinding
+                  existingConvId = existingBinding?.nativeSessionId ?? null
+                  return existingConvId
+                },
+              }
+            : {}),
           signal: abort.signal,
           onPermissionRequest: async (
             req,
@@ -466,7 +738,133 @@ export class CliBridgeCoordinator {
           },
           onEvent: (event) => {
             if (event.type === 'conversation_id') {
-              this.conversationIds.set(convKey, event.id)
+              if (useDurableBinding) {
+                persistBinding(verifiedInstanceKey, event.id)
+              } else {
+                this.conversationIds.set(convKey, event.id)
+              }
+            } else if (event.type === 'turn_accepted') {
+              if (
+                useDurableBinding &&
+                persistedDispatch.current?.providerAcceptance !== 'accepted'
+              ) {
+                try {
+                  const liveKey =
+                    event.verifiedInstanceKey !== undefined
+                      ? event.verifiedInstanceKey
+                      : verifiedInstanceKey
+                  if (liveKey && event.nativeSessionId) {
+                    persistBinding(liveKey, event.nativeSessionId)
+                  }
+                  const acceptedOutcome: ProviderDispatchOutcome =
+                    event.resumeOutcome?.outcome ??
+                    persistedDispatch.current?.outcome ??
+                    (existingConvId ? 'native_resumed' : 'new_session')
+                  const acceptedReason: ProviderDispatchReason | undefined =
+                    event.resumeOutcome?.reason ??
+                    persistedDispatch.current?.reason ??
+                    (!liveKey && acceptedOutcome === 'new_session'
+                      ? 'instance_unverified'
+                      : undefined)
+                  const acceptedNativeId =
+                    activeBinding?.nativeSessionId ??
+                    (liveKey ? event.nativeSessionId : null) ??
+                    null
+                  const acceptedBindingId = activeBinding?.bindingId ?? null
+                  recordProviderDispatch(session, {
+                    turnId,
+                    bindingId: acceptedBindingId,
+                    driver: cliId,
+                    nativeSessionId: acceptedNativeId,
+                    outcome: acceptedOutcome,
+                    ...(acceptedReason ? { reason: acceptedReason } : {}),
+                    providerAcceptance: 'accepted',
+                    ...(selectedModelId ? { modelId: selectedModelId } : {}),
+                  })
+                  persistedDispatch.current = {
+                    outcome: acceptedOutcome,
+                    ...(acceptedReason ? { reason: acceptedReason } : {}),
+                    providerAcceptance: 'accepted',
+                    bindingId: acceptedBindingId,
+                    nativeSessionId: acceptedNativeId,
+                  }
+                  if (activeHandoffPlan.current && !handoffAcceptedPreTurn) {
+                    const acceptedPlan = activeHandoffPlan.current
+                    handoffAcceptedPreTurn = true
+                    recordHandoffDelivery(session, {
+                      id: acceptedPlan.id,
+                      turnId,
+                      projectId,
+                      targetBindingId: acceptedBindingId,
+                      driver: cliId,
+                      nativeSessionId: acceptedNativeId,
+                      fromSeqExclusive: acceptedPlan.fromSeqExclusive,
+                      toSeqInclusive: acceptedPlan.toSeqInclusive,
+                      projectRevision: acceptedPlan.projectRevision,
+                      state: 'accepted',
+                      itemRefs: acceptedPlan.itemRefs,
+                      omittedRefs: acceptedPlan.omittedRefs,
+                    })
+                  }
+                } catch {
+                  // Ignore if the session log has already been closed.
+                }
+              }
+            } else if (event.type === 'turn_terminal') {
+              if (
+                useDurableBinding &&
+                persistedDispatch.current?.providerTurnStatus !==
+                  event.providerTurnStatus
+              ) {
+                try {
+                  const liveKey =
+                    event.verifiedInstanceKey !== undefined
+                      ? event.verifiedInstanceKey
+                      : verifiedInstanceKey
+                  if (liveKey && event.nativeSessionId) {
+                    persistBinding(liveKey, event.nativeSessionId)
+                  }
+                  const terminalOutcome: ProviderDispatchOutcome =
+                    event.resumeOutcome?.outcome ??
+                    persistedDispatch.current?.outcome ??
+                    (existingConvId ? 'native_resumed' : 'new_session')
+                  const terminalReason: ProviderDispatchReason | undefined =
+                    event.resumeOutcome?.reason ??
+                    persistedDispatch.current?.reason ??
+                    (!liveKey && terminalOutcome === 'new_session'
+                      ? 'instance_unverified'
+                      : undefined)
+                  const terminalNativeId =
+                    activeBinding?.nativeSessionId ??
+                    (liveKey ? event.nativeSessionId : null) ??
+                    null
+                  const terminalBindingId = activeBinding?.bindingId ?? null
+                  recordProviderDispatch(session, {
+                    turnId,
+                    bindingId: terminalBindingId,
+                    driver: cliId,
+                    nativeSessionId: terminalNativeId,
+                    outcome: terminalOutcome,
+                    ...(terminalReason ? { reason: terminalReason } : {}),
+                    providerAcceptance: 'accepted',
+                    providerTurnStatus: event.providerTurnStatus,
+                    ...(selectedModelId ? { modelId: selectedModelId } : {}),
+                  })
+                  persistedDispatch.current = {
+                    outcome: terminalOutcome,
+                    ...(terminalReason ? { reason: terminalReason } : {}),
+                    providerAcceptance: 'accepted',
+                    providerTurnStatus: event.providerTurnStatus,
+                    bindingId: terminalBindingId,
+                    nativeSessionId: terminalNativeId,
+                  }
+                } catch {
+                  // Ignore if the session log has already been closed.
+                }
+              }
+            } else if (turnClosed) {
+              // Never stream late ordinary text/reasoning/tool calls into an already-ended turn.
+              return
             } else if (event.type === 'text_delta' && event.text) {
               session.append('assistant/chunk', {
                 turn: turnNumber,
@@ -506,20 +904,147 @@ export class CliBridgeCoordinator {
             }
           },
         })
-        .catch((error: unknown) => ({
+        .catch((error: unknown): import('./types').CliBridgeTurnOutcome => ({
           reply: '',
           conversationId: existingConvId,
           aborted: abort.signal.aborted,
           error: error instanceof Error ? error.message : String(error),
           modelSelection: undefined,
+          resumeOutcome: existingConvId
+            ? ({
+                outcome: 'uncertain',
+                reason: 'ambiguous_delivery',
+              } as const)
+            : ({ outcome: 'new_session' } as const),
+          providerAcceptance: 'uncertain' as const,
+          verifiedInstanceKey,
         }))
 
       abort.abort()
-      await binding.close()
+      turnClosed = true
+      await turnBinding.close()
+      turnBinding = null
       for (const [id, call] of providerCalls)
         if (!call.complete)
           finishProviderCall(id, '提供方未返回操作结果。', true)
-      if (outcome.conversationId) {
+
+      if (resolvedAttachments.length > 0) {
+        const deliveries: AttachmentDeliveryItem[] =
+          outcome.attachmentDeliveries &&
+          outcome.attachmentDeliveries.length > 0
+            ? outcome.attachmentDeliveries
+            : resolvedAttachments.map((att) =>
+                att.kind === 'image'
+                  ? {
+                      attachmentId: att.attachmentId,
+                      kind: 'image',
+                      mime: att.mime,
+                      ...(att.name ? { name: att.name } : {}),
+                      status: att.missingReason ? 'missing' : 'unsupported',
+                      reason: att.missingReason ?? 'adapter_no_image_delivery',
+                    }
+                  : classifyNonImageAttachment(att),
+              )
+        recordAttachmentDelivery(session, {
+          turnId,
+          messageId: actualMessageId,
+          projectId,
+          driver: cliId,
+          items: deliveries,
+        })
+      }
+
+      if (useDurableBinding) {
+        const finalInstanceKey =
+          outcome.verifiedInstanceKey !== undefined
+            ? outcome.verifiedInstanceKey
+            : verifiedInstanceKey
+        let dispatchOutcome: ProviderDispatchOutcome
+        let dispatchReason: ProviderDispatchReason | undefined
+        if (outcome.resumeOutcome) {
+          dispatchOutcome = outcome.resumeOutcome.outcome
+          dispatchReason = outcome.resumeOutcome.reason
+        } else if (existingConvId) {
+          if (outcome.error && outcome.conversationId === existingConvId) {
+            dispatchOutcome = 'uncertain'
+            dispatchReason = 'ambiguous_delivery'
+          } else if (
+            outcome.conversationId &&
+            outcome.conversationId !== existingConvId
+          ) {
+            dispatchOutcome = 'handoff_fallback'
+            dispatchReason = 'native_missing'
+          } else if (outcome.conversationId === existingConvId) {
+            dispatchOutcome = 'native_resumed'
+          } else {
+            dispatchOutcome = 'uncertain'
+            dispatchReason = 'ambiguous_delivery'
+          }
+        } else {
+          dispatchOutcome = 'new_session'
+        }
+        if (!finalInstanceKey && dispatchOutcome === 'new_session') {
+          dispatchReason = dispatchReason ?? 'instance_unverified'
+        }
+
+        const rawAcceptance =
+          outcome.providerAcceptance ??
+          (!outcome.error && !outcome.aborted ? 'accepted' : 'uncertain')
+        // Acceptance evidence is monotonic: once the provider confirmed
+        // accepting the turn, user stop or teardown never downgrades it back
+        // to `uncertain` or `rejected`.
+        const providerAcceptance =
+          persistedDispatch.current?.providerAcceptance === 'accepted'
+            ? 'accepted'
+            : rawAcceptance
+
+        if (
+          dispatchOutcome !== 'uncertain' &&
+          outcome.conversationId &&
+          finalInstanceKey
+        ) {
+          persistBinding(finalInstanceKey, outcome.conversationId)
+        }
+
+        const finalNativeSessionId =
+          activeBinding?.nativeSessionId ??
+          (finalInstanceKey ? outcome.conversationId : null) ??
+          null
+        const finalBindingId = activeBinding?.bindingId ?? null
+        const providerTurnStatus = outcome.aborted
+          ? outcome.providerTurnStatus
+          : undefined
+        const prior = persistedDispatch.current
+        const alreadyPersistedSame =
+          prior !== null &&
+          prior.outcome === dispatchOutcome &&
+          prior.reason === dispatchReason &&
+          prior.providerAcceptance === providerAcceptance &&
+          prior.providerTurnStatus === providerTurnStatus &&
+          prior.bindingId === finalBindingId &&
+          prior.nativeSessionId === finalNativeSessionId
+        if (!alreadyPersistedSame) {
+          recordProviderDispatch(session, {
+            turnId,
+            bindingId: finalBindingId,
+            driver: cliId,
+            nativeSessionId: finalNativeSessionId,
+            outcome: dispatchOutcome,
+            ...(dispatchReason ? { reason: dispatchReason } : {}),
+            providerAcceptance,
+            ...(providerTurnStatus ? { providerTurnStatus } : {}),
+            ...(selectedModelId ? { modelId: selectedModelId } : {}),
+          })
+          persistedDispatch.current = {
+            outcome: dispatchOutcome,
+            ...(dispatchReason ? { reason: dispatchReason } : {}),
+            providerAcceptance,
+            ...(providerTurnStatus ? { providerTurnStatus } : {}),
+            bindingId: finalBindingId,
+            nativeSessionId: finalNativeSessionId,
+          }
+        }
+      } else if (outcome.conversationId) {
         this.conversationIds.set(convKey, outcome.conversationId)
       }
 
@@ -551,6 +1076,53 @@ export class CliBridgeCoordinator {
         )
       }
       session.append('step/end', { turn: turnNumber, step: 1 })
+
+      // Settle incremental handoff delivery state & advance binding cursor ONLY on confirmed acceptance.
+      if (useDurableBinding) {
+        const finalBindingId = activeBinding?.bindingId ?? null
+        const finalNativeSessionId = activeBinding?.nativeSessionId ?? null
+        const finalAcceptance =
+          persistedDispatch.current?.providerAcceptance ??
+          outcome.providerAcceptance ??
+          (!outcome.error && !outcome.aborted ? 'accepted' : 'uncertain')
+        const plan = activeHandoffPlan.current
+        if (finalAcceptance === 'accepted' && finalBindingId) {
+          const postProject = await Promise.resolve(
+            this.options.host.bridgeProjectVersion(sessionId),
+          ).catch(() => project)
+          const endOfTurnSeq = session.events.at(-1)?.seq ?? -1
+          recordHandoffDelivery(session, {
+            id: plan?.id ?? `hoff_${turnId}`,
+            turnId,
+            projectId,
+            targetBindingId: finalBindingId,
+            driver: cliId,
+            nativeSessionId: finalNativeSessionId,
+            fromSeqExclusive: plan?.fromSeqExclusive ?? null,
+            toSeqInclusive: Math.max(endOfTurnSeq, plan?.toSeqInclusive ?? -1),
+            projectRevision:
+              postProject?.revision ?? project?.revision ?? null,
+            state: 'accepted',
+            itemRefs: plan?.itemRefs ?? [],
+            omittedRefs: plan?.omittedRefs ?? [],
+          })
+        } else if (plan && !handoffAcceptedPreTurn) {
+          recordHandoffDelivery(session, {
+            id: plan.id,
+            turnId,
+            projectId,
+            targetBindingId: finalBindingId,
+            driver: cliId,
+            nativeSessionId: finalNativeSessionId,
+            fromSeqExclusive: plan.fromSeqExclusive,
+            toSeqInclusive: plan.toSeqInclusive,
+            projectRevision: plan.projectRevision,
+            state: finalAcceptance === 'rejected' ? 'unsent' : 'uncertain',
+            itemRefs: plan.itemRefs,
+            omittedRefs: plan.omittedRefs,
+          })
+        }
+      }
 
       if (outcome.aborted) {
         session.append('turn/end', {
@@ -614,10 +1186,14 @@ export class CliBridgeCoordinator {
       }
     } finally {
       abort.abort()
-      await binding.close()
+      if (turnBinding) await turnBinding.close().catch(() => {})
       input.signal?.removeEventListener('abort', onExternalAbort)
-      this.activeAborts.delete(sessionId)
-      this.turnFinished.delete(sessionId)
+      if (this.activeAborts.get(sessionId) === abort) {
+        this.activeAborts.delete(sessionId)
+      }
+      if (this.turnFinished.get(sessionId) === finished) {
+        this.turnFinished.delete(sessionId)
+      }
       release()
     }
   }

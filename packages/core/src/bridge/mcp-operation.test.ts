@@ -1,12 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mcpTestClient as client } from './mcp-test-client'
 import { expect, it } from 'vitest'
 import { HarnessHost } from '../harness/host/host'
+import {
+  PERMISSION_ALLOW,
+  PERMISSION_QUESTION_ID,
+} from '../harness/projection/interactions'
 import { ExportJobService } from '../editing/export-jobs'
 import { VideoProjectService } from '../editing/project-store'
 import { CliBridgeCoordinator } from './cli-bridge-coordinator'
+import { externalMcpProjects } from './external-mcp-projects'
 import type { CliBridgeAdapter, CliBridgeTurnInput } from './types'
 
 it('binds a native edit, its replay, errors and interactive results to the originating project', async () => {
@@ -335,6 +346,221 @@ it('binds a native edit, its replay, errors and interactive results to the origi
     stale?.close()
     await coordinator.close()
     await jobs.close()
+    await host.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)
+
+it('aligns tool allowlists, vision capabilities, and actual image frame returns across restricted, formal external, and managed CLI MCP entries', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-mcp-vision-modes-'))
+  const samplePng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const host = await HarnessHost.create({
+    root,
+    eventSink: () => {},
+    stateRoot: join(root, 'home'),
+    stateRootSource: 'explicit',
+    emperorHomePrepared: false,
+  })
+  const service = new VideoProjectService({
+    getSession: (id) => host.kept.sessionStore.get(id),
+    createBuildSession: (path, title) =>
+      host.kept.sessionStore.create(title, {
+        mode: 'build',
+        project: { project_path: path },
+      }),
+    analysis: {
+      frames: async (_root: string, _asset: unknown, times: number[]) =>
+        times.map((time) => ({ time, bytes: samplePng })),
+    } as never,
+  })
+  host.installVideoProjectTools(service)
+  const projectDir = join(root, 'projects', 'demo')
+  mkdirSync(projectDir, { recursive: true })
+  const opened = await service.open({
+    projectPath: projectDir,
+    initialize: true,
+  })
+  const samplePath = join(root, 'sample.png')
+  writeFileSync(samplePath, samplePng)
+  const imported = await service.importAssets({
+    sessionId: opened.sessionId,
+    sourcePaths: [samplePath],
+  })
+  const assetId = imported.project.assets[0]!.id
+
+  const restrictedCoordinator = new CliBridgeCoordinator({
+    stateRoot: join(root, 'bridge-restricted'),
+    host,
+  })
+  const formalCoordinator = new CliBridgeCoordinator({
+    stateRoot: join(root, 'bridge-formal'),
+    host,
+    externalProjects: externalMcpProjects(
+      () => service,
+      () => [projectDir],
+      () => ({}) as never,
+    ),
+  })
+  try {
+    // 1. Restricted legacy read-only external MCP (!externalProjects)
+    await restrictedCoordinator.mcpHost.ensureStarted()
+    restrictedCoordinator.bindActiveSession(opened.sessionId)
+    const restricted = client(restrictedCoordinator.mcpHost.launcher)
+    try {
+      const listed = await restricted.request(1, 'tools/list')
+      const names = listed.tools.map((t: { name: string }) => t.name).sort()
+      expect(names).toEqual(['video_project_read', 'video_tree_read'])
+      const read = await restricted.call(2, 'video_project_read', {})
+      expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(false)
+      const frames = await restricted.call(3, 'video_inspect_frames', {
+        assetId,
+      })
+      expect(frames).toMatchObject({
+        isError: true,
+        _meta: { code: 'model_required' },
+      })
+      expect(
+        frames.content.some((b: { type?: string }) => b.type === 'image'),
+      ).toBe(false)
+    } finally {
+      restricted.close()
+    }
+
+    // 2. Formal external MCP (with externalProjects + bound project)
+    await formalCoordinator.mcpHost.ensureStarted()
+    const formal = client(formalCoordinator.mcpHost.launcher)
+    try {
+      const listed = await formal.request(1, 'tools/list')
+      const names = listed.tools.map((t: { name: string }) => t.name)
+      expect(names).toContain('cutroom_project')
+      expect(names).toContain('video_project_read')
+      expect(names).toContain('video_inspect_frames')
+      const projectsList = await formal.call(2, 'cutroom_project', {
+        action: 'list',
+      })
+      const demoKey = JSON.parse(projectsList.content[0].text).projects[0].key
+      const openedFormal = await formal.call(3, 'cutroom_project', {
+        action: 'open',
+        key: demoKey,
+      })
+      expect(openedFormal.isError).not.toBe(true)
+      const read = await formal.call(4, 'video_project_read', {})
+      expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(true)
+      const frames = await formal.call(5, 'video_inspect_frames', {
+        assetId,
+      })
+      expect(frames.isError).not.toBe(true)
+      expect(frames.content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'image',
+            mimeType: expect.stringMatching(/^image\//),
+            data: expect.any(String),
+          }),
+        ]),
+      )
+    } finally {
+      formal.close()
+    }
+
+    // 3. Managed CLI turns: with model vs empty model
+    const session = host.agentFor(opened.sessionId).session
+    session.append('turn/start', { turn: 1, source: 'codex_cli' })
+    const withModelBinding = formalCoordinator.mcpHost.openTurn(
+      {
+        sessionId: opened.sessionId,
+        turn: 1,
+        turnId: `${opened.sessionId}:1`,
+        source: 'codex_cli',
+        model: 'gpt-5.4',
+      },
+      new AbortController().signal,
+    )
+    const managedWithModel = client(withModelBinding.launcherPath)
+    try {
+      const listed = await managedWithModel.request(1, 'tools/list')
+      expect(
+        listed.tools.map((t: { name: string }) => t.name),
+      ).toContain('video_inspect_frames')
+      const read = await managedWithModel.call(2, 'video_project_read', {})
+      expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(true)
+      const frameCall = managedWithModel.call(3, 'video_inspect_frames', {
+        assetId,
+      })
+      await expect
+        .poll(() =>
+          session.events.some(
+            (e) =>
+              e.type === 'approval/asked' &&
+              e.data.toolName === 'video_inspect_frames' &&
+              !e.data.automatic,
+          ),
+        )
+        .toBe(true)
+      const asked = [...session.events]
+        .reverse()
+        .find(
+          (e) =>
+            e.type === 'approval/asked' &&
+            e.data.toolName === 'video_inspect_frames' &&
+            !e.data.automatic,
+        )!
+      if (asked.type === 'approval/asked') {
+        host.answerInteraction(`approval_${asked.data.id}`, {
+          [PERMISSION_QUESTION_ID]: { option_id: PERMISSION_ALLOW },
+        })
+      }
+      const frames = await frameCall
+      expect(frames.isError).not.toBe(true)
+      expect(frames.content).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'image',
+            mimeType: expect.stringMatching(/^image\//),
+            data: expect.any(String),
+          }),
+        ]),
+      )
+    } finally {
+      managedWithModel.close()
+      await withModelBinding.close()
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    }
+
+    const noModelBinding = formalCoordinator.mcpHost.openTurn(
+      {
+        sessionId: opened.sessionId,
+        turn: 2,
+        turnId: `${opened.sessionId}:2`,
+        source: 'codex_cli',
+        model: '',
+      },
+      new AbortController().signal,
+    )
+    const managedNoModel = client(noModelBinding.launcherPath)
+    try {
+      const read = await managedNoModel.call(1, 'video_project_read', {})
+      expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(false)
+      const frames = await managedNoModel.call(2, 'video_inspect_frames', {
+        assetId,
+      })
+      expect(frames).toMatchObject({
+        isError: true,
+        _meta: { code: 'model_required' },
+      })
+      expect(
+        frames.content.some((b: { type?: string }) => b.type === 'image'),
+      ).toBe(false)
+    } finally {
+      managedNoModel.close()
+      await noModelBinding.close()
+    }
+  } finally {
+    await restrictedCoordinator.close()
+    await formalCoordinator.close()
     await host.close()
     rmSync(root, { recursive: true, force: true })
   }

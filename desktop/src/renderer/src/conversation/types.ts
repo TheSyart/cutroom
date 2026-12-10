@@ -6,8 +6,13 @@ import type { VersionFailureContext } from '@emperor/core/runtime-contract'
 // node keeps its identity across flushes (see `ConversationAssembler`). The
 // renderer keys rows by `key` and dispatches on `kind`.
 import type {
+  AttachmentDeliveryItem,
   ContentBlock,
+  HandoffDeliveryState,
   ImageAttachmentRef,
+  ProviderDispatchOutcome,
+  ProviderDispatchReason,
+  ProviderSessionDriver,
   SessionEventMap,
   SubagentMode,
   SubagentStopReason,
@@ -69,6 +74,8 @@ export interface UserChatData {
   readonly references?: readonly MessageReference[]
   /** Host attachment descriptors (id, name, mime, size, kind). */
   readonly attachments: readonly Record<string, unknown>[]
+  /** Durable CLI attachment delivery receipts (`bridge/attachment-delivery`), when present. */
+  readonly attachmentDeliveries?: readonly AttachmentDeliveryItem[]
   /** Host delivery source (e.g. `scheduler`), when not a plain prompt. */
   readonly source?: string
   readonly scheduler?: Record<string, unknown>
@@ -565,6 +572,28 @@ export interface ContextUsage {
   readonly model: string | null
 }
 
+/** Latest CLI session continuity & incremental handoff summary (DS-03). */
+export interface BridgeContinuitySummary {
+  readonly driver: ProviderSessionDriver
+  readonly turnId: string
+  readonly outcome: ProviderDispatchOutcome
+  readonly reason?: ProviderDispatchReason
+  readonly providerAcceptance?: 'accepted' | 'rejected' | 'uncertain'
+  readonly providerTurnStatus?: 'completed' | 'interrupted' | 'failed'
+  readonly nativeSessionId?: string | null
+  readonly bindingId?: string | null
+  readonly handoff?: {
+    readonly state: HandoffDeliveryState
+    readonly fromSeqExclusive: number | null
+    readonly toSeqInclusive: number
+    readonly itemCount: number
+    readonly omittedCount: number
+    readonly mediaCount: number
+    readonly projectRevision: number | null
+  }
+  readonly seq: number
+}
+
 /**
  * One published chat state. `order` and scalar fields are immutable per
  * snapshot; `nodes` is a stable live reader (an old snapshot observes later
@@ -596,4 +625,10 @@ export interface ChatSnapshot {
    * snapshot builder; absent on hand-built snapshots (`planSummary()` scans).
    */
   readonly planSummary?: PlanSummary | null
+  /** Latest durable CLI session continuity summary across drivers. */
+  readonly bridgeContinuity?: BridgeContinuitySummary | null
+  /** Latest durable CLI session continuity summary keyed by driver id. */
+  readonly bridgeContinuityByDriver?: Readonly<
+    Record<string, BridgeContinuitySummary>
+  >
 }

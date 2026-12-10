@@ -18,12 +18,21 @@ interface UserState {
 export const userDefinition: ConversationDefinition<UserState> = {
   kind: 'user',
   target: 'chat',
-  match: (event) =>
-    isEvent(event, 'user/message') &&
-    isAppendSurfaceEvent(event) &&
-    event.data.source.kind === 'user'
-      ? { id: String(event.data.id), role: 'start' }
-      : null,
+  match: (event) => {
+    if (
+      isEvent(event, 'user/message') &&
+      isAppendSurfaceEvent(event) &&
+      event.data.source.kind === 'user'
+    )
+      return { id: String(event.data.id), role: 'start' }
+    if (
+      isEvent(event, 'bridge/attachment-delivery') &&
+      typeof event.data.messageId === 'string' &&
+      event.data.messageId !== ''
+    )
+      return { id: event.data.messageId, role: 'update' }
+    return null
+  },
   start: (_context, match, reader) => {
     if (!isEvent(match.event, 'user/message'))
       throw new Error('user start requires user/message')
@@ -56,7 +65,18 @@ export const userDefinition: ConversationDefinition<UserState> = {
     }
     return { data, hidden: meta?.uiHidden === true }
   },
-  update: (context) => context.state,
+  update: (context, match) => {
+    if (isEvent(match.event, 'bridge/attachment-delivery')) {
+      return {
+        ...context.state,
+        data: {
+          ...context.state.data,
+          attachmentDeliveries: match.event.data.items,
+        },
+      }
+    }
+    return context.state
+  },
   buildViewNode: (context) =>
     context.state === undefined
       ? null

@@ -22,6 +22,7 @@ import Modal from '../ui/Modal.vue'
 import TextField from '../ui/TextField.vue'
 import { useEditingProcessTree } from './useEditingProcessTree'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
+import type { BridgeContinuitySummary } from '../../conversation/types'
 import {
   editingMediaTarget,
   useMediaAddress,
@@ -147,6 +148,13 @@ const taskBoard = ref<TodoBoardPayload | null>(null)
 function receiveTodo(sessionId: string, board: TodoBoardPayload | null) {
   if (sessionId === workspace.state.sessionId) taskBoard.value = board
 }
+const bridgeContinuity = ref<BridgeContinuitySummary | null>(null)
+function receiveContinuity(
+  sessionId: string,
+  summary: BridgeContinuitySummary | null,
+) {
+  if (sessionId === workspace.state.sessionId) bridgeContinuity.value = summary
+}
 const delivery = ref<{
   runId: string
   exportPath: string
@@ -228,6 +236,7 @@ watch(
     activityFeed.value = []
     selectedTarget.value = null
     taskBoard.value = null
+    bridgeContinuity.value = null
     delivery.value = null
     seenActivity.clear()
   },
@@ -1009,6 +1018,7 @@ watch(
           :activity="agentActivity"
           :feed="activityFeed"
           :todo-board="taskBoard"
+          :continuity="bridgeContinuity"
           :save-label="saveLabel"
           :can-undo="
             Boolean(project) &&
@@ -1221,6 +1231,7 @@ watch(
             :session-id="workspace.state.sessionId"
             :selected-target="selectedTarget"
             @todo="receiveTodo"
+            @continuity="receiveContinuity"
             @delivery="delivery = $event"
             @ask-pending="chatOpen = true"
             @view-cover="viewCoverFromChat"

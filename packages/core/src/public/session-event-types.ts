@@ -10,6 +10,10 @@
  */
 
 import type * as _agentInbox from '../harness/agent/inbox'
+import type * as _bridgeAttachmentDelivery from '../bridge/attachment-delivery'
+import type * as _bridgeHandoffDelivery from '../bridge/handoff-delivery'
+import type * as _bridgeSessionBindings from '../bridge/session-bindings'
+import type * as _bridgeToolOutcomes from '../bridge/tool-outcomes'
 import type * as _agentModelPolicy from '../harness/agent/model-policy'
 import type * as _agentRetry from '../harness/agent/retry'
 import type * as _approvalPresets from '../harness/approval/presets'
@@ -33,6 +37,10 @@ import type * as _workflowRecords from '../harness/workflow/records'
 /** Keeps the augmenting modules referenced (the imports exist for their merges). */
 export type SessionEventAugmentations = [
   typeof _agentInbox,
+  typeof _bridgeAttachmentDelivery,
+  typeof _bridgeHandoffDelivery,
+  typeof _bridgeSessionBindings,
+  typeof _bridgeToolOutcomes,
   typeof _agentModelPolicy,
   typeof _agentRetry,
   typeof _approvalPresets,
@@ -104,3 +112,26 @@ export type {
   TurnFilesRecord,
   TurnFilesReverted,
 } from '../harness/host/turn-files'
+export type {
+  ProviderDispatch,
+  ProviderDispatchOutcome,
+  ProviderDispatchReason,
+  ProviderSessionBinding,
+  ProviderSessionDriver,
+} from '../bridge/session-bindings'
+export type {
+  AttachmentDeliveryItem,
+  AttachmentDeliveryMethod,
+  AttachmentDeliveryReceipt,
+  AttachmentDeliveryStatus,
+} from '../bridge/attachment-delivery'
+export type {
+  HandoffDeliveryRecord,
+  HandoffDeliveryState,
+} from '../bridge/handoff-delivery'
+export type {
+  ProjectToolOutcome,
+  ProjectToolOutcomeOrigin,
+  ProjectToolOutcomeStatus,
+  ProjectToolOutcomeSubordinateIds,
+} from '../bridge/tool-outcomes'

@@ -34,6 +34,7 @@ import {
   planMarkdown,
   planOutcome,
   planTitle,
+  toolReceiptInfo,
   toolRowState,
 } from '../tools/toolModel'
 
@@ -89,9 +90,18 @@ const coverLink = computed(() => {
 const failure = computed(() =>
   declined.value ? null : errorSummary(props.data),
 )
+const receiptInfo = computed(() => toolReceiptInfo(props.data))
 const summary = computed(
   () => failure.value ?? receipt.value ?? view.value.summary(props.data),
 )
+function requestReadOnlyReconcile(): void {
+  const opSuffix = receiptInfo.value?.operationId
+    ? `（操作标识 ${receiptInfo.value.operationId}）`
+    : ''
+  actions.editMessage(
+    `请先只读回读工程当前状态与操作回执${opSuffix}，核对刚才的「${title.value}」是否已生效，不要自动重发写入。`,
+  )
+}
 const expandable = computed(
   () =>
     !props.preparing &&
@@ -179,7 +189,7 @@ const stateLabel = computed(() => {
         </span>
       </template>
       <template
-        v-if="preparing || coverLink || (isPlanRow && planText)"
+        v-if="preparing || coverLink || (isPlanRow && planText) || receiptInfo"
         #trailing
       >
         <span v-if="preparing" class="preparing ds-shimmer" data-tone="neutral"
@@ -199,10 +209,36 @@ const stateLabel = computed(() => {
           <template #icon><Maximize2 :size="14" /></template>
           放大阅读
         </Button>
+        <span v-else-if="receiptInfo" class="receipt-trailing">
+          <span
+            class="receipt-badge"
+            :data-status="receiptInfo.status"
+            data-testid="tool-receipt-badge"
+          >
+            {{ receiptInfo.badgeLabel }}
+          </span>
+          <Button
+            v-if="receiptInfo.status === 'needs_reconcile'"
+            size="sm"
+            variant="ghost"
+            class="reconcile-btn"
+            data-action="tool-reconcile-check"
+            @click.stop="requestReadOnlyReconcile"
+          >
+            回读核对
+          </Button>
+        </span>
       </template>
       <div class="body-wrap">
         <div v-if="data.argsTruncated" class="truncated-note">
           {{ truncatedNote }}
+        </div>
+        <div
+          v-if="receiptInfo?.mediaNotice"
+          class="receipt-note"
+          data-testid="tool-receipt-media-note"
+        >
+          {{ receiptInfo.mediaNotice }}
         </div>
         <component :is="body" :data="data" />
         <button
@@ -259,10 +295,42 @@ const stateLabel = computed(() => {
   min-width: 0;
 }
 
-.truncated-note {
+.truncated-note,
+.receipt-note {
   margin-bottom: var(--space-1);
   font: var(--type-caption) var(--font-sans);
   color: rgb(var(--text-3));
+}
+
+.receipt-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.receipt-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--space-1-5);
+  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
+  border-radius: var(--radius-pill);
+  background: rgb(var(--surface-base));
+  color: rgb(var(--text-2));
+  font-size: var(--fs-xxxs);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.receipt-badge[data-status='needs_reconcile'],
+.receipt-badge[data-status='id_conflict'] {
+  color: rgb(var(--text-1));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--text-2));
+}
+
+.reconcile-btn {
+  font-size: var(--fs-xxxs);
+  white-space: nowrap;
 }
 
 .preparing {

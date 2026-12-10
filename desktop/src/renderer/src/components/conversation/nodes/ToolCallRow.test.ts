@@ -116,3 +116,81 @@ describe('ToolCallRow · exit_plan_mode (BUG-02)', () => {
     expect(expanded(root)).toBe('true')
   })
 })
+
+describe('ToolCallRow · durable operation receipts (A2)', () => {
+  function receiptRow(meta: unknown, isError = true): ToolChatData {
+    return {
+      callId: 'op-1',
+      name: 'video_edit_apply',
+      argsRaw: '{}',
+      turn: 1,
+      step: 1,
+      time: 0,
+      status: 'settled',
+      approvals: [],
+      result: {
+        seq: 2,
+        time: 2,
+        content: [{ type: 'text', text: '证据不足，需先回读工程核对。' }],
+        isError,
+        meta: meta as never,
+      },
+    } as ToolChatData
+  }
+
+  it('marks needs_reconcile as pending verification with a read-only check action', () => {
+    const root = mount(
+      shallowRef(
+        receiptRow({
+          code: 'needs_reconcile',
+          operation: { callId: 'op-1', status: 'needs_reconcile' },
+        }),
+      ),
+    )
+    const row = root.querySelector('.tool-row')!
+    expect(row.getAttribute('data-state')).toBe('stopped')
+    expect(
+      root.querySelector('[data-testid="tool-receipt-badge"]')?.textContent,
+    ).toContain('待核对')
+    expect(
+      root.querySelector('[data-action="tool-reconcile-check"]'),
+    ).not.toBeNull()
+  })
+
+  it('labels operation id conflicts and recovered receipts without a check action', () => {
+    const conflict = mount(
+      shallowRef(receiptRow({ code: 'id_conflict', operation: {} })),
+    )
+    expect(conflict.textContent).toContain('操作标识冲突')
+    expect(
+      conflict.querySelector('[data-action="tool-reconcile-check"]'),
+    ).toBeNull()
+    container?.remove()
+    const recovered = mount(
+      shallowRef(
+        receiptRow(
+          { operation: { callId: 'op-1', recoveredFromLastMutation: true } },
+          false,
+        ),
+      ),
+    )
+    expect(recovered.textContent).toContain('已核对恢复')
+  })
+
+  it('names revoked media authorization while keeping commit facts', () => {
+    const root = mount(
+      shallowRef(
+        receiptRow(
+          { mediaDelivery: { status: 'unavailable', reason: 'media_unauthorized' } },
+          false,
+        ),
+      ),
+    )
+    expect(root.textContent).toContain('媒体受限')
+  })
+
+  it('shows nothing extra for plain results', () => {
+    const root = mount(shallowRef(receiptRow({ revision: 3 }, false)))
+    expect(root.querySelector('[data-testid="tool-receipt-badge"]')).toBeNull()
+  })
+})

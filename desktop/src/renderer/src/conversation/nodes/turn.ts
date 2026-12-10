@@ -1,6 +1,8 @@
 // Compaction runs, completed-turn tails, and session facts (todos, request
 // context) consumed by the chat snapshot builder.
 import type {
+  HandoffDeliveryRecord,
+  ProviderDispatch,
   RequestContext,
   TodoBoardPayload,
   TokenUsage,
@@ -342,6 +344,64 @@ export const requestContextFactDefinition: ConversationDefinition<RequestContext
         : {
             key: context.key,
             kind: 'fact:request-context',
+            id: context.id,
+            target: 'chat',
+            anchorSeq: context.start.event.seq,
+            visibility: 'hidden',
+            data: context.state,
+          },
+  }
+
+/** Durable CLI native-session dispatch record (hidden fact for continuity summary). */
+export const bridgeDispatchFactDefinition: ConversationDefinition<ProviderDispatch> =
+  {
+    kind: 'fact:bridge-dispatch',
+    target: 'chat',
+    match: (event) =>
+      isEvent(event, 'bridge/dispatch')
+        ? { id: String(event.seq), role: 'start' }
+        : null,
+    start: (_context, match) => {
+      if (!isEvent(match.event, 'bridge/dispatch'))
+        throw new Error('bridge-dispatch start requires bridge/dispatch')
+      return match.event.data
+    },
+    update: (context) => context.state,
+    buildViewNode: (context) =>
+      context.state === undefined || context.start === undefined
+        ? null
+        : {
+            key: context.key,
+            kind: 'fact:bridge-dispatch',
+            id: context.id,
+            target: 'chat',
+            anchorSeq: context.start.event.seq,
+            visibility: 'hidden',
+            data: context.state,
+          },
+  }
+
+/** Durable incremental handoff delivery record (hidden fact for continuity summary). */
+export const bridgeHandoffFactDefinition: ConversationDefinition<HandoffDeliveryRecord> =
+  {
+    kind: 'fact:bridge-handoff',
+    target: 'chat',
+    match: (event) =>
+      isEvent(event, 'bridge/handoff-delivery')
+        ? { id: String(event.seq), role: 'start' }
+        : null,
+    start: (_context, match) => {
+      if (!isEvent(match.event, 'bridge/handoff-delivery'))
+        throw new Error('bridge-handoff start requires bridge/handoff-delivery')
+      return match.event.data
+    },
+    update: (context) => context.state,
+    buildViewNode: (context) =>
+      context.state === undefined || context.start === undefined
+        ? null
+        : {
+            key: context.key,
+            kind: 'fact:bridge-handoff',
             id: context.id,
             target: 'chat',
             anchorSeq: context.start.event.seq,

@@ -15,6 +15,8 @@ import type {
   VideoAgentVisualEffect,
 } from '@emperor/core/editing'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
+import type { BridgeContinuitySummary } from '../../conversation/types'
+import { formatContinuityDisplay } from '../../conversation/continuityLabels'
 import Button from '../ui/Button.vue'
 import Popover from '../ui/Popover.vue'
 import { elementOf } from '../ui/elementOf'
@@ -48,11 +50,16 @@ const props = defineProps<{
   activity: VideoAgentActivityEvent | null
   feed: readonly ActivityFeedEntry[]
   todoBoard?: TodoBoardPayload | null
+  continuity?: BridgeContinuitySummary | null
   saveLabel?: string
   canUndo?: boolean
   hasDraft?: boolean
   draftView?: boolean
 }>()
+
+const continuityDisplay = computed(() =>
+  props.continuity ? formatContinuityDisplay(props.continuity) : null,
+)
 
 const emit = defineEmits<{
   undo: []
@@ -216,6 +223,15 @@ function handleSeek(time: number): void {
       </header>
 
       <div
+        v-if="continuityDisplay"
+        class="continuity-strip"
+        data-testid="island-continuity-strip"
+      >
+        <span class="continuity-driver">{{ continuityDisplay.driverLabel }}</span>
+        <span class="continuity-detail">{{ continuityDisplay.summaryLine }}</span>
+      </div>
+
+      <div
         v-if="hasDraft"
         class="draft-switch"
         data-testid="island-draft-switch"
@@ -343,6 +359,28 @@ function handleSeek(time: number): void {
   display: inline-flex;
   align-items: center;
   min-width: 0;
+}
+
+.continuity-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  box-shadow: inset 0 -0.5px 0 var(--stroke-2);
+  background: rgb(var(--surface-base));
+  font-size: var(--fs-xxxs);
+  color: rgb(var(--text-2));
+}
+
+.continuity-driver {
+  font-weight: var(--weight-medium);
+  color: rgb(var(--text-1));
+}
+
+.continuity-detail {
+  color: rgb(var(--text-2));
+  text-align: right;
 }
 
 .activity-island {

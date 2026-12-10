@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
 import { CliBridgeCoordinator } from './cli-bridge-coordinator'
+import { buildProviderInstanceKey } from './session-bindings'
 import type { CliBridgeAdapter, CliBridgeId, CliBridgeTurnInput } from './types'
 import { SessionLogStore } from '../session-log/store'
 import { userText } from '../llm/message'
@@ -21,7 +22,7 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
   const store = new SessionLogStore({ root: dir })
   let session = store.create({ id: 'galaxy' })
   const prompts: CliBridgeTurnInput[] = []
-  const fake = (id: CliBridgeId): CliBridgeAdapter => ({
+  const fake = (id: CliBridgeId, verifiedDurable = false): CliBridgeAdapter => ({
     id,
     title: id,
     executable: '',
@@ -29,6 +30,19 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
     detectStatus: () => {
       throw Error('unused')
     },
+    ...(verifiedDurable
+      ? {
+          resolveInstanceIdentity: async () => ({
+            instanceKey: buildProviderInstanceKey({
+              driver: id,
+              executablePath: `/usr/local/bin/${id}`,
+              profileScope: dir,
+              accountIdentity: 'director@cutroom.dev',
+            }),
+            verified: true,
+          }),
+        }
+      : {}),
     disposeSession() {},
     disposeAll() {},
     runTurn: async (input) => {
@@ -55,8 +69,8 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
         }),
       } as never,
       adapters: {
-        codex_cli: fake('codex_cli'),
-        claude_code: fake('claude_code'),
+        codex_cli: fake('codex_cli', true),
+        claude_code: fake('claude_code', false),
       },
     })
   let bridge = coordinator()
@@ -105,7 +119,24 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
     session = store.open('galaxy')
     bridge = coordinator()
     await send('codex_cli', '继续第三幕')
+    expect(prompts.at(-1)?.conversationId).toBe('native-codex_cli')
+    const dispatches = session.events.filter((e) => e.type === 'bridge/dispatch')
+    expect(dispatches.at(-1)?.data).toMatchObject({
+      driver: 'codex_cli',
+      nativeSessionId: 'native-codex_cli',
+      outcome: 'native_resumed',
+      providerAcceptance: 'accepted',
+    })
+    // Unmigrated claude_code remains on in-memory mapping (null after restart).
+    await send('claude_code', '核对状态')
     expect(prompts.at(-1)?.conversationId).toBeNull()
+    expect(
+      session.events.some(
+        (e) =>
+          e.type === 'bridge/session-binding' &&
+          e.data.driver === 'claude_code',
+      ),
+    ).toBe(false)
     for (const { prompt } of prompts.slice(-2))
       for (const required of [
         '保留太阳标注的出场时间',

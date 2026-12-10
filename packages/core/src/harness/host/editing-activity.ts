@@ -9,6 +9,12 @@ import { hasMediaWork } from '../../editing/media-process'
 import { sceneMediaUses } from '../../editing/media-placements'
 import { describeVideoToolActivity } from '../../editing/agent-activity'
 import type { VideoProjectService } from '../../editing/project-store'
+import {
+  extractResultMediaAttachmentIds,
+  hashToolArguments,
+  recordToolOutcome,
+  summarizeToolArguments,
+} from '../../bridge/tool-outcomes'
 
 export function installEditingActivity({
   tools,
@@ -52,6 +58,16 @@ export function installEditingActivity({
       timestamp: Date.now(),
     })
   }
+  const builtinInflight = new Map<
+    string,
+    {
+      projectId: string | null
+      revisionBefore: number | null
+      argumentsHash: string
+      argumentsSummary: string
+      turnId: string
+    }
+  >()
   const onPreActivity: PreExecuteMiddleware = async (call) => {
     if (call.agent && hasMediaWork(call.name, call.arguments)) {
       const session = call.agent.session
@@ -127,11 +143,82 @@ export function installEditingActivity({
         { ignorable: true },
       )
     }
+    if (
+      call.agent &&
+      !projectOperation.getStore() &&
+      call.name.startsWith('video_') &&
+      call.name !== 'video_handoff_read'
+    ) {
+      const snap = await service.inspect(call.agent.session.id).catch(() => null)
+      const turn = call.agent.session.lastOf('turn/start')?.data.turn ?? 0
+      const info = {
+        projectId: snap?.project.projectId ?? null,
+        revisionBefore: snap?.project.revision ?? null,
+        argumentsHash: hashToolArguments(call.name, call.arguments ?? {}),
+        argumentsSummary: summarizeToolArguments(call.arguments ?? {}),
+        turnId: `${call.agent.session.id}:${turn}`,
+      }
+      builtinInflight.set(call.callId, info)
+      recordToolOutcome(call.agent.session, {
+        operationId: call.callId,
+        projectId: info.projectId,
+        origin: 'builtin_agent',
+        source: 'builtin_agent',
+        turnId: info.turnId,
+        toolName: call.name,
+        argumentsHash: info.argumentsHash,
+        argumentsSummary: info.argumentsSummary,
+        status: 'started',
+        mutated: false,
+        revisionBefore: info.revisionBefore,
+        revisionAfter: null,
+        targets: [],
+      })
+    }
     emitToolActivity(call, 'start')
     return undefined
   }
   const onPostActivity: ToolResultObserver = (call, result) => {
     emitToolActivity(call, 'done', result.isError)
+    const started = builtinInflight.get(call.callId)
+    if (!started || !call.agent || projectOperation.getStore()) return
+    builtinInflight.delete(call.callId)
+    const session = call.agent.session
+    void service
+      .inspect(session.id)
+      .catch(() => null)
+      .then((snap) => {
+        const revAfter = snap?.project.revision ?? started.revisionBefore
+        const mutated =
+          started.revisionBefore !== null &&
+          revAfter !== null &&
+          revAfter > started.revisionBefore
+        const mediaAttachmentIds = extractResultMediaAttachmentIds(result)
+        try {
+          recordToolOutcome(session, {
+            operationId: call.callId,
+            projectId: snap?.project.projectId ?? started.projectId,
+            origin: 'builtin_agent',
+            source: 'builtin_agent',
+            turnId: started.turnId,
+            toolName: call.name,
+            argumentsHash: started.argumentsHash,
+            argumentsSummary: started.argumentsSummary,
+            status: result.isError
+              ? 'failed'
+              : mutated
+                ? 'applied'
+                : 'succeeded',
+            mutated,
+            revisionBefore: started.revisionBefore,
+            revisionAfter: revAfter,
+            targets: [],
+            ...(mediaAttachmentIds.length > 0 ? { mediaAttachmentIds } : {}),
+          })
+        } catch {
+          // Session log may already be closed.
+        }
+      })
   }
   tools.preExecute.push(onPreActivity)
   tools.observers.push(onPostActivity)

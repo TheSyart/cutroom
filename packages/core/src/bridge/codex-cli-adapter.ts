@@ -5,8 +5,21 @@
  * and app-server `model/list`, syncs Cutroom domain skills into `.agents/skills/`,
  * and runs all turns inside the shared resident `codex app-server` process.
  */
-import { CodexAppServerHost } from './codex-app-server-host'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import {
+  classifyNonImageAttachment,
+  type AttachmentDeliveryItem,
+} from './attachment-delivery'
+import {
+  CodexAppServerHost,
+  formatCodexAccountIdentity,
+} from './codex-app-server-host'
 import { runCliCommand } from './cli-executable'
+import {
+  buildProviderInstanceKey,
+  normalizeWorkspaceIdentity,
+} from './session-bindings'
 import { syncWorkspaceSkills } from './workspace-skills-sync'
 import { cliModelSelection } from './types'
 import type {
@@ -16,6 +29,7 @@ import type {
   CliBridgeTurnInput,
   CliBridgeTurnOutcome,
   CliDetectOptions,
+  CliProviderInstanceIdentity,
 } from './types'
 
 export class CodexCliAdapter implements CliBridgeAdapter {
@@ -23,6 +37,7 @@ export class CodexCliAdapter implements CliBridgeAdapter {
   readonly title = 'Codex (codex)'
   readonly executable = 'codex'
   readonly protocol = 'app-server' as const
+  readonly supportsDurableBinding = true as const
 
   private cachedModels: CliBridgeModel[] | null = null
   private cachedVersion: string | null = null
@@ -221,6 +236,42 @@ export class CodexCliAdapter implements CliBridgeAdapter {
     }
   }
 
+  async resolveInstanceIdentity(
+    options: { homeDir?: string; signal?: AbortSignal } = {},
+  ): Promise<CliProviderInstanceIdentity> {
+    const executablePath = await this.findExecutable()
+    const rawProfile =
+      process.env.CODEX_HOME?.trim() ||
+      join(options.homeDir ?? homedir(), '.codex')
+    const profileScope = normalizeWorkspaceIdentity(rawProfile)
+    if (!executablePath || options.signal?.aborted) {
+      return { instanceKey: null, verified: false, profileScope }
+    }
+
+    // Strict live identity check: only a unique account identifier (email or
+    // accountId) from account/read counts as verified. Generic auth method
+    // strings (apiKey / "Logged in using ChatGPT") never authorize native reuse.
+    const identity = await this.host.readAccountIdentity()
+    if (!identity?.verified) {
+      return { instanceKey: null, verified: false, profileScope }
+    }
+    const accountIdentity = formatCodexAccountIdentity(identity)
+    if (!accountIdentity) {
+      return { instanceKey: null, verified: false, profileScope }
+    }
+    return {
+      instanceKey: buildProviderInstanceKey({
+        driver: this.id,
+        executablePath,
+        profileScope,
+        accountIdentity,
+      }),
+      verified: true,
+      accountLabel: identity.email ?? identity.accountId,
+      profileScope,
+    }
+  }
+
   async runTurn(input: CliBridgeTurnInput): Promise<CliBridgeTurnOutcome> {
     const modelSelection = cliModelSelection(input.modelSlug)
     const executablePath = await this.findExecutable()
@@ -231,6 +282,9 @@ export class CodexCliAdapter implements CliBridgeAdapter {
         conversationId: null,
         aborted: false,
         error: '未找到 Codex CLI（codex），请先安装后再使用。',
+        resumeOutcome: { outcome: 'new_session' },
+        providerAcceptance: 'rejected',
+        verifiedInstanceKey: null,
       }
     }
 
@@ -238,32 +292,112 @@ export class CodexCliAdapter implements CliBridgeAdapter {
     this.turnsToday += 1
     syncWorkspaceSkills(input.workspaceDir, this.id, input.skillsSourceDir)
 
-    const existingThreadId =
-      input.conversationId ?? this.sessionThreads.get(input.sessionId) ?? null
+    const rawProfile =
+      process.env.CODEX_HOME?.trim() ||
+      join(input.homeDir ?? homedir(), '.codex')
+    const profileScope = normalizeWorkspaceIdentity(rawProfile)
+    const fallbackThreadId =
+      input.conversationId !== undefined
+        ? input.conversationId
+        : (this.sessionThreads.get(input.sessionId) ?? null)
+
+    const localImagePaths: string[] = []
+    const attachmentDeliveries: AttachmentDeliveryItem[] = []
+    for (const att of input.attachments ?? []) {
+      if (att.kind === 'image') {
+        if (att.missingReason || !att.localPath) {
+          attachmentDeliveries.push({
+            attachmentId: att.attachmentId,
+            kind: 'image',
+            mime: att.mime,
+            ...(att.name ? { name: att.name } : {}),
+            status: 'missing',
+            reason: att.missingReason ?? 'attachment_path_missing',
+          })
+        } else {
+          localImagePaths.push(att.localPath)
+          attachmentDeliveries.push({
+            attachmentId: att.attachmentId,
+            kind: 'image',
+            mime: att.mime,
+            ...(att.name ? { name: att.name } : {}),
+            status: 'sent',
+            deliveryMethod: 'local_image_path',
+          })
+        }
+      } else {
+        attachmentDeliveries.push(classifyNonImageAttachment(att))
+      }
+    }
+
     try {
       const outcome = await this.host.runChatTurn({
         modelSelection,
-        threadId: existingThreadId,
+        threadId: input.resolveNativeSessionForInstance
+          ? null
+          : fallbackThreadId,
+        hasDurableBindingCandidate: Boolean(
+          input.hasDurableBindingCandidate || fallbackThreadId,
+        ),
+        resolveThreadForAccount: (identity, context) => {
+          if (!identity.verified || !context.executablePath) {
+            return { instanceKey: null, threadId: null }
+          }
+          const accountIdentity = formatCodexAccountIdentity(identity)
+          if (!accountIdentity) {
+            return { instanceKey: null, threadId: null }
+          }
+          const instanceKey = buildProviderInstanceKey({
+            driver: this.id,
+            executablePath: context.executablePath,
+            profileScope,
+            accountIdentity,
+          })
+          const threadId = input.resolveNativeSessionForInstance
+            ? input.resolveNativeSessionForInstance(instanceKey)
+            : fallbackThreadId
+          return { instanceKey, threadId }
+        },
         cwd: input.workspaceDir,
         mcpLauncherPath: input.mcpLauncherPath,
         ...(input.modelSlug ? { model: input.modelSlug } : {}),
         ...(input.reasoningEffort ? { effort: input.reasoningEffort } : {}),
         prompt: input.prompt,
+        ...(input.fallbackPrompt !== undefined
+          ? { fallbackPrompt: input.fallbackPrompt }
+          : {}),
+        ...(input.resolveTurnPrompt
+          ? { resolveTurnPrompt: input.resolveTurnPrompt }
+          : {}),
+        ...(localImagePaths.length > 0 ? { localImagePaths } : {}),
         developerInstructions:
           'You are operating inside Cutroom via the `cutroom` MCP server. Use `cutroom` tools directly for video inspection, editing, precision draft editing, motion authoring, and image/cover generation. Never modify Cutroom internal JSON files directly with shell commands.',
         signal: input.signal,
         onEvent: input.onEvent,
         onPermissionRequest: input.onPermissionRequest,
       })
-      if (outcome.threadId) {
+      if (outcome.threadId && outcome.verifiedInstanceKey) {
         this.sessionThreads.set(input.sessionId, outcome.threadId)
       }
       return {
         modelSelection: outcome.modelSelection ?? modelSelection,
         reply: outcome.reply,
-        conversationId: outcome.threadId || existingThreadId,
+        conversationId: outcome.threadId || null,
         aborted: outcome.aborted,
         ...(outcome.error ? { error: outcome.error } : {}),
+        ...(outcome.resumeOutcome
+          ? { resumeOutcome: outcome.resumeOutcome }
+          : {}),
+        ...(outcome.providerAcceptance
+          ? { providerAcceptance: outcome.providerAcceptance }
+          : {}),
+        ...(outcome.providerTurnStatus
+          ? { providerTurnStatus: outcome.providerTurnStatus }
+          : {}),
+        verifiedInstanceKey: outcome.verifiedInstanceKey ?? null,
+        executablePath: outcome.executablePath ?? executablePath,
+        reportedVersion: outcome.reportedVersion ?? null,
+        ...(attachmentDeliveries.length > 0 ? { attachmentDeliveries } : {}),
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -271,9 +405,13 @@ export class CodexCliAdapter implements CliBridgeAdapter {
       return {
         modelSelection,
         reply: '',
-        conversationId: existingThreadId,
+        conversationId: null,
         aborted: input.signal.aborted,
         error: message,
+        resumeOutcome: { outcome: 'uncertain', reason: 'ambiguous_delivery' },
+        providerAcceptance: 'uncertain',
+        verifiedInstanceKey: null,
+        executablePath,
       }
     }
   }
