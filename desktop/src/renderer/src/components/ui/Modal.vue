@@ -24,6 +24,7 @@
 import { ref } from 'vue'
 import { DsClose } from '../icons/ds'
 import IconButton from './IconButton.vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import { useModalLayer } from './modalStack'
 import { provideSurface } from './surface'
 import { useFocusTrap } from './useFocusTrap'
@@ -69,12 +70,14 @@ provideSurface(() => 'panel')
       <div
         ref="dialog"
         class="dialog ds-fade-in"
+        data-glass-host=""
         role="dialog"
         aria-modal="true"
         :aria-label="title"
         tabindex="-1"
         :style="{ width: `min(${width}px, 100%)` }"
       >
+        <LiquidGlassLayer preset="modal" />
         <div class="header">
           <slot name="header">
             <h2 class="title">{{ title }}</h2>

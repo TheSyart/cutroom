@@ -520,7 +520,7 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     ).toBeNull()
   })
 
-  it('uses the full canvas and preserves the bottom conversation when toggled', async () => {
+  it('uses the full canvas and keeps the bottom conversation dock active', async () => {
     openProject()
     await mount()
     expect(root.querySelector('#editor-assets-panel')).toBeNull()
@@ -529,24 +529,12 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
     expect(root.querySelector('#editor-cover-tab')).toBeNull()
 
     expect(root.querySelector('#editor-side-panel')).toBeNull()
+    expect(root.querySelector('[data-testid="editor-agent-toggle"]')).toBeNull()
     expect(element('[data-testid="film-structure-tree"]')).toBeTruthy()
     await vi.waitFor(() =>
       expect(root.querySelector('[data-testid="agent-dock"]')).not.toBeNull(),
     )
-    const dock = element('[data-testid="agent-dock"]')
-    dock.scrollTop = 75
-
-    const toggle = element('[data-testid="editor-agent-toggle"]')
-    toggle.click()
-    await nextTick()
-    expect(element('#editor-chat-panel').style.display).toBe('none')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-
-    toggle.click()
-    await nextTick()
     expect(element('#editor-chat-panel').style.display).not.toBe('none')
-    expect(element('[data-testid="agent-dock"]')).toBe(dock)
-    expect(dock.scrollTop).toBe(75)
   })
 
   it('opens a managed delivery over the native tree and restores the adopted run', async () => {
@@ -583,7 +571,7 @@ describe('editor page (AI-First 2-column Film Structure Tree)', () => {
   it('opens the film from the canvas on Space and leaves composer keys alone', async () => {
     openProject()
     await mount()
-    const btn = element('[data-testid="editor-agent-toggle"]')
+    const btn = element('[data-testid="project-switcher-trigger"]')
     expect(key(btn, ' ', 'Space').defaultPrevented).toBe(false)
     expect(
       key(element('#editor-chat-panel'), ' ', 'Space').defaultPrevented,

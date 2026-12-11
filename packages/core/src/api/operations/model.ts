@@ -16,6 +16,14 @@ const cliBridgeProviderSchema = z.enum([
   'grok_cli',
 ])
 
+const externalAgentPluginIdSchema = z.enum([
+  'antigravity',
+  'claude_code',
+  'codex',
+  'cursor',
+  'claude_desktop',
+])
+
 const modelCapabilityOverridesSchema = z
   .object({
     toolCall: z.boolean().optional(),
@@ -436,6 +444,32 @@ export const modelOperations = {
         .strict(),
     ]),
     (api, [input]) => api.model.setExternalCliMcp(input),
+  ),
+  'model.listExternalAgentPlugins': operation(z.tuple([]), (api) =>
+    api.model.listExternalAgentPlugins(),
+  ),
+  'model.installExternalAgentPlugins': operation(
+    z.tuple([
+      z
+        .object({
+          ids: z.array(externalAgentPluginIdSchema).min(1).max(10),
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.model.installExternalAgentPlugins(input),
+  ),
+  'model.uninstallExternalAgentPlugin': operation(
+    z.tuple([
+      z
+        .object({
+          id: externalAgentPluginIdSchema,
+        })
+        .strict(),
+    ]),
+    (api, [input]) => api.model.uninstallExternalAgentPlugin(input),
+  ),
+  'model.dismissExternalAgentPrompt': operation(z.tuple([]), (api) =>
+    api.model.dismissExternalAgentPrompt(),
   ),
   'model.getProviderQuotas': operation(
     z.union([

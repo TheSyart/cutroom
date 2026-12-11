@@ -64,6 +64,7 @@ const hostStyle = computed<Record<string, string>>(() => {
           <Button
             size="sm"
             variant="ghost"
+            :glass="true"
             class="fs-pill-btn"
             data-testid="fullscreen-ref-scene"
             @click="emit('reference')"
@@ -74,6 +75,7 @@ const hostStyle = computed<Record<string, string>>(() => {
           <Button
             size="sm"
             variant="ghost"
+            :glass="true"
             class="fs-pill-btn"
             data-testid="fullscreen-close"
             title="退出全屏 (Esc)"

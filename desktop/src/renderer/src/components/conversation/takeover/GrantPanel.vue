@@ -17,6 +17,7 @@ import { useAppContext } from '../../../composables/useAppContext'
 import Segmented from '../../ui/Segmented.vue'
 import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import { GRANT_DENY, grantAnswer, grantPresentation } from './grantModel'
 
 const props = defineProps<{
@@ -59,10 +60,12 @@ async function send(optionId: string) {
     <section
       ref="root"
       class="card"
+      data-glass-host=""
       tabindex="-1"
       aria-label="电脑操作授权"
       @keydown="foldOnEscape($event, props.interaction.id)"
     >
+      <LiquidGlassLayer preset="card" :live="true" />
       <div class="strip">
         <Dot state="attention" />
         <span>电脑操作授权</span>

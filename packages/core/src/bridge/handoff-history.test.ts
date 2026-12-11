@@ -22,7 +22,10 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
   const store = new SessionLogStore({ root: dir })
   let session = store.create({ id: 'galaxy' })
   const prompts: CliBridgeTurnInput[] = []
-  const fake = (id: CliBridgeId, verifiedDurable = false): CliBridgeAdapter => ({
+  const fake = (
+    id: CliBridgeId,
+    verifiedDurable = false,
+  ): CliBridgeAdapter => ({
     id,
     title: id,
     executable: '',
@@ -120,7 +123,9 @@ it('fills cold, cached and reopened provider sessions from the bound durable cha
     bridge = coordinator()
     await send('codex_cli', '继续第三幕')
     expect(prompts.at(-1)?.conversationId).toBe('native-codex_cli')
-    const dispatches = session.events.filter((e) => e.type === 'bridge/dispatch')
+    const dispatches = session.events.filter(
+      (e) => e.type === 'bridge/dispatch',
+    )
     expect(dispatches.at(-1)?.data).toMatchObject({
       driver: 'codex_cli',
       nativeSessionId: 'native-codex_cli',

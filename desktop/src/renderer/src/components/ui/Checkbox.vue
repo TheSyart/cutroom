@@ -14,8 +14,10 @@
  */
 import { computed } from 'vue'
 import { Minus } from 'lucide-vue-next'
+import { useTheme } from '../../composables/useTheme'
 import { DsCheck } from '../icons/ds'
 import { useFieldControl } from './fieldContext'
+import { AsyncGlassCheckbox, useLiquidGlassEnabled } from './liquidGlassKit'
 
 const props = withDefaults(
   defineProps<{
@@ -31,6 +33,8 @@ const model = defineModel<boolean>({ default: false })
 const indeterminate = defineModel<boolean>('indeterminate', { default: false })
 const emit = defineEmits<{ change: [value: boolean] }>()
 const control = useFieldControl(props, 'ds-checkbox')
+const { theme } = useTheme()
+const glassEnabled = useLiquidGlassEnabled()
 
 const state = computed(() =>
   indeterminate.value ? 'mixed' : model.value ? 'checked' : 'unchecked',
@@ -46,10 +50,38 @@ function onChange(event: Event) {
   model.value = input.checked
   emit('change', input.checked)
 }
+
+function onGlassUpdate(next: boolean) {
+  if (props.disabled) return
+  indeterminate.value = false
+  model.value = next
+  emit('change', next)
+}
 </script>
 
 <template>
+  <span
+    v-if="glassEnabled && !indeterminate"
+    class="ds-checkbox ds-checkbox-glass"
+    :data-state="state"
+    :data-disabled="disabled || undefined"
+  >
+    <AsyncGlassCheckbox
+      :id="control.id.value"
+      :model-value="model"
+      :theme="theme"
+      :label="$slots.default ? '' : label"
+      :aria-label="ariaLabel"
+      :disabled="disabled"
+      size="sm"
+      @update:model-value="onGlassUpdate"
+    />
+    <span v-if="$slots.default" class="label" @click="onGlassUpdate(!model)"
+      ><slot
+    /></span>
+  </span>
   <label
+    v-else
     class="ds-checkbox"
     :data-state="state"
     :data-disabled="disabled || undefined"

@@ -75,9 +75,9 @@ describe('A2 durable tool receipts, cross-reconnect dedup, and crash reconciliat
         new AbortController().signal,
       )
       const firstKey = (
-        JSON.parse(
-          (listed.content[0] as { text: string }).text,
-        ) as { projects: Array<{ key: string }> }
+        JSON.parse((listed.content[0] as { text: string }).text) as {
+          projects: Array<{ key: string }>
+        }
       ).projects[0]!.key
       await mcp.call(
         'cutroom_project',
@@ -175,9 +175,9 @@ describe('A2 durable tool receipts, cross-reconnect dedup, and crash reconciliat
         ),
       )
       expect(resConflict.isError).toBe(true)
-      expect(
-        (resConflict._meta as { code?: string } | undefined)?.code,
-      ).toBe('id_conflict')
+      expect((resConflict._meta as { code?: string } | undefined)?.code).toBe(
+        'id_conflict',
+      )
       expect((await service.inspect(opened.sessionId)).project.revision).toBe(
         initialRev + 1,
       )

@@ -1,5 +1,6 @@
 import type { ToolExecutionResult } from '../harness/tools/definition'
 import type { ToolSchema } from '../llm/types'
+import type { ResolvedSkill } from '../skills/file-loader'
 
 export interface ProjectBinding {
   sessionId: string
@@ -82,6 +83,8 @@ export interface CutroomMcpHostDelegate {
   readImageAttachment?: (
     attachmentId: string,
   ) => { bytes: Buffer; mime: string } | null
+  /** Optional skill resolver for external MCP `cutroom_skill` & `projectSkills`. */
+  resolveSkills?: (projectPath: string | null) => ResolvedSkill[]
   onToolEvent?: (event: {
     sessionId: string
     phase: 'start' | 'end'

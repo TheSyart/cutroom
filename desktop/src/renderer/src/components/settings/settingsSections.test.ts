@@ -13,6 +13,7 @@ describe('editing settings', () => {
       'media_engine',
       'search',
       'skills',
+      'external_agents',
       'workspace',
       'voice',
       'platforms',

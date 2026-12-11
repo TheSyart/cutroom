@@ -149,7 +149,9 @@ export function installEditingActivity({
       call.name.startsWith('video_') &&
       call.name !== 'video_handoff_read'
     ) {
-      const snap = await service.inspect(call.agent.session.id).catch(() => null)
+      const snap = await service
+        .inspect(call.agent.session.id)
+        .catch(() => null)
       const turn = call.agent.session.lastOf('turn/start')?.data.turn ?? 0
       const info = {
         projectId: snap?.project.projectId ?? null,

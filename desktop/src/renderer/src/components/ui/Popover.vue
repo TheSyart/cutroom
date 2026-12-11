@@ -23,6 +23,7 @@
  */
 import { nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { useFloatingMenu } from '../chat/floatingMenu'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 
 defineOptions({ inheritAttrs: false })
 
@@ -101,26 +102,33 @@ defineExpose({ panel })
       v-bind="$attrs"
       ref="panel"
       class="ds-popover ds-fade-in"
+      data-glass-host=""
       role="dialog"
       :aria-label="label"
       tabindex="-1"
       :data-padded="padded || undefined"
       :style="{ width: `${width}px`, ...floating.style.value }"
     >
-      <slot />
+      <LiquidGlassLayer preset="popover" />
+      <div class="ds-popover-body" :data-padded="padded || undefined">
+        <slot />
+      </div>
     </div>
   </Teleport>
 </template>
 
 <style scoped>
+/* IMPORTANT: keep the `[data-glass-host]` root `overflow: visible` so
+   GlassLayer's shadow bleed `<canvas>` never inflates scrollWidth/scrollHeight
+   or causes phantom blank scroll space; inner `.ds-popover-body` owns scroll. */
 .ds-popover {
   position: fixed;
   z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: var(--space-1);
-  overflow-y: auto;
+  padding: 0;
+  overflow: visible;
   border: 1px solid var(--stroke-inverted);
   border-radius: var(--radius-card);
   background: rgb(var(--menu-fill));
@@ -128,7 +136,26 @@ defineExpose({ panel })
   color: rgb(var(--text-1));
 }
 
-.ds-popover[data-padded] {
+.ds-popover-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: inherit;
+  box-sizing: border-box;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: inherit;
+  scrollbar-width: none;
+}
+
+.ds-popover-body::-webkit-scrollbar {
+  display: none;
+}
+
+.ds-popover-body[data-padded] {
   padding: var(--space-3);
 }
 

@@ -13,6 +13,10 @@
  */
 import { computed } from 'vue'
 import { useFieldControl } from './fieldContext'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
+
+defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(
   defineProps<{
@@ -37,6 +41,7 @@ const props = withDefaults(
 
 const model = defineModel<string>({ default: '' })
 const control = useFieldControl(props, 'ds-textarea')
+const glassEnabled = useLiquidGlassEnabled()
 
 const rows = computed(() => {
   const lines = model.value ? model.value.split('\n').length : 1
@@ -45,7 +50,31 @@ const rows = computed(() => {
 </script>
 
 <template>
+  <div
+    v-if="glassEnabled"
+    class="ds-text-area-host"
+    data-glass-host=""
+    :data-invalid="control.invalid.value || undefined"
+    :data-disabled="disabled || undefined"
+  >
+    <LiquidGlassLayer preset="input" :disabled="disabled" />
+    <textarea
+      v-bind="$attrs"
+      :id="control.id.value"
+      v-model="model"
+      class="ds-text-area"
+      :rows="rows"
+      :placeholder="placeholder"
+      :disabled="disabled"
+      :readonly="readonly"
+      :aria-invalid="control.invalid.value || undefined"
+      :aria-describedby="control.describedBy.value"
+      :data-invalid="control.invalid.value || undefined"
+    />
+  </div>
   <textarea
+    v-else
+    v-bind="$attrs"
     :id="control.id.value"
     v-model="model"
     class="ds-text-area"
@@ -104,5 +133,20 @@ const rows = computed(() => {
   background: transparent;
   color: rgb(var(--text-3));
   cursor: default;
+}
+
+.ds-text-area-host {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--r-md);
+  background: rgb(var(--field-fill) / 0.72);
+}
+
+.ds-text-area-host .ds-text-area {
+  position: relative;
+  background: transparent;
+  border-radius: var(--r-md);
 }
 </style>

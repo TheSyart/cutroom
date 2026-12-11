@@ -16,11 +16,11 @@ Pair an authentic, unretouched photographic subject with explosive comic typogra
 
 **`photo-impact-cover` layout matrix** (replaces default centered cover placement; mirror left/right if natural to the pose):
 
-| Ratio | Placement |
-| --- | --- |
-| `9:16`, `3:4` portrait | Compact bold title block in the upper 30%–45% of canvas; photographic face/upper body positioned cleanly below or to the side; topic-relevant foreground anchoring the lower frame; keep essential copy above bottom 15% safe area. |
-| `16:9`, `4:3` landscape | Title block in ~left 50%–60%; photographic face/pose in remaining 40%–50% with full environmental depth across width (never crop a portrait tightly). |
-| `1:1` square | Upper title + lower subject, or balanced left/right split matching face direction and copy length. |
+| Ratio                   | Placement                                                                                                                                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `9:16`, `3:4` portrait  | Compact bold title block in the upper 30%–45% of canvas; photographic face/upper body positioned cleanly below or to the side; topic-relevant foreground anchoring the lower frame; keep essential copy above bottom 15% safe area. |
+| `16:9`, `4:3` landscape | Title block in ~left 50%–60%; photographic face/pose in remaining 40%–50% with full environmental depth across width (never crop a portrait tightly).                                                                               |
+| `1:1` square            | Upper title + lower subject, or balanced left/right split matching face direction and copy length.                                                                                                                                  |
 
 ### V2 · Prompt Addition & Additional Visual Checks
 
@@ -29,6 +29,7 @@ Style: photo-comic-impact. Natural photographic person with a crisp white cutout
 ```
 
 **Additional visual checks**:
+
 - Compare face proportions, expression, hands, outfit, and props directly against the identity source (a stylized or slimmed face is a failure).
 - Both headline and facial expression read immediately at thumbnail scale; no rays or props cut through eyes or letter strokes.
 - Background props match the current brief with zero unreadable/unlisted text leaks across papers or signs.

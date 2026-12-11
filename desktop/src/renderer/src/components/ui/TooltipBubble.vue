@@ -6,6 +6,7 @@
  */
 import { nextTick, ref, watch } from 'vue'
 import Kbd from './Kbd.vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import type { TooltipSide } from './useTooltip'
 
 const props = defineProps<{
@@ -39,10 +40,12 @@ watch(
     <div
       ref="bubble"
       class="ds-tooltip ds-fade-in"
+      data-glass-host=""
       role="tooltip"
       :data-side="side"
       :style="{ ...position, marginLeft: nudge ? `${nudge}px` : undefined }"
     >
+      <LiquidGlassLayer preset="toast" />
       {{ label
       }}<Kbd v-if="shortcut" class="ds-tooltip-shortcut">{{ shortcut }}</Kbd>
     </div>
@@ -64,6 +67,10 @@ watch(
   white-space: pre-line;
   overflow-wrap: break-word;
   pointer-events: none;
+}
+
+.ds-tooltip[data-glass-ready] {
+  color: rgb(var(--text-1));
 }
 
 .ds-tooltip-shortcut {

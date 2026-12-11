@@ -66,7 +66,12 @@ const generateSchema = z
     image: imageGenerationInputSchema.omit({ prompt: true }).optional(),
     audio: z
       .object({
-        estimatedDurationSec: z.number().finite().positive().max(360).optional(),
+        estimatedDurationSec: z
+          .number()
+          .finite()
+          .positive()
+          .max(360)
+          .optional(),
         sampleRate: z.union([z.literal(24000), z.literal(48000)]).optional(),
         speechRate: z.number().finite().min(-50).max(100).optional(),
         loudnessRate: z.number().finite().min(-50).max(100).optional(),
@@ -310,7 +315,10 @@ export async function generateResource(
     ]),
     async (previous, onSubmitted) => {
       if (args.kind === 'audio') {
-        if (deps.seedAudio && (deps.seedAudio.isReady() || !deps.soundGenerator)) {
+        if (
+          deps.seedAudio &&
+          (deps.seedAudio.isReady() || !deps.soundGenerator)
+        ) {
           const costEstimate = estimateSeedAudioCost({
             mode: 'text_to_audio',
             durationSeconds: args.audio?.estimatedDurationSec ?? 5,

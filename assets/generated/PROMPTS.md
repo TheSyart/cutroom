@@ -1,5 +1,10 @@
 # Generated Asset Prompts
 
+## 2026-12-11 - Cutroom DS-04 Brand Set (Iris Blossom SVG & Faceted 3D Prism App Icon)
+
+- **Base SVG Mark (`Iris Blossom / 暗房光圈花`)**: Pure analytical 6-fold (`60°`) rotational cubic-Bézier shutter blossom (`viewBox="0 0 128 128"`, coordinates scaled to `12.82..115.18` for exact 10% safe margin, `fill="currentColor"`, no outer box). Landed across `assets/brand/cutroom-{symbol,mark,mark-small}.svg`, `desktop/src/renderer/public/favicon.svg`, `desktop/src/renderer/src/components/brand/BrandMark.vue`, `packages/core/src/bridge/external-plugin-compiler.ts` (`CUTROOM_BRAND_LOGO_SVG`), and `assets/brand/outro/film-c.png` (512×512 RGBA transparent plate on `0x111215` darkroom outro backdrop).
+- **macOS 1024×1024 App Icon (`desktop/build/icon.png`)**: Built directly from the 6-petal Iris Blossom topology via a 4× supersampled 3D polyhedral faceted reference mesh (`ref-iris-3d-faceted-1024.png`, strict 6-fold axial symmetry, sharp dihedral ridge spines emerging from the flat plane into 3D architectural relief), rendered with `image-generator` as chiseled brushed dark titanium + smoked optical crystal prism facets with subtle `#6E6BFF` electric blue-violet internal dispersion on a full-bleed `#0C0E14` matte obsidian plane, then die-cut in Python Pillow (4× supersampled Apple HIG continuous-curvature superellipse `n=4.8`, `824×824` tile at `100px` transparent margins on `1024×1024` RGBA canvas, subtle top specular inner rim & ambient drop shadow, corner `alpha=0`).
+
 ## 2026-10-20 - 0.2 brand set (UI-S12)
 
 - Tool mode: Codex built-in `image_gen`, one image per call, three candidates per asset, `transparent_background=false`; the user ran the generation from the 0.2 asset brief (a private planning note, not in the repository). Raw candidates and the full call log stay outside the repo (`assets/incoming/`, untracked).

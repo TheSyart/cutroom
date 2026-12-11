@@ -8,6 +8,7 @@
 import { computed, nextTick, ref } from 'vue'
 import type { ControlInteraction } from '../../../types'
 import AppTransition from '../../motion/AppTransition.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import ApprovalPanel from './ApprovalPanel.vue'
 import GrantPanel from './GrantPanel.vue'
 import PlanReviewPanel from './PlanReviewPanel.vue'
@@ -50,8 +51,10 @@ const folded = computed(() =>
           v-if="takeover && folded"
           :key="`folded:${takeover.interaction.id}`"
           class="takeover-folded"
+          data-glass-host=""
           role="status"
         >
+          <LiquidGlassLayer preset="pill" :swell="false" />
           <span class="takeover-folded-label">{{
             TAKEOVER_WAITING_LABEL[takeover.kind]
           }}</span>
@@ -100,12 +103,14 @@ const folded = computed(() =>
   flex-direction: column;
 }
 .takeover-folded {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   max-width: 780px;
   margin: 0 auto var(--space-1-5);
   padding: var(--space-1) var(--space-4);
+  border-radius: var(--r-full);
   color: rgb(var(--text-2));
   font-size: var(--fs-xxs);
   line-height: var(--lh-xxs);

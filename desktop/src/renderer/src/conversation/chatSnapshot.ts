@@ -248,7 +248,13 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
       this.refreshPlan()
     if (bridge) this.refreshBridgeContinuity()
     this.refreshTimeline(input.timeline)
-    return changed || todos || usage || plan || bridge || structural || taskChanged
+    return changed ||
+      todos ||
+      usage ||
+      plan ||
+      bridge ||
+      structural ||
+      taskChanged
       ? this.publish()
       : this.republish()
   }
@@ -422,7 +428,8 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<
       const providerAcceptance =
         sameTurn && prev.providerAcceptance === 'accepted'
           ? 'accepted'
-          : (d.providerAcceptance ?? (sameTurn ? prev.providerAcceptance : undefined))
+          : (d.providerAcceptance ??
+            (sameTurn ? prev.providerAcceptance : undefined))
       const providerTurnStatus =
         d.providerTurnStatus ?? (sameTurn ? prev.providerTurnStatus : undefined)
       const h = handoffByTurn.get(d.turnId)

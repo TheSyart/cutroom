@@ -6,3 +6,6 @@
 - 支持本地 Whisper 和阿里云 Fun-ASR、字幕编辑、口播与画面精剪、草稿复核及动效绘制。
 - 工程持久数据集中在 `.cutroom/`，可重建的代理、缩略图、波形和抽帧归属本机媒体缓存。
 - 正式用户配置迁移至 `~/Library/Application Support/Cutroom`，日志迁移至 `~/Library/Logs/Cutroom`。升级过程保留旧版源文件。详见[备份与迁移](../architecture/global-state-store.md)。
+- 新增外部 Agent 插件体系与多商店上架构建：通过首次启动液态玻璃授权卡、工作台初始化第 4 项与「设置 › 外部 Agent 插件」一键授权装卸 Antigravity / Claude Code / Codex / Cursor / Claude Desktop 插件包（8 项 `cutroom-*` 命名空间技能、自动商店去重与旧裸配置迁移），并支持 `npm run build:marketplace-plugins` 编译校验三大商店发布包。
+- 外部 MCP 协议自举与传输层加固：新增握手 `initialize.instructions` 与免绑工程只读工具 `cutroom_skill`（`#ID` 切片与 `.cutroom/skills` 工程私有技能继承）；`cutroom-mcp` 支持跨平台数据目录寻址与 `--bootstrap` 优雅引导态；本地 stdio 桥接切换至 `node:http`（960s 窗口）、禁止超时重发写操作并在重启后自动恢复已绑定工程。
+- 剪辑、动效与封面 MCP 实战修复：`video_cover` 支持 `background: true` 后台异步扩图与轻量 `status` 本地文件路径查询；同轨相邻片段新增 `<= 5ms` 亚帧浮点自动吸附；`video_motion_inspect` 新增 `overlay_backdrop_occludes_video` 全屏底幕遮挡视频告警。

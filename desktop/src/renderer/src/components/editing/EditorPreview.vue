@@ -21,6 +21,7 @@ import { MOTION_FPS } from '@emperor/core/editing'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import LinkButton from '../ui/LinkButton.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import Popover from '../ui/Popover.vue'
 import RangeInput from '../ui/RangeInput.vue'
 import { ASPECT_RATIO_OPTIONS } from './monitorFit'
@@ -593,6 +594,7 @@ defineExpose({
           type="button"
           size="sm"
           variant="ghost"
+          :glass="true"
           class="compact-fs-pill"
           data-testid="compact-fullscreen-btn"
           aria-label="全屏观看"
@@ -613,9 +615,11 @@ defineExpose({
     <div
       v-show="!sourceAsset && !props.compact"
       class="transport-deck"
+      data-glass-host=""
       @pointerenter="onHudPointerEnter"
       @pointerleave="onHudPointerLeave"
     >
+      <LiquidGlassLayer preset="pill" :swell="false" />
       <div
         ref="scrubberWrap"
         class="scrubber-wrap"

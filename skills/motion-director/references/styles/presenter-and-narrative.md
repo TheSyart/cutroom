@@ -17,6 +17,7 @@ Face-safe graphics over real human presenters (`overlay` / `stage_pip`), archiva
 ### PN2 · Documentary, Archival & Newsreel Narrative Framing
 
 Distilled from documentary investigations, newsreels, silent-film intertitles, and travel-poster chapters:
+
 - **Motif thread**: Define one recurring structural motif across the film (chapter card grid, timestamp/source citation bar, matte framing ratio) so archival quotes, re-enactments, and modern explanations are immediately distinguishable.
 - **4-function pacing**: Balance **Establish -> Pose Question -> Reveal Evidence -> Callback**; follow every high-density montage with one quiet readable landing beat.
 - **Source honesty**: Keep date stamps, citation tags, and speaker labels crisp and traceable; mute test should still reveal the story's logical handoffs.
@@ -24,6 +25,7 @@ Distilled from documentary investigations, newsreels, silent-film intertitles, a
 ### PN3 · Character Silhouette, Manga Panel & Micro-Beat Acting
 
 Distilled from silhouette rhythm, manga panels, and retro/pixel character beats:
+
 - **Silhouette clarity**: Any illustrated or pixel character MUST remain recognizable as a pure black silhouette — structure each micro-action as **Anticipation -> Contact -> Overshoot -> Settle** with zero foot-sliding on ground contact.
 - **Pixel & comic hygiene**: For pixel art, lock integer pixel grids (`image-rendering: pixelated`) and fixed palettes with zero half-pixel shimmer; for black-and-white manga panels, use crisp gutters, dynamic panel crops, and restrained speed lines strictly outside readable lettering.
 - **Never fake cheap clip-art**: If a scene does not genuinely benefit from character acting, choose `industrial-hardware`, `editorial-ink-paper`, or `live-ui-product` instead.

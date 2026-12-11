@@ -21,6 +21,8 @@
  * Other attributes (class, data-*, listeners) land on the trigger button.
  */
 import { computed, nextTick, ref } from 'vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
 import Menu from './Menu.vue'
 import MenuItem from './MenuItem.vue'
 import { DsChevronDown } from '../icons/ds'
@@ -64,6 +66,7 @@ const trigger = ref<HTMLButtonElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 const open = ref(false)
 const menuWidth = ref(200)
+const glassEnabled = useLiquidGlassEnabled()
 
 const current = computed(() =>
   props.options.find((option) => option.value === model.value),
@@ -138,6 +141,7 @@ function onListKeydown(event: KeyboardEvent) {
     ref="trigger"
     type="button"
     class="ds-select"
+    :data-glass-host="glassEnabled ? '' : undefined"
     :data-size="size"
     :data-block="block || undefined"
     :data-in-card="inCard || undefined"
@@ -152,6 +156,7 @@ function onListKeydown(event: KeyboardEvent) {
     @click="toggle"
     @keydown="onTriggerKeydown"
   >
+    <LiquidGlassLayer preset="input" :disabled="disabled" />
     <span class="value">{{ current?.label ?? placeholder }}</span>
     <DsChevronDown :size="14" class="chevron" />
   </button>
@@ -180,6 +185,7 @@ function onListKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .ds-select {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -201,6 +207,11 @@ function onListKeydown(event: KeyboardEvent) {
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+.ds-select[data-glass-host] {
+  padding: 0 var(--space-2-5) 0 var(--space-3);
+  border-radius: var(--r-full);
+}
+
 .ds-select[data-in-card] {
   background: rgb(var(--settings-card-control-fill));
 }
@@ -209,6 +220,10 @@ function onListKeydown(event: KeyboardEvent) {
   height: var(--field-h-sm);
   padding: 0 var(--space-1-5) 0 var(--space-2);
   font: var(--weight-regular) var(--type-caption) var(--font-sans);
+}
+
+.ds-select[data-glass-host][data-size='sm'] {
+  padding: 0 var(--space-2) 0 var(--space-2-5);
 }
 
 .ds-select[data-block] {

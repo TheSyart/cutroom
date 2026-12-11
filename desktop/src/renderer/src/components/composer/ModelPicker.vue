@@ -80,6 +80,7 @@ const props = defineProps<{
   motionIntensityDisabled?: boolean
   disabled?: boolean
   title?: string
+  brandOverride?: { iconId: string; label: string } | null
 }>()
 
 const emit = defineEmits<{
@@ -332,20 +333,22 @@ function selectMotion(value: MotionIntensity): void {
       @click="toggleMenu($event.detail === 0)"
       @keydown.down.prevent="toggleMenu(true)"
     >
-      <template v-if="activeGroup" #icon>
+      <template v-if="brandOverride || activeGroup" #icon>
         <Avatar
           kind="logo"
-          :icon-id="activeGroup.iconId"
-          :label="activeGroup.label"
+          :icon-id="brandOverride?.iconId ?? activeGroup!.iconId"
+          :label="brandOverride?.label ?? activeGroup!.label"
           :size="16"
         />
       </template>
       <span class="trigger-model-name">{{
-        entries.length
-          ? activeEntry?.cliBridge
-            ? entryLabel(activeEntry)
-            : label
-          : '选择模型'
+        brandOverride
+          ? brandOverride.label
+          : entries.length
+            ? activeEntry?.cliBridge
+              ? entryLabel(activeEntry)
+              : label
+            : '选择模型'
       }}</span>
       <span
         v-if="showTriggerEffort"
@@ -714,7 +717,14 @@ function selectMotion(value: MotionIntensity): void {
   padding: var(--space-2) var(--space-1);
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
   border-right: 0.5px solid var(--stroke-1);
+}
+
+.rail-col::-webkit-scrollbar,
+.mid-list::-webkit-scrollbar,
+.pane-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .rail-divider {
@@ -743,6 +753,7 @@ function selectMotion(value: MotionIntensity): void {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
   padding: var(--space-1-5);
   display: flex;
   flex-direction: column;
@@ -950,6 +961,7 @@ function selectMotion(value: MotionIntensity): void {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
   padding: 0 var(--space-1-5) var(--space-1-5);
   display: flex;
   flex-direction: column;

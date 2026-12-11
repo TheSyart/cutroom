@@ -29,12 +29,9 @@ export function brandOutroGraph(
     `[${input}:v]scale=${layerWidth}:-2:flags=lanczos,format=rgba,loop=loop=-1:size=1:start=0,trim=end_frame=${fps * BRAND_OUTRO_SECONDS},setpts=N/(${fps}*TB),fade=in:st=${start}:d=${fade}:alpha=1`
   const markTop = Math.round(center - shortEdge * 0.143)
   const creditTop = Math.round(center + shortEdge * 0.061)
-  // Follow the actual film from its upper-right tip around the bend to the
-  // lower-right tail. The two sides of the fold open before the lettering lands.
-  const unfold = `pow(1-clip(on/${fps * 0.7},0,1),2)`
-  const perspective = `perspective=sense=destination:eval=frame:x0='W*0.39*${unfold}':y0='H*0.18*${unfold}':x1='W*(1-0.12*${unfold})':y1=0:x2='W*0.39*${unfold}':y2='H*(1-0.18*${unfold})':x3=W:y3=H`
-  const alongFilm = 'mod(2*PI-0.27-atan2(Y/H-0.46,X/W-0.58),2*PI)/(2*PI)'
-  const reveal = `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip((T/0.72-(${alongFilm}))*24,0,1)'`
+  // Sweep the six Iris Blossom shutter petals open radially before the credit lands.
+  const alongIris = 'mod(2*PI-0.27-atan2(Y/H-0.5,X/W-0.5),2*PI)/(2*PI)'
+  const reveal = `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip((T/0.72-(${alongIris}))*24,0,1)'`
   const easedY = (top: number, start: number, duration: number) =>
     `'${top}+${rise}*pow(1-clip((t-${start})/${duration},0,1),3)'`
   return {
@@ -51,8 +48,8 @@ export function brandOutroGraph(
       join(directory, name),
     ]),
     filters: [
-      `color=c=0x242220:s=${width}x${height}:r=${fps}:d=${BRAND_OUTRO_SECONDS}[outrobg]`,
-      `${layer(firstInput, markWidth, 0, 0.12)},${reveal},${perspective},format=rgba[outromark]`,
+      `color=c=0x111215:s=${width}x${height}:r=${fps}:d=${BRAND_OUTRO_SECONDS}[outrobg]`,
+      `${layer(firstInput, markWidth, 0, 0.12)},${reveal},format=rgba[outromark]`,
       `${layer(firstInput + 1, creditWidth, 0.55, 0.32)}[outrocredit]`,
       `[outrobg][outromark]overlay=x=(W-w)/2:y=${easedY(markTop, 0, 0.44)}[outrosymbol]`,
       `[outrosymbol][outrocredit]overlay=x=(W-w)/2:y=${easedY(creditTop, 0.55, 0.36)},setsar=1,format=yuv420p[outro]`,

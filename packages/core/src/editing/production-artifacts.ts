@@ -51,7 +51,9 @@ export const productionIndexSchema = z
   })
   .strict()
 
-export type ProductionArtifactRole = z.infer<typeof productionArtifactRoleSchema>
+export type ProductionArtifactRole = z.infer<
+  typeof productionArtifactRoleSchema
+>
 export type ProductionArtifactFormat = z.infer<
   typeof productionArtifactFormatSchema
 >
@@ -101,7 +103,11 @@ export function isDisallowedArtifactPath(relPath: string): boolean {
   if (
     parts.some(
       (part) =>
-        !part || part === '.' || part === '..' || part.startsWith('.') || part === 'node_modules',
+        !part ||
+        part === '.' ||
+        part === '..' ||
+        part.startsWith('.') ||
+        part === 'node_modules',
     )
   ) {
     return true
@@ -265,7 +271,12 @@ export async function discoverProductionArtifacts(
     (await workspaceInputs(
       canonicalRoot,
       1000,
-      (ext) => ext === '.md' || ext === '.json' || ext === '.txt' || ext === '.srt' || ext === '.vtt',
+      (ext) =>
+        ext === '.md' ||
+        ext === '.json' ||
+        ext === '.txt' ||
+        ext === '.srt' ||
+        ext === '.vtt',
     ))
 
   for (const relPath of files) {

@@ -731,7 +731,10 @@ describe('CodexAppServerHost', () => {
                   )
                 }
               } else if (msg.method === 'turn/interrupt') {
-                const params = msg.params as { threadId: string; turnId: string }
+                const params = msg.params as {
+                  threadId: string
+                  turnId: string
+                }
                 interrupts.push(params)
                 child.stdout.write(
                   `${JSON.stringify({ id: msg.id, result: {} })}\n`,

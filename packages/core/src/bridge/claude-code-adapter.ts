@@ -270,9 +270,10 @@ export function parseClaudeAuthStatus(output: string): ParsedClaudeAuthStatus {
   }
 }
 
-export function classifyClaudeResumeFailure(
-  errorMessage: string,
-): { fallback: boolean; outcome: CliBridgeResumeOutcome } {
+export function classifyClaudeResumeFailure(errorMessage: string): {
+  fallback: boolean
+  outcome: CliBridgeResumeOutcome
+} {
   const msg = errorMessage.trim()
   // Check transient / auth / rate-limit / disconnect failures FIRST so they
   // NEVER silently fall back to starting a new session and re-sending the prompt.
@@ -932,7 +933,7 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
     let conversationId = warm.conversationId
     let settled = false
     let accepted = false
-    let effectiveResumeOutcome: CliBridgeResumeOutcome = resumeOutcome
+    const effectiveResumeOutcome: CliBridgeResumeOutcome = resumeOutcome
     let sentUserPrompt = false
     const activeToolNames = new Map<string, string>()
 
@@ -983,446 +984,432 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
       }
     }
 
-    return await new Promise<CliBridgeTurnOutcome & { stderrSnapshot?: string }>(
-      (resolve) => {
-        const finish = (
-          outcome: CliBridgeTurnOutcome & { stderrSnapshot?: string },
-        ) => {
-          if (settled) return
-          settled = true
-          warm.busy = false
-          warm.onMessage = null
-          warm.onExit = null
-          input.signal.removeEventListener('abort', onAbort)
-          resolve({
-            ...outcome,
-            modelSelection,
-            verifiedInstanceKey,
-            executablePath,
-            reportedVersion: this.cachedVersion,
-            ...(attachmentDeliveries.length > 0
-              ? { attachmentDeliveries }
-              : {}),
-          })
+    return await new Promise<
+      CliBridgeTurnOutcome & { stderrSnapshot?: string }
+    >((resolve) => {
+      const finish = (
+        outcome: CliBridgeTurnOutcome & { stderrSnapshot?: string },
+      ) => {
+        if (settled) return
+        settled = true
+        warm.busy = false
+        warm.onMessage = null
+        warm.onExit = null
+        input.signal.removeEventListener('abort', onAbort)
+        resolve({
+          ...outcome,
+          modelSelection,
+          verifiedInstanceKey,
+          executablePath,
+          reportedVersion: this.cachedVersion,
+          ...(attachmentDeliveries.length > 0 ? { attachmentDeliveries } : {}),
+        })
+      }
+
+      const onAbort = () => {
+        if (sentUserPrompt) {
+          try {
+            warm.child.stdin?.write(
+              `${JSON.stringify({
+                type: 'control_request',
+                request_id: `interrupt-${randomUUID()}`,
+                request: { subtype: 'interrupt' },
+              })}\n`,
+            )
+          } catch {
+            // Ignore if stdin closed.
+          }
+        }
+        finish({
+          reply: streamedText.trim(),
+          conversationId,
+          aborted: true,
+          resumeOutcome: effectiveResumeOutcome,
+          providerAcceptance: accepted
+            ? 'accepted'
+            : sentUserPrompt
+              ? 'uncertain'
+              : 'rejected',
+          stderrSnapshot: warm.stderrBuffer,
+        })
+        this.disposeSession(input.sessionId)
+      }
+      if (input.signal.aborted) {
+        onAbort()
+        return
+      }
+      input.signal.addEventListener('abort', onAbort, { once: true })
+
+      warm.onMessage = (msg) => {
+        const msgType = typeof msg.type === 'string' ? msg.type : ''
+
+        if (typeof msg.session_id === 'string' && msg.session_id) {
+          if (resumeSessionId && msg.session_id !== resumeSessionId) {
+            // Guard against silent session mismatch when --resume was requested.
+            const mismatchMsg = `Claude Code --resume 返回了不匹配的会话 ID (${msg.session_id} !== ${resumeSessionId})。`
+            input.onEvent({ type: 'error', message: mismatchMsg })
+            finish({
+              reply: streamedText.trim(),
+              conversationId: resumeSessionId,
+              aborted: false,
+              error: mismatchMsg,
+              resumeOutcome: {
+                outcome: 'uncertain',
+                reason: 'ambiguous_delivery',
+              },
+              providerAcceptance: 'uncertain',
+              stderrSnapshot: warm.stderrBuffer,
+            })
+            this.disposeSession(input.sessionId)
+            return
+          }
+          if (conversationId !== msg.session_id) {
+            conversationId = msg.session_id
+            warm.conversationId = msg.session_id
+            input.onEvent({ type: 'conversation_id', id: msg.session_id })
+          }
         }
 
-        const onAbort = () => {
-          if (sentUserPrompt) {
-            try {
-              warm.child.stdin?.write(
-                `${JSON.stringify({
-                  type: 'control_request',
-                  request_id: `interrupt-${randomUUID()}`,
-                  request: { subtype: 'interrupt' },
-                })}\n`,
-              )
-            } catch {
-              // Ignore if stdin closed.
+        if (msgType === 'rate_limit_event') {
+          const info =
+            msg.rate_limit_info && typeof msg.rate_limit_info === 'object'
+              ? (msg.rate_limit_info as Record<string, unknown>)
+              : null
+          if (info) {
+            const rawUtil =
+              typeof info.utilization === 'number' &&
+              Number.isFinite(info.utilization)
+                ? info.utilization
+                : null
+            const usedPercent =
+              rawUtil === null
+                ? this.passiveQuota.usedPercent
+                : rawUtil <= 1
+                  ? Math.round(rawUtil * 100)
+                  : Math.round(rawUtil)
+            const rawReset =
+              typeof info.resetsAt === 'number' &&
+              Number.isFinite(info.resetsAt)
+                ? info.resetsAt < 10_000_000_000
+                  ? info.resetsAt * 1000
+                  : info.resetsAt
+                : this.passiveQuota.resetsAt
+            const typeStr =
+              typeof info.rateLimitType === 'string' ? info.rateLimitType : ''
+            const isWeekly = /seven_day|weekly|7d/i.test(typeStr)
+            const isFiveHour = /five_hour|5h/i.test(typeStr)
+            const windowLabel = isWeekly
+              ? '7 天窗口'
+              : isFiveHour
+                ? '5 小时窗口'
+                : this.passiveQuota.windowLabel
+            const statusStr = typeof info.status === 'string' ? info.status : ''
+            const clampedPct =
+              usedPercent !== null
+                ? Math.max(0, Math.min(100, usedPercent))
+                : null
+            let weeklyUsedPercent = this.passiveQuota.weeklyUsedPercent
+            let weeklyResetsAt = this.passiveQuota.weeklyResetsAt
+            let fiveHourUsedPercent = this.passiveQuota.fiveHourUsedPercent
+            let fiveHourResetsAt = this.passiveQuota.fiveHourResetsAt
+            if (clampedPct !== null) {
+              if (isWeekly) {
+                weeklyUsedPercent = clampedPct
+                weeklyResetsAt = rawReset
+              } else {
+                fiveHourUsedPercent = clampedPct
+                fiveHourResetsAt = rawReset
+              }
+            }
+            const unified =
+              info.unifiedWindows && typeof info.unifiedWindows === 'object'
+                ? (info.unifiedWindows as Record<string, unknown>)
+                : null
+            if (unified) {
+              for (const [k, rawWin] of Object.entries(unified)) {
+                if (!rawWin || typeof rawWin !== 'object') continue
+                const wObj = rawWin as Record<string, unknown>
+                const u =
+                  typeof wObj.utilization === 'number' &&
+                  Number.isFinite(wObj.utilization)
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Math.round(
+                            wObj.utilization <= 1
+                              ? wObj.utilization * 100
+                              : wObj.utilization,
+                          ),
+                        ),
+                      )
+                    : null
+                const r =
+                  typeof wObj.resetsAt === 'number' &&
+                  Number.isFinite(wObj.resetsAt)
+                    ? wObj.resetsAt < 10_000_000_000
+                      ? wObj.resetsAt * 1000
+                      : wObj.resetsAt
+                    : null
+                if (u === null) continue
+                if (/seven_day|7d|week/i.test(k)) {
+                  weeklyUsedPercent = u
+                  if (r !== null) weeklyResetsAt = r
+                } else if (/five_hour|5h/i.test(k)) {
+                  fiveHourUsedPercent = u
+                  if (r !== null) fiveHourResetsAt = r
+                }
+              }
+            }
+            this.passiveQuota = {
+              usedPercent: clampedPct,
+              windowLabel,
+              resetsAt: rawReset,
+              weeklyUsedPercent,
+              weeklyResetsAt,
+              fiveHourUsedPercent,
+              fiveHourResetsAt,
+              limited:
+                statusStr === 'rejected' ||
+                (clampedPct !== null && clampedPct >= 100),
+              updatedAt: new Date().toISOString(),
             }
           }
-          finish({
-            reply: streamedText.trim(),
-            conversationId,
-            aborted: true,
-            resumeOutcome: effectiveResumeOutcome,
-            providerAcceptance: accepted
-              ? 'accepted'
-              : sentUserPrompt
-                ? 'uncertain'
-                : 'rejected',
-            stderrSnapshot: warm.stderrBuffer,
-          })
-          this.disposeSession(input.sessionId)
-        }
-        if (input.signal.aborted) {
-          onAbort()
           return
         }
-        input.signal.addEventListener('abort', onAbort, { once: true })
 
-        warm.onMessage = (msg) => {
-          const msgType = typeof msg.type === 'string' ? msg.type : ''
-
-          if (typeof msg.session_id === 'string' && msg.session_id) {
-            if (resumeSessionId && msg.session_id !== resumeSessionId) {
-              // Guard against silent session mismatch when --resume was requested.
-              const mismatchMsg = `Claude Code --resume 返回了不匹配的会话 ID (${msg.session_id} !== ${resumeSessionId})。`
-              input.onEvent({ type: 'error', message: mismatchMsg })
-              finish({
-                reply: streamedText.trim(),
-                conversationId: resumeSessionId,
-                aborted: false,
-                error: mismatchMsg,
-                resumeOutcome: {
-                  outcome: 'uncertain',
-                  reason: 'ambiguous_delivery',
-                },
-                providerAcceptance: 'uncertain',
-                stderrSnapshot: warm.stderrBuffer,
-              })
-              this.disposeSession(input.sessionId)
-              return
-            }
-            if (conversationId !== msg.session_id) {
-              conversationId = msg.session_id
-              warm.conversationId = msg.session_id
-              input.onEvent({ type: 'conversation_id', id: msg.session_id })
-            }
-          }
-
-          if (msgType === 'rate_limit_event') {
-            const info =
-              msg.rate_limit_info && typeof msg.rate_limit_info === 'object'
-                ? (msg.rate_limit_info as Record<string, unknown>)
-                : null
-            if (info) {
-              const rawUtil =
-                typeof info.utilization === 'number' &&
-                Number.isFinite(info.utilization)
-                  ? info.utilization
-                  : null
-              const usedPercent =
-                rawUtil === null
-                  ? this.passiveQuota.usedPercent
-                  : rawUtil <= 1
-                    ? Math.round(rawUtil * 100)
-                    : Math.round(rawUtil)
-              const rawReset =
-                typeof info.resetsAt === 'number' &&
-                Number.isFinite(info.resetsAt)
-                  ? info.resetsAt < 10_000_000_000
-                    ? info.resetsAt * 1000
-                    : info.resetsAt
-                  : this.passiveQuota.resetsAt
-              const typeStr =
-                typeof info.rateLimitType === 'string' ? info.rateLimitType : ''
-              const isWeekly = /seven_day|weekly|7d/i.test(typeStr)
-              const isFiveHour = /five_hour|5h/i.test(typeStr)
-              const windowLabel = isWeekly
-                ? '7 天窗口'
-                : isFiveHour
-                  ? '5 小时窗口'
-                  : this.passiveQuota.windowLabel
-              const statusStr =
-                typeof info.status === 'string' ? info.status : ''
-              const clampedPct =
-                usedPercent !== null
-                  ? Math.max(0, Math.min(100, usedPercent))
-                  : null
-              let weeklyUsedPercent = this.passiveQuota.weeklyUsedPercent
-              let weeklyResetsAt = this.passiveQuota.weeklyResetsAt
-              let fiveHourUsedPercent = this.passiveQuota.fiveHourUsedPercent
-              let fiveHourResetsAt = this.passiveQuota.fiveHourResetsAt
-              if (clampedPct !== null) {
-                if (isWeekly) {
-                  weeklyUsedPercent = clampedPct
-                  weeklyResetsAt = rawReset
-                } else {
-                  fiveHourUsedPercent = clampedPct
-                  fiveHourResetsAt = rawReset
-                }
-              }
-              const unified =
-                info.unifiedWindows && typeof info.unifiedWindows === 'object'
-                  ? (info.unifiedWindows as Record<string, unknown>)
-                  : null
-              if (unified) {
-                for (const [k, rawWin] of Object.entries(unified)) {
-                  if (!rawWin || typeof rawWin !== 'object') continue
-                  const wObj = rawWin as Record<string, unknown>
-                  const u =
-                    typeof wObj.utilization === 'number' &&
-                    Number.isFinite(wObj.utilization)
-                      ? Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            Math.round(
-                              wObj.utilization <= 1
-                                ? wObj.utilization * 100
-                                : wObj.utilization,
-                            ),
-                          ),
-                        )
-                      : null
-                  const r =
-                    typeof wObj.resetsAt === 'number' &&
-                    Number.isFinite(wObj.resetsAt)
-                      ? wObj.resetsAt < 10_000_000_000
-                        ? wObj.resetsAt * 1000
-                        : wObj.resetsAt
-                      : null
-                  if (u === null) continue
-                  if (/seven_day|7d|week/i.test(k)) {
-                    weeklyUsedPercent = u
-                    if (r !== null) weeklyResetsAt = r
-                  } else if (/five_hour|5h/i.test(k)) {
-                    fiveHourUsedPercent = u
-                    if (r !== null) fiveHourResetsAt = r
-                  }
-                }
-              }
-              this.passiveQuota = {
-                usedPercent: clampedPct,
-                windowLabel,
-                resetsAt: rawReset,
-                weeklyUsedPercent,
-                weeklyResetsAt,
-                fiveHourUsedPercent,
-                fiveHourResetsAt,
-                limited:
-                  statusStr === 'rejected' ||
-                  (clampedPct !== null && clampedPct >= 100),
-                updatedAt: new Date().toISOString(),
-              }
-            }
-            return
-          }
-
-          if (msgType === 'control_request') {
-            const req =
-              msg.request && typeof msg.request === 'object'
-                ? (msg.request as Record<string, unknown>)
-                : {}
-            if (req.subtype === 'can_use_tool') {
-              emitAcceptedIfNeeded(conversationId)
-              void this.respondPermission(warm, msg, input)
-            }
-            return
-          }
-
-          if (msgType === 'stream_event') {
+        if (msgType === 'control_request') {
+          const req =
+            msg.request && typeof msg.request === 'object'
+              ? (msg.request as Record<string, unknown>)
+              : {}
+          if (req.subtype === 'can_use_tool') {
             emitAcceptedIfNeeded(conversationId)
-            const ev =
-              msg.event && typeof msg.event === 'object'
-                ? (msg.event as Record<string, unknown>)
+            void this.respondPermission(warm, msg, input)
+          }
+          return
+        }
+
+        if (msgType === 'stream_event') {
+          emitAcceptedIfNeeded(conversationId)
+          const ev =
+            msg.event && typeof msg.event === 'object'
+              ? (msg.event as Record<string, unknown>)
+              : null
+          if (!ev) return
+          if (ev.type === 'content_block_delta') {
+            const delta =
+              ev.delta && typeof ev.delta === 'object'
+                ? (ev.delta as Record<string, unknown>)
                 : null
-            if (!ev) return
-            if (ev.type === 'content_block_delta') {
-              const delta =
-                ev.delta && typeof ev.delta === 'object'
-                  ? (ev.delta as Record<string, unknown>)
-                  : null
-              if (
-                delta?.type === 'text_delta' &&
-                typeof delta.text === 'string'
-              ) {
-                streamedText += delta.text
-                input.onEvent({ type: 'text_delta', text: delta.text })
-              } else if (
-                delta?.type === 'thinking_delta' &&
-                typeof delta.thinking === 'string'
-              ) {
-                input.onEvent({ type: 'thinking_delta', text: delta.thinking })
-              }
-            } else if (ev.type === 'content_block_start') {
-              const block =
-                ev.content_block && typeof ev.content_block === 'object'
-                  ? (ev.content_block as Record<string, unknown>)
-                  : null
-              if (
-                block?.type === 'tool_use' &&
-                typeof block.name === 'string'
-              ) {
-                const callId =
-                  typeof block.id === 'string' ? block.id : undefined
+            if (
+              delta?.type === 'text_delta' &&
+              typeof delta.text === 'string'
+            ) {
+              streamedText += delta.text
+              input.onEvent({ type: 'text_delta', text: delta.text })
+            } else if (
+              delta?.type === 'thinking_delta' &&
+              typeof delta.thinking === 'string'
+            ) {
+              input.onEvent({ type: 'thinking_delta', text: delta.thinking })
+            }
+          } else if (ev.type === 'content_block_start') {
+            const block =
+              ev.content_block && typeof ev.content_block === 'object'
+                ? (ev.content_block as Record<string, unknown>)
+                : null
+            if (block?.type === 'tool_use' && typeof block.name === 'string') {
+              const callId = typeof block.id === 'string' ? block.id : undefined
+              if (callId) activeToolNames.set(callId, block.name)
+              input.onEvent({
+                type: 'tool_start',
+                ...(callId ? { callId } : {}),
+                name: block.name,
+              })
+            }
+          }
+          return
+        }
+
+        if (msgType === 'assistant') {
+          emitAcceptedIfNeeded(conversationId)
+          const message =
+            msg.message && typeof msg.message === 'object'
+              ? (msg.message as Record<string, unknown>)
+              : null
+          if (
+            typeof message?.model === 'string' &&
+            message.model &&
+            message.model !== '<synthetic>' &&
+            !msg.error
+          ) {
+            modelSelection.confirmed = message.model
+            modelSelection.source = 'assistant.message.model'
+          }
+          const content = Array.isArray(message?.content) ? message.content : []
+          for (const rawBlock of content) {
+            if (!rawBlock || typeof rawBlock !== 'object') continue
+            const block = rawBlock as Record<string, unknown>
+            if (block.type === 'tool_use' && typeof block.name === 'string') {
+              const callId = typeof block.id === 'string' ? block.id : undefined
+              if (!callId || !activeToolNames.has(callId)) {
                 if (callId) activeToolNames.set(callId, block.name)
                 input.onEvent({
                   type: 'tool_start',
                   ...(callId ? { callId } : {}),
                   name: block.name,
+                  ...(block.input !== undefined
+                    ? { detail: JSON.stringify(block.input).slice(0, 400) }
+                    : {}),
                 })
               }
-            }
-            return
-          }
-
-          if (msgType === 'assistant') {
-            emitAcceptedIfNeeded(conversationId)
-            const message =
-              msg.message && typeof msg.message === 'object'
-                ? (msg.message as Record<string, unknown>)
-                : null
-            if (
-              typeof message?.model === 'string' &&
-              message.model &&
-              message.model !== '<synthetic>' &&
-              !msg.error
+            } else if (
+              block.type === 'text' &&
+              typeof block.text === 'string' &&
+              !streamedText
             ) {
-              modelSelection.confirmed = message.model
-              modelSelection.source = 'assistant.message.model'
+              finalResponse += block.text
             }
-            const content = Array.isArray(message?.content)
-              ? message.content
-              : []
-            for (const rawBlock of content) {
-              if (!rawBlock || typeof rawBlock !== 'object') continue
-              const block = rawBlock as Record<string, unknown>
-              if (block.type === 'tool_use' && typeof block.name === 'string') {
-                const callId =
-                  typeof block.id === 'string' ? block.id : undefined
-                if (!callId || !activeToolNames.has(callId)) {
-                  if (callId) activeToolNames.set(callId, block.name)
-                  input.onEvent({
-                    type: 'tool_start',
-                    ...(callId ? { callId } : {}),
-                    name: block.name,
-                    ...(block.input !== undefined
-                      ? { detail: JSON.stringify(block.input).slice(0, 400) }
-                      : {}),
-                  })
-                }
-              } else if (
-                block.type === 'text' &&
-                typeof block.text === 'string' &&
-                !streamedText
-              ) {
-                finalResponse += block.text
-              }
-            }
-            return
           }
+          return
+        }
 
-          if (msgType === 'user') {
-            const message =
-              msg.message && typeof msg.message === 'object'
-                ? (msg.message as Record<string, unknown>)
-                : null
-            const content = Array.isArray(message?.content)
-              ? message.content
-              : []
-            for (const rawBlock of content) {
-              if (!rawBlock || typeof rawBlock !== 'object') continue
-              const block = rawBlock as Record<string, unknown>
-              if (block.type === 'tool_result') {
-                const callId =
-                  typeof block.tool_use_id === 'string'
-                    ? block.tool_use_id
-                    : undefined
-                const name =
-                  (callId ? activeToolNames.get(callId) : undefined) ?? 'tool'
-                input.onEvent({
-                  type: 'tool_end',
-                  ...(callId ? { callId } : {}),
-                  name,
-                  isError: block.is_error === true,
-                })
-              }
-            }
-            return
-          }
-
-          if (msgType === 'result') {
-            const usage =
-              msg.usage && typeof msg.usage === 'object'
-                ? (msg.usage as Record<string, unknown>)
-                : null
-            if (usage) {
-              const inTok =
-                typeof usage.input_tokens === 'number' ? usage.input_tokens : 0
-              const outTok =
-                typeof usage.output_tokens === 'number'
-                  ? usage.output_tokens
-                  : 0
-              if (inTok + outTok > 0) {
-                this.bumpDateCounters()
-                this.sessionTokens += inTok + outTok
-              }
-            }
-            const isError = msg.is_error === true || msg.subtype === 'error'
-            const resultText =
-              typeof msg.result === 'string' ? msg.result.trim() : ''
-            if (isError) {
-              const errorMsg =
-                resultText ||
-                (Array.isArray(msg.errors) && typeof msg.errors[0] === 'string'
-                  ? msg.errors[0]
-                  : 'Claude Code 执行失败。')
-              if (accepted) {
-                input.onEvent({ type: 'error', message: errorMsg })
-              } else if (!resumeSessionId) {
-                input.onEvent({ type: 'error', message: errorMsg })
-              }
-              const providerTurnStatus: CliBridgeProviderTurnStatus | undefined =
-                accepted ? 'failed' : undefined
-              finish({
-                reply: streamedText.trim(),
-                conversationId,
-                aborted: false,
-                error: errorMsg,
-                resumeOutcome: effectiveResumeOutcome,
-                providerAcceptance: accepted ? 'accepted' : 'rejected',
-                ...(providerTurnStatus ? { providerTurnStatus } : {}),
-                stderrSnapshot: warm.stderrBuffer,
+        if (msgType === 'user') {
+          const message =
+            msg.message && typeof msg.message === 'object'
+              ? (msg.message as Record<string, unknown>)
+              : null
+          const content = Array.isArray(message?.content) ? message.content : []
+          for (const rawBlock of content) {
+            if (!rawBlock || typeof rawBlock !== 'object') continue
+            const block = rawBlock as Record<string, unknown>
+            if (block.type === 'tool_result') {
+              const callId =
+                typeof block.tool_use_id === 'string'
+                  ? block.tool_use_id
+                  : undefined
+              const name =
+                (callId ? activeToolNames.get(callId) : undefined) ?? 'tool'
+              input.onEvent({
+                type: 'tool_end',
+                ...(callId ? { callId } : {}),
+                name,
+                isError: block.is_error === true,
               })
-              this.disposeSession(input.sessionId)
-              return
             }
-            emitAcceptedIfNeeded(conversationId)
-            const reply = (resultText || streamedText || finalResponse).trim()
-            if (reply && !streamedText) {
-              input.onEvent({ type: 'text_delta', text: reply })
+          }
+          return
+        }
+
+        if (msgType === 'result') {
+          const usage =
+            msg.usage && typeof msg.usage === 'object'
+              ? (msg.usage as Record<string, unknown>)
+              : null
+          if (usage) {
+            const inTok =
+              typeof usage.input_tokens === 'number' ? usage.input_tokens : 0
+            const outTok =
+              typeof usage.output_tokens === 'number' ? usage.output_tokens : 0
+            if (inTok + outTok > 0) {
+              this.bumpDateCounters()
+              this.sessionTokens += inTok + outTok
             }
-            input.onEvent({ type: 'done', reply })
+          }
+          const isError = msg.is_error === true || msg.subtype === 'error'
+          const resultText =
+            typeof msg.result === 'string' ? msg.result.trim() : ''
+          if (isError) {
+            const errorMsg =
+              resultText ||
+              (Array.isArray(msg.errors) && typeof msg.errors[0] === 'string'
+                ? msg.errors[0]
+                : 'Claude Code 执行失败。')
+            if (accepted) {
+              input.onEvent({ type: 'error', message: errorMsg })
+            } else if (!resumeSessionId) {
+              input.onEvent({ type: 'error', message: errorMsg })
+            }
+            const providerTurnStatus: CliBridgeProviderTurnStatus | undefined =
+              accepted ? 'failed' : undefined
             finish({
-              reply,
+              reply: streamedText.trim(),
               conversationId,
               aborted: false,
+              error: errorMsg,
               resumeOutcome: effectiveResumeOutcome,
-              providerAcceptance: 'accepted',
-              providerTurnStatus: 'completed',
+              providerAcceptance: accepted ? 'accepted' : 'rejected',
+              ...(providerTurnStatus ? { providerTurnStatus } : {}),
               stderrSnapshot: warm.stderrBuffer,
             })
+            this.disposeSession(input.sessionId)
+            return
           }
-        }
-
-        warm.onExit = (code) => {
-          const stderrSummary = warm.stderrBuffer.trim()
-          const message = stderrSummary
-            ? `Claude Code 提前退出 (code ${code ?? -1})：${stderrSummary.slice(0, 300)}`
-            : `Claude Code 提前退出 (code ${code ?? -1})。`
-          if (!resumeSessionId || accepted) {
-            input.onEvent({ type: 'error', message })
+          emitAcceptedIfNeeded(conversationId)
+          const reply = (resultText || streamedText || finalResponse).trim()
+          if (reply && !streamedText) {
+            input.onEvent({ type: 'text_delta', text: reply })
           }
+          input.onEvent({ type: 'done', reply })
           finish({
-            reply: streamedText.trim(),
+            reply,
             conversationId,
             aborted: false,
-            error: message,
             resumeOutcome: effectiveResumeOutcome,
-            providerAcceptance: accepted ? 'accepted' : 'uncertain',
+            providerAcceptance: 'accepted',
+            providerTurnStatus: 'completed',
             stderrSnapshot: warm.stderrBuffer,
           })
         }
+      }
 
-        try {
-          sentUserPrompt = true
-          const messageContent =
-            imageBlocks.length > 0
-              ? [{ type: 'text', text: promptText }, ...imageBlocks]
-              : promptText
-          warm.child.stdin?.write(
-            `${JSON.stringify({
-              type: 'user',
-              message: { role: 'user', content: messageContent },
-            })}\n`,
-          )
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
+      warm.onExit = (code) => {
+        const stderrSummary = warm.stderrBuffer.trim()
+        const message = stderrSummary
+          ? `Claude Code 提前退出 (code ${code ?? -1})：${stderrSummary.slice(0, 300)}`
+          : `Claude Code 提前退出 (code ${code ?? -1})。`
+        if (!resumeSessionId || accepted) {
           input.onEvent({ type: 'error', message })
-          finish({
-            reply: '',
-            conversationId,
-            aborted: false,
-            error: message,
-            resumeOutcome: effectiveResumeOutcome,
-            providerAcceptance: 'rejected',
-            stderrSnapshot: warm.stderrBuffer,
-          })
-          this.disposeSession(input.sessionId)
         }
-      },
-    )
+        finish({
+          reply: streamedText.trim(),
+          conversationId,
+          aborted: false,
+          error: message,
+          resumeOutcome: effectiveResumeOutcome,
+          providerAcceptance: accepted ? 'accepted' : 'uncertain',
+          stderrSnapshot: warm.stderrBuffer,
+        })
+      }
+
+      try {
+        sentUserPrompt = true
+        const messageContent =
+          imageBlocks.length > 0
+            ? [{ type: 'text', text: promptText }, ...imageBlocks]
+            : promptText
+        warm.child.stdin?.write(
+          `${JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: messageContent },
+          })}\n`,
+        )
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        input.onEvent({ type: 'error', message })
+        finish({
+          reply: '',
+          conversationId,
+          aborted: false,
+          error: message,
+          resumeOutcome: effectiveResumeOutcome,
+          providerAcceptance: 'rejected',
+          stderrSnapshot: warm.stderrBuffer,
+        })
+        this.disposeSession(input.sessionId)
+      }
+    })
   }
 
   disposeSession(sessionId: string): void {

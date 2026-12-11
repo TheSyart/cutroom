@@ -406,8 +406,7 @@ export class ProjectCoverService {
             .map((v) => v.ratio),
         )
         for (const ratio of uniqueRatios) {
-          if (existingBusy.has(ratio))
-            fail('该画幅正在生成。', 'cover_busy')
+          if (existingBusy.has(ratio)) fail('该画幅正在生成。', 'cover_busy')
         }
         // Preserve existing brief ratios and append newly requested ratios in the same set
         const nextBriefRatios = [

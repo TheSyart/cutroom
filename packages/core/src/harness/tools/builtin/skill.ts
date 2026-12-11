@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { z } from 'zod'
 import { contextMessage, type UserMessage } from '../../../llm/message'
 import type { Session } from '../../../session-log/session'
@@ -217,30 +217,36 @@ function catalogHistory(session: Session): {
   return { published }
 }
 
-/** Only published text references in directory-based built-in skills are readable here. */
-async function readSkillReference(
+/** Read a linked text reference (optionally sliced by `#ID`) from a directory-based skill. */
+export async function readResolvedSkillReference(
   skill: ResolvedSkill,
   reference: string,
+  options?: { allowNonBuiltin?: boolean },
 ): Promise<string> {
   const match =
     /^(references\/[\w./-]+\.(?:md|txt))(?:#([A-Za-z][A-Za-z0-9_-]*))?$/.exec(
       reference,
     )
   const relative = match?.[1]
+  const allowSource =
+    skill.source === 'builtin' || options?.allowNonBuiltin === true
+  const allowedLink =
+    referencedPaths(skill.content).includes(relative ?? '') ||
+    (options?.allowNonBuiltin === true && skill.source !== 'builtin')
   if (
     !relative ||
-    skill.source !== 'builtin' ||
+    !allowSource ||
     skill.flat ||
     relative
       .split('/')
       .some((part) => !part || part === '.' || part === '..') ||
-    !referencedPaths(skill.content).includes(relative)
+    !allowedLink
   )
-    throw new ToolError(
-      'Choose a local text reference linked from this built-in skill.',
-    )
-  const path = join(await realpath(skill.root), relative)
-  if ((await realpath(path)) !== path)
+    throw new ToolError('Choose a local text reference linked from this skill.')
+  const rootReal = await realpath(skill.root)
+  const path = join(rootReal, relative)
+  const targetReal = await realpath(path)
+  if (targetReal !== path || !targetReal.startsWith(rootReal + sep))
     throw new ToolError('Skill reference must be a regular bundled file.')
   const file = await open(
     path,
@@ -275,6 +281,16 @@ async function readSkillReference(
   return body
     .slice(headings[index]!.index, headings[index + 1]?.index)
     .trimEnd()
+}
+
+/** Only published text references in directory-based built-in skills are readable here. */
+async function readSkillReference(
+  skill: ResolvedSkill,
+  reference: string,
+): Promise<string> {
+  return readResolvedSkillReference(skill, reference, {
+    allowNonBuiltin: false,
+  })
 }
 
 export function createSkillTool(source: SkillSource): ToolDefinition {

@@ -70,7 +70,8 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
     expect(tail).toBe('…🔥剪辑')
 
     // Slash commands in history are quoted with U+2060, while file paths stay untouched.
-    const raw = '之前输入 /compact 和 /help，但路径 /Users/anhuike/timeline.json 不变'
+    const raw =
+      '之前输入 /compact 和 /help，但路径 /Users/anhuike/timeline.json 不变'
     const quoted = quoteSlashCommands(raw)
     expect(quoted).toContain('/\u2060compact')
     expect(quoted).toContain('/\u2060help')
@@ -197,7 +198,8 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
             if (!line) continue
             const msg = JSON.parse(line) as Record<string, unknown>
             if (msg.type === 'user') {
-              const content = (msg.message as { content?: string })?.content ?? ''
+              const content =
+                (msg.message as { content?: string })?.content ?? ''
               claudePrompts.push(content)
               child.stdout.write(
                 `${JSON.stringify({
@@ -266,7 +268,10 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
                   params: {
                     update: {
                       sessionUpdate: 'agent_message_chunk',
-                      content: { type: 'text', text: 'Antigravity 画面验收通过' },
+                      content: {
+                        type: 'text',
+                        text: 'Antigravity 画面验收通过',
+                      },
                     },
                   },
                 })}\n`,
@@ -322,7 +327,9 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
         },
         codexEntry,
       )
-      expect(codexPrompts[0]).toContain('首条字幕只放大 8 个字号单位，别跑 /compact')
+      expect(codexPrompts[0]).toContain(
+        '首条字幕只放大 8 个字号单位，别跑 /compact',
+      )
 
       // 2. Codex Turn 2 (clean native_resumed, ZERO intervening events) -> ZERO history resent!
       await coordinator.submitTurn(
@@ -332,7 +339,9 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
       expect(codexPrompts[1]).toContain('继续确认')
       expect(codexPrompts[1]).not.toContain('首条字幕只放大 8 个字号单位')
       expect(codexPrompts[1]).not.toContain('Incremental Cutroom handoff')
-      expect(codexPrompts[1]).not.toContain('Cutroom conversation across providers')
+      expect(codexPrompts[1]).not.toContain(
+        'Cutroom conversation across providers',
+      )
 
       // 3. Simulate a committed external/CLI tool outcome + Built-in Agent turn in between!
       const agent = host.openSessionForBridge(entry.id)

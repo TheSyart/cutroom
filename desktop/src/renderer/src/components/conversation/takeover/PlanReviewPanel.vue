@@ -13,6 +13,7 @@ import { useAppContext } from '../../../composables/useAppContext'
 import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
 import IconButton from '../../ui/IconButton.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import MarkdownBlock from '../../chat/MarkdownBlock.vue'
 import { DsClose, DsSend } from '../../icons/ds'
 import {
@@ -94,10 +95,12 @@ function onCommentKeydown(event: KeyboardEvent) {
     <section
       ref="root"
       class="card"
+      data-glass-host=""
       tabindex="-1"
       :aria-label="title || '计划待确认'"
       @keydown="onCardKeydown"
     >
+      <LiquidGlassLayer preset="card" :live="true" />
       <div class="strip">
         <Dot state="attention" />
         <span class="strip-label">计划待确认</span>

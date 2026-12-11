@@ -32,7 +32,9 @@ export function useFilmTreeProcess(
   const scopeCards = (scope: 'sources' | 'root') =>
     processNodes.value.filter(
       (n) =>
-        !n.media && n.scope === scope && !(n.checkOnly && n.state === 'done'),
+        !n.media &&
+        n.scope === scope &&
+        (n.state === 'working' || n.state === 'waiting'),
     )
   const checks = (scope: 'sources' | 'root') =>
     processNodes.value.filter(
@@ -67,6 +69,12 @@ export function useFilmTreeProcess(
     for (const node of processNodes.value) {
       const media = node.media
       if (!media) continue
+      const isMaterializedProduct =
+        node.state === 'done' &&
+        Boolean(media.materialized) &&
+        Boolean(media.assetId && files.has(media.assetId))
+      const isActiveMediaWork = node.state === 'working'
+      if (!isMaterializedProduct && !isActiveMediaWork) continue
       const target = media.sceneId ?? node.sceneId
       const entry =
         media.phase === 'place' && media.useId

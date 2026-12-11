@@ -26,13 +26,15 @@ import type {
 import { core } from '../../api/http'
 import { onCoreEvent, selectFile } from '../../api/backend'
 import { useTheme } from '../../composables/useTheme'
-import brandMark from '../../../../../../assets/brand/cutroom-mark-small.svg'
+import BrandMark from '../brand/BrandMark.vue'
 import { useEditingWorkspace } from './editingStore'
 import { activeSoundAudition } from './soundAudition'
 import { formatTimecode } from './editingViewModel'
 import ResourceMediaPreview from './ResourceMediaPreview.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import { triggerLiquidGlassSweep } from '../ui/liquidGlassKit'
 import SearchField from '../ui/SearchField.vue'
 import TextArea from '../ui/TextArea.vue'
 import TextField from '../ui/TextField.vue'
@@ -171,7 +173,8 @@ const visuals = computed(() =>
 const voices = computed(() => visible.value.filter((r) => r.kind === 'voice'))
 function audioSubtypeOf(r: GeneratedResource): 'sfx' | 'bgm' {
   const src = r.sources[0]
-  const text = `${r.name} ${r.purpose} ${src?.subtype ?? ''} ${src?.usage ?? ''}`.toLowerCase()
+  const text =
+    `${r.name} ${r.purpose} ${src?.subtype ?? ''} ${src?.usage ?? ''}`.toLowerCase()
   if (text.includes('bgm') || text.includes('配乐') || text.includes('音乐'))
     return 'bgm'
   return 'sfx'
@@ -182,7 +185,9 @@ const sounds = computed(() => {
   return list.filter((r) => audioSubtypeOf(r) === audioSubFilter.value)
 })
 const selectedVolcBinding = computed(() =>
-  selected.value?.voiceProfile?.bindings.find((b) => b.provider === 'volcengine'),
+  selected.value?.voiceProfile?.bindings.find(
+    (b) => b.provider === 'volcengine',
+  ),
 )
 const selectedAliyunBinding = computed(() =>
   selected.value?.voiceProfile?.bindings.find((b) => b.provider === 'aliyun'),
@@ -566,23 +571,29 @@ onBeforeUnmount(() => {
     <dialog
       ref="dialog"
       class="cr-catalog"
+      data-glass-host=""
       :class="{ 'cr-page': standalone }"
       :data-view="view"
       aria-labelledby="resource-library-heading"
       @close="emit('close')"
       @keydown="keyboard"
     >
+      <LiquidGlassLayer preset="modal" />
       <div v-if="standalone" class="cr-appbar">
         <div class="cr-brand">
-          <img :src="brandMark" alt="" width="26" height="26" /><strong
-            >Cutroom</strong
-          ><span>资源库</span>
+          <BrandMark :size="24" /><strong>Cutroom</strong><span>资源库</span>
         </div>
         <Button
           class="cr-icon"
           type="button"
           :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
-          @click="toggle()"
+          @click="
+            (event: MouseEvent) =>
+              triggerLiquidGlassSweep(
+                event.currentTarget as Element | null,
+                () => toggle(),
+              )
+          "
         >
           <Sun v-if="theme === 'dark'" /><Moon v-else />
         </Button>
@@ -642,8 +653,10 @@ onBeforeUnmount(() => {
             variant="primary"
             :disabled="importingVoice"
             @click="
-              addVoiceDrawerOpen = false;
-              void importVoiceFromFile()
+              () => {
+                addVoiceDrawerOpen = false
+                void importVoiceFromFile()
+              }
             "
           >
             上传本地参考干声（2–30 秒 WAV/MP3）
@@ -818,15 +831,17 @@ onBeforeUnmount(() => {
                     <span class="cr-row-copy"
                       ><strong>{{ r.name }}</strong
                       ><span class="cr-voice-badges"
-                        ><Badge
-                          v-if="defaultVoiceId === r.id"
-                          tone="ok"
+                        ><Badge v-if="defaultVoiceId === r.id" tone="ok"
                           >默认口播</Badge
                         ><Badge
-                          :tone="voiceHasProvider(r, 'volcengine') ? 'ok' : 'neutral'"
+                          :tone="
+                            voiceHasProvider(r, 'volcengine') ? 'ok' : 'neutral'
+                          "
                           >火山复刻 2.0</Badge
                         ><Badge
-                          :tone="voiceHasProvider(r, 'aliyun') ? 'ok' : 'neutral'"
+                          :tone="
+                            voiceHasProvider(r, 'aliyun') ? 'ok' : 'neutral'
+                          "
                           >阿里 3.1 Plus</Badge
                         ></span
                       ></span
@@ -908,7 +923,10 @@ onBeforeUnmount(() => {
               </Button>
             </div>
             <div v-if="batchMode" class="cr-batch-bar">
-              <span>已选 {{ batchSelected.size }} 项（被引用的素材将自动跳过保护）</span>
+              <span
+                >已选
+                {{ batchSelected.size }} 项（被引用的素材将自动跳过保护）</span
+              >
               <Button
                 type="button"
                 size="sm"

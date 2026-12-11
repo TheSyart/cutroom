@@ -11,6 +11,7 @@ import {
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { DsChevronRight, DsClose } from '../icons/ds'
 import IconButton from '../ui/IconButton.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import { useModalLayer } from '../ui/modalStack'
 import { provideDirtyGuard } from '../ui/useDirtyGuard'
 import { useFocusTrap } from '../ui/useFocusTrap'
@@ -34,6 +35,9 @@ const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
     ),
     search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
     skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
+    external_agents: defineAsyncComponent(
+      () => import('./ExternalAgentsSection.vue'),
+    ),
     workspace: defineAsyncComponent(
       () => import('./WorkspaceStorageSection.vue'),
     ),
@@ -121,6 +125,7 @@ watch(
       <div
         ref="panel"
         class="settings-panel editor-settings-panel ds-fade-in"
+        data-glass-host=""
         :data-view="section"
         role="dialog"
         aria-modal="true"
@@ -128,6 +133,7 @@ watch(
         tabindex="-1"
         data-testid="settings-modal"
       >
+        <LiquidGlassLayer preset="modal" />
         <div class="settings-layout editor-layout">
           <SettingsNav :active="section" :title-id="titleId" @select="select" />
           <div class="settings-content">
@@ -229,6 +235,14 @@ watch(
   display: flex;
   flex-direction: column;
   background: rgb(var(--surface-base));
+}
+
+.settings-panel[data-glass-ready] .settings-content {
+  background: rgb(var(--surface-base) / 0.56);
+}
+
+.settings-panel[data-glass-ready] :deep(.settings-nav) {
+  background: rgb(var(--surface-canvas) / 0.42);
 }
 
 /* dsh .Header: h54, pad (20,14,8,10); title inset to the 24px content edge. */

@@ -10,6 +10,7 @@
  */
 import { ref } from 'vue'
 import { DsCheck, DsClose, DsWarning } from '../icons/ds'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import { writeClipboard } from './useCopyFeedback'
 import {
   dismissToast,
@@ -38,12 +39,14 @@ async function copyDetail(item: ToastItem): Promise<void> {
         v-for="item in visibleToasts"
         :key="item.id"
         class="ds-toast"
+        data-glass-host=""
         :data-tone="item.tone"
         :data-sticky="item.sticky || undefined"
         :data-actionable="item.action ? '' : undefined"
         :role="item.tone === 'error' ? 'alert' : 'status'"
         :aria-live="item.tone === 'error' ? 'assertive' : 'polite'"
       >
+        <LiquidGlassLayer preset="toast" />
         <span v-if="item.tone !== 'info'" class="icon" aria-hidden="true">
           <DsCheck v-if="item.tone === 'ok'" :size="16" />
           <DsWarning v-else :size="16" />
@@ -96,6 +99,7 @@ async function copyDetail(item: ToastItem): Promise<void> {
 }
 
 .ds-toast {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2-5);
@@ -108,6 +112,20 @@ async function copyDetail(item: ToastItem): Promise<void> {
   font: var(--font-s);
   box-shadow: var(--shadow-lv3);
   animation: ds-rise-in var(--motion-base) var(--ease-standard) both;
+}
+
+.ds-toast[data-glass-ready] {
+  color: rgb(var(--text-1));
+}
+
+.ds-toast[data-glass-ready] .toast-action,
+.ds-toast[data-glass-ready] .toast-close {
+  color: rgb(var(--text-1));
+}
+
+.ds-toast[data-glass-ready] .toast-action:hover,
+.ds-toast[data-glass-ready] .toast-close:hover {
+  background: rgb(var(--text-1) / 0.1);
 }
 
 .ds-toast[data-sticky],

@@ -9,12 +9,12 @@ A reference film is evidence, never a template to copy blindly. Before editing, 
 
 ### R1 · Four-Dimension Reference Matrix
 
-| Dimension | What to Observe & Record | Translate Into | Explicitly Do Not Change |
-| --- | --- | --- | --- |
-| **Camera Only** | Framing start/end, focal zoom, focus target, motion speed, dwell duration | Independent `cameraClips` (`start`/`end`, `from`/`to`, `enter`/`exit`, `easing`) | Original subtitles, copy, cut rhythm, original audio |
-| **Subtitles Only** | Font weight, scale, placement, entrance style, word highlight, line breaks | Caption style + per-cue `start`/`end` and `highlight.words` | Original picture, camera motion, cut points |
-| **Pacing Only** | Shot-length distribution, cut intervals, vocal stresses, beat pauses | Target footage timeline cut plan & beat sheet | Original camera motion, subtitle styling |
-| **Full Transfer** | All four dimensions combined | Complete camera, caption, rhythm, and sound plan | User-named protected originals (footage, voice, copy, or brand palette) |
+| Dimension          | What to Observe & Record                                                   | Translate Into                                                                   | Explicitly Do Not Change                                                |
+| ------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Camera Only**    | Framing start/end, focal zoom, focus target, motion speed, dwell duration  | Independent `cameraClips` (`start`/`end`, `from`/`to`, `enter`/`exit`, `easing`) | Original subtitles, copy, cut rhythm, original audio                    |
+| **Subtitles Only** | Font weight, scale, placement, entrance style, word highlight, line breaks | Caption style + per-cue `start`/`end` and `highlight.words`                      | Original picture, camera motion, cut points                             |
+| **Pacing Only**    | Shot-length distribution, cut intervals, vocal stresses, beat pauses       | Target footage timeline cut plan & beat sheet                                    | Original camera motion, subtitle styling                                |
+| **Full Transfer**  | All four dimensions combined                                               | Complete camera, caption, rhythm, and sound plan                                 | User-named protected originals (footage, voice, copy, or brand palette) |
 
 Always record: reference filename/URL, sampled interval (source seconds), chosen dimension, target interval (timeline seconds), and protected elements. A single reference may supply one dimension in Act 1 and a different dimension in Act 2; never assume "full transfer" just because you watched the whole clip.
 

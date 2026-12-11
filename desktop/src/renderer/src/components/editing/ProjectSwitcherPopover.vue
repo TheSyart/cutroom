@@ -16,7 +16,7 @@ import { elementOf } from '../ui/elementOf'
 import { useTheme } from '../../composables/useTheme'
 import emptyCoverDark from '../../assets/project-empty-cover-dark.webp'
 import emptyCoverLight from '../../assets/project-empty-cover-light.webp'
-import brandMark from '../../../../../../assets/brand/cutroom-mark.svg'
+import BrandMark from '../brand/BrandMark.vue'
 import type { RecentVideoProject } from './editingStore'
 import {
   projectDurationBadge,
@@ -125,7 +125,7 @@ function handleOpenManager(): void {
 
 <template>
   <div class="project-switcher">
-    <img class="brand-mark" :src="brandMark" width="22" height="22" alt="" />
+    <BrandMark :size="24" />
 
     <template v-if="!renaming">
       <Button
@@ -144,7 +144,7 @@ function handleOpenManager(): void {
           displayTitle
         }}</span>
         <ChevronDown
-          :size="14"
+          :size="16"
           class="switcher-chevron"
           :data-open="open || undefined"
           aria-hidden="true"
@@ -158,7 +158,7 @@ function handleOpenManager(): void {
         data-testid="editor-project-rename"
         @click="startRename"
       >
-        <Pencil :size="12" aria-hidden="true" />
+        <Pencil :size="14" aria-hidden="true" />
       </IconButton>
     </template>
 
@@ -287,24 +287,24 @@ function handleOpenManager(): void {
 .project-switcher {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-1-5);
   min-width: 0;
 }
 
 .brand-mark {
   flex: none;
-  border-radius: var(--r-xs);
+  color: rgb(var(--editor-text));
 }
 
 .switcher-trigger {
   flex: 0 1 auto;
-  gap: var(--space-1-5);
-  max-width: 240px;
-  height: var(--control-sm);
-  padding-inline: var(--space-2);
-  border-radius: var(--r-sm);
+  gap: var(--space-2);
+  max-width: 260px;
+  height: 36px;
+  padding-inline: var(--space-2-5);
+  border-radius: var(--r-full);
   color: rgb(var(--editor-text));
-  font-size: var(--fs-xs);
+  font-size: var(--fs-s);
   font-weight: var(--weight-semibold);
 }
 
@@ -373,6 +373,11 @@ function handleOpenManager(): void {
   gap: var(--space-0-5);
   max-height: 296px;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.switcher-list::-webkit-scrollbar {
+  display: none;
 }
 
 .switcher-row {

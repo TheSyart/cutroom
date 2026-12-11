@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { dirname } from 'node:path'
 import type { ToolSchema } from '../llm/types'
+import { FileSkillsLoader, type ResolvedSkill } from '../skills/file-loader'
+import { referencedPaths } from '../skills/validate'
+import { readResolvedSkillReference } from '../harness/tools/builtin/skill'
+import { defaultCutroomSkillsSourceDir } from './workspace-skills-sync'
 import type {
   CutroomMcpHostDelegate,
   ExternalMcpProjects,
@@ -70,6 +75,49 @@ const projectTool = {
     required: ['action'],
   },
 }
+const skillTool = {
+  name: 'cutroom_skill',
+  description:
+    'List or read Cutroom production skills (builtin 8-role craft manuals plus bound project .cutroom/skills). Works before selecting a project. Pass reference (e.g. "references/styles/industrial-hardware.md#IH1") to fetch a compact #ID recipe slice.',
+  inputSchema: {
+    type: 'object' as const,
+    additionalProperties: false,
+    properties: {
+      action: { type: 'string', enum: ['list', 'read'] },
+      name: {
+        type: 'string',
+        description:
+          'Skill name (accepts either "motion-director" or "cutroom-motion-director"). Required for action="read".',
+      },
+      reference: {
+        type: 'string',
+        description:
+          'Optional linked references/ path with optional #ID anchor (e.g. "references/styles/industrial-hardware.md#IH1").',
+      },
+    },
+  },
+}
+const EXTERNAL_MCP_SKILL_HEADER = [
+  '## External MCP Execution Contract',
+  '- Step 0: Call `cutroom_project({ action: "status" })` first; if unbound, call `list` then `open` / `create`.',
+  '- Standalone MCP exposes 35 tools (without internal `ask_user_question`, `todo_write`, `video_motion_propose`, or `video_start_precision_edit`). Use your host UI for questions/progress and Cutroom direct transaction tools (`video_edit_preview` -> `video_edit_apply`, `video_motion_begin` -> `object` -> `inspect` -> `finish`).',
+  '- Load linked `references/*.md#ID` recipes via `cutroom_skill({ action: "read", name, reference })`.',
+  '- Record key creative decisions via `video_handoff_note` so switching back to Cutroom Desktop stays seamless.',
+  '',
+].join('\n')
+
+function externalSkillName(name: string): string {
+  return name.startsWith('cutroom-') ? name : `cutroom-${name}`
+}
+
+function adaptSkillBodyForExternalMcp(body: string): string {
+  const rewritten = body.replace(
+    /skill\(\s*["']([^"']+)["']\s*,\s*reference\s*=\s*["']([^"']+)["']\s*\)/g,
+    'cutroom_skill({ action: "read", name: "$1", reference: "$2" })',
+  )
+  return `${EXTERNAL_MCP_SKILL_HEADER}\n${rewritten}`
+}
+
 const resources = [
   ['tree', 'Project film structure tree'],
   ['transcripts', 'Cached source transcripts'],
@@ -125,7 +173,7 @@ function access(
         ? null
         : 'export'
     case 'video_cover':
-      return args.action === 'get'
+      return args.action === 'get' || args.action === 'status'
         ? null
         : args.action === 'export'
           ? 'export'
@@ -214,8 +262,8 @@ export class ExternalMcpSession {
     return {
       tools:
         this.projects || !this.project
-          ? [projectTool, ...available]
-          : available,
+          ? [projectTool, skillTool, ...available]
+          : [skillTool, ...available],
     }
   }
   private async check(binding: ProjectBinding, signal: AbortSignal) {
@@ -247,6 +295,128 @@ export class ExternalMcpSession {
       !this.closed.signal.aborted
     )
   }
+  private resolveActiveSkills(projectPath: string | null): ResolvedSkill[] {
+    if (this.delegate.resolveSkills) {
+      return this.delegate
+        .resolveSkills(projectPath)
+        .filter(
+          (skill) =>
+            skill.status === 'active' &&
+            skill.frontmatter['disable-model-invocation'] !== true,
+        )
+    }
+    const builtinSkillsDir = defaultCutroomSkillsSourceDir()
+    if (!builtinSkillsDir && !projectPath) return []
+    const runtimeRoot = builtinSkillsDir
+      ? dirname(builtinSkillsDir)
+      : (projectPath as string)
+    const loader = new FileSkillsLoader({
+      runtimeRoot,
+      stateRoot: runtimeRoot,
+      ...(projectPath ? { projectRoot: projectPath } : {}),
+    })
+    return loader
+      .resolvedSkills()
+      .filter(
+        (skill) =>
+          skill.status === 'active' &&
+          skill.frontmatter['disable-model-invocation'] !== true,
+      )
+  }
+  private projectSkillsSummary(projectPath: string | null) {
+    if (!projectPath) return []
+    return this.resolveActiveSkills(projectPath)
+      .filter((skill) => skill.source === 'project' || skill.source === 'user')
+      .map((skill) => ({
+        name: skill.name,
+        source: skill.source,
+        description: skill.description,
+      }))
+  }
+  private async resolveProjectKey(
+    binding: ProjectBinding,
+  ): Promise<string | null> {
+    if (!this.projects) return null
+    try {
+      const listed = await this.projects.list()
+      const hit = listed.find(
+        (item) =>
+          (item.sessionId && item.sessionId === binding.sessionId) ||
+          (item.path === binding.path && item.identity === binding.identity),
+      )
+      return hit?.key ?? null
+    } catch {
+      return null
+    }
+  }
+  private async handleSkillTool(args: Record<string, unknown>) {
+    const rawName = typeof args.name === 'string' ? args.name.trim() : ''
+    const rawAction = typeof args.action === 'string' ? args.action : ''
+    const action = rawAction || (rawName ? 'read' : 'list')
+    const skills = this.resolveActiveSkills(this.project?.path ?? null)
+    if (action === 'list') {
+      return textResult({
+        projectBound: Boolean(this.project),
+        projectName: this.project?.name ?? null,
+        skills: skills.map((skill) => ({
+          name: skill.name,
+          externalName: externalSkillName(skill.name),
+          source: skill.source,
+          description: skill.description,
+          references: referencedPaths(skill.content),
+        })),
+      })
+    }
+    if (action !== 'read')
+      return denied('invalid_action', '未知技能操作，请使用 list 或 read。')
+    if (!rawName)
+      return denied(
+        'skill_name_required',
+        '请提供要读取的技能名称（可先调用 cutroom_skill({ action: "list" }) 查看）。',
+      )
+    const stripped = rawName.startsWith('cutroom-')
+      ? rawName.slice('cutroom-'.length)
+      : rawName
+    const target =
+      skills.find((s) => s.name === rawName) ??
+      skills.find((s) => s.name === stripped) ??
+      skills.find((s) => externalSkillName(s.name) === rawName)
+    if (!target)
+      return denied(
+        'skill_not_found',
+        `未找到技能「${rawName}」。请调用 cutroom_skill({ action: "list" }) 查看可用技能。`,
+      )
+    const reference =
+      typeof args.reference === 'string' && args.reference.trim()
+        ? args.reference.trim()
+        : undefined
+    if (reference) {
+      try {
+        const refContent = await readResolvedSkillReference(target, reference, {
+          allowNonBuiltin: true,
+        })
+        return textResult({
+          name: target.name,
+          externalName: externalSkillName(target.name),
+          source: target.source,
+          reference,
+          content: refContent,
+        })
+      } catch (cause) {
+        return denied(
+          'skill_reference_invalid',
+          cause instanceof Error ? cause.message : String(cause),
+        )
+      }
+    }
+    return textResult({
+      name: target.name,
+      externalName: externalSkillName(target.name),
+      source: target.source,
+      references: referencedPaths(target.content),
+      content: adaptSkillBodyForExternalMcp(target.content),
+    })
+  }
   private async lifecycle(args: Record<string, unknown>, signal: AbortSignal) {
     if (!this.projects)
       return denied('unavailable', '未连接 Cutroom 工程服务。')
@@ -259,15 +429,16 @@ export class ExternalMcpSession {
       })
     if (args.action === 'status') {
       if (this.project) await this.check(this.project, signal)
-      return textResult(
-        this.project
-          ? {
-              name: this.project.name,
-              projectId: this.project.projectId,
-              sessionId: this.project.sessionId,
-            }
-          : null,
-      )
+      if (!this.project) return textResult(null)
+      const key = await this.resolveProjectKey(this.project)
+      const projectSkills = this.projectSkillsSummary(this.project.path)
+      return textResult({
+        name: this.project.name,
+        projectId: this.project.projectId,
+        sessionId: this.project.sessionId,
+        ...(key ? { key } : {}),
+        ...(projectSkills.length ? { projectSkills } : {}),
+      })
     }
     if (this.selecting || this.busy)
       return denied('busy', '请等待当前工程操作结束。')
@@ -343,10 +514,17 @@ export class ExternalMcpSession {
       this.delegate.activateProject?.(selected, {
         focus: args.focus === true,
       })
+      const boundKey =
+        args.action === 'open' && typeof args.key === 'string'
+          ? args.key
+          : await this.resolveProjectKey(selected)
+      const projectSkills = this.projectSkillsSummary(selected.path)
       return textResult({
         projectId: selected.projectId,
         sessionId: selected.sessionId,
         name: selected.name,
+        ...(boundKey ? { key: boundKey } : {}),
+        ...(projectSkills.length ? { projectSkills } : {}),
       })
     } finally {
       this.selecting = false
@@ -360,6 +538,7 @@ export class ExternalMcpSession {
   ) {
     const signal = AbortSignal.any([requestSignal, this.closed.signal])
     if (name === 'cutroom_project') return this.lifecycle(args, signal)
+    if (name === 'cutroom_skill') return this.handleSkillTool(args)
     const binding = this.project
     if (this.selecting || !binding)
       return denied('project_required', '先通过 cutroom_project 选择工程。')
@@ -481,7 +660,9 @@ export class ExternalMcpSession {
         },
       )
       const resultMeta =
-        result.meta && typeof result.meta === 'object' && !Array.isArray(result.meta)
+        result.meta &&
+        typeof result.meta === 'object' &&
+        !Array.isArray(result.meta)
           ? (result.meta as Record<string, unknown>)
           : null
       const forwardedMeta: Record<string, unknown> = {}
@@ -495,7 +676,10 @@ export class ExternalMcpSession {
         forwardedMeta.mediaDelivery = resultMeta.mediaDelivery
       }
       return {
-        content: mcpContentFromResult(result, this.delegate.readImageAttachment),
+        content: mcpContentFromResult(
+          result,
+          this.delegate.readImageAttachment,
+        ),
         isError: result.isError,
         ...(Object.keys(forwardedMeta).length > 0
           ? { _meta: forwardedMeta }
@@ -553,8 +737,12 @@ export class ExternalMcpSession {
         ],
       }
     }
-    const firstText = (blocks: ReadonlyArray<Record<string, unknown>>): string | undefined => {
-      const text = blocks.find((b) => b.type === 'text' && typeof b.text === 'string')?.text
+    const firstText = (
+      blocks: ReadonlyArray<Record<string, unknown>>,
+    ): string | undefined => {
+      const text = blocks.find(
+        (b) => b.type === 'text' && typeof b.text === 'string',
+      )?.text
       return typeof text === 'string' ? text : undefined
     }
     if (uri === this.uri(binding, 'handoff')) {
@@ -564,7 +752,9 @@ export class ExternalMcpSession {
       ])
       await this.check(binding, signal)
       if ('isError' in notesResult && notesResult.isError)
-        throw new Error(firstText(notesResult.content) ?? '读取导演备忘录失败。')
+        throw new Error(
+          firstText(notesResult.content) ?? '读取导演备忘录失败。',
+        )
       const notesPayload = JSON.parse(
         firstText(notesResult.content) ?? '{}',
       ) as Record<string, unknown>

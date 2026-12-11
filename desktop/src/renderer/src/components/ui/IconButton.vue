@@ -11,6 +11,7 @@
  * `--surface-selected`; the caller sets aria-current itself.
  */
 import { computed, ref } from 'vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import TooltipBubble from './TooltipBubble.vue'
 import { useTooltip } from './useTooltip'
 
@@ -27,6 +28,7 @@ const props = withDefaults(
     shortcut?: string
     side?: 'top' | 'bottom' | 'right'
     type?: 'button' | 'submit'
+    glass?: boolean
   }>(),
   {
     size: 'sm',
@@ -39,7 +41,17 @@ const props = withDefaults(
     shortcut: '',
     side: 'top',
     type: 'button',
+    glass: undefined,
   },
+)
+
+const useGlass = computed(() =>
+  props.glass !== undefined
+    ? props.glass
+    : props.variant !== 'ghost' || props.selected || props.active,
+)
+const glassPreset = computed(() =>
+  props.variant === 'primary' ? 'tinted' : 'chip',
 )
 
 if (import.meta.env.DEV && !props.label)
@@ -67,6 +79,7 @@ const {
     ref="anchor"
     :type="type"
     class="ds-icon-button"
+    :data-glass-host="useGlass ? '' : undefined"
     :data-size="size"
     :data-variant="variant"
     :data-shape="shape"
@@ -76,6 +89,11 @@ const {
     :disabled="disabled"
     v-on="listeners"
   >
+    <LiquidGlassLayer
+      v-if="useGlass"
+      :preset="glassPreset"
+      :disabled="disabled"
+    />
     <slot />
     <!-- Teleported to <body>; inside the button only so it stays one root. -->
     <TooltipBubble
@@ -90,6 +108,7 @@ const {
 
 <style scoped>
 .ds-icon-button {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;

@@ -4,6 +4,31 @@
 
 ## 安装与连接
 
+### 方式一：Cutroom 桌面端一键授权安装插件包（推荐）
+
+打开 Cutroom 桌面端，在首次启动的「外部 Agent 插件授权卡」或「设置 › 外部 Agent 插件」中一键授权即可将完整插件包（`cutroom-mcp` 本地桥接 + 8 项 `cutroom-*` 命名空间专业创作技能 + 路由规则）原子装入本机 **Antigravity、Claude Code、Codex、Cursor 或 Claude Desktop**。Cutroom 会自动与官方商店已安装版本去重，升级后自动同步技能摘要，并支持一键零残留卸载。
+
+### 方式二：商店 / 通用跨平台 `npx` 配置
+
+适用于各 Agent 插件商店以及 Windsurf、OpenClaw 等任意标准 MCP 客户端：
+
+```json
+{
+  "mcpServers": {
+    "cutroom": {
+      "command": "npx",
+      "args": ["-y", "cutroom-mcp", "--stdio", "--launch", "--bootstrap"]
+    }
+  }
+}
+```
+
+- `--launch`：本机已安装 Cutroom 桌面端但尚未启动时自动唤起应用。
+- `--bootstrap`：当本机尚未安装或尚未打开 Cutroom 桌面端时，不崩溃退出，而是正常完成 MCP 握手并进入优雅引导态提示下载/启动；待 Cutroom 打开后免重启当前 Agent 自动热切入完整 35 工具会话。
+- 跨平台默认数据目录：macOS 为 `~/Library/Application Support/Cutroom`，Windows 为 `%APPDATA%\Cutroom`，Linux 为 `$XDG_CONFIG_HOME/Cutroom`（或 `~/.config/Cutroom`）；也可通过 `CUTROOM_DATA_DIR` 指定独立配置目录。
+
+### 方式三：从仓库本地打包调试
+
 在仓库根目录打包并安装到自己的工具目录。
 
 ```sh
@@ -60,7 +85,11 @@ macOS 默认配置目录为 `~/Library/Application Support/Cutroom`。使用独�
 
 ## 工程、授权与交付
 
-连接会绑定初始化时的当前工程。使用 `cutroom_project` 的 `list`、`open`、`create` 或 `status` 查看和改变选择。`open` 接受列表内的工程 key。
+连接会绑定初始化时的当前工程。使用 `cutroom_project` 的 `list`、`open`、`create` 或 `status` 查看和改变选择（`open` / `create` / `status` 会返回当前工程 `key` 及工程自定义 `.cutroom/skills` 的 `projectSkills` 清单）。
+
+外部 MCP 在 `initialize` 握手时会下发精炼的 `instructions` 总路由，并暴露免绑工程只读工具 **`cutroom_skill`**（`list` / `read`，兼容带或不带 `cutroom-` 前缀的技能名，传入 `reference` 如 `references/styles/industrial-hardware.md#IH1` 可按 `#ID` 切片拉取约 1.5 KB 工艺配方，并动态读取已绑定工程的 `.cutroom/skills`）。
+
+`cutroom-mcp` 本地 stdio 桥接使用 `node:http`（默认 960 秒长任务窗口，规避 300 秒 HTTP headers 超时限制），严禁对超时中的非幂等写工具自动二次重发；若 Cutroom 桌面端中途重启换端口，桥接会自动重连并静默恢复先前绑定的工程 `key`。多比例封面扩图可通过 `video_cover({ action: "expand", background: true })` 后台执行，再轮询 `video_cover({ action: "status", jobId, setId })` 获取各画幅状态与本地文件路径。
 
 信任边界是本机回环 `127.0.0.1` 加上仅当前用户可读（`0600`）的 `runtime/mcp-bridge.json` 凭据。安装并连接 `cutroom-mcp` 后，外部 Agent 直接操作 Cutroom：新建/打开工程、结构修改、剪辑、导入与生成素材、2D/3D 动效、字幕、封面、配音与 `video_export` 都直接执行，不弹阻塞授权卡，空启动的 `create` / `open` 也不会返回 `consent_denied`。所有写入进入工程撤销历史，可随时撤销或重做。
 

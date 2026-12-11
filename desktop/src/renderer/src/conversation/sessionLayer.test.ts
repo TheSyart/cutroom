@@ -39,7 +39,10 @@ describe('session-layer bridge facts', () => {
   it('summarizes native resume with zero-history resend and never downgrades acceptance', () => {
     const log = new LogBuilder()
     log.user('m1', '首条字幕只改样式')
-    dispatch(log, 't1', { outcome: 'new_session', providerAcceptance: 'accepted' })
+    dispatch(log, 't1', {
+      outcome: 'new_session',
+      providerAcceptance: 'accepted',
+    })
     log.add('bridge/handoff-delivery', {
       version: 1,
       id: 'h2',
@@ -56,7 +59,10 @@ describe('session-layer bridge facts', () => {
       omittedRefs: [],
       recordedAt: '2026-12-10T00:00:01Z',
     })
-    dispatch(log, 't2', { outcome: 'native_resumed', providerAcceptance: 'accepted' })
+    dispatch(log, 't2', {
+      outcome: 'native_resumed',
+      providerAcceptance: 'accepted',
+    })
     dispatch(log, 't2', {
       outcome: 'native_resumed',
       providerAcceptance: 'uncertain',
@@ -113,7 +119,9 @@ describe('session-layer bridge facts', () => {
       replay(log.events).snapshot.bridgeContinuity!,
     )
     expect(display.driverLabel).toBe('Claude Code')
-    expect(display.summaryLine).toBe('增量交接新建 · 交接待确认 3 条 · 投递待确认')
+    expect(display.summaryLine).toBe(
+      '增量交接新建 · 交接待确认 3 条 · 投递待确认',
+    )
   })
 
   it('attaches CLI attachment delivery receipts to their user message', () => {

@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -767,7 +768,10 @@ it('U3: aborts in-flight host call and settles cleanly when external stdio cutro
     await Promise.race([
       settled,
       new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('U3 host did not abort after SIGKILL')), 4000),
+        setTimeout(
+          () => reject(new Error('U3 host did not abort after SIGKILL')),
+          4000,
+        ),
       ),
     ])
     expect(abortedObserved).toBe(true)
@@ -775,6 +779,239 @@ it('U3: aborts in-flight host call and settles cleanly when external stdio cutro
   } finally {
     await client.close().catch(() => {})
     await host.close().catch(() => {})
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('exposes initialize.instructions, project-independent cutroom_skill (#ID slices), and projectSkills on bind', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-skills-'))
+  const projDir = join(dir, 'demo-project')
+  mkdirSync(join(projDir, '.cutroom', 'skills', 'channel-style'), {
+    recursive: true,
+  })
+  writeFileSync(
+    join(projDir, '.cutroom', 'skills', 'channel-style', 'SKILL.md'),
+    [
+      '---',
+      'name: channel-style',
+      'description: Custom channel watermark and pacing rules.',
+      '---',
+      '# Channel Style',
+      'Always keep watermark top-right.',
+    ].join('\n'),
+  )
+  const binding = {
+    sessionId: 'sess-sk',
+    projectId: 'proj-sk',
+    name: 'Demo Project',
+    path: projDir,
+    identity: 'id-sk',
+  }
+  const delegate = {
+    resolveSessionId: () => null,
+    listToolSchemas: () => [],
+    executeTool: async () => ({ content: [], isError: false }),
+    externalProjects: {
+      list: async () => [
+        {
+          key: 'key-demo',
+          name: binding.name,
+          path: binding.path,
+          sessionId: binding.sessionId,
+          identity: binding.identity,
+        },
+      ],
+      inspect: async () => binding,
+      open: async () => binding,
+      create: async () => binding,
+      createRoot: async () => dir,
+      transcripts: async () => [],
+    },
+  }
+  const host = new CutroomMcpHost(dir, delegate)
+  const client = new Client({ name: 'skill-client', version: '1.0.0' })
+  try {
+    const ep = await host.ensureStarted()
+    const transport = new StdioClientTransport({
+      command: ep.launcherPath,
+      args: [],
+    })
+    await client.connect(transport)
+
+    // 1) initialize.instructions present
+    const instructions = client.getInstructions()
+    expect(instructions).toContain('cutroom_skill')
+    expect(instructions).toContain('stage_pip')
+
+    // 2) cutroom_skill works BEFORE any project is bound
+    const listRes = await client.callTool({
+      name: 'cutroom_skill',
+      arguments: { action: 'list' },
+    })
+    const listed = JSON.parse(
+      (listRes.content as Array<{ text: string }>)[0]!.text,
+    )
+    expect(listed.projectBound).toBe(false)
+    expect(listed.skills.map((s: { name: string }) => s.name)).toContain(
+      'motion-director',
+    )
+
+    // 3) cutroom_skill supports cutroom- prefix alias + #ID section slice
+    const sliceRes = await client.callTool({
+      name: 'cutroom_skill',
+      arguments: {
+        action: 'read',
+        name: 'cutroom-motion-director',
+        reference: 'references/styles/industrial-hardware.md#IH1',
+      },
+    })
+    const sliced = JSON.parse(
+      (sliceRes.content as Array<{ text: string }>)[0]!.text,
+    )
+    expect(sliced.name).toBe('motion-director')
+    expect(sliced.content).toContain('### IH1')
+
+    // 4) Opening a project exposes .cutroom/skills in projectSkills and cutroom_skill
+    const openRes = await client.callTool({
+      name: 'cutroom_project',
+      arguments: { action: 'open', key: 'key-demo' },
+    })
+    const opened = JSON.parse(
+      (openRes.content as Array<{ text: string }>)[0]!.text,
+    )
+    expect(opened.key).toBe('key-demo')
+    expect(opened.projectSkills.map((s: { name: string }) => s.name)).toContain(
+      'channel-style',
+    )
+
+    const customRes = await client.callTool({
+      name: 'cutroom_skill',
+      arguments: { action: 'read', name: 'channel-style' },
+    })
+    const custom = JSON.parse(
+      (customRes.content as Array<{ text: string }>)[0]!.text,
+    )
+    expect(custom.source).toBe('project')
+    expect(custom.content).toContain('Always keep watermark top-right.')
+  } finally {
+    await client.close().catch(() => {})
+    await host.close().catch(() => {})
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('stdio bridge auto-restores boundProjectKey after restart and never retries timed-out tools/call', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-rebind-'))
+  const projDir = join(dir, 'rebind-proj')
+  mkdirSync(projDir, { recursive: true })
+  const binding = {
+    sessionId: 'sess-rb',
+    projectId: 'proj-rb',
+    name: 'Rebind Project',
+    path: projDir,
+    identity: 'id-rb',
+  }
+  let slowCalls = 0
+  const makeDelegate = () => ({
+    resolveSessionId: () => null,
+    listToolSchemas: () => [
+      {
+        name: 'video_project_read',
+        description: 'read project',
+        parameters: { type: 'object', properties: {} },
+      },
+      {
+        name: 'video_cover',
+        description: 'slow mutating cover',
+        parameters: {
+          type: 'object',
+          properties: { action: { type: 'string' } },
+        },
+      },
+    ],
+    executeTool: async (_sid: string, toolName: string) => {
+      if (toolName === 'video_cover') {
+        slowCalls += 1
+        await new Promise((r) => setTimeout(r, 400))
+        return {
+          content: [{ type: 'text' as const, text: '{"ok":true}' }],
+          isError: false,
+        }
+      }
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: JSON.stringify({ projectId: binding.projectId }),
+          },
+        ],
+        isError: false,
+      }
+    },
+    externalProjects: {
+      list: async () => [
+        {
+          key: 'key-rb',
+          name: binding.name,
+          path: binding.path,
+          sessionId: binding.sessionId,
+          identity: binding.identity,
+        },
+      ],
+      inspect: async () => binding,
+      open: async () => binding,
+      create: async () => binding,
+      createRoot: async () => dir,
+      transcripts: async () => [],
+    },
+  })
+
+  const host1 = new CutroomMcpHost(dir, makeDelegate())
+  let host2: CutroomMcpHost | null = null
+  const client = new Client({ name: 'rebind-client', version: '1.0.0' })
+  try {
+    const ep1 = await host1.ensureStarted()
+    const transport = new StdioClientTransport({
+      command: ep1.launcherPath,
+      args: [],
+      env: { ...process.env, CUTROOM_MCP_HTTP_TIMEOUT_MS: '180' },
+    })
+    await client.connect(transport)
+
+    // Bind project on host1
+    await client.callTool({
+      name: 'cutroom_project',
+      arguments: { action: 'open', key: 'key-rb' },
+    })
+
+    // Restart Cutroom host on a new port
+    await host1.close()
+    host2 = new CutroomMcpHost(dir, makeDelegate())
+    await host2.ensureStarted()
+
+    // Calling video_project_read directly succeeds because stdio auto-rebound key-rb!
+    const readRes = await client.callTool({
+      name: 'video_project_read',
+      arguments: {},
+    })
+    expect(readRes.isError).not.toBe(true)
+    expect((readRes.content as Array<{ text: string }>)[0]!.text).toContain(
+      'proj-rb',
+    )
+
+    // Slow mutating tool times out at 180ms and MUST NOT be retried a second time!
+    await expect(
+      client.callTool({
+        name: 'video_cover',
+        arguments: { action: 'expand' },
+      }),
+    ).rejects.toThrow(/超时/)
+    await new Promise((r) => setTimeout(r, 350))
+    expect(slowCalls).toBe(1)
+  } finally {
+    await client.close().catch(() => {})
+    await host1.close().catch(() => {})
+    await host2?.close().catch(() => {})
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -18,6 +18,8 @@
  */
 import { computed, ref, useAttrs } from 'vue'
 import { useFieldControl } from './fieldContext'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
 
 defineOptions({ inheritAttrs: false })
 
@@ -48,6 +50,7 @@ const model = defineModel<string>({ default: '' })
 const attrs = useAttrs()
 const control = useFieldControl(props, 'ds-text')
 const input = ref<HTMLInputElement | null>(null)
+const glassEnabled = useLiquidGlassEnabled()
 
 const boxAttrs = computed(() => ({ class: attrs.class, style: attrs.style }))
 const inputAttrs = computed(() => {
@@ -67,11 +70,13 @@ defineExpose({
 <template>
   <span
     class="ds-text-field"
+    :data-glass-host="glassEnabled ? '' : undefined"
     v-bind="boxAttrs"
     :data-size="size"
     :data-invalid="control.invalid.value || undefined"
     :data-disabled="disabled || undefined"
   >
+    <LiquidGlassLayer preset="input" :disabled="disabled" />
     <span v-if="$slots.leading" class="adorn"><slot name="leading" /></span>
     <input
       v-bind="inputAttrs"
@@ -93,6 +98,7 @@ defineExpose({
 
 <style scoped>
 .ds-text-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -104,6 +110,11 @@ defineExpose({
   background: rgb(var(--field-fill));
   box-shadow: inset 0 0 0 0.5px var(--stroke-3);
   transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.ds-text-field[data-glass-host] {
+  padding: 0 var(--space-3);
+  border-radius: var(--r-full);
 }
 
 .ds-text-field[data-size='sm'] {

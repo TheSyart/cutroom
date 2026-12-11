@@ -193,6 +193,7 @@ onBeforeUnmount(stop)
       <RangeInput
         v-else
         tone="editor"
+        glass
         class="seek"
         aria-label="单听进度"
         :min="start"

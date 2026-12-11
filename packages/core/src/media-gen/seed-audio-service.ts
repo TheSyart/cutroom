@@ -511,10 +511,7 @@ export class SeedAudioService {
       ) {
         audioConfig.loudness_rate = req.loudnessRate
       }
-      if (
-        typeof req.pitchRate === 'number' &&
-        Number.isFinite(req.pitchRate)
-      ) {
+      if (typeof req.pitchRate === 'number' && Number.isFinite(req.pitchRate)) {
         audioConfig.pitch_rate = req.pitchRate
       }
     }

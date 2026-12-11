@@ -545,7 +545,8 @@ export async function workspaceMediaInventory(
     const receipt = receipts.get(path)
     const liveFingerprint = await sourceFileFingerprint(root, path)
     let isOutput =
-      Boolean(receipt) && fingerprintMatches(receipt!.fingerprint, liveFingerprint)
+      Boolean(receipt) &&
+      fingerprintMatches(receipt!.fingerprint, liveFingerprint)
     if (!isOutput && receipt?.sha256) {
       const { size } = await lstat(absolute)
       if (

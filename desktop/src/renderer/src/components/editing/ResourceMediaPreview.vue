@@ -486,6 +486,7 @@ onBeforeUnmount(() => {
         <div class="cr-transport">
           <IconButton
             size="md"
+            variant="tonal"
             shape="circle"
             :tooltip="false"
             class="cr-transport-play"

@@ -112,6 +112,12 @@ export type {
   CliBridgeStatus,
   ExternalCliMcpState,
 } from '../bridge/types'
+export type {
+  ExternalAgentPluginId,
+  ExternalAgentPluginInstallState,
+  ExternalAgentPluginStatus,
+  ExternalAgentPluginsOverview,
+} from '../bridge/external-plugin-installer'
 export type { ProviderBillingCategory } from '../llm/catalog'
 export type {
   ProviderAccountQuota,

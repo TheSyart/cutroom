@@ -24,15 +24,15 @@ Direct high-CTR video covers and promotional posters inside the bound Cutroom pr
 
 ### 7-Style Matrix
 
-| Style ID | Trigger Cues / Best Fit | Core Visual Direction | Load Reference |
-| --- | --- | --- | --- |
-| `industrial-tech` | Hardware, AI tools, benchmarks, engineering teardowns, dark premium tech | Brushed titanium/graphite surfaces, crisp studio rim light, precision CAD/grid accents, sharp high-contrast headline | `references/style-industrial-tech.md#V1` |
-| `bold-editorial-type` | Deep essays, business analysis, founder commentary, high-density knowledge | Clean architectural grid, oversized authoritative typography, restrained single accent stripe, editorial magazine clarity | `references/style-bold-editorial-type.md#V1` |
-| `split-comparison` | A vs B tests, before/after benchmarks, price/speed showdowns | Stark high-contrast split canvas, opposing color temperature cues, clear VS/delta focal anchor, instant thumbnail scan | `references/style-split-comparison.md#V1` |
-| `ink-editorial` | Paper-and-ink / `纸本墨线`, retro newspaper, hand-drawn editorial essays & posters | Warm fibrous ivory paper, pen-and-ink cross-hatching, bold brush black + vermilion lettering | `references/ink-editorial.md#V1` |
-| `photo-comic-impact` | Expressive reaction vlogs / `真人漫画张力风`, dramatic stories with real faces | Unretouched photographic subject with crisp white cutout edge, bold black-outlined yellow/white type, red comic bursts | `references/photo-comic-impact.md#V1` |
-| `chalk-garden` | Chalkboard / `粉笔风`, structured classroom explainers | Dark slate board, natural white chalk strokes, pale yellow accents, generous breathing room | `references/style-chalk-and-voxel.md#CHALK` |
-| `voxel-craft` *(built-in preset key: `minecraft-pixel`)* | Voxel / pixel / `方块像素风`, sandbox & playful builder stories | Crafted isometric voxel props (never official Minecraft IP/logos), crisp block edges, warm wood & sky light | `references/style-chalk-and-voxel.md#VOXEL` |
+| Style ID                                                 | Trigger Cues / Best Fit                                                            | Core Visual Direction                                                                                                     | Load Reference                               |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `industrial-tech`                                        | Hardware, AI tools, benchmarks, engineering teardowns, dark premium tech           | Brushed titanium/graphite surfaces, crisp studio rim light, precision CAD/grid accents, sharp high-contrast headline      | `references/style-industrial-tech.md#V1`     |
+| `bold-editorial-type`                                    | Deep essays, business analysis, founder commentary, high-density knowledge         | Clean architectural grid, oversized authoritative typography, restrained single accent stripe, editorial magazine clarity | `references/style-bold-editorial-type.md#V1` |
+| `split-comparison`                                       | A vs B tests, before/after benchmarks, price/speed showdowns                       | Stark high-contrast split canvas, opposing color temperature cues, clear VS/delta focal anchor, instant thumbnail scan    | `references/style-split-comparison.md#V1`    |
+| `ink-editorial`                                          | Paper-and-ink / `纸本墨线`, retro newspaper, hand-drawn editorial essays & posters | Warm fibrous ivory paper, pen-and-ink cross-hatching, bold brush black + vermilion lettering                              | `references/ink-editorial.md#V1`             |
+| `photo-comic-impact`                                     | Expressive reaction vlogs / `真人漫画张力风`, dramatic stories with real faces     | Unretouched photographic subject with crisp white cutout edge, bold black-outlined yellow/white type, red comic bursts    | `references/photo-comic-impact.md#V1`        |
+| `chalk-garden`                                           | Chalkboard / `粉笔风`, structured classroom explainers                             | Dark slate board, natural white chalk strokes, pale yellow accents, generous breathing room                               | `references/style-chalk-and-voxel.md#CHALK`  |
+| `voxel-craft` _(built-in preset key: `minecraft-pixel`)_ | Voxel / pixel / `方块像素风`, sandbox & playful builder stories                    | Crafted isometric voxel props (never official Minecraft IP/logos), crisp block edges, warm wood & sky light               | `references/style-chalk-and-voxel.md#VOXEL`  |
 
 > Built-in structured preset keys in `cover-brief.ts`: `ink-editorial`, `photo-comic-impact`, `chalk-garden`, `minecraft-pixel`. Styles `industrial-tech`, `bold-editorial-type`, and `split-comparison` pass through as explicit style directives paired with their reference manual snippets above.
 
@@ -96,6 +96,7 @@ Constraints: Integrated artwork and crisp lettering; accurate ZH/EN glyphs; zero
 ## 6. Pre-Delivery Checklist & Human-Review Receipt
 
 For every delivered ratio (`16:9` / `4:3` / `3:4` / `9:16`), record and report a concise per-ratio verification receipt:
+
 - [ ] **Exact dimensions & ratio**: Actual pixel `width × height` matches requested aspect ratio (`<= 0.1%` rounding unless exact pixels requested).
 - [ ] **Verbatim text check**: Every rendered glyph matches the allowlist with zero spelling errors, gibberish, or unlisted watermarks.
 - [ ] **Person / brand fidelity**: Identity/brand references match faithfully with zero cross-reference leakage.
@@ -103,6 +104,7 @@ For every delivered ratio (`16:9` / `4:3` / `3:4` / `9:16`), record and report a
 - [ ] **History & provenance**: Keep prior versions intact unless `cleanupDrafts` is requested; report actual provider/model and saved paths honestly.
 
 **On-demand references** (load via `skill("video-cover", reference="references/file.md#ID")`):
+
 - [references/style-industrial-tech.md](references/style-industrial-tech.md) — `#V1` Visual Spec & Composition, `#V2` Prompt Addition & Checks
 - [references/style-bold-editorial-type.md](references/style-bold-editorial-type.md) — `#V1` Visual Spec & Composition, `#V2` Prompt Addition & Checks
 - [references/style-split-comparison.md](references/style-split-comparison.md) — `#V1` Visual Spec & Composition, `#V2` Prompt Addition & Checks

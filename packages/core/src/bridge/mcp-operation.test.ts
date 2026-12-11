@@ -482,9 +482,9 @@ it('aligns tool allowlists, vision capabilities, and actual image frame returns 
     const managedWithModel = client(withModelBinding.launcherPath)
     try {
       const listed = await managedWithModel.request(1, 'tools/list')
-      expect(
-        listed.tools.map((t: { name: string }) => t.name),
-      ).toContain('video_inspect_frames')
+      expect(listed.tools.map((t: { name: string }) => t.name)).toContain(
+        'video_inspect_frames',
+      )
       const read = await managedWithModel.call(2, 'video_project_read', {})
       expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(true)
       const frameCall = managedWithModel.call(3, 'video_inspect_frames', {

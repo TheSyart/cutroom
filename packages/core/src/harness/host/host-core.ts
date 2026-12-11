@@ -735,7 +735,8 @@ export abstract class HarnessHostCore {
     if (!existsSync(localPath)) {
       return {
         attachmentId: ref.id,
-        kind: ref.kind === 'image' ? 'image' : ref.has_text ? 'document' : 'file',
+        kind:
+          ref.kind === 'image' ? 'image' : ref.has_text ? 'document' : 'file',
         mime: ref.mime,
         name: ref.name,
         missingReason: 'attachment_file_missing',
@@ -866,7 +867,9 @@ export abstract class HarnessHostCore {
     const argumentsHash = hashToolArguments(name, args ?? {})
     const argumentsSummary = summarizeToolArguments(args ?? {})
     const subordinateIds = {
-      ...(execution.connectionId ? { connectionId: execution.connectionId } : {}),
+      ...(execution.connectionId
+        ? { connectionId: execution.connectionId }
+        : {}),
       ...(execution.clientOperationId
         ? { clientOperationId: execution.clientOperationId }
         : {}),

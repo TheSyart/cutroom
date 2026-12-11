@@ -46,14 +46,6 @@ vi.mock('../../composables/useTheme', async () => {
     }),
   }
 })
-vi.mock('../sidebar/SidebarBell.vue', async () => {
-  const { defineComponent, h } = await import('vue')
-  return {
-    default: defineComponent({
-      setup: () => () => h('span', { 'data-testid': 'bell' }),
-    }),
-  }
-})
 vi.mock('../../api/backend', () => ({
   onCoreEvent: () => () => {},
   exportVideo: (...args: unknown[]) => mock.exportVideo(...args),
@@ -97,9 +89,7 @@ afterEach(() => {
 
 async function mount(props: Record<string, unknown> = {}) {
   const emitted = {
-    undo: vi.fn(),
-    redo: vi.fn(),
-    toggleAgent: vi.fn(),
+    openLibrary: vi.fn(),
     createProject: vi.fn(),
     openFolder: vi.fn(),
     openRecent: vi.fn(),
@@ -111,12 +101,8 @@ async function mount(props: Record<string, unknown> = {}) {
     hasProject: true,
     projectName: 'Launch film',
     saveLabel: '已保存 · r3',
-    canUndo: true,
-    canRedo: false,
     ...props,
-    onUndo: emitted.undo,
-    onRedo: emitted.redo,
-    onToggleAgent: emitted.toggleAgent,
+    onOpenLibrary: emitted.openLibrary,
     onCreateProject: emitted.createProject,
     onOpenFolder: emitted.openFolder,
     onOpenRecent: emitted.openRecent,
@@ -142,7 +128,7 @@ describe('editor top bar', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('renders project switcher (no back-home button), undo/redo, Agent, import, theme, settings and notifications', async () => {
+  it('renders project switcher and trimmed top-right tools (library, theme, settings, export) without legacy clutter', async () => {
     const emitted = await mount()
     expect(root.querySelector('[data-testid="app-brand"]')).toBeNull()
     expect(root.querySelector('[data-testid="editor-back-home"]')).toBeNull()
@@ -152,14 +138,24 @@ describe('editor top bar', () => {
     expect(
       root.querySelector('[data-testid="editor-project-name"]')?.textContent,
     ).toContain('Launch film')
-    expect(root.textContent).toContain('已保存 · r3')
+    expect(root.querySelector('.project-title')).toBeNull()
+    expect(
+      root.querySelector('[data-testid="topbar-tools-group"]'),
+    ).not.toBeNull()
+    expect(
+      root.querySelector('[data-testid="editor-library-button"]'),
+    ).not.toBeNull()
     expect(
       root.querySelector('[data-testid="editor-theme-toggle"]'),
     ).not.toBeNull()
     expect(
-      root.querySelector('[data-testid="editor-agent-toggle"]'),
+      root.querySelector('[data-testid="editor-settings-button"]'),
     ).not.toBeNull()
-    expect(root.querySelector('[data-testid="bell"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="editor-export"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="editor-agent-toggle"]')).toBeNull()
+    expect(root.querySelector('[data-testid="bell"]')).toBeNull()
+    expect(root.querySelector('button[aria-label="撤销"]')).toBeNull()
+    expect(root.querySelector('button[aria-label="重做"]')).toBeNull()
     root
       .querySelector<HTMLButtonElement>(
         '[data-testid="project-switcher-trigger"]',
@@ -170,11 +166,13 @@ describe('editor top bar', () => {
       .querySelector<HTMLButtonElement>('[data-testid="switcher-manage-all"]')!
       .click()
     root
-      .querySelector<HTMLButtonElement>('[data-testid="editor-agent-toggle"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="editor-library-button"]',
+      )!
       .click()
     await nextTick()
     expect(emitted.openManager).toHaveBeenCalledOnce()
-    expect(emitted.toggleAgent).toHaveBeenCalledOnce()
+    expect(emitted.openLibrary).toHaveBeenCalledOnce()
   })
 
   it('keeps the export, progress and cancellation attached to the originating project and run', async () => {
@@ -247,18 +245,6 @@ describe('editor top bar', () => {
     await nextTick()
     await nextTick()
     expect(root.textContent).toContain('MP4 已导出')
-  })
-
-  it('labels the Agent button by whether the dock is visible', async () => {
-    const emitted = await mount({ agentOpen: false })
-    const toggle = root.querySelector<HTMLButtonElement>(
-      '[data-testid="editor-agent-toggle"]',
-    )!
-    expect(toggle.getAttribute('aria-label')).toBe('显示 Cutroom Agent')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    toggle.click()
-    await nextTick()
-    expect(emitted.toggleAgent).toHaveBeenCalledOnce()
   })
 
   it('keeps full workspace top bar in blank workspace mode with unnamed switcher and disabled export', async () => {

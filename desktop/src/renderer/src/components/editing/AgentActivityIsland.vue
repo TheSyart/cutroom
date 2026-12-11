@@ -6,7 +6,6 @@ import {
   Circle,
   Loader2,
   Plug,
-  RotateCcw,
   Sparkles,
   XCircle,
 } from 'lucide-vue-next'
@@ -17,7 +16,9 @@ import type {
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import type { BridgeContinuitySummary } from '../../conversation/types'
 import { formatContinuityDisplay } from '../../conversation/continuityLabels'
+import { resolveExternalMcpIdentity } from '../../model/mcpClientIdentity'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import Popover from '../ui/Popover.vue'
 import { elementOf } from '../ui/elementOf'
 import { formatTimecode } from './editingViewModel'
@@ -62,7 +63,6 @@ const continuityDisplay = computed(() =>
 )
 
 const emit = defineEmits<{
-  undo: []
   seek: [time: number]
   'toggle-view': [view: 'live' | 'draft']
   'open-mcp': []
@@ -97,16 +97,22 @@ const todoProgress = computed(() => {
   }
 })
 
+function formatExternalLabel(raw?: string | null): string {
+  return (
+    resolveExternalMcpIdentity({ agentLabel: raw })?.displayName || '外部 MCP'
+  )
+}
+
 const originLabel = computed(() => {
-  if (props.activity?.origin === 'external_mcp') {
-    return props.activity.agentLabel || '外部 MCP'
-  }
-  if (props.activity?.source === 'external_mcp') {
-    return props.activity.agentLabel || '外部 MCP'
+  if (
+    props.activity?.origin === 'external_mcp' ||
+    props.activity?.source === 'external_mcp'
+  ) {
+    return formatExternalLabel(props.activity.agentLabel)
   }
   if (isLive.value) return props.activity?.agentLabel || 'Cutroom Agent'
   if (props.feed[0]?.origin === 'external_mcp') {
-    return props.feed[0].agentLabel || '外部 MCP'
+    return formatExternalLabel(props.feed[0].agentLabel)
   }
   return ''
 })
@@ -132,10 +138,6 @@ function effectTag(effect?: VideoAgentVisualEffect): string {
   return effect ? (EFFECT_LABELS[effect] ?? '动作') : '动作'
 }
 
-function handleUndo(): void {
-  emit('undo')
-}
-
 function handleSeek(time: number): void {
   emit('seek', time)
   open.value = false
@@ -149,7 +151,9 @@ function handleSeek(time: number): void {
       type="button"
       variant="ghost"
       size="sm"
+      :glass="false"
       class="activity-island"
+      data-glass-host=""
       :data-live="isLive || undefined"
       :data-external="isExternal || undefined"
       :aria-expanded="open"
@@ -158,6 +162,7 @@ function handleSeek(time: number): void {
       data-testid="activity-island-trigger"
       @click="open = !open"
     >
+      <LiquidGlassLayer preset="pill" :live="isLive" />
       <span
         class="island-orb"
         :data-live="isLive || undefined"
@@ -168,7 +173,7 @@ function handleSeek(time: number): void {
       <span v-if="todoProgress" class="island-ratio">
         {{ todoProgress.done }}/{{ todoProgress.total }}
       </span>
-      <ChevronDown :size="12" class="island-chev" aria-hidden="true" />
+      <ChevronDown :size="14" class="island-chev" aria-hidden="true" />
       <span v-if="isLive" class="island-progress" aria-hidden="true" />
     </Button>
   </span>
@@ -196,16 +201,6 @@ function handleSeek(time: number): void {
         </div>
         <div class="head-actions">
           <Button
-            v-if="canUndo"
-            size="sm"
-            variant="ghost"
-            data-testid="island-undo"
-            @click="handleUndo"
-          >
-            <RotateCcw :size="12" aria-hidden="true" />
-            撤销
-          </Button>
-          <Button
             size="sm"
             variant="ghost"
             data-testid="island-open-mcp"
@@ -227,8 +222,12 @@ function handleSeek(time: number): void {
         class="continuity-strip"
         data-testid="island-continuity-strip"
       >
-        <span class="continuity-driver">{{ continuityDisplay.driverLabel }}</span>
-        <span class="continuity-detail">{{ continuityDisplay.summaryLine }}</span>
+        <span class="continuity-driver">{{
+          continuityDisplay.driverLabel
+        }}</span>
+        <span class="continuity-detail">{{
+          continuityDisplay.summaryLine
+        }}</span>
       </div>
 
       <div
@@ -326,7 +325,7 @@ function handleSeek(time: number): void {
               <div class="feed-meta">
                 <span class="feed-origin">{{
                   entry.origin === 'external_mcp'
-                    ? entry.agentLabel || '外部 MCP'
+                    ? formatExternalLabel(entry.agentLabel)
                     : entry.agentLabel || 'Cutroom Agent'
                 }}</span>
                 <span v-if="entry.revisionAfter != null" class="feed-rev">
@@ -386,15 +385,15 @@ function handleSeek(time: number): void {
 .activity-island {
   position: relative;
   overflow: hidden;
-  max-width: 340px;
-  height: 28px;
-  padding: 0 var(--space-2-5);
-  gap: var(--space-1-5);
+  max-width: 400px;
+  height: 48px;
+  padding: 0 var(--space-4);
+  gap: var(--space-2);
   border-radius: var(--r-full);
-  background: rgb(var(--surface-raised));
+  background: rgb(var(--surface-raised) / 0.78);
   box-shadow: inset 0 0 0 0.5px var(--stroke-2);
   color: rgb(var(--text-1));
-  font-size: var(--fs-xxs);
+  font-size: var(--fs-s);
 }
 
 .activity-island[data-live] {
@@ -404,8 +403,8 @@ function handleSeek(time: number): void {
 }
 
 .island-orb {
-  width: 7px;
-  height: 7px;
+  width: var(--dot-md);
+  height: var(--dot-md);
   flex: none;
   border-radius: var(--r-full);
   background: rgb(var(--text-3));
@@ -431,11 +430,11 @@ function handleSeek(time: number): void {
 
 .island-origin {
   flex: none;
-  padding: 0 var(--space-1-5);
+  padding: var(--space-0-5) var(--space-2);
   border-radius: var(--r-full);
   background: rgb(var(--ai-live) / 0.14);
   color: rgb(var(--ai-live));
-  font-size: var(--fs-xxxs);
+  font-size: var(--fs-xxs);
   font-weight: var(--weight-semibold);
   line-height: 1.5;
 }
@@ -451,7 +450,7 @@ function handleSeek(time: number): void {
 .island-ratio {
   flex: none;
   font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
+  font-size: var(--fs-xxs);
   color: rgb(var(--text-2));
   font-variant-numeric: tabular-nums;
 }

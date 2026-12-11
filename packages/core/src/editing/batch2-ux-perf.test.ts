@@ -102,7 +102,9 @@ describe('Batch 2: UX, Performance & Focus (A7, M8, M10, M12)', () => {
       const suite = new MediaSuiteConfigService(dir)
       const defaults = suite.loadRaw()
       expect(defaults.aliyun.ttsModel).toBe('qwen-audio-3.1-tts-plus')
-      expect(defaults.aliyun.asrModel).toBe('qwen-audio-3.1-asr-flash-filetrans')
+      expect(defaults.aliyun.asrModel).toBe(
+        'qwen-audio-3.1-asr-flash-filetrans',
+      )
 
       suite.saveConfig({
         activeProvider: 'aliyun',
@@ -269,16 +271,18 @@ describe('Batch 2: UX, Performance & Focus (A7, M8, M10, M12)', () => {
       let capturedHeaders: Record<string, string> = {}
       let capturedBody: Record<string, any> = {}
       const fakeWav = Buffer.from('RIFF0000WAVEfmt ')
-      const mockFetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-        capturedHeaders = (init?.headers ?? {}) as Record<string, string>
-        capturedBody = JSON.parse(String(init?.body ?? '{}'))
-        return new Response(
-          JSON.stringify({ code: 0, data: fakeWav.toString('base64') }) +
-            '\n' +
-            JSON.stringify({ code: 20000000, message: 'OK' }),
-          { status: 200 },
-        )
-      }) as unknown as typeof fetch
+      const mockFetch = vi.fn(
+        async (_url: string | URL, init?: RequestInit) => {
+          capturedHeaders = (init?.headers ?? {}) as Record<string, string>
+          capturedBody = JSON.parse(String(init?.body ?? '{}'))
+          return new Response(
+            JSON.stringify({ code: 0, data: fakeWav.toString('base64') }) +
+              '\n' +
+              JSON.stringify({ code: 20000000, message: 'OK' }),
+            { status: 200 },
+          )
+        },
+      ) as unknown as typeof fetch
 
       const volcVoice = new VoiceSuiteService(
         dir,
@@ -366,9 +370,9 @@ describe('Batch 2: UX, Performance & Focus (A7, M8, M10, M12)', () => {
   })
 
   it('TT-02 & TT-05 & TT-09: defaults Aliyun 3.1 to longanhuan_v3.1, validates voices, caps seed/languageHints, and passes hot_fix', async () => {
-    expect(resolveAliyunTtsVoice('qwen-audio-3.1-tts-plus', undefined, '')).toBe(
-      DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE,
-    )
+    expect(
+      resolveAliyunTtsVoice('qwen-audio-3.1-tts-plus', undefined, ''),
+    ).toBe(DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE)
     expect(
       resolveAliyunTtsVoice(
         'qwen-audio-3.1-tts-plus',
@@ -405,23 +409,25 @@ describe('Batch 2: UX, Performance & Focus (A7, M8, M10, M12)', () => {
       })
       let capturedBody: Record<string, any> = {}
       const fakeWav = Buffer.from('RIFF0000WAVEfmt ')
-      const mockFetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-        capturedBody = JSON.parse(String(init?.body ?? '{}'))
-        return new Response(
-          JSON.stringify({
-            output: {
-              audio: { data: fakeWav.toString('base64') },
-              sentence: {
-                words: [
-                  { text: '测试', begin_time: 0, end_time: 400 },
-                  { text: '发音', begin_time: 400, end_time: 900 },
-                ],
+      const mockFetch = vi.fn(
+        async (_url: string | URL, init?: RequestInit) => {
+          capturedBody = JSON.parse(String(init?.body ?? '{}'))
+          return new Response(
+            JSON.stringify({
+              output: {
+                audio: { data: fakeWav.toString('base64') },
+                sentence: {
+                  words: [
+                    { text: '测试', begin_time: 0, end_time: 400 },
+                    { text: '发音', begin_time: 400, end_time: 900 },
+                  ],
+                },
               },
-            },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        )
-      }) as unknown as typeof fetch
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        },
+      ) as unknown as typeof fetch
 
       const voiceSuite = new VoiceSuiteService(
         dir,

@@ -555,7 +555,9 @@ it('M7: marks beat probes with < 2 samples as insufficient instead of emitting f
 it('Batch 3C: emits valid JS with multi-aspect graded font floor and severe overflow audit rules', async () => {
   const { motionDrawProgram } = await import('./motion-draw-program')
   expect(typeof new Function('return ' + motionDrawProgram)()).toBe('function')
-  expect(motionDrawProgram).toContain('const shortSide = Math.min(width, height)')
+  expect(motionDrawProgram).toContain(
+    'const shortSide = Math.min(width, height)',
+  )
   expect(motionDrawProgram).toContain('minFontErrorFloor')
   expect(motionDrawProgram).toContain('severeOverflowPx')
   expect(motionDrawProgram).toContain('clippedRatio >= 0.15')

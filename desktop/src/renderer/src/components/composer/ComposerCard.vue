@@ -50,7 +50,10 @@ import {
 import { requestAddModel } from '../settings/model/addModelRequest'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import Button from '../ui/Button.vue'
+import Chip from '../ui/Chip.vue'
 import IconButton from '../ui/IconButton.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import { AsyncGlassBadge, useLiquidGlassEnabled } from '../ui/liquidGlassKit'
 import Menu from '../ui/Menu.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import Spinner from '../ui/Spinner.vue'
@@ -78,9 +81,14 @@ const props = defineProps<
     cliQuota?: import('../../types').CliBridgeQuota | null
     cliTitle?: string | null
     cliProtocol?: string | null
+    acpBrandOverride?: { iconId: string; label: string } | null
+    externalAgentLabel?: string
   }
 >()
-const emit = defineEmits<ComposerEmit>()
+const emit = defineEmits<
+  ComposerEmit & { (e: 'dismiss-external-agent'): void }
+>()
+const glassEnabled = useLiquidGlassEnabled()
 const controller = useComposerController(props, emit)
 const {
   editor,
@@ -265,11 +273,13 @@ function addModel(): void {
   >
     <form
       class="card"
+      data-glass-host=""
       :data-drag="dragActive || undefined"
       @submit.prevent="submit()"
       @keydown.esc="closeComposerMenus"
       @click="focusCard"
     >
+      <LiquidGlassLayer preset="card" />
       <CapabilityPicker
         v-if="paletteMode"
         class="palette"
@@ -435,11 +445,27 @@ function addModel(): void {
           @dismiss="emit('dismiss-lifecycle')"
         />
         <span class="spacer" />
+        <Chip
+          v-if="props.externalAgentLabel"
+          class="external-mcp-chip"
+          :glass="false"
+          data-testid="external-mcp-badge"
+          title="点击切换应用内模型接力"
+          @click="emit('dismiss-external-agent')"
+        >
+          <AsyncGlassBadge
+            v-if="glassEnabled"
+            :text="props.externalAgentLabel"
+            class="external-glass-badge"
+          />
+          <span v-else>{{ props.externalAgentLabel }}</span>
+        </Chip>
         <ModelPicker
-          v-if="showModelSwitcher || props.motionIntensity !== undefined"
+          v-else-if="showModelSwitcher || props.motionIntensity !== undefined"
           :entries="showModelSwitcher ? props.modelEntries : []"
           :active-id="activeModelId"
           :label="currentModelLabel"
+          :brand-override="props.acpBrandOverride"
           :reasoning-label="currentReasoningLabel"
           :reasoning-value="currentReasoningValue"
           :reasoning-options="reasoningOptions"
@@ -691,5 +717,14 @@ function addModel(): void {
 /* RV-06: the recording bar, then the send button, on one line. */
 .dictation-row {
   gap: var(--space-2-5);
+}
+
+.external-mcp-chip {
+  padding: 0;
+  background: transparent;
+}
+
+.external-glass-badge {
+  min-width: 148px;
 }
 </style>

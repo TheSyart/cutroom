@@ -174,10 +174,7 @@ function shellFailed(data: ToolChatData): boolean {
 
 export interface ToolReceiptInfo {
   readonly status:
-    | 'needs_reconcile'
-    | 'id_conflict'
-    | 'recovered'
-    | 'media_unavailable'
+    'needs_reconcile' | 'id_conflict' | 'recovered' | 'media_unavailable'
   readonly badgeLabel: string
   readonly operationId?: string
   readonly reconcileReason?: string

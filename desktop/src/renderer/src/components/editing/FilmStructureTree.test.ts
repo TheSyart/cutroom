@@ -708,4 +708,61 @@ describe('FilmStructureTree (v4 Bidirectional Hub + Visual Motion + Mind-Map Pan
         ?.hasAttribute('data-agent-target'),
     ).toBe(true)
   })
+
+  it('filters historical stopped receipts, redundant done cards, and stale placement issues off the canvas', async () => {
+    await mountTree({
+      process: {
+        boards: [],
+        nodes: [
+          {
+            id: 'stopped-media',
+            scope: 'scene',
+            sceneId: 'sc-1',
+            state: 'stopped',
+            title: '产物未在当前版本中找到',
+            body: '保留操作记录，可回读当前工程核对',
+            history: [],
+            media: {
+              callId: 'old-call-1',
+              phase: 'place',
+              target: 'live',
+              kind: 'video',
+              sceneId: 'sc-1',
+              materialized: false,
+            },
+          },
+          {
+            id: 'stale-issue',
+            scope: 'scene',
+            sceneId: 'sc-1',
+            state: 'issue',
+            title: '正在放置素材',
+            body: '同一轨道的片段不能重叠，请换一条轨道或移动位置。',
+            issue: '同一轨道的片段不能重叠，请换一条轨道或移动位置。',
+            history: ['同一轨道的片段不能重叠，请换一条轨道或移动位置。'],
+            media: {
+              callId: 'old-call-2',
+              phase: 'place',
+              target: 'live',
+              kind: 'video',
+              sceneId: 'sc-1',
+              materialized: false,
+            },
+          },
+          {
+            id: 'done-caption',
+            scope: 'root',
+            state: 'done',
+            title: '字幕已写入',
+            body: '165 条字幕',
+            history: [],
+          },
+        ],
+      },
+    })
+    expect(root.querySelectorAll('.process-card')).toHaveLength(0)
+    expect(root.textContent).not.toContain('产物未在当前版本中找到')
+    expect(root.textContent).not.toContain('同一轨道的片段不能重叠')
+    expect(root.textContent).not.toContain('字幕已写入')
+  })
 })

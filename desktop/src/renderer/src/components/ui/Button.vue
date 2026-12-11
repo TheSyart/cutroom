@@ -9,7 +9,8 @@
  * `loading` shows a Spinner and blocks clicks. Slots: `icon` (leading
  * 16px glyph), default (label).
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import Spinner from './Spinner.vue'
 
 const props = withDefaults(
@@ -19,6 +20,7 @@ const props = withDefaults(
     disabled?: boolean
     loading?: boolean
     type?: 'button' | 'submit'
+    glass?: boolean
   }>(),
   {
     variant: 'ghost',
@@ -26,7 +28,15 @@ const props = withDefaults(
     disabled: false,
     loading: false,
     type: 'button',
+    glass: undefined,
   },
+)
+
+const useGlass = computed(() =>
+  props.glass !== undefined ? props.glass : props.variant !== 'ghost',
+)
+const glassPreset = computed(() =>
+  props.variant === 'secondary' ? 'pill' : 'tinted',
 )
 
 const element = ref<HTMLButtonElement | null>(null)
@@ -50,11 +60,17 @@ onMounted(() => {
     ref="element"
     :type="type"
     class="ds-button"
+    :data-glass-host="useGlass ? '' : undefined"
     :data-variant="variant"
     :data-size="size"
     :disabled="disabled || loading"
     :aria-busy="loading ? 'true' : undefined"
   >
+    <LiquidGlassLayer
+      v-if="useGlass"
+      :preset="glassPreset"
+      :disabled="disabled || loading"
+    />
     <Spinner v-if="loading" size="sm" :tone="'neutral'" class="icon" />
     <span v-else-if="$slots.icon" class="icon"><slot name="icon" /></span>
     <slot />
@@ -62,7 +78,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.ds-button {
+:where(.ds-button) {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -82,13 +99,13 @@ onMounted(() => {
     color var(--motion-fast) var(--ease-standard);
 }
 
-.ds-button[data-size='sm'] {
+:where(.ds-button[data-size='sm']) {
   height: var(--control-sm);
   padding: 0 var(--space-2-5);
   font: var(--weight-medium) var(--type-caption) var(--font-sans);
 }
 
-.ds-button[data-size='lg'] {
+:where(.ds-button[data-size='lg']) {
   height: var(--control-lg);
   padding: 0 var(--space-4);
   font: var(--weight-medium) var(--type-body-sm) var(--font-sans);

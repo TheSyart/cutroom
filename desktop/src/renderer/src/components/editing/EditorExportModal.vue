@@ -33,6 +33,7 @@ import Checkbox from '../ui/Checkbox.vue'
 import LinkButton from '../ui/LinkButton.vue'
 import Modal from '../ui/Modal.vue'
 import TextField from '../ui/TextField.vue'
+import { triggerLiquidGlassSweep } from '../ui/liquidGlassKit'
 import AssetThumbnail from './AssetThumbnail.vue'
 import CoverImage from './CoverImage.vue'
 import {
@@ -293,6 +294,18 @@ const exporting = computed(() =>
 )
 const exportResult = computed(() => currentExport.value?.result ?? null)
 const isProgressView = computed(() => Boolean(currentExport.value))
+
+watch(
+  () => exportResult.value?.kind,
+  (next, prev) => {
+    if (next === 'done' && prev !== 'done') {
+      const anchor =
+        document.querySelector('[data-testid="export-progress-panel"]') ??
+        document.querySelector('[data-testid="editor-export"]')
+      triggerLiquidGlassSweep(anchor, () => {})
+    }
+  },
+)
 
 const activeSpec = computed(() => {
   const opts = currentExport.value?.options
@@ -780,6 +793,7 @@ function resetFinishedExport(): void {
               :key="tier.id"
               variant="ghost"
               size="sm"
+              :glass="false"
               class="tier-card"
               :class="{ 'is-selected': deliveryTier === tier.id }"
               role="radio"
@@ -1088,20 +1102,22 @@ function resetFinishedExport(): void {
   gap: var(--space-1-5);
 }
 
-.tier-card {
+.ds-button.tier-card {
   height: auto;
   width: 100%;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-0-5);
-  padding: var(--space-2) var(--space-2-5);
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-2-5) var(--space-3);
   border-radius: var(--r-md);
   border: 0.5px solid var(--stroke-1);
   background: rgb(var(--surface-raised));
+  white-space: normal;
   text-align: left;
 }
 
-.tier-card.is-selected {
+.ds-button.tier-card.is-selected {
   border-color: rgb(var(--editor-accent));
   background: var(--surface-active);
 }

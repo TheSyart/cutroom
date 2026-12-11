@@ -21,15 +21,15 @@
 import { randomUUID } from 'node:crypto'
 import type { Session } from '../session-log/session'
 import type { SessionEvent } from '../session-log/types'
-import { handoffDeltaBrief, type HandoffProjectContext } from './handoff-history'
+import {
+  handoffDeltaBrief,
+  type HandoffProjectContext,
+} from './handoff-history'
 import { ownEventsStartIndex } from './session-bindings'
 import type { CliBridgeId } from './types'
 
 export type HandoffDeliveryState =
-  | 'pending'
-  | 'accepted'
-  | 'unsent'
-  | 'uncertain'
+  'pending' | 'accepted' | 'unsent' | 'uncertain'
 
 export interface HandoffDeliveryRecord {
   version: 1

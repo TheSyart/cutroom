@@ -554,9 +554,7 @@ export class VideoAnalysisService {
             provider: result.provider,
             model: result.model,
             voice:
-              result.effectiveVoice === null
-                ? ''
-                : (result.voiceName ?? voice),
+              result.effectiveVoice === null ? '' : (result.voiceName ?? voice),
             ...(result.effectiveVoice !== undefined
               ? { effectiveVoice: result.effectiveVoice }
               : { effectiveVoice: result.voiceName ?? voice }),

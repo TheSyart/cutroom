@@ -6,6 +6,7 @@ import type { ConversationHandle } from '../../conversation/store'
 import Avatar from '../ui/Avatar.vue'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import MarkdownBlock from '../chat/MarkdownBlock.vue'
 import { provideChatContext, useChatContext } from '../conversation/chatContext'
 import { currentExchange, replyLines } from './editingCurrentTurn'
@@ -167,9 +168,11 @@ onBeforeUnmount(() => resize?.disconnect())
   <section
     v-if="request"
     class="current-reply"
+    data-glass-host=""
     :class="{ asking }"
     aria-label="画布上的剪辑会话"
   >
+    <LiquidGlassLayer preset="card" />
     <div
       ref="scroller"
       class="reply-scroll"
@@ -249,8 +252,7 @@ onBeforeUnmount(() => resize?.disconnect())
   max-height: min(120px, 15dvh);
   color: rgb(var(--text-1));
   background: rgb(var(--composer-fill));
-  border-end-start-radius: var(--r-md);
-  border-end-end-radius: var(--r-md);
+  border-radius: var(--r-lg);
   mask-image:
     linear-gradient(
       to bottom,

@@ -25,12 +25,12 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 
 ### Film-Type Routing Matrix
 
-| Film Type | Signal | Specialist Pipeline |
-| --- | --- | --- |
-| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness) |
-| **2. Product Screencast / Demo** | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness) |
-| **3. Lifestyle / Documentary Vlog** | Real-world scenes, reactions, ambient sound | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness) |
-| **4. Topic / Script-First Motion Short** | Empty project or voiceover-driven narrative | Spoken script + `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). *Invoke `video-cover` ONLY when explicitly requested.* |
+| Film Type                                   | Signal                                        | Specialist Pipeline                                                                                                                                                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film            | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness)                                                       |
+| **2. Product Screencast / Demo**            | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness)                                                                                                                                      |
+| **3. Lifestyle / Documentary Vlog**         | Real-world scenes, reactions, ambient sound   | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness)                                                                                                                              |
+| **4. Topic / Script-First Motion Short**    | Empty project or voiceover-driven narrative   | Spoken script + `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). _Invoke `video-cover` ONLY when explicitly requested._ |
 
 ### Core Directing Grammar
 
@@ -91,4 +91,5 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 - [ ] Optional cover (`video-cover`) and platform prep (`platform-publish`) match the final cut.
 
 **On-demand references** (load via `skill("editorial-director", reference="references/file.md#ID")`):
+
 - [references/reference-deconstruction.md](references/reference-deconstruction.md) — `#R1` Four-Dimension Reference Matrix, `#R2` Scoped Execution & Verification

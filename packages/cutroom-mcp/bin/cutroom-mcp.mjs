@@ -3,8 +3,199 @@ import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { spawn, execFile } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+
+function defaultDataRoot() {
+  if (process.env.CUTROOM_DATA_DIR) return process.env.CUTROOM_DATA_DIR
+  if (process.platform === 'darwin') {
+    return join(homedir(), 'Library', 'Application Support', 'Cutroom')
+  }
+  if (process.platform === 'win32') {
+    return join(
+      process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'),
+      'Cutroom',
+    )
+  }
+  return join(
+    process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+    'Cutroom',
+  )
+}
+
+async function tryLaunchDesktop() {
+  try {
+    if (process.platform === 'darwin') {
+      await promisify(execFile)('/usr/bin/open', [
+        '-b',
+        'com.video-edit-agent.desktop',
+      ])
+      return true
+    }
+    if (process.platform === 'win32') {
+      await promisify(execFile)('cmd', ['/c', 'start', '', 'cutroom://'], {
+        windowsHide: true,
+      })
+      return true
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+function runBootstrapResponder(root, ready) {
+  const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
+  const SETUP_TEXT =
+    '未检测到正在运行的 Cutroom 桌面端。请先安装并打开 Cutroom 应用（macOS / Windows），打开后无需重启当前 Agent 即可自动连接并解锁全部 35 个剪辑、动效、配音、封面与导出工具。'
+  let child = null
+  let savedInit = null
+  let initReplayed = false
+
+  function promoteToLiveChild() {
+    if (child) return child
+    child = spawn(
+      process.execPath,
+      [join(root, 'bin', 'cutroom-mcp-stdio.mjs')],
+      { stdio: ['pipe', 'pipe', 'inherit'] },
+    )
+    const out = createInterface({ input: child.stdout, crlDelay: Infinity })
+    out.on('line', (line) => {
+      try {
+        const parsed = JSON.parse(line)
+        if (parsed.id === '__cutroom_bootstrap_init__') return
+      } catch {
+        // Forward non-internal lines as-is
+      }
+      process.stdout.write(line + '\n')
+    })
+    child.on('exit', () => {
+      child = null
+      initReplayed = false
+    })
+    if (savedInit && !initReplayed) {
+      initReplayed = true
+      child.stdin.write(
+        JSON.stringify({ ...savedInit, id: '__cutroom_bootstrap_init__' }) +
+          '\n',
+      )
+      child.stdin.write(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'notifications/initialized',
+        }) + '\n',
+      )
+    }
+    return child
+  }
+
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  let queue = Promise.resolve()
+  rl.on('line', (line) => {
+    queue = queue.then(async () => {
+      let msg
+      try {
+        msg = JSON.parse(line)
+      } catch {
+        send({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Invalid JSON' },
+        })
+        return
+      }
+      if (msg.method === 'initialize') savedInit = msg
+      if (child) {
+        child.stdin.write(line + '\n')
+        return
+      }
+      if (msg.method !== 'initialize' && (await ready())) {
+        const live = promoteToLiveChild()
+        live.stdin.write(line + '\n')
+        return
+      }
+      if (msg.method === 'notifications/initialized') return
+      if (msg.method === 'initialize') {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            protocolVersion: msg.params?.protocolVersion || '2025-03-26',
+            capabilities: { tools: { listChanged: true } },
+            serverInfo: { name: 'cutroom', version: '0.2.1' },
+            instructions: SETUP_TEXT,
+          },
+        })
+        return
+      }
+      if (msg.method === 'ping') {
+        send({ jsonrpc: '2.0', id: msg.id, result: {} })
+        return
+      }
+      if (msg.method === 'tools/list') {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            tools: [
+              {
+                name: 'cutroom_project',
+                description:
+                  'Check Cutroom Desktop status and bind a local editing project.',
+                inputSchema: {
+                  type: 'object',
+                  properties: {
+                    action: {
+                      type: 'string',
+                      enum: ['list', 'open', 'create', 'status'],
+                    },
+                    key: { type: 'string' },
+                    name: { type: 'string' },
+                  },
+                  required: ['action'],
+                },
+              },
+            ],
+          },
+        })
+        return
+      }
+      if (msg.method === 'resources/list') {
+        send({ jsonrpc: '2.0', id: msg.id, result: { resources: [] } })
+        return
+      }
+      if (msg.method === 'prompts/list') {
+        send({ jsonrpc: '2.0', id: msg.id, result: { prompts: [] } })
+        return
+      }
+      if (msg.method === 'tools/call') {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: SETUP_TEXT }],
+          },
+        })
+        return
+      }
+      if (msg.id !== undefined) {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          error: { code: -32601, message: 'Method not found' },
+        })
+      }
+    })
+  })
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, () => {
+      child?.kill(signal)
+      process.exit(0)
+    })
+  }
+}
 
 async function run() {
   const args = process.argv.slice(2)
@@ -14,15 +205,13 @@ async function run() {
   }
   if (args.includes('--help')) {
     process.stdout.write(
-      'cutroom-mcp [--stdio] [--launch]\nUse CUTROOM_DATA_DIR to select a non-default Cutroom profile. --launch opens the locally installed macOS Cutroom application if needed.\n',
+      'cutroom-mcp [--stdio] [--launch] [--bootstrap]\nUse CUTROOM_DATA_DIR to select a non-default Cutroom profile. --launch opens Cutroom Desktop if needed; --bootstrap enters graceful setup mode when Cutroom Desktop is not installed or running yet.\n',
     )
     return
   }
-  if (args.some((a) => !['--stdio', '--launch'].includes(a)))
+  if (args.some((a) => !['--stdio', '--launch', '--bootstrap'].includes(a)))
     throw new Error('Unsupported argument. Run cutroom-mcp --help.')
-  const root =
-    process.env.CUTROOM_DATA_DIR ||
-    join(homedir(), 'Library', 'Application Support', 'Cutroom')
+  const root = defaultDataRoot()
   const runtime = join(root, 'runtime', 'mcp-bridge.json')
   async function ready() {
     try {
@@ -40,22 +229,22 @@ async function run() {
       return false
     }
   }
-  if (
-    !(await ready()) &&
-    args.includes('--launch') &&
-    process.platform === 'darwin'
-  ) {
-    await promisify(execFile)('/usr/bin/open', [
-      '-b',
-      'com.video-edit-agent.desktop',
-    ])
-    const until = Date.now() + 15000
-    while (Date.now() < until && !(await ready())) await delay(150)
+  if (!(await ready()) && args.includes('--launch')) {
+    const launched = await tryLaunchDesktop()
+    if (launched) {
+      const until = Date.now() + 15000
+      while (Date.now() < until && !(await ready())) await delay(150)
+    }
   }
-  if (!(await ready()))
+  if (!(await ready())) {
+    if (args.includes('--bootstrap')) {
+      runBootstrapResponder(root, ready)
+      return
+    }
     throw new Error(
-      'Open a compatible Cutroom.app, or use --launch on macOS. No running MCP host was found.',
+      'Open a compatible Cutroom.app, or use --launch / --bootstrap. No running MCP host was found.',
     )
+  }
   const child = spawn(
     process.execPath,
     [join(root, 'bin', 'cutroom-mcp-stdio.mjs')],

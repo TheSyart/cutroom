@@ -834,7 +834,11 @@ export class MediaSuiteConfigService {
       )
       const latencyMs = Date.now() - started
       const statusCode = res.headers.get('x-api-status-code') || ''
-      if (res.status === 401 || res.status === 403 || statusCode === '45000010') {
+      if (
+        res.status === 401 ||
+        res.status === 403 ||
+        statusCode === '45000010'
+      ) {
         return {
           ok: false,
           target,

@@ -100,9 +100,7 @@ export async function transcribeFunAsr(options: {
     const policy = uploadPolicy.parse(
       await (
         await request(
-          base +
-            '/uploads?action=getPolicy&model=' +
-            encodeURIComponent(model),
+          base + '/uploads?action=getPolicy&model=' + encodeURIComponent(model),
           {
             headers: bearer,
           },

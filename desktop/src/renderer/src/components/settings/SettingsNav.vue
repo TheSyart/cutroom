@@ -7,9 +7,11 @@ import {
   FolderOpen,
   Globe,
   KeyRound,
+  Layers,
   Plug,
   Terminal,
 } from 'lucide-vue-next'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import {
   EDITOR_SETTINGS_SECTIONS as labels,
   SETTINGS_NAV_GROUPS,
@@ -26,6 +28,7 @@ const icons = {
   media_engine: Clapperboard,
   search: Globe,
   skills: BookOpen,
+  external_agents: Layers,
   workspace: FolderOpen,
   voice: Activity,
   platforms: Plug,
@@ -49,11 +52,17 @@ const icons = {
           type="button"
           class="nav-cell"
           :class="{ active: key === active }"
+          :data-glass-host="key === active ? '' : undefined"
           :data-section="key"
           :title="labels[key]"
           :aria-current="key === active ? 'page' : undefined"
           @click="emit('select', key)"
         >
+          <LiquidGlassLayer
+            v-if="key === active"
+            preset="chip"
+            :swell="false"
+          />
           <component :is="icons[key]" :size="16" aria-hidden="true" />
           <span class="nav-label">{{ labels[key] }}</span>
         </button>
@@ -112,6 +121,7 @@ const icons = {
 }
 
 .nav-cell {
+  position: relative;
   display: flex;
   align-items: center;
   height: 32px;
@@ -119,7 +129,7 @@ const icons = {
   padding: 0 var(--space-2-5);
   box-sizing: border-box;
   border: none;
-  border-radius: var(--radius-row);
+  border-radius: var(--r-full);
   background: transparent;
   cursor: pointer;
   font-family: inherit;

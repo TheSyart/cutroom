@@ -55,7 +55,7 @@
   /* Column top bars: the conversation header row and the workspace header
      end on the same line. */
   --shell-bar-h: 46px;
-  --editor-topbar-h: 44px;
+  --editor-topbar-h: 52px;
   --editor-pane-header-h: 38px;
 
   /* Backdrops & ambient aurora blur */

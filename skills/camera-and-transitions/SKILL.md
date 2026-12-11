@@ -23,12 +23,12 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
 
 ## 3. Editorial / Craft Decision Tree
 
-| Footage / Need | Core Rule | Load Reference |
-| --- | --- | --- |
-| Product screencast / SaaS demo | Preserve Cause -> Action -> Result (`0.6–1.0s` result hold baseline); typical push-in `0.3–0.5s` pre-click, dwell `1.0–1.5s`, exit `0.3–0.5s` (scale to UI action speed) | `references/screencast-and-vlog.md#S1`, `#S2` |
-| Vlog / Documentary / Real reactions | Keep continuous room-tone bed; retain `0.8–2.0s` authentic reaction beat after trigger line; cross-fade music beds | `references/screencast-and-vlog.md#S3` |
-| Talking-head B-roll & shot variety | Alternate wide/medium/close or 10%–15% punch-in on emphasis; place B-roll on upper free lane (`placement: "available"`) | `references/shot-grammar-and-transitions.md#T1` |
-| Smooth audio/visual bridges | Use J-cut (`0.25–0.6s` audio lead) to pull viewers forward and L-cut (`0.3–0.8s` audio tail) to land reactions | `references/shot-grammar-and-transitions.md#T2` |
+| Footage / Need                      | Core Rule                                                                                                                                                                     | Load Reference                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Product screencast / SaaS demo      | Preserve Cause -> Action -> Result (`0.6–1.0s` result hold baseline); typical push-in `0.3–0.5s` pre-click, dwell `1.0–1.5s`, exit `0.3–0.5s` (scale to UI action speed)      | `references/screencast-and-vlog.md#S1`, `#S2`   |
+| Vlog / Documentary / Real reactions | Keep continuous room-tone bed; retain `0.8–2.0s` authentic reaction beat after trigger line; cross-fade music beds                                                            | `references/screencast-and-vlog.md#S3`          |
+| Talking-head B-roll & shot variety  | Alternate wide/medium/close or 10%–15% punch-in on emphasis; place B-roll on upper free lane (`placement: "available"`)                                                       | `references/shot-grammar-and-transitions.md#T1` |
+| Smooth audio/visual bridges         | Use J-cut (`0.25–0.6s` audio lead) to pull viewers forward and L-cut (`0.3–0.8s` audio tail) to land reactions                                                                | `references/shot-grammar-and-transitions.md#T2` |
 | Presenter + Stage PiP (`stage_pip`) | Own presenter framing & PiP window via `cameraClips` / `updateMotionPip`; coordinate reserved stage box with `motion-director` and verify via `cameraIds` + composited frames | `references/shot-grammar-and-transitions.md#T3` |
 
 ## 4. Execution Loop & Minimal Tool Examples
@@ -42,8 +42,22 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
        "target": { "kind": "main" },
        "start": 12.4,
        "end": 16.0,
-       "from": { "zoom": 1, "focusX": 0.5, "focusY": 0.5, "tiltX": 0, "tiltY": 0, "rotation": 0 },
-       "to": { "zoom": 1.65, "focusX": 0.72, "focusY": 0.34, "tiltX": 0, "tiltY": 0, "rotation": 0 },
+       "from": {
+         "zoom": 1,
+         "focusX": 0.5,
+         "focusY": 0.5,
+         "tiltX": 0,
+         "tiltY": 0,
+         "rotation": 0
+       },
+       "to": {
+         "zoom": 1.65,
+         "focusX": 0.72,
+         "focusY": 0.34,
+         "tiltX": 0,
+         "tiltY": 0,
+         "rotation": 0
+       },
        "enter": 0.45,
        "exit": 0.35,
        "easing": "ease-in-out"
@@ -67,5 +81,6 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
 - [ ] B-roll, `stage_pip`, and transitions preserve audio continuity, clean room tone, and subtitle legibility.
 
 **On-demand references** (load via `skill("camera-and-transitions", reference="references/file.md#ID")`):
+
 - [references/screencast-and-vlog.md](references/screencast-and-vlog.md) — `#S1` Screencast Cause -> Action -> Result, `#S2` `cameraClips` Zoom/Dwell/Exit Spec, `#S3` Vlog Room Tone & Reactions
 - [references/shot-grammar-and-transitions.md](references/shot-grammar-and-transitions.md) — `#T1` Shot Sizes & B-Roll Cutaways, `#T2` J/L-Cuts & Restrained Transitions, `#T3` `stage_pip` Presenter Choreography

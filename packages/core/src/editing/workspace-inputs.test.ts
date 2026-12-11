@@ -182,7 +182,8 @@ describe('workspace source inventory', () => {
         sha256,
       }),
     )
-    const verified1 = await workspace.registerVerifiedLegacyExportReceipt(snapshot)
+    const verified1 =
+      await workspace.registerVerifiedLegacyExportReceipt(snapshot)
     expect(verified1).toMatchObject({
       projectId: snapshot.project.projectId,
       revision: 0,

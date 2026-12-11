@@ -540,7 +540,9 @@ describe('ACP session model readback', () => {
                     loadSession: loadSupported,
                     promptCapabilities: { image: true },
                   },
-                  ...(exposeAccount ? { _meta: { account: exposeAccount } } : {}),
+                  ...(exposeAccount
+                    ? { _meta: { account: exposeAccount } }
+                    : {}),
                 },
               })}\n`,
             )

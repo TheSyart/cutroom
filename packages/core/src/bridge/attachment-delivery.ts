@@ -21,11 +21,7 @@ import { ownEventsStartIndex } from './session-bindings'
 import type { CliBridgeId } from './types'
 
 export type AttachmentDeliveryStatus =
-  | 'sent'
-  | 'extracted_text'
-  | 'controlled_path'
-  | 'unsupported'
-  | 'missing'
+  'sent' | 'extracted_text' | 'controlled_path' | 'unsupported' | 'missing'
 
 export type AttachmentDeliveryMethod =
   | 'local_image_path'
@@ -83,7 +79,9 @@ export function buildAttachmentFailureNotice(
   )
   if (failed.length === 0) return ''
   const lines = failed.map((item) => {
-    const label = item.name ? `${item.name} (${item.attachmentId})` : item.attachmentId
+    const label = item.name
+      ? `${item.name} (${item.attachmentId})`
+      : item.attachmentId
     const reason =
       item.status === 'missing'
         ? `附件缺失或不可读（${item.reason ?? 'attachment_missing'}）`

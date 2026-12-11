@@ -5,6 +5,7 @@ export const ONBOARDING_TOUR_STORAGE_KEY = 'cutroom:onboarding-tour-v1'
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 
 interface TourStep {
   id: string
@@ -195,9 +196,11 @@ const cardStyle = computed(() => ({
 
       <article
         class="tour-card"
+        data-glass-host=""
         :style="cardStyle"
         data-testid="workspace-tour-card"
       >
+        <LiquidGlassLayer preset="popover" />
         <div class="tour-meta">
           <span data-testid="workspace-tour-step"
             >指引 {{ stepIndex + 1 }} / {{ TOUR_STEPS.length }}</span

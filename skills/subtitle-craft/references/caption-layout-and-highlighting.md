@@ -19,6 +19,7 @@ Load `#C1` for segmentation & typography, `#C2` for exact `highlight.words` timi
 ### C2 · Source-Time `highlight.words` & Targeted Term Repair
 
 When fixing a misrecognized product name or highlighting key spoken words:
+
 1. Obtain the word's true **source timestamp** from word-level ASR (`video_transcribe({ includeTokens: true })` — align against actual audio first if tokens are missing) and inspect the carrying clip's `sourceIn`, `timelineStart`, and `speed`.
 2. Convert word source seconds into **cue-local seconds**:
    ```text

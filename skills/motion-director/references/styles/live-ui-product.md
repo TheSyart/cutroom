@@ -24,6 +24,7 @@ High-clarity software choreography replacing blurry full-screen screenshots with
 ### UI3 · Tactical Telestrator & X-Ray Focus Callout
 
 Distilled from sports telestrators and X-ray reveal callouts (strictly replacing cheap sci-fi neon HUDs):
+
 - **Telestrator annotation**: Draw clean crisp ink/chalk tactical circles, directional movement arrows, and zone highlights over real footage or UI stills; give frame boxes clean breathing padding outside the target so they never hide button labels.
 - **X-Ray / Cutaway inspection**: Slide a crisp bounded inspection lens/band across a product window or timeline to expose underlying architecture (e.g., source coordinates, audio waveform, or render layers) and retract cleanly when returning to the main view.
 - **Audit**: Every annotation, cursor, and lens mask has an independent ID; labels augment real UI text without replacing it.

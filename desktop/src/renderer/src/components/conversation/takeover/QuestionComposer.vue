@@ -20,6 +20,7 @@ import { useAppContext } from '../../../composables/useAppContext'
 import MarkdownBlock from '../../chat/MarkdownBlock.vue'
 import Button from '../../ui/Button.vue'
 import IconButton from '../../ui/IconButton.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import Modal from '../../ui/Modal.vue'
 import {
   DsCheck,
@@ -286,11 +287,13 @@ function onKeydown(event: KeyboardEvent) {
       v-else-if="question"
       ref="root"
       class="card"
+      data-glass-host=""
       :aria-busy="busy"
       :aria-labelledby="titleId"
       tabindex="-1"
       @keydown="onKeydown"
     >
+      <LiquidGlassLayer preset="card" :live="true" />
       <header class="header">
         <div class="heading">
           <div class="eyebrow">

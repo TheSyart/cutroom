@@ -5,6 +5,7 @@ export const EDITOR_SETTINGS_SECTIONS = {
   media_engine: '媒体引擎',
   search: '联网搜索',
   skills: 'Skills',
+  external_agents: '外部 Agent 插件',
   workspace: '工作区与缓存',
   voice: '语音输入',
   platforms: '开放平台',
@@ -33,7 +34,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     id: 'environment',
     label: '剪辑环境',
-    sections: ['workspace', 'voice', 'platforms'],
+    sections: ['external_agents', 'workspace', 'voice', 'platforms'],
   },
 ]
 

@@ -24,9 +24,9 @@ Authoritative Swiss motion typography, semantic rhythm cuts, split-flap counters
 
 Benchmarked on `1920×1080` canvas and verified against Cutroom's `390px` mobile width check:
 
-| Tier | Recommended (1080p) | Hard Floor | Rules |
-| --- | --- | --- | --- |
-| Hero Headline / Thesis | `64–96px` | `48px` | Bold, tracking `-0.02em`, max 12–14 CJK chars per line |
-| Subheading / Node Title | `34–44px` | `30px` | Instant scan on 390px phone preview |
-| Labels / Badges / Captions | `28–32px` | `28px` | `< 24px` triggers readability warning; replace dense footnotes with visual cues |
-| Top-Right Brand Watermark | `64–76px` height | — | Inset `30–44px` from top/right; shift adjacent `.corner-meta` left (e.g., `right: 294px`) |
+| Tier                       | Recommended (1080p) | Hard Floor | Rules                                                                                     |
+| -------------------------- | ------------------- | ---------- | ----------------------------------------------------------------------------------------- |
+| Hero Headline / Thesis     | `64–96px`           | `48px`     | Bold, tracking `-0.02em`, max 12–14 CJK chars per line                                    |
+| Subheading / Node Title    | `34–44px`           | `30px`     | Instant scan on 390px phone preview                                                       |
+| Labels / Badges / Captions | `28–32px`           | `28px`     | `< 24px` triggers readability warning; replace dense footnotes with visual cues           |
+| Top-Right Brand Watermark  | `64–76px` height    | —          | Inset `30–44px` from top/right; shift adjacent `.corner-meta` left (e.g., `right: 294px`) |

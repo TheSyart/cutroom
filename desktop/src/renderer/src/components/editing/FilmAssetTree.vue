@@ -143,12 +143,7 @@ const branches = computed(() =>
         .length,
       pending:
         group.kind === 'generated'
-          ? (props.work ?? []).filter(
-              (node) =>
-                !node.media?.assetId ||
-                !products.value.has(node.media.assetId) ||
-                node.state !== 'done',
-            )
+          ? (props.work ?? []).filter((node) => node.state === 'working')
           : [],
     }))
     .filter((group) => group.count || group.pending.length),
@@ -366,7 +361,7 @@ onBeforeUnmount(() => observer?.disconnect())
           <IconButton
             class="minor-action"
             size="xs"
-            label="导入本地素材"
+            label="导入素材"
             @click="emit('import-media')"
           >
             <Upload />

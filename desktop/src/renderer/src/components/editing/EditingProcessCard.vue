@@ -27,6 +27,12 @@ const labels = {
         }}</small>
         <strong>{{ node.title }}</strong>
         <p v-if="progress || node.body">{{ progress || node.body }}</p>
+        <p
+          v-if="node.issue && node.issue !== (progress || node.body)"
+          class="issue-line"
+        >
+          {{ node.issue }}
+        </p>
         <p v-if="node.check">✓ {{ node.check }}</p>
         <LinkButton
           v-if="node.history.length && !node.issue"
@@ -40,10 +46,6 @@ const labels = {
         </p>
       </div>
     </div>
-    <aside v-if="node.issue" class="process-issue">
-      <strong>{{ node.state === 'working' ? '正在修正' : '待修问题' }}</strong>
-      <p>{{ node.issue }}</p>
-    </aside>
   </article>
 </template>
 <style scoped>
@@ -94,8 +96,7 @@ const labels = {
   );
   animation: process-aurora-spin 5.5s linear infinite;
 }
-.process-face,
-.process-issue {
+.process-face {
   position: relative;
   display: grid;
   gap: var(--space-1-5);
@@ -105,12 +106,13 @@ const labels = {
   background: rgb(var(--surface-base));
   color: rgb(var(--text-1));
   overflow-wrap: anywhere;
+  overflow: hidden;
 }
 .process-card[data-state='working'] .process-face {
   border-color: transparent;
 }
-.process-face {
-  overflow: hidden;
+.issue-line {
+  color: rgb(var(--warn));
 }
 .process-face small {
   font-size: var(--fs-xxxs);
@@ -139,35 +141,6 @@ const labels = {
   .process-face
   small {
   color: rgb(var(--text-3));
-}
-.process-issue {
-  margin: var(--space-3) 0 0 var(--space-3);
-  background: rgb(var(--surface-raised));
-  border-color: rgb(var(--warn) / 0.45);
-  color: rgb(var(--text-1));
-}
-.process-issue::before {
-  content: '';
-  position: absolute;
-  left: var(--space-3);
-  bottom: 100%;
-  height: var(--space-3);
-  border-left: var(--process-outline-width) solid rgb(var(--warn) / 0.65);
-}
-.process-card[data-scope='scene'] .process-issue {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 42px);
-  width: 100%;
-  margin: 0;
-}
-.process-card[data-scope='scene'] .process-issue::before {
-  left: auto;
-  right: 100%;
-  bottom: 50%;
-  width: 42px;
-  height: 0;
-  border-top: var(--process-outline-width) solid rgb(var(--warn) / 0.65);
 }
 @keyframes process-aurora-spin {
   to {

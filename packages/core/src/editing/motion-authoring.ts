@@ -223,6 +223,7 @@ export interface MotionAuditIssue {
     | 'subject_motion_missing'
     | 'hold_subject_missing'
     | 'hold_subject_changed'
+    | 'overlay_backdrop_occludes_video'
   severity: 'error' | 'warning'
   frame: number
   projectFrame?: number

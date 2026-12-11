@@ -21,11 +21,11 @@ Orchestrate final export verification, multi-platform delivery prep, and officia
 
 ## 3. Editorial / Craft Decision Tree
 
-| User Request | Path | Load Reference |
-| --- | --- | --- |
-| Publish to Douyin (or any connected platform) | Always inspect `platform_list` first for live `state` AND `capabilities.publish` -> run generic `video_export` -> call `platform_publish` ONLY if `capabilities.publish === true`; when `capabilities.publish === false` (current Douyin adapter baseline), deliver verified MP4 path + copy + cover for manual Creator Studio upload | `references/douyin.md#D1`, `#D2` |
-| Prepare for Bilibili / YouTube / Xiaohongshu / multi-platform | Run generic `video_export`, verify aspect ratio, cover ratios, title length, tags/chapters, safe zones, and loudness targets (specs last verified 2026-12-10) | `references/platforms-prep.md#PL1` |
-| Unspecified target platform | Call `platform_list`, present connected/publishable platforms (or prep options), and let the user pick | `references/platforms-prep.md#PL1` |
+| User Request                                                  | Path                                                                                                                                                                                                                                                                                                                                  | Load Reference                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Publish to Douyin (or any connected platform)                 | Always inspect `platform_list` first for live `state` AND `capabilities.publish` -> run generic `video_export` -> call `platform_publish` ONLY if `capabilities.publish === true`; when `capabilities.publish === false` (current Douyin adapter baseline), deliver verified MP4 path + copy + cover for manual Creator Studio upload | `references/douyin.md#D1`, `#D2`   |
+| Prepare for Bilibili / YouTube / Xiaohongshu / multi-platform | Run generic `video_export`, verify aspect ratio, cover ratios, title length, tags/chapters, safe zones, and loudness targets (specs last verified 2026-12-10)                                                                                                                                                                         | `references/platforms-prep.md#PL1` |
+| Unspecified target platform                                   | Call `platform_list`, present connected/publishable platforms (or prep options), and let the user pick                                                                                                                                                                                                                                | `references/platforms-prep.md#PL1` |
 
 ## 4. Execution Loop & Minimal Tool Examples
 
@@ -59,5 +59,6 @@ Orchestrate final export verification, multi-platform delivery prep, and officia
 - [ ] Real `platform_publish` receipt reported verbatim (or exact error/manual handoff packet provided).
 
 **On-demand references** (load via `skill("platform-publish", reference="references/file.md#ID")`):
+
 - [references/douyin.md](references/douyin.md) — `#D1` Capability Boundary & Auth, `#D2` Export, Handoff & Security Rules
 - [references/platforms-prep.md](references/platforms-prep.md) — `#PL1` Multi-Platform Delivery Pre-Flight Matrix

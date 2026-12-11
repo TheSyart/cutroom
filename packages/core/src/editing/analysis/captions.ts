@@ -182,18 +182,14 @@ export interface TimedSpeechCue {
 }
 
 export type SpeechTimingSource =
-  | 'word_timestamps'
-  | 'srt_subtitles'
-  | 'estimated'
+  'word_timestamps' | 'srt_subtitles' | 'estimated'
 
 function roundMs(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
 function normalizeMatchToken(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]+/gu, '')
+  return raw.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
 function parseSrtTimestamp(raw: string): number | null {
@@ -359,9 +355,7 @@ export function buildSubtitlesFromSpeechTiming(params: {
         let cueStart: number
         let cueEnd: number
         if (words.length > 0) {
-          cueStart = roundMs(
-            Math.max(prevEnd, clipStart + words[0]!.startSec),
-          )
+          cueStart = roundMs(Math.max(prevEnd, clipStart + words[0]!.startSec))
           cueEnd = roundMs(
             Math.min(clipEnd, clipStart + words[words.length - 1]!.endSec),
           )
@@ -375,7 +369,9 @@ export function buildSubtitlesFromSpeechTiming(params: {
             }
           }
           cueStart = prevEnd
-          cueEnd = roundMs(Math.min(clipEnd, Math.max(cueStart + 0.06, nextStart)))
+          cueEnd = roundMs(
+            Math.min(clipEnd, Math.max(cueStart + 0.06, nextStart)),
+          )
         }
         if (cueEnd - cueStart < 0.05) {
           cueEnd = roundMs(Math.min(clipEnd, cueStart + 0.06))
@@ -392,10 +388,16 @@ export function buildSubtitlesFromSpeechTiming(params: {
             continue
           }
           const relStart = roundMs(
-            Math.max(lastRelEnd, Math.min(cueDur, clipStart + w.startSec - cueStart)),
+            Math.max(
+              lastRelEnd,
+              Math.min(cueDur, clipStart + w.startSec - cueStart),
+            ),
           )
           const relEnd = roundMs(
-            Math.max(relStart, Math.min(cueDur, clipStart + w.endSec - cueStart)),
+            Math.max(
+              relStart,
+              Math.min(cueDur, clipStart + w.endSec - cueStart),
+            ),
           )
           if (relEnd > relStart + 1e-4 && textPart.slice(w.from, w.to).trim()) {
             relWords.push({

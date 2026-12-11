@@ -340,7 +340,9 @@ describe.skipIf(!ffmpeg)(
       expect(speechRes.model).toBe('seed-icl-2.0')
       expect(speechRes.assetId).toBeTruthy()
       expect(speechRes.resourceId).toBeUndefined()
-      expect(library.search({ kind: 'audio', availability: 'all' })).toHaveLength(0)
+      expect(
+        library.search({ kind: 'audio', availability: 'all' }),
+      ).toHaveLength(0)
       expect(calledEndpoints.some((u) => u.includes('dashscope'))).toBe(false)
 
       // D. Run Seed Audio 1.5 separate_audio -> triggers high-cost CNY approval & archives both stems

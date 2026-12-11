@@ -310,7 +310,10 @@ async function main() {
       armId: string,
       armLabel: string,
       hasCreds: boolean,
-      runner: (item: CorpusItem, outPath: string) => Promise<{
+      runner: (
+        item: CorpusItem,
+        outPath: string,
+      ) => Promise<{
         provider: string
         model: string
         voice?: string | null

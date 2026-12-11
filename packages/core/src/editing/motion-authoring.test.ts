@@ -1522,7 +1522,8 @@ it('Batch 3C: blocks video_motion_finish when inspectWork reports a severe bound
         severity: 'error' as 'error' | 'warning',
         frame: 30,
         objectId: 'line',
-        message: '对象「line」文字严重超出画布边界 60px（裁切 35%），请收进画幅安全区。',
+        message:
+          '对象「line」文字严重超出画布边界 60px（裁切 35%），请收进画幅安全区。',
       },
     ],
     minRenderedFontPx: 32,

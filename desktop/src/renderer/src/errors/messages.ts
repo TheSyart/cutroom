@@ -27,7 +27,8 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_edit: '这个剪辑操作无效，请检查片段范围和参数。',
   narrative_preview_required: '请先预演当前版本的结构剪辑，再提交确认。',
   narrative_confirmation_required: '这版结构剪辑还需要你确认。',
-  narrative_confirmation_pending: '结构剪辑正在等待你在桌面端确认，请查看确认卡。',
+  narrative_confirmation_pending:
+    '结构剪辑正在等待你在桌面端确认，请查看确认卡。',
   narrative_confirmation_unavailable: '暂时无法显示结构确认卡，请稍后重试。',
   narrative_review_declined: '结构剪辑尚未确认，可以修改剪法后再提交。',
   narrative_repair_required: '候选稿中有需要修复的剪口，请修复后重新预演。',

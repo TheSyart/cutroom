@@ -20,6 +20,8 @@
  */
 import { computed, ref, useAttrs } from 'vue'
 import IconButton from './IconButton.vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
 import { DsClose, DsSearch } from '../icons/ds'
 import { useFieldControl } from './fieldContext'
 
@@ -47,6 +49,7 @@ const emit = defineEmits<{ clear: [] }>()
 const attrs = useAttrs()
 const control = useFieldControl(props, 'ds-search')
 const input = ref<HTMLInputElement | null>(null)
+const glassEnabled = useLiquidGlassEnabled()
 
 const boxAttrs = computed(() => ({ class: attrs.class, style: attrs.style }))
 const inputAttrs = computed(() => {
@@ -80,11 +83,13 @@ defineExpose({
 <template>
   <div
     class="ds-search-field"
+    :data-glass-host="glassEnabled ? '' : undefined"
     v-bind="boxAttrs"
     :data-size="size"
     :data-disabled="disabled || undefined"
     :data-filled="model ? true : undefined"
   >
+    <LiquidGlassLayer preset="input" :disabled="disabled" />
     <DsSearch :size="14" class="glyph" aria-hidden="true" />
     <input
       v-bind="inputAttrs"
@@ -120,6 +125,7 @@ defineExpose({
 
 <style scoped>
 .ds-search-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -132,6 +138,11 @@ defineExpose({
   box-shadow: inset 0 0 0 0.5px var(--stroke-3);
   color: rgb(var(--text-3));
   transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.ds-search-field[data-glass-host] {
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--r-full);
 }
 
 .ds-search-field[data-size='sm'] {

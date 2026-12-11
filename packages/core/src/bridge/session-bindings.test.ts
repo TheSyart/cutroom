@@ -211,9 +211,7 @@ describe('Durable native session bindings (A1)', () => {
       currentIdentity = { instanceKey: null, verified: false }
       await send('未核验身份请求')
       expect(receivedInputs.at(-1)?.conversationId).toBeNull()
-      expect(
-        projectSessionBindings(session).dispatches.at(-1),
-      ).toMatchObject({
+      expect(projectSessionBindings(session).dispatches.at(-1)).toMatchObject({
         outcome: 'new_session',
         reason: 'instance_unverified',
       })
@@ -362,7 +360,10 @@ describe('Durable native session bindings (A1)', () => {
         nativeSessionId: 'codex-thread-persisted',
       })
 
-      const turn2 = await runWithFreshHost('重启后继续读取工程', turn1.sessionId)
+      const turn2 = await runWithFreshHost(
+        '重启后继续读取工程',
+        turn1.sessionId,
+      )
       expect(turn2.projectId).toBe(turn1.projectId)
       expect(seenConvIds).toEqual([null, 'codex-thread-persisted'])
       expect(turn2.dispatches.at(-1)).toMatchObject({
@@ -499,15 +500,10 @@ describe('Durable native session bindings (A1)', () => {
     const projectDir = join(dir, 'project')
     mkdirSync(projectDir)
 
-    let accountMode:
-      | 'alice'
-      | 'apiKey_only'
-      | 'bob'
-      | 'unauth_error' = 'alice'
+    let accountMode: 'alice' | 'apiKey_only' | 'bob' | 'unauth_error' = 'alice'
     let turnBehavior:
-      | 'normal'
-      | 'disconnect_before_confirm'
-      | 'disconnect_after_confirm' = 'normal'
+      'normal' | 'disconnect_before_confirm' | 'disconnect_after_confirm' =
+      'normal'
     let threadSeq = 0
     const resumedThreadIds: string[] = []
     const startedThreads: string[] = []
@@ -959,9 +955,7 @@ describe('Durable native session bindings (A1)', () => {
       currentAccountId = 'Fixture-ID-a'
       await send('Fixture-ID-a same email on v1')
       expect(resumedCalls).toEqual([])
-      expect(
-        projectSessionBindings(session).dispatches.at(-1),
-      ).toMatchObject({
+      expect(projectSessionBindings(session).dispatches.at(-1)).toMatchObject({
         outcome: 'new_session',
         nativeSessionId: 'strict-thread-2',
         providerAcceptance: 'accepted',
@@ -1000,7 +994,9 @@ describe('Durable native session bindings (A1)', () => {
       //    confirm acceptance, bridge/dispatch (accepted) is IMMEDIATELY durable on disk BEFORE turn ends!
       //    Use read-only `readSnapshot()` so we NEVER mutate or crash-repair the live log!
       holdTurnInFlight = true
-      const inFlight = send('Fixture-ID-A on v2 resume + early durable dispatch')
+      const inFlight = send(
+        'Fixture-ID-A on v2 resume + early durable dispatch',
+      )
       await expect.poll(() => finishHeldTurn !== null).toBe(true)
 
       const snapshotReader = new SessionLogStore({ root: dir })
@@ -1295,7 +1291,12 @@ describe('Durable native session bindings (A1)', () => {
                       turn: {
                         id: params.turnId,
                         status: 'completed',
-                        items: [{ type: 'agentMessage', text: 'completed before interrupt ack' }],
+                        items: [
+                          {
+                            type: 'agentMessage',
+                            text: 'completed before interrupt ack',
+                          },
+                        ],
                       },
                     },
                   })}\n`,
@@ -1587,7 +1588,9 @@ describe('Durable native session bindings (A1)', () => {
       )
       expect(afterTurn1End.some((e) => e.type === 'tool/call')).toBe(false)
       expect(
-        session.events.filter((e) => e.type === 'turn/end' && e.data.turn === 1),
+        session.events.filter(
+          (e) => e.type === 'turn/end' && e.data.turn === 1,
+        ),
       ).toHaveLength(1)
     } finally {
       await coordinator.close()
@@ -1663,7 +1666,9 @@ describe('Durable native session bindings (A1)', () => {
         (e) => e.type === 'turn/end' && e.data.turn === 1,
       )
       expect(turnEnds).toHaveLength(1)
-      expect(turnEnds[0]?.type === 'turn/end' && turnEnds[0].data.reason).toEqual({
+      expect(
+        turnEnds[0]?.type === 'turn/end' && turnEnds[0].data.reason,
+      ).toEqual({
         kind: 'aborted',
         reason: { kind: 'user' },
       })
@@ -2009,9 +2014,9 @@ describe('Durable native session bindings (A1)', () => {
       expect(existsSync(resumedChild3.mcpLauncherPath!)).toBe(false)
 
       // Bounded drain timer cleans up resumedChild3 without any turn/completed arriving.
-      await expect.poll(() => resumedChild3.killed, { timeout: 1_000 }).toBe(
-        true,
-      )
+      await expect
+        .poll(() => resumedChild3.killed, { timeout: 1_000 })
+        .toBe(true)
       const turn3FinalDispatch = projectSessionBindings(session)
         .dispatches.filter((d) => d.turnId === `${sessionId}:3`)
         .at(-1)

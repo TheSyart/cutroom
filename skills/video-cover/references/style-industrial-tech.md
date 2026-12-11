@@ -22,6 +22,7 @@ Style: industrial-tech. Matte obsidian-graphite studio environment with brushed 
 ```
 
 **Additional visual checks**:
+
 - Hero material lighting looks like real industrial studio photography rather than plastic neon CGI.
 - Headline and key metric pop cleanly at small thumbnail size with zero background grid noise behind glyphs.
 - Every number, unit, and brand mark matches the verbatim allowlist exactly.

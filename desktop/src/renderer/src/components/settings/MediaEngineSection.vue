@@ -23,12 +23,7 @@ import Switch from '../ui/Switch.vue'
 import TextArea from '../ui/TextArea.vue'
 import TextField from '../ui/TextField.vue'
 import type { SelectOption } from '../ui/inputTypes'
-import {
-  SettingsCard,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-} from './ui'
+import { SettingsCard, SettingsGroup, SettingsRow, SettingsSection } from './ui'
 import { refreshAction, useSettingsHeader } from './settingsHeader'
 
 type SuiteConfig = CoreOperationResult<'mediaSuite.getConfig'>
@@ -53,7 +48,10 @@ const ALIYUN_REGION_OPTIONS: SelectOption<SuiteConfig['aliyun']['region']>[] = [
 
 const ALIYUN_IMAGE_MODELS: SelectOption<SuiteConfig['aliyun']['imageModel']>[] =
   [
-    { value: 'qwen-image-3.0-pro', label: 'Qwen-Image-3.0-Pro（强文字与海报）' },
+    {
+      value: 'qwen-image-3.0-pro',
+      label: 'Qwen-Image-3.0-Pro（强文字与海报）',
+    },
     { value: 'qwen-image-3.0', label: 'Qwen-Image-3.0（标准版）' },
     { value: 'wan2.7-image-pro', label: '万相 Wan 2.7 Image Pro' },
     { value: 'wanx2.1-t2i-plus', label: '万相 Wanx 2.1 Plus' },
@@ -83,7 +81,10 @@ const VOLC_IMAGE_MODELS: SelectOption<
 const ALIYUN_VIDEO_MODELS: SelectOption<SuiteConfig['aliyun']['videoModel']>[] =
   [
     { value: 'wan3.0-video', label: 'wan3.0-video（万相 3.0 标准版 · 30s）' },
-    { value: 'wan3.0-video-prime', label: 'wan3.0-video-prime（万相 3.0 优速版）' },
+    {
+      value: 'wan3.0-video-prime',
+      label: 'wan3.0-video-prime（万相 3.0 优速版）',
+    },
     { value: 'happywan', label: 'happywan（HappyWan 全能参考 · 45s）' },
     { value: 'happywan-prime', label: 'happywan-prime（HappyWan 优速版）' },
     { value: 'wan2.7-t2v', label: '万相 Wan 2.7 文生视频' },
@@ -471,7 +472,9 @@ onMounted(load)
           <div v-for="cell in routingCells" :key="cell.key" class="route-cell">
             <span class="route-key">{{ cell.key }}</span>
             <span class="route-vendor">{{ cell.vendor }}</span>
-            <span class="route-model" :title="cell.model">{{ cell.model }}</span>
+            <span class="route-model" :title="cell.model">{{
+              cell.model
+            }}</span>
           </div>
         </div>
 
@@ -518,9 +521,7 @@ onMounted(load)
                     v-model="aliyunKeyInput"
                     type="password"
                     :placeholder="
-                      aliyunReady
-                        ? '已保存（留空保持不变）'
-                        : '输入 sk-...'
+                      aliyunReady ? '已保存（留空保持不变）' : '输入 sk-...'
                     "
                   />
                 </Field>
@@ -528,7 +529,9 @@ onMounted(load)
                   <TextField
                     :model-value="config.aliyun.workspaceId"
                     placeholder="例如 llm-xxxx"
-                    @update:model-value="(v) => (config!.aliyun.workspaceId = v)"
+                    @update:model-value="
+                      (v) => (config!.aliyun.workspaceId = v)
+                    "
                   />
                 </Field>
                 <Field label="地域">
@@ -592,7 +595,9 @@ onMounted(load)
                   <div class="sub-box-head">
                     <div>
                       <strong class="sub-title">① 火山方舟 Ark Key</strong>
-                      <p class="sub-hint">方舟接口 ark.cn-beijing.volces.com/api/v3</p>
+                      <p class="sub-hint">
+                        方舟接口 ark.cn-beijing.volces.com/api/v3
+                      </p>
                     </div>
                     <Button
                       size="sm"
@@ -644,8 +649,12 @@ onMounted(load)
                 <div class="sub-box">
                   <div class="sub-box-head">
                     <div>
-                      <strong class="sub-title">② 豆包语音 OpenSpeech Key</strong>
-                      <p class="sub-hint">语音接口 openspeech.bytedance.com/api/v3</p>
+                      <strong class="sub-title"
+                        >② 豆包语音 OpenSpeech Key</strong
+                      >
+                      <p class="sub-hint">
+                        语音接口 openspeech.bytedance.com/api/v3
+                      </p>
                     </div>
                     <Button
                       size="sm"
@@ -663,8 +672,7 @@ onMounted(load)
                     @update:model-value="
                       (v) =>
                         (config!.volcengine.speechAuthMode = v as
-                          | 'api_key'
-                          | 'app_token')
+                          'api_key' | 'app_token')
                     "
                   />
                   <Field
@@ -690,7 +698,9 @@ onMounted(load)
                       <TextField
                         :model-value="config.volcengine.appId"
                         placeholder="控制台 AppID"
-                        @update:model-value="(v) => (config!.volcengine.appId = v)"
+                        @update:model-value="
+                          (v) => (config!.volcengine.appId = v)
+                        "
                       />
                     </Field>
                     <Field label="Access Token">
@@ -877,7 +887,9 @@ onMounted(load)
                   "
                 >
                   <div class="choice-top">
-                    <strong class="choice-name">阿里云百炼 · 万相 3.0 / HappyWan</strong>
+                    <strong class="choice-name"
+                      >阿里云百炼 · 万相 3.0 / HappyWan</strong
+                    >
                     <Badge :tone="aliyunReady ? 'ok' : 'neutral'">
                       {{ aliyunReady ? '已就绪' : '未配 Key' }}
                     </Badge>
@@ -989,12 +1001,16 @@ onMounted(load)
                   "
                 >
                   <div class="choice-top">
-                    <strong class="choice-name">阿里云 · Qwen-Audio 3.1 TTS Plus</strong>
+                    <strong class="choice-name"
+                      >阿里云 · Qwen-Audio 3.1 TTS Plus</strong
+                    >
                     <Badge :tone="aliyunReady ? 'ok' : 'neutral'">
                       {{ aliyunReady ? '已就绪' : '未配 Key' }}
                     </Badge>
                   </div>
-                  <span class="choice-model">千问模型 qwen-audio-3.1-tts-plus</span>
+                  <span class="choice-model"
+                    >千问模型 qwen-audio-3.1-tts-plus</span
+                  >
                   <span class="choice-meta">
                     支持上传干声自动复刻 · 原生毫秒级字词时间戳 · 支持风格指令
                   </span>
@@ -1004,7 +1020,9 @@ onMounted(load)
               <div class="sub-box">
                 <div class="sub-box-head">
                   <div>
-                    <strong class="sub-title">默认角色口播音色（与全局资源库双向同步）</strong>
+                    <strong class="sub-title"
+                      >默认角色口播音色（与全局资源库双向同步）</strong
+                    >
                     <p class="sub-hint">
                       {{
                         selectedVoice
@@ -1126,19 +1144,25 @@ onMounted(load)
                     saveSuite(
                       {
                         routing: { asrProvider: 'aliyun' },
-                        aliyun: { asrModel: 'qwen-audio-3.1-asr-flash-filetrans' },
+                        aliyun: {
+                          asrModel: 'qwen-audio-3.1-asr-flash-filetrans',
+                        },
                       },
                       '视频转写已切换为阿里云 Qwen-Audio 3.1 ASR。',
                     )
                   "
                 >
                   <div class="choice-top">
-                    <strong class="choice-name">阿里云 · Qwen-Audio 3.1 ASR</strong>
+                    <strong class="choice-name"
+                      >阿里云 · Qwen-Audio 3.1 ASR</strong
+                    >
                     <Badge :tone="aliyunReady ? 'ok' : 'neutral'">
                       {{ aliyunReady ? '已就绪' : '未配 Key' }}
                     </Badge>
                   </div>
-                  <span class="choice-model">千问转写 qwen-audio-3.1-asr-flash-filetrans</span>
+                  <span class="choice-model"
+                    >千问转写 qwen-audio-3.1-asr-flash-filetrans</span
+                  >
                   <span class="choice-meta">
                     词级时间戳 · 说话人分离 · 热词与上下文增强 · 最长 12 小时
                   </span>
@@ -1162,7 +1186,9 @@ onMounted(load)
                   "
                 >
                   <div class="choice-top">
-                    <strong class="choice-name">火山 · 豆包录音文件识别 2.0</strong>
+                    <strong class="choice-name"
+                      >火山 · 豆包录音文件识别 2.0</strong
+                    >
                     <Badge :tone="volcSpeechReady ? 'ok' : 'neutral'">
                       {{ volcSpeechReady ? '已就绪' : '未配 Key' }}
                     </Badge>

@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户<br>
-> 最后核验：2026-12-09<br>
+> 最后核验：2026-12-11<br>
 > 事实源：[项目与素材](../../desktop/src/renderer/src/components/editing/editingStore.ts)、[编辑器界面](../../desktop/src/renderer/src/components/editing/)、[设置](../../desktop/src/renderer/src/components/settings/)、[导出实现](../../packages/core/src/editing/export.ts)、[根目录使用说明](../../README.md)
 
 ## 建立工程并剪第一段
@@ -41,5 +41,7 @@
 ## 连接官方 Agent、搜索与生图
 
 「设置 › ACP」统一检测本机已安装的 Claude Code、Codex（`codex`）、Antigravity（`agy`）与 Grok（`grok`）官方运行时，默认通过 `cutroom-mcp` 操控工程，复用本机登录态后勾选需要的模型并点「同步并启用」。额度信息按各官方运行时提供的数据展示。
+
+「设置 › 外部 Agent 插件」（以及首次启动弹出的一次性授权卡与工作台初始化检查卡第 4 项）面向**在外部客户端反向操控 Cutroom 画布**的场景：自动探测本机 Antigravity、Claude Code、Codex、Cursor 与 Claude Desktop，用户授权后一键装载完整 Cutroom 插件包（含 `cutroom-mcp` 本地桥接与 8 项 `cutroom-*` 独立命名空间创作技能），自动识别并跳过已通过官方商店安装的同名插件，绝不覆盖用户自有技能，随时支持一键热更新与零残留卸载；底部同时提供标准 `npx -y cutroom-mcp --stdio --launch --bootstrap` 配置 JSON 供 Windsurf、OpenClaw 等任意客户端接入。
 
 「设置 › 联网搜索」列出各 ACP 原生联网搜索授权状态，并为本地 API Key 模型提供 DeepSeek 联网搜索配置与测试。需要封面、插画、视频或配音时，在「设置 › 媒体引擎」配置首选生图/视频/音频路由和默认画质。至少一个生图引擎（ACP 原生或云端 Seedream / 千问图像）就绪后，可点「试跑一张」预览实际结果。在打开的工程内测试会将图片存入素材库，未打开工程时仅显示预览。

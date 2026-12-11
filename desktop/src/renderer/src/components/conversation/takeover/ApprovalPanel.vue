@@ -15,6 +15,7 @@ import type { ControlInteraction } from '../../../types'
 import { useAppContext } from '../../../composables/useAppContext'
 import Button from '../../ui/Button.vue'
 import Dot from '../../ui/Dot.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import {
   approvalActions,
   approvalAnswer,
@@ -63,10 +64,12 @@ async function decide(action: ApprovalAction) {
     <section
       ref="root"
       class="card"
+      data-glass-host=""
       tabindex="-1"
       aria-label="需要你的授权"
       @keydown="foldOnEscape($event, props.interaction.id)"
     >
+      <LiquidGlassLayer preset="card" :live="true" />
       <div class="strip">
         <Dot state="attention" />
         <span>需要你的授权</span>

@@ -1,23 +1,20 @@
 # Cutroom 品牌素材
 
-一段显影胶片向前翻折，围出 Cutroom 的首字母 C。深石墨底色衬托香槟米白背面与琥珀暖金正面，正面露出两格画幅与一排方齿孔，右上方暖金剪接片呼应胶片斜切口。整体配色遵循项目 DS-02 暖影金视觉体系。
+六片光学快门叶片以 60° 切向旋开，构成 Cutroom 的极简抽象图腾——**「暗房光圈花（Iris Blossom）」**。六道等宽切向光缝象征精准剪接（Cut），中央自然围合出通透的正六边形光之暗房（Room）。整体视觉遵循项目 DS-04 极简黑白灰与分层液态玻璃体系：基础矢量标志统一采用无外框纯色裸符号（`currentColor`），macOS 应用图标则在此六瓣几何基础上由平面折起为严格对称的 **3D 折面棱镜（Faceted 3D Prism）** 雕塑材质。
 
-| 素材                                                                                                | 用途                                                                                                                       |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [常规彩色方标](cutroom-mark.svg)                                                                    | 工作台首页招牌（32 / 48 / 52 px）与品牌展示                                                                                |
-| [小尺寸彩色方标](cutroom-mark-small.svg) · [Favicon](../../desktop/src/renderer/public/favicon.svg) | 16 / 18 px 小尺寸图标与浏览器 / 窗口标签图标                                                                               |
-| [单色符号](cutroom-symbol.svg)                                                                      | 可随背景切换颜色的 `currentColor` 矢量胶片 C 标志                                                                          |
-| [片尾胶片 C](outro/film-c.png) · [片尾署名](outro/credit-zh.png)                                    | 最终视频的两张透明图层。胶片取自常规彩色标志，署名“本片由 Cutroom 制作”采用 Noto Sans SC Medium 预绘，离线导出时直接合成。 |
-| [几何字标](cutroom-wordmark.svg)                                                                    | 仓库封面与标准品牌排版用透明轮廓 `currentColor` 字标                                                                       |
-| [花体艺术字标](cutroom-wordmark-script.svg)                                                         | 首页 Hero 暖金鎏金招牌（`SnellRoundhand-Bold` 轮廓）                                                                       |
-| [1024 像素应用图标](../../desktop/build/icon.png)                                                   | macOS 应用包、Dock 和听写组件                                                                                              |
-| [仓库封面](repository-cover.webp) · [胶片底图](film-leader.webp)                                    | 仓库首页与项目介绍                                                                                                         |
-| [安装窗口背景](../../desktop/build/background.tiff)                                                 | Finder 1×（660×400）与 2×（1320×800）DMG 安装背景                                                                          |
+| 素材                                                                                                  | 用途                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [单色基础符号](cutroom-symbol.svg)                                                                    | 纯 `currentColor` 无底板裸符号（`128×128` 含 10% 安全留白），供内联 SVG 与桌面端 `BrandMark.vue` 随应用内明暗主题实时自适应                                 |
+| [常规自适应标志](cutroom-mark.svg)                                                                    | 标准 `96×96` 独立矢量裸符号，内嵌 `prefers-color-scheme` 亮暗自适应（亮底 `#111215` / 暗底 `#F5F6F8`）                                                      |
+| [小尺寸自适应标志](cutroom-mark-small.svg) · [Favicon](../../desktop/src/renderer/public/favicon.svg) | 16 / 18 px 小尺寸图标、外部 Agent 插件图标（`assets/logo.svg`）与浏览器 / 窗口标签图标                                                                      |
+| [片尾光圈花](outro/film-c.png) · [片尾署名](outro/credit-zh.png)                                      | 最终视频的两张透明图层。光圈花取自纯白 `Iris Blossom` 标志，署名“本片由 Cutroom 制作”采用 Noto Sans SC Medium 预绘，离线导出时直接合成到深曜底色 `0x111215` |
+| [几何字标](cutroom-wordmark.svg)                                                                      | 仓库封面与标准品牌排版用透明轮廓 `currentColor` 字标                                                                                                        |
+| [花体艺术字标](cutroom-wordmark-script.svg)                                                           | 品牌展示用艺术轮廓字标（`SnellRoundhand-Bold` 轮廓）                                                                                                        |
+| [1024 像素 3D 棱镜应用图标](../../desktop/build/icon.png)                                             | macOS 应用包、Dock 与听写组件（824×824 Apple HIG 连续曲率超椭圆方砖，拉丝钛金折面 × 光学晶体立壁 × `--ai-live` `#6E6BFF` 微折射）                           |
+| [仓库封面](repository-cover.webp) · [胶片底图](film-leader.webp)                                      | 仓库首页与项目介绍                                                                                                                                          |
+| [安装窗口背景](../../desktop/build/background.tiff)                                                   | Finder 1×（660×400）与 2×（1320×800）DMG 安装背景                                                                                                           |
 
-主视觉采用深石墨底 `#242220` 与暖金胶片渐变（背面 `#C6A06F` → `#F9E8C8`，正面 `#AF6C2A` → `#EDB967` → `#C38A42`）。标准几何字标与首页花体艺术字标均已转为纯矢量轮廓路径，离线环境渲染一致。
+## 色彩与规格规范
 
-## 封面制作
-
-胶片摄影风格底图由内置 ImageGen 结合应用图标材质参考编辑生成；封面排版叠加项目矢量符号与字标。下方为底图调整提示词。
-
-> Use case: precise-object-edit. Asset type: Cutroom film-editing application repository cover photograph. Keep the clean photograph's 2.5:1 panoramic aspect, exact curl, diagonal splice, quiet charcoal left 44%, raking light and black tabletop. Restore the visual language of a physical piece of exposed cinema negative: translucent deep amber front tongue with two consecutive smoky dark exposure frames, square sprocket perforations, ivory curled film leader back, and pale amber splicing tape at the right seam. No text, symbols, or app icon in the photograph.
+- **基础 SVG 标志（`Iris Blossom`）**：全仓统一纯色裸符号，禁止加回旧版 DS-02 暖金渐变或圆角方底框。亮色背景使用曜石黑 `#111215`，暗色背景使用纯净白 `#F5F6F8`，`viewBox="0 0 128 128"` 内图形边界锁定在 `12.82..115.18`（四周精确预留 `10%` 安全留白）。
+- **macOS 应用图标（`desktop/build/icon.png`）**：`1024×1024` RGBA 透明底 PNG，主体严格对齐 Apple HIG `824×824` 连续曲率超椭圆（四周 `100px` 透明边距、四角 `alpha=0`），以深曜石墨底 `#0C0E14` 承托由平面折起隆起的 6 重对称 3D 多面体折面棱镜，内缘折射极克制的 `--ai-live`（`#6E6BFF`）电光蓝紫冷光。

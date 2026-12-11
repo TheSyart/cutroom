@@ -22,6 +22,8 @@
 import { computed } from 'vue'
 import { DsChevronDown } from '../icons/ds'
 import CollapseTransition from '../motion/CollapseTransition.vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
 
 const props = withDefaults(
   defineProps<{
@@ -45,6 +47,7 @@ const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ toggle: [open: boolean] }>()
 
 const rowExpands = computed(() => props.expandable && props.expandOnRowClick)
+const glassEnabled = useLiquidGlassEnabled()
 
 function toggle() {
   if (!props.expandable) return
@@ -65,6 +68,7 @@ function onKeydown(event: KeyboardEvent) {
     <div
       class="row ds-glare"
       data-disclosure-row
+      :data-glass-host="glassEnabled && rowExpands ? '' : undefined"
       :data-running="running || undefined"
       :data-expandable="rowExpands || undefined"
       :role="rowExpands ? 'button' : undefined"
@@ -73,6 +77,11 @@ function onKeydown(event: KeyboardEvent) {
       @click="rowExpands ? toggle() : undefined"
       @keydown="onKeydown"
     >
+      <LiquidGlassLayer
+        v-if="glassEnabled && rowExpands"
+        preset="pill"
+        :swell="false"
+      />
       <component
         :is="expandable && !rowExpands ? 'button' : 'span'"
         class="leading"
@@ -130,6 +139,12 @@ function onKeydown(event: KeyboardEvent) {
 
 .row[data-expandable] {
   cursor: pointer;
+}
+
+.row[data-glass-host] {
+  position: relative;
+  padding-inline: var(--space-2);
+  border-radius: var(--r-full);
 }
 
 .row:focus-visible {

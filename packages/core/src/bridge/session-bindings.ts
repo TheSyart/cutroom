@@ -37,10 +37,7 @@ export interface ProviderSessionBinding {
 }
 
 export type ProviderDispatchOutcome =
-  | 'native_resumed'
-  | 'new_session'
-  | 'handoff_fallback'
-  | 'uncertain'
+  'native_resumed' | 'new_session' | 'handoff_fallback' | 'uncertain'
 
 export type ProviderDispatchReason =
   | 'native_missing'

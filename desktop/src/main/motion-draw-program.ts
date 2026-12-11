@@ -444,15 +444,39 @@ export const motionDrawProgram = `(objects, config) => {
       : [...inspectionCaption.el.querySelectorAll('span')].map(span => span.getBoundingClientRect())
     const textBoxes = []
     const roots = [...stage.children]
+    const parseBgAlpha = (bg) => {
+      if (!bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') return 0
+      const m = /^rgba?\\(\\s*[\\d.]+\\s*,\\s*[\\d.]+\\s*,\\s*[\\d.]+(?:\\s*,\\s*([\\d.]+))?\\s*\\)/.exec(bg)
+      if (!m) return 1
+      return m[1] === undefined ? 1 : parseFloat(m[1])
+    }
+    const canvasArea = Math.max(1, width * height)
     for (const root of roots) {
       const layer = root.dataset.motionLayer || 'stage'
       const objectId = root.id
       const elements = [root, ...root.querySelectorAll('*')]
+      let backdropOccluded = false
       for (const el of elements) {
         const cs = getComputedStyle(el)
         if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue
         const r = el.getBoundingClientRect()
         if (r.width < 1 || r.height < 1) continue
+        if (mode === 'overlay' && layer === 'backdrop' && !backdropOccluded) {
+          const effOpacity = parseFloat(cs.opacity)
+          const hasOpaqueBg = parseBgAlpha(cs.backgroundColor) > 0.85 || (cs.backgroundImage && cs.backgroundImage !== 'none')
+          const visW = Math.max(0, Math.min(r.right, width) - Math.max(r.left, 0))
+          const visH = Math.max(0, Math.min(r.bottom, height) - Math.max(r.top, 0))
+          if (effOpacity > 0.85 && hasOpaqueBg && (visW * visH) / canvasArea >= 0.85) {
+            backdropOccluded = true
+            issues.push({
+              code: 'overlay_backdrop_occludes_video',
+              severity: 'warning',
+              frame,
+              objectId,
+              message: 'overlay 模式下底幕对象「' + objectId + '」在本帧不透明覆盖了底层主轨视频画面；如需展示实录运镜请改用 stage_pip + addCameraClip，或在视频片段区间隐藏该底幕。',
+            })
+          }
+        }
         const matrix = cs.transform && cs.transform !== 'none' ? new DOMMatrix(cs.transform) : null
         const scaleX = matrix ? Math.hypot(matrix.a, matrix.b) : 1
         const scaleY = matrix ? Math.hypot(matrix.c, matrix.d) : 1

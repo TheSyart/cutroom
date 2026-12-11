@@ -15,6 +15,7 @@ import {
 } from '../workspace/useFileAddress'
 import { fitScale } from './imageViewerGeometry'
 import { pushModalLayer } from './modalStack'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import { useFocusTrap } from './useFocusTrap'
 
 const root = ref<HTMLElement | null>(null)
@@ -171,7 +172,8 @@ onBeforeUnmount(() => {
       :data-zoomed="zoom !== 'fit'"
       @keydown="keydown"
     >
-      <header class="viewer-header">
+      <header class="viewer-header" data-glass-host="">
+        <LiquidGlassLayer preset="pill" :swell="false" />
         <div
           class="viewer-title"
           :title="
@@ -247,11 +249,13 @@ onBeforeUnmount(() => {
       <template v-if="items.length > 1">
         <button
           class="viewer-button viewer-previous"
+          data-glass-host=""
           type="button"
           aria-label="上一张"
           :disabled="index === 0"
           @click="navigate(index - 1)"
         >
+          <LiquidGlassLayer preset="pill" :disabled="index === 0" />
           <ChevronLeft :size="20" />
         </button>
         <button

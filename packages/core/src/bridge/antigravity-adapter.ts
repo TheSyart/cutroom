@@ -958,7 +958,11 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
       executablePath,
       resumeOutcome: { outcome: 'new_session' },
       promptTextOverride: null,
-      promptCapabilities: { image: false, audio: false, embeddedContext: false },
+      promptCapabilities: {
+        image: false,
+        audio: false,
+        embeddedContext: false,
+      },
       busy: false,
       nextRpcId: 1,
       pendingRpcs: new Map(),
@@ -1150,7 +1154,9 @@ export class AntigravityCliAdapter implements CliBridgeAdapter {
                 `Antigravity ACP session/load 返回了不匹配的 sessionId (${loaded.sessionId} !== ${targetSessionId})`,
               )
               ;(
-                mismatchErr as Error & { resumeOutcome?: CliBridgeResumeOutcome }
+                mismatchErr as Error & {
+                  resumeOutcome?: CliBridgeResumeOutcome
+                }
               ).resumeOutcome = {
                 outcome: 'uncertain',
                 reason: 'ambiguous_delivery',

@@ -167,9 +167,7 @@ it('supports U5 ratio expansion, setting main cover, and cleaning up historical 
     mainAssetId: 'asset-16:9-2',
   }
   const afterCleanup = {
-    sets: [
-      set('set-u5', 'U5 封面组', [variant('16:9', 2), variant('3:4', 1)]),
-    ],
+    sets: [set('set-u5', 'U5 封面组', [variant('16:9', 2), variant('3:4', 1)])],
     mainAssetId: 'asset-16:9-2',
   }
 
@@ -245,7 +243,5 @@ it('supports U5 ratio expansion, setting main cover, and cleaning up historical 
     projectId: 'p',
     setId: 'set-u5',
   })
-  expect(
-    root.querySelector('[data-testid="cover-cleanup-drafts"]'),
-  ).toBeNull()
+  expect(root.querySelector('[data-testid="cover-cleanup-drafts"]')).toBeNull()
 })

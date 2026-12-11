@@ -42,6 +42,7 @@ coverage/
 
 # Build and test outputs
 /build/
+/dist/
 /desktop/out/
 /desktop/out-e2e/
 /desktop/dist/

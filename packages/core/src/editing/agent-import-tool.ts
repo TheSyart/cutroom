@@ -6,10 +6,7 @@ import {
   isLexicallyInside,
 } from '../harness/sandbox/protected-state'
 import { defineTool, ToolError } from '../harness/tools/definition'
-import {
-  isImportableMediaSource,
-  isLinkedVideoSource,
-} from './linked-media'
+import { isImportableMediaSource, isLinkedVideoSource } from './linked-media'
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { timelineLayout } from './timeline'
 import { videoProjectImportInputSchema } from './types'
@@ -54,7 +51,10 @@ export function createVideoImportTool(
             throw new ToolError('素材不存在或格式不受支持。', 'invalid_import')
           const identity = await videoFileIdentity(path)
           if (!identity)
-            throw new ToolError('导入路径必须是普通本地文件。', 'invalid_import')
+            throw new ToolError(
+              '导入路径必须是普通本地文件。',
+              'invalid_import',
+            )
           if (
             deps.protectedStateRoot &&
             (await classifyProtectedPath(path, {
@@ -118,7 +118,9 @@ export function createVideoImportTool(
         )
         const isNewlyImported = !prior.has(asset.id)
         if (!isLinkedMatch && !isNewlyImported) return []
-        const isVideo = isLinkedVideoSource(asset.linkedSource?.path ?? asset.path)
+        const isVideo = isLinkedVideoSource(
+          asset.linkedSource?.path ?? asset.path,
+        )
         return [
           {
             id: asset.id,

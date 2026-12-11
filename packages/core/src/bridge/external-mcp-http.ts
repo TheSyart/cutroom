@@ -42,6 +42,32 @@ function label(value: string | undefined) {
       .slice(0, 80) || 'unknown'
   )
 }
+export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
+  'You are connected to Cutroom, an AI-native local video editing studio.',
+  '',
+  '## Step 0 — Project Binding',
+  '1. Call `cutroom_project({ action: "status" })` first. If unbound (`null`), call `cutroom_project({ action: "list" })` then `open` (with `key`) or `create` (with `name`).',
+  '2. Pass `focus: true` only when intentionally bringing the project to the foreground in Cutroom Desktop. Check returned `projectSkills` for project-specific workflows.',
+  '',
+  '## Skill Router — Load Before Authoring (`cutroom_skill`)',
+  'Call `cutroom_skill({ action: "read", name, reference? })` BEFORE authoring complex edits, camera moves, motion scenes, voiceover, covers, or exports:',
+  '- `editorial-director`: full-film outline, storyboard, pacing & real-footage inventory',
+  '- `precision-editing`: talking-head cleanup (`cutSourceRanges` + `video_speech_audit`)',
+  '- `subtitle-craft`: caption segmentation, highlights & `.srt` export',
+  '- `camera-and-transitions`: screencast `stage_pip` + native `addCameraClip` zoom/dwell/exit & J/L-cuts',
+  '- `motion-director`: 2.5D/3D motion scenes (`video_motion_*`, `#IH1` style recipes, `#L1` offline logos, `#S4` audit)',
+  '- `audio-designer`: cloned-voice TTS (`video_synthesize_speech`), SFX (`video_generate_sound`), loudness',
+  '- `video-cover`: 16:9 master first, then same-set `expand` (`background: true` + `status` for multi-ratio sets)',
+  '- `platform-publish`: `platform_list` + `video_export` verification',
+  'Tip: Pass `reference` with `#ID` (e.g. `references/styles/industrial-hardware.md#IH1`) to load only the 1.5KB section you need.',
+  '',
+  '## 4 Hard Guardrails',
+  '1. **Screencast zoom**: Use native `addCameraClip` + `stage_pip` (`video_edit_apply`) instead of baking zoomed MP4s offline.',
+  '2. **Overlay layering**: In `mode: "overlay"`, ALL motion layers (including `backdrop`) render ABOVE the main video track — never place an opaque full-frame `backdrop` over active video clips.',
+  '3. **Motion textures & perf**: Sandbox CSP allows `data:` URLs only; mount inline images once in `<style>` CSS classes inside `html`, never inside per-frame `draw()`.',
+  '4. **Export & continuity**: Inspect `video_export_settings` (confirm `brandOutro` & `exportSrt`) before `video_export`, verify composited frames via `video_inspect_frames({ target: "timeline" })`, and record cross-client continuity via `video_handoff_note`.',
+].join('\n')
+
 export class ExternalMcpHttp {
   private readonly connections = new Map<string, Connection>()
   constructor(private readonly delegate: CutroomMcpHostDelegate) {}
@@ -67,7 +93,10 @@ export class ExternalMcpHttp {
       return error(res, 400, -32000, 'Initialize the MCP session first')
     const server = new Server(
       { name: 'cutroom', version: '0.2.1' },
-      { capabilities: { tools: {}, resources: {}, prompts: {} } },
+      {
+        capabilities: { tools: {}, resources: {}, prompts: {} },
+        instructions: EXTERNAL_CUTROOM_MCP_INSTRUCTIONS,
+      },
     )
     const session = new ExternalMcpSession(
       this.delegate,

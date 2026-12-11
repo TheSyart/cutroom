@@ -24,11 +24,11 @@ Own every caption decision after the spoken audio track is audited clean: ASR tr
 
 ## 3. Editorial / Craft Decision Tree
 
-| Task | Action | Reference |
-| --- | --- | --- |
-| Raw ASR to readable cues | Fix homophones & brand casing, split at semantic clauses (14–18 CJK chars/line, max 2 lines, zero orphan trailing characters) | `references/caption-layout-and-highlighting.md#C1` |
+| Task                                       | Action                                                                                                                                                                     | Reference                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Raw ASR to readable cues                   | Fix homophones & brand casing, split at semantic clauses (14–18 CJK chars/line, max 2 lines, zero orphan trailing characters)                                              | `references/caption-layout-and-highlighting.md#C1` |
 | Targeted product-term fix + word highlight | Compute cue-relative highlight seconds from real word source time (`timelineStart + (wordSourceTime - sourceIn) / speed - cueStart`) and apply `updateSubtitle` atomically | `references/caption-layout-and-highlighting.md#C2` |
-| Multi-aspect safe zones, presets & `.srt` | Match `16:9` / `9:16` / `4:3` / `3:4` safe margins, choose preset vs custom style, export verified companion `.srt` | `references/caption-layout-and-highlighting.md#C3` |
+| Multi-aspect safe zones, presets & `.srt`  | Match `16:9` / `9:16` / `4:3` / `3:4` safe margins, choose preset vs custom style, export verified companion `.srt`                                                        | `references/caption-layout-and-highlighting.md#C3` |
 
 ## 4. Execution Loop & Minimal Tool Examples
 
@@ -65,4 +65,5 @@ Own every caption decision after the spoken audio track is audited clean: ASR tr
 - [ ] Safe-zone margins verified for the project aspect ratio (`16:9` / `9:16` / `4:3` / `3:4`) and companion `.srt` checked when exported.
 
 **On-demand references** (load via `skill("subtitle-craft", reference="references/file.md#ID")`):
+
 - [references/caption-layout-and-highlighting.md](references/caption-layout-and-highlighting.md) — `#C1` Segmentation & ZH/EN Typography, `#C2` Source-Time `highlight.words` & Term Repair, `#C3` Multi-Aspect Safe Zones, Presets & `.srt`

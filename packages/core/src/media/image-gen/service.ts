@@ -323,8 +323,7 @@ export class ImageGenerationService {
       {
         sessionId: input.sessionId,
         prompt: meta.prompt,
-        provider:
-          meta.provider === 'minimax_image' ? 'auto' : meta.provider,
+        provider: meta.provider === 'minimax_image' ? 'auto' : meta.provider,
         quality: meta.quality,
         aspectRatio: meta.aspectRatio,
         transparentBackground: meta.transparentBackground,

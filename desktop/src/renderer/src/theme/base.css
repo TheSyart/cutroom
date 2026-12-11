@@ -23,6 +23,40 @@ body {
   text-autospace: normal;
 }
 
+/* Unified ultra-clean auto-hiding scrollbars across Chromium/Electron:
+   no heavy opaque gray system tracks inside glass popovers, lists, or panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
+  scrollbar-color: rgb(var(--scrollbar-thumb) / 0.55) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: rgb(var(--scrollbar-thumb) / 0.55);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--scrollbar-thumb-hover) / 0.85);
+}
+
 /* Image lightboxes use a constant dark viewing surface in both themes. */
 :root {
   --image-viewer-bg: 9 10 12;

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Headphones, Pause } from 'lucide-vue-next'
 import type { NarrativeReview } from '../../../types'
 import Button from '../../ui/Button.vue'
 import LinkButton from '../../ui/LinkButton.vue'
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import TextArea from '../../ui/TextArea.vue'
 import IconButton from '../../ui/IconButton.vue'
 import MarkdownBlock from '../../chat/MarkdownBlock.vue'
@@ -146,11 +147,13 @@ watch(
 <template>
   <section
     class="narrative-card"
+    data-glass-host=""
     aria-label="叙事结构确认"
     data-testid="narrative-review-card"
     :data-replay="receipt ? true : undefined"
     :aria-busy="busy"
   >
+    <LiquidGlassLayer preset="card" :live="true" />
     <header class="review-header">
       <div>
         <p class="eyebrow">Cutroom Agent · 结构调整</p>

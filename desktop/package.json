@@ -57,6 +57,7 @@
     "prosemirror-transform": "^1.12.2",
     "prosemirror-view": "^1.42.6",
     "three": "0.184.0",
+    "typescript": "5.9.3",
     "typescript-eslint": "^8.62.1",
     "vite": "^6.0.7",
     "vitest": "^2.1.8",
@@ -64,7 +65,9 @@
     "vue-eslint-parser": "^9.4.3",
     "vue-router": "^4.6.4",
     "vue-tsc": "^2.2.0",
-    "vue-virtual-scroller": "^2.0.0-beta.8",
-    "typescript": "5.9.3"
+    "vue-virtual-scroller": "^2.0.0-beta.8"
+  },
+  "dependencies": {
+    "@thegw/liquidglass-vue": "^0.1.0"
   }
 }

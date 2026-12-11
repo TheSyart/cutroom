@@ -44,6 +44,10 @@ import type {
   CodexSubscriptionStatus,
 } from '../../auth/codex-subscription-auth'
 import type { CliBridgeCoordinator } from '../../bridge/cli-bridge-coordinator'
+import type {
+  ExternalAgentPluginId,
+  ExternalAgentPluginsOverview,
+} from '../../bridge/external-plugin-installer'
 import type { CliBridgeStatus } from '../../bridge/types'
 import {
   lookupModelFacts,
@@ -519,6 +523,58 @@ export class CoreModelService {
     if (!this.deps.cliBridge)
       throw new Error('官方 CLI 桥接服务未在当前运行环境中启用')
     return this.deps.cliBridge.setExternalMcp(id, enabled)
+  }
+
+  async listExternalAgentPlugins(): Promise<ExternalAgentPluginsOverview> {
+    const { listExternalAgentPlugins } =
+      await import('../../bridge/external-plugin-installer')
+    const opts = this.deps.cliBridge
+      ? await this.deps.cliBridge.externalPluginOptions(this.root, false)
+      : {
+          stateRoot: this.root,
+          launcherPath: resolve(this.root, 'bin', 'cutroom-mcp'),
+        }
+    return listExternalAgentPlugins(opts)
+  }
+
+  async installExternalAgentPlugins(
+    ids: readonly ExternalAgentPluginId[],
+  ): Promise<ExternalAgentPluginsOverview> {
+    const { installExternalAgentPlugins } =
+      await import('../../bridge/external-plugin-installer')
+    const opts = this.deps.cliBridge
+      ? await this.deps.cliBridge.externalPluginOptions(this.root, true)
+      : {
+          stateRoot: this.root,
+          launcherPath: resolve(this.root, 'bin', 'cutroom-mcp'),
+        }
+    return installExternalAgentPlugins(ids, opts)
+  }
+
+  async uninstallExternalAgentPlugin(
+    id: ExternalAgentPluginId,
+  ): Promise<ExternalAgentPluginsOverview> {
+    const { uninstallExternalAgentPlugin } =
+      await import('../../bridge/external-plugin-installer')
+    const opts = this.deps.cliBridge
+      ? await this.deps.cliBridge.externalPluginOptions(this.root, false)
+      : {
+          stateRoot: this.root,
+          launcherPath: resolve(this.root, 'bin', 'cutroom-mcp'),
+        }
+    return uninstallExternalAgentPlugin(id, opts)
+  }
+
+  async dismissExternalAgentPrompt(): Promise<ExternalAgentPluginsOverview> {
+    const { dismissExternalAgentPrompt } =
+      await import('../../bridge/external-plugin-installer')
+    const opts = this.deps.cliBridge
+      ? await this.deps.cliBridge.externalPluginOptions(this.root, false)
+      : {
+          stateRoot: this.root,
+          launcherPath: resolve(this.root, 'bin', 'cutroom-mcp'),
+        }
+    return dismissExternalAgentPrompt(opts)
   }
 
   async saveCliModels(input: {

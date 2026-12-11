@@ -125,6 +125,44 @@ function trackEnd(project: VideoProject, trackId: string): number {
   return end
 }
 
+function snapAdjacentTimelineStart(
+  project: VideoProject,
+  trackId: string,
+  start: number,
+  duration: number,
+  ignoreClipId?: string,
+): number {
+  if (!Number.isFinite(start) || start < 0) return start
+  const maxSnap = 0.005
+  for (const existing of project.clips) {
+    if (existing.trackId !== trackId || existing.id === ignoreClipId) continue
+    const iv = clipInterval(existing)
+    if (
+      Math.abs(start - iv.end) > 0 &&
+      Math.abs(start - iv.end) <= maxSnap &&
+      trackHasRoom(project.clips, trackId, iv.end, duration, ignoreClipId)
+    ) {
+      return iv.end
+    }
+    const candidateStart = iv.start - duration
+    if (
+      candidateStart >= 0 &&
+      Math.abs(start + duration - iv.start) > 0 &&
+      Math.abs(start + duration - iv.start) <= maxSnap &&
+      trackHasRoom(
+        project.clips,
+        trackId,
+        candidateStart,
+        duration,
+        ignoreClipId,
+      )
+    ) {
+      return candidateStart
+    }
+  }
+  return start
+}
+
 function assertPlacement(
   project: VideoProject,
   trackId: string,
@@ -949,6 +987,12 @@ function applyCommand(
           ? asset.duration
           : command.sourceOut
     }
+    clip.timelineStart = snapAdjacentTimelineStart(
+      project,
+      track.id,
+      clip.timelineStart,
+      clipTimelineDuration(clip),
+    )
     assertPlacement(
       project,
       track.id,
@@ -1219,15 +1263,16 @@ function applyCommand(
     case 'moveClip': {
       const track = trackFor(project, command.trackId)
       const duration = clipTimelineDuration(clip)
-      assertPlacement(
+      const snappedStart = snapAdjacentTimelineStart(
         project,
         track.id,
         command.timelineStart,
         duration,
         clip.id,
       )
+      assertPlacement(project, track.id, snappedStart, duration, clip.id)
       clip.trackId = track.id
-      clip.timelineStart = command.timelineStart
+      clip.timelineStart = snappedStart
       return { project, selectedClipId: clip.id }
     }
     case 'updateClip': {

@@ -136,10 +136,7 @@ export type CliBridgeStreamEvent =
   | { type: 'error'; message: string }
 
 export type CliBridgeResumeOutcomeKind =
-  | 'native_resumed'
-  | 'new_session'
-  | 'handoff_fallback'
-  | 'uncertain'
+  'native_resumed' | 'new_session' | 'handoff_fallback' | 'uncertain'
 
 export type CliBridgeResumeReason =
   | 'native_missing'

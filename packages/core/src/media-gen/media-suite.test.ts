@@ -102,7 +102,10 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
     suite.saveConfig({
       activeProvider: 'aliyun',
       aliyun: { apiKey: 'sk-ali-1234', videoModel: 'wan3.0-video' },
-      volcengine: { arkApiKey: 'ark-volc-1234', videoModel: 'doubao-seedance-2-5' },
+      volcengine: {
+        arkApiKey: 'ark-volc-1234',
+        videoModel: 'doubao-seedance-2-5',
+      },
     })
     const video = new VideoGenService(root, null, fetch, suite)
     expect(video.resolveActiveProvider()).toEqual({
@@ -111,7 +114,9 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
       hasApiKey: true,
     })
 
-    suite.saveConfig({ routing: { videoProvider: 'volcengine', asrProvider: 'aliyun' } })
+    suite.saveConfig({
+      routing: { videoProvider: 'volcengine', asrProvider: 'aliyun' },
+    })
     expect(video.resolveActiveProvider().provider).toBe('volcengine_seedance')
     expect(suite.getPublicConfig().routing.asrProvider).toBe('aliyun')
   })

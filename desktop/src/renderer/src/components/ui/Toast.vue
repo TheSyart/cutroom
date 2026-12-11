@@ -12,6 +12,7 @@
  */
 import { onBeforeUnmount, watch } from 'vue'
 import { DsCheck, DsWarning } from '../icons/ds'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -46,11 +47,13 @@ onBeforeUnmount(() => clearTimeout(timer))
     <div
       v-if="open"
       class="ds-toast"
+      data-glass-host=""
       :data-inline="inline || undefined"
       :data-tone="tone"
       role="status"
       aria-live="polite"
     >
+      <LiquidGlassLayer preset="toast" />
       <span v-if="tone !== 'info'" class="icon">
         <DsCheck v-if="tone === 'ok'" :size="16" />
         <DsWarning v-else :size="16" />
@@ -79,6 +82,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   pointer-events: none;
   transform: translateX(-50%);
   animation: ds-rise-in var(--motion-base) var(--ease-standard) both;
+}
+
+.ds-toast[data-glass-ready] {
+  color: rgb(var(--text-1));
 }
 
 .ds-toast[data-inline] {

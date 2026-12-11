@@ -21,7 +21,10 @@
  * Emits: update:modelValue, close(id).
  * aria-label and other attributes land on the strip.
  */
+import { computed } from 'vue'
 import Badge from './Badge.vue'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
+import { AsyncGlassTabs, useLiquidGlassEnabled } from './liquidGlassKit'
 import { DsClose } from '../icons/ds'
 import type { TabItem } from './blockTypes'
 
@@ -37,6 +40,32 @@ const props = withDefaults(
 )
 const active = defineModel<string>({ required: true })
 const emit = defineEmits<{ close: [id: string] }>()
+const glassEnabled = useLiquidGlassEnabled()
+
+const useNativeGlassTabs = computed(
+  () =>
+    glassEnabled.value &&
+    props.variant === 'segmented' &&
+    props.tabs.length > 0 &&
+    props.tabs.every(
+      (tab) =>
+        !tab.disabled &&
+        !tab.icon &&
+        tab.count === undefined &&
+        !tab.marked &&
+        !tab.closable,
+    ),
+)
+
+const glassTabOptions = computed(() =>
+  props.tabs.map((tab) => ({ value: tab.id, label: tab.label })),
+)
+
+function onGlassTabUpdate(next: string | null) {
+  if (next !== null && next !== active.value) {
+    active.value = next
+  }
+}
 
 function select(tab: TabItem) {
   if (!tab.disabled) active.value = tab.id
@@ -81,7 +110,17 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
 </script>
 
 <template>
+  <AsyncGlassTabs
+    v-if="useNativeGlassTabs"
+    class="ds-tabs-glass"
+    :class="{ 'ds-tabs-glass-block': block }"
+    :model-value="active"
+    :options="glassTabOptions"
+    :size="size === 'large' ? 'md' : 'sm'"
+    @update:model-value="onGlassTabUpdate"
+  />
   <div
+    v-else
     class="ds-tabs"
     :role="semantics === 'radio' ? 'radiogroup' : 'tablist'"
     :data-variant="variant"
@@ -99,6 +138,9 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
         type="button"
         :role="semantics === 'radio' ? 'radio' : 'tab'"
         class="tab"
+        :data-glass-host="
+          variant === 'segmented' && tab.id === active ? '' : undefined
+        "
         :data-tab-id="tab.id"
         :aria-selected="semantics === 'radio' ? undefined : tab.id === active"
         :aria-checked="semantics === 'radio' ? tab.id === active : undefined"
@@ -107,6 +149,11 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
         @click="select(tab)"
         @keydown="onKeydown($event, tab)"
       >
+        <LiquidGlassLayer
+          v-if="variant === 'segmented' && tab.id === active"
+          preset="chip"
+          :swell="false"
+        />
         <component :is="tab.icon" v-if="tab.icon" class="tab-icon" :size="14" />
         <span class="tab-label">{{ tab.label }}</span>
         <span
@@ -228,6 +275,15 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
   transform: scaleX(1);
 }
 
+.ds-tabs-glass {
+  flex: none;
+  max-width: 100%;
+}
+
+.ds-tabs-glass-block {
+  width: 100%;
+}
+
 /* ── segmented ── */
 .ds-tabs[data-variant='segmented'] {
   display: inline-flex;
@@ -238,8 +294,8 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
   max-width: 100%;
   height: var(--control-sm);
   padding: var(--space-0-5);
-  border-radius: var(--r-sm);
-  background: var(--surface-active);
+  border-radius: var(--r-full);
+  background: rgb(var(--surface-sunken));
 }
 
 .ds-tabs[data-variant='segmented'][data-size='large'] {
@@ -264,7 +320,7 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
   width: 100%;
   height: 100%;
   padding: 0 var(--space-2-5);
-  border-radius: calc(var(--r-sm) - 2px);
+  border-radius: var(--r-full);
   color: rgb(var(--text-2));
   font: var(--weight-medium) var(--type-caption) var(--font-sans);
 }

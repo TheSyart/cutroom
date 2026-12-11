@@ -20,21 +20,30 @@ Build physical depth through **top specular bevels + solid extruded base rims + 
     background: linear-gradient(180deg, #ffffff 0%, #f6f3ec 100%);
     border: 1.5px solid #d5d0c3;
     border-radius: 18px;
-    box-shadow: inset 0 2px 0 rgba(255,255,255,0.95), 0 12px 0 #d5d0c3, 0 24px 44px rgba(20,22,26,0.14);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.95),
+      0 12px 0 #d5d0c3,
+      0 24px 44px rgba(20, 22, 26, 0.14);
   }
   .hw-obsidian {
     background: linear-gradient(180deg, #22252d 0%, #17191f 100%);
     border: 1.5px solid #353945;
     border-radius: 18px;
-    box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.14), 0 12px 0 #0c0d11, 0 26px 50px rgba(0,0,0,0.45);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.14),
+      0 12px 0 #0c0d11,
+      0 26px 50px rgba(0, 0, 0, 0.45);
   }
   .hw-titanium {
     background: linear-gradient(135deg, #e5e7ec 0%, #c8cdd6 50%, #dfe2e8 100%);
     border: 1px solid #9da3af;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.8), 0 8px 0 #8a909d;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.8),
+      0 8px 0 #8a909d;
   }
   .floor-plane {
-    position: absolute; inset: 0;
+    position: absolute;
+    inset: 0;
     transform: perspective(1200px) rotateX(68deg);
     transform-origin: center 72%;
   }

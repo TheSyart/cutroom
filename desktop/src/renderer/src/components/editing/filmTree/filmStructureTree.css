@@ -18,60 +18,8 @@
   min-width: 0;
   min-height: 0;
   height: 100%;
-  background: rgb(var(--editor-canvas));
+  background: transparent;
   position: relative;
-}
-
-.tree-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  height: 40px;
-  padding: 0 var(--space-4);
-  background: rgb(var(--editor-panel));
-  box-shadow: inset 0 -0.5px 0 var(--stroke-1);
-  flex: none;
-}
-
-.tree-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-full);
-  background: rgb(var(--text-3));
-  flex: none;
-}
-
-.status-dot[data-live] {
-  background: rgb(var(--ai-live));
-  box-shadow: 0 0 0 3px rgb(var(--ai-live) / 0.24);
-}
-
-.status-text {
-  font-size: var(--fs-xs);
-  color: rgb(var(--text-2));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: none;
-}
-
-.toolbar-actions :deep(.is-active) {
-  color: rgb(var(--editor-accent));
-  background: rgb(var(--editor-accent-soft));
 }
 
 /* ── Infinite Mind-Map Canvas Viewport ── */
@@ -99,7 +47,8 @@
   top: 0;
   width: 1588px;
   min-height: 620px;
-  padding: var(--space-4) var(--space-4) var(--space-8);
+  padding: calc(var(--editor-topbar-h) + var(--space-7)) var(--space-4)
+    calc(var(--space-8) * 3.5);
   transform-origin: 0 0;
   will-change: transform;
 }
@@ -740,16 +689,28 @@
   z-index: var(--z-sticky);
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--r-md);
-  background: rgb(var(--surface-base));
+  gap: var(--space-1-5);
+}
+
+.hud-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--r-full);
+  background: rgb(var(--surface-base) / 0.82);
   box-shadow: var(--elev-2);
 }
 
-@media (max-width: 850px) {
+.hud-pill :deep(.is-active) {
+  color: rgb(var(--editor-accent));
+  background: rgb(var(--editor-accent-soft));
+}
+
+@media (max-width: 1380px) {
   .canvas-zoom-hud {
-    bottom: calc(var(--editor-chat-height, 0px) + var(--space-4));
+    bottom: calc(var(--editor-chat-height, 0px) + var(--space-3));
   }
 }
 

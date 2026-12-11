@@ -18,6 +18,8 @@ import {
 } from 'vue'
 import type { ResourcePlacement } from '@emperor/core/api'
 import { Send, Unlink } from 'lucide-vue-next'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import { triggerLiquidGlassSweep } from '../ui/liquidGlassKit'
 import Modal from '../ui/Modal.vue'
 import TextField from '../ui/TextField.vue'
 import { useEditingProcessTree } from './useEditingProcessTree'
@@ -71,10 +73,18 @@ import {
 const EditorAgentDock = defineAsyncComponent(
   () => import('./EditorAgentDock.vue'),
 )
+const ExternalAgentAuthModal = defineAsyncComponent(
+  () => import('./ExternalAgentAuthModal.vue'),
+)
 
 const workspace = useEditingWorkspace()
 const settingsRoute = useSettingsRoute()
-const { readiness, changeWorkspaceDir } = useWorkspaceReadiness()
+const {
+  readiness,
+  externalPluginsOverview,
+  refresh: refreshReadiness,
+  changeWorkspaceDir,
+} = useWorkspaceReadiness()
 const filmTree = ref<InstanceType<typeof FilmStructureTree> | null>(null)
 const ResourceLibraryPanel = defineAsyncComponent(
   () => import('./ResourceLibraryPanel.vue'),
@@ -82,6 +92,23 @@ const ResourceLibraryPanel = defineAsyncComponent(
 const libraryOpen = ref(false)
 const managerOpen = ref(false)
 const tourOpen = ref(false)
+const externalAuthOpen = ref(false)
+let promptedExternalAuth = false
+
+watch(
+  () =>
+    [
+      externalPluginsOverview.value?.shouldPromptFirstRunAuth,
+      tourOpen.value,
+    ] as const,
+  ([shouldPrompt, isTourOpen]) => {
+    if (shouldPrompt && !isTourOpen && !promptedExternalAuth) {
+      promptedExternalAuth = true
+      externalAuthOpen.value = true
+    }
+  },
+  { immediate: true },
+)
 const blankPrompt = ref('')
 const blankSubmitting = ref(false)
 
@@ -672,15 +699,18 @@ function handleCoreEvent(event: unknown): void {
       totalBytes: typeof data.total_bytes === 'number' ? data.total_bytes : 0,
     })
   } else if (data.event === 'video_export_job') {
-    if (data.status === 'succeeded')
-      pushToast(
-        '外部 Agent 已导出成片' +
-          (typeof data.output_path === 'string'
-            ? ' · ' + data.output_path.split(/[\\/]/).at(-1)
-            : ''),
-        { tone: 'ok' },
-      )
-    else if (data.status === 'failed' || data.status === 'interrupted')
+    if (data.status === 'succeeded') {
+      const outputSuffix =
+        typeof data.output_path === 'string'
+          ? ' · ' + data.output_path.split(/[\\/]/).at(-1)
+          : ''
+      const sweepOrigin =
+        page.value?.querySelector('[data-testid="editor-export"]') ??
+        page.value?.querySelector('[data-testid="activity-island-trigger"]')
+      triggerLiquidGlassSweep(sweepOrigin, () => {
+        pushToast('外部 Agent 已导出成片' + outputSuffix, { tone: 'ok' })
+      })
+    } else if (data.status === 'failed' || data.status === 'interrupted')
       pushToast('外部 Agent 导出失败', { tone: 'error' })
   } else if (
     data.event === 'video_project_analysis' &&
@@ -888,22 +918,6 @@ watch(
   { immediate: true },
 )
 
-function toggleAgentDock(): void {
-  if (chatOpen.value) {
-    chatOpen.value = false
-    void nextTick(() =>
-      page.value
-        ?.querySelector<HTMLButtonElement>(
-          '[data-testid="editor-agent-toggle"]',
-        )
-        ?.focus(),
-    )
-    return
-  }
-  chatOpen.value = true
-  requestEditorAgentFocus('composer')
-}
-
 async function reloadProject(): Promise<void> {
   if (!workspace.state.sessionId) return
   try {
@@ -998,12 +1012,6 @@ watch(
       :recent-projects="workspace.state.recentProjects"
       :loading="workspace.state.loading"
       :save-label="saveLabel"
-      :can-undo="workspace.state.canUndo"
-      :can-redo="workspace.state.canRedo"
-      :agent-open="chatOpen"
-      @undo="workspace.undo"
-      @redo="workspace.redo"
-      @toggle-agent="toggleAgentDock"
       @cover-chat="startCoverChat"
       @open-library="libraryOpen = true"
       @create-project="() => void workspace.createProject()"
@@ -1027,7 +1035,6 @@ watch(
           "
           :has-draft="Boolean(workspace.state.draft)"
           :draft-view="workspace.state.view === 'draft'"
-          @undo="() => void workspace.undo().catch(() => undefined)"
           @seek="(time) => workspace.applyAgentFocus({ time })"
           @toggle-view="(view) => workspace.selectView(view)"
           @open-mcp="settingsRoute.openSettings('acp')"
@@ -1153,6 +1160,7 @@ watch(
               @import-media="importMedia"
               @open-folder="workspace.openFolder"
               @open-settings="(sec) => void settingsRoute.openSettings(sec)"
+              @authorize-external-agents="externalAuthOpen = true"
               @change-workspace-dir="() => void changeWorkspaceDir()"
               @replay-tour="tourOpen = true"
             />
@@ -1189,6 +1197,7 @@ watch(
                   @import-media="importMedia"
                   @open-folder="workspace.openFolder"
                   @open-settings="(sec) => void settingsRoute.openSettings(sec)"
+                  @authorize-external-agents="externalAuthOpen = true"
                   @change-workspace-dir="() => void changeWorkspaceDir()"
                   @replay-tour="tourOpen = true"
                 />
@@ -1230,6 +1239,8 @@ watch(
             :capture-frame="captureFrame"
             :session-id="workspace.state.sessionId"
             :selected-target="selectedTarget"
+            :external-activity="agentActivity"
+            :latest-feed-entry="activityFeed[0] ?? null"
             @todo="receiveTodo"
             @continuity="receiveContinuity"
             @delivery="delivery = $event"
@@ -1240,9 +1251,11 @@ watch(
           <form
             v-else
             class="blank-composer"
+            data-glass-host=""
             data-testid="blank-workspace-composer"
             @submit.prevent="submitBlankPrompt"
           >
+            <LiquidGlassLayer preset="card" />
             <TextField
               v-model="blankPrompt"
               class="blank-composer-field"
@@ -1291,6 +1304,12 @@ watch(
       @delete-recent="(item) => void handleDeleteRecent(item.projectPath)"
     />
     <WorkspaceOnboardingTour v-model:open="tourOpen" />
+    <ExternalAgentAuthModal
+      v-model:open="externalAuthOpen"
+      :overview="externalPluginsOverview"
+      @installed="void refreshReadiness()"
+      @dismissed="void refreshReadiness()"
+    />
     <ResourceLibraryPanel
       v-if="libraryOpen"
       :standalone="!project"
@@ -1336,6 +1355,7 @@ watch(
   margin: var(--space-3) 0;
 }
 .editor-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -1343,24 +1363,50 @@ watch(
   min-width: 0;
   overflow: hidden;
   background: rgb(var(--editor-canvas));
+  background-image:
+    radial-gradient(
+      620px 360px at 16% 10%,
+      rgb(var(--editor-accent) / 0.1),
+      transparent 72%
+    ),
+    radial-gradient(
+      560px 340px at 86% 14%,
+      rgb(var(--tone-violet) / 0.09),
+      transparent 72%
+    ),
+    radial-gradient(
+      640px 320px at 50% 96%,
+      rgb(var(--tone-cyan) / 0.08),
+      transparent 74%
+    ),
+    radial-gradient(rgb(var(--text-3) / 0.18) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    24px 24px;
   color: rgb(var(--editor-text));
 }
 .editor-workspace {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 .editor-offline-bar {
+  position: relative;
+  z-index: var(--z-raised);
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3-5);
-  margin: 0 var(--space-1-5) var(--space-1-5);
+  margin: calc(var(--editor-topbar-h) + var(--space-3)) var(--space-3)
+    var(--space-1-5);
   box-shadow: inset 0 0 0 0.5px rgb(var(--editor-accent) / 0.25);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-full);
   background: rgb(var(--editor-accent-soft));
   font: var(--font-xs);
 }
@@ -1381,16 +1427,20 @@ watch(
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
-  margin: 0 var(--space-1-5) var(--space-1-5);
+  margin: 0;
 }
 .editor-error {
+  position: relative;
+  z-index: var(--z-raised);
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-2-5);
   min-height: 34px;
+  margin: calc(var(--editor-topbar-h) + var(--space-3)) var(--space-3) 0;
   padding: var(--space-1) var(--space-3-5);
-  box-shadow: inset 0 -0.5px 0 rgb(var(--error) / 0.25);
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 0.5px rgb(var(--error) / 0.25);
   background: rgb(var(--error-soft));
   color: rgb(var(--error));
   font-size: var(--fs-xxxs);
@@ -1408,9 +1458,9 @@ watch(
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  box-shadow: inset 0 0 0 0.5px var(--stroke-2);
-  border-radius: var(--r-sm);
-  background: rgb(var(--editor-panel));
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
 }
 .tree-panel {
   flex: 1;
@@ -1431,11 +1481,12 @@ watch(
   flex-direction: column;
 }
 .blank-composer {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2-5) var(--space-3);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: rgb(var(--composer-fill));
   box-shadow: var(--composer-edge);
 }

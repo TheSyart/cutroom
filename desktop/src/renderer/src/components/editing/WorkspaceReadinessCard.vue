@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import { useTheme } from '../../composables/useTheme'
 import type { SettingsRouteTarget } from '../settings/useSettingsRoute'
 import heroDark from '../../assets/workspace-init-hero-dark.webp'
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   importMedia: []
   openFolder: []
   openSettings: [section: SettingsRouteTarget]
+  authorizeExternalAgents: []
   changeWorkspaceDir: []
   replayTour: []
 }>()
@@ -45,7 +47,7 @@ const extensions: ReadonlyArray<{
   { label: '媒体引擎', section: 'media_engine' },
   { label: '工作区与缓存', section: 'workspace' },
   { label: '联网搜索', section: 'search' },
-  { label: '外部 MCP 互联', section: 'acp' },
+  { label: '外部 Agent 插件', section: 'external_agents' },
 ]
 </script>
 
@@ -55,7 +57,8 @@ const extensions: ReadonlyArray<{
     aria-label="工作台初始化与开始剪辑"
     data-testid="workspace-readiness-card"
   >
-    <article class="readiness-card">
+    <article class="readiness-card" data-glass-host="">
+      <LiquidGlassLayer preset="card" />
       <header class="readiness-hero">
         <img
           class="readiness-hero-img"
@@ -188,6 +191,67 @@ const extensions: ReadonlyArray<{
               更改目录
             </Button>
           </div>
+
+          <div class="check-row" data-testid="readiness-external-agents-row">
+            <div class="check-left">
+              <span
+                class="check-icon"
+                :data-state="
+                  readiness.connectedExternalAgentsCount > 0 ? 'ok' : 'idle'
+                "
+                aria-hidden="true"
+              >
+                <Check
+                  v-if="readiness.connectedExternalAgentsCount > 0"
+                  :size="12"
+                />
+                <Sparkles v-else :size="12" />
+              </span>
+              <div class="check-copy">
+                <div class="check-title">
+                  <span>外部 Agent 插件互联</span>
+                  <span
+                    class="status-pill"
+                    :data-state="
+                      readiness.connectedExternalAgentsCount > 0 ? 'ok' : 'idle'
+                    "
+                  >
+                    {{
+                      readiness.connectedExternalAgentsCount > 0
+                        ? `已就绪 · 已连接 ${readiness.connectedExternalAgentsCount} 款`
+                        : readiness.detectedExternalAgentsCount > 0
+                          ? `推荐授权 · 检测到 ${readiness.detectedExternalAgentsCount} 款`
+                          : '可选扩展'
+                    }}
+                  </span>
+                </div>
+                <p class="check-sub">{{ readiness.externalPluginsSummary }}</p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              :variant="
+                readiness.connectedExternalAgentsCount === 0 &&
+                readiness.detectedExternalAgentsCount > 0
+                  ? 'secondary'
+                  : 'ghost'
+              "
+              data-testid="readiness-configure-external-agents"
+              @click="
+                readiness.connectedExternalAgentsCount === 0 &&
+                readiness.detectedExternalAgentsCount > 0
+                  ? emit('authorizeExternalAgents')
+                  : emit('openSettings', 'external_agents')
+              "
+            >
+              {{
+                readiness.connectedExternalAgentsCount === 0 &&
+                readiness.detectedExternalAgentsCount > 0
+                  ? '一键授权安装'
+                  : '管理插件'
+              }}
+            </Button>
+          </div>
         </div>
 
         <div class="readiness-actions">
@@ -195,6 +259,7 @@ const extensions: ReadonlyArray<{
             <Button
               size="sm"
               variant="primary"
+              aria-label="导入素材"
               :disabled="loading"
               data-testid="readiness-import-media"
               @click="emit('importMedia')"
@@ -250,13 +315,15 @@ const extensions: ReadonlyArray<{
   height: 100%;
   display: grid;
   place-items: center;
-  padding: var(--space-5) var(--space-5) var(--space-8);
+  padding: calc(var(--editor-topbar-h) + var(--space-6)) var(--space-5)
+    calc(var(--space-8) * 3);
   overflow: auto;
 }
 
 .readiness-card {
+  position: relative;
   width: min(680px, 100%);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: rgb(var(--editor-panel));
   box-shadow: var(--elev-2);
   overflow: hidden;

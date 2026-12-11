@@ -7,7 +7,7 @@ Load `#D1` for current CLI capability boundaries & auth checks, and `#D2` for ex
 - `#D1` Capability Boundary & Authorization Check
 - `#D2` Export, Manual Handoff & Security Rules
 
-### D1 · Capability Boundary & Authorization Check *(Last verified: 2026-12-10)*
+### D1 · Capability Boundary & Authorization Check _(Last verified: 2026-12-10)_
 
 - `douyin-open-cli 1.0.12` provides local account authorization, published video list, video text, and favorites queries only — its Cutroom adapter currently reports `capabilities.publish === false` (no upload/publish command). Always check live `platform_list` first; never assume publishing is enabled.
 - Never replace the official CLI with browser automation, anonymous OSS uploads, third-party hosts, or unregistered channels.

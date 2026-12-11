@@ -99,10 +99,7 @@ export function inspectSyncedWorkspaceSkills(
       return { name, source: 'missing', path: file, sha256: null }
     }
     const body = readFileSync(file, 'utf8')
-    const sha256 = createHash('sha256')
-      .update(body)
-      .digest('hex')
-      .slice(0, 16)
+    const sha256 = createHash('sha256').update(body).digest('hex').slice(0, 16)
     return { name, source: 'synced_builtin', path: file, sha256 }
   })
 }

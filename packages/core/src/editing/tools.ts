@@ -278,11 +278,15 @@ const synthesizeSpeechInput = z
     hotFix: z
       .object({
         pronunciation: z
-          .array(z.record(z.string().min(1).max(64), z.string().min(1).max(128)))
+          .array(
+            z.record(z.string().min(1).max(64), z.string().min(1).max(128)),
+          )
           .max(50)
           .optional(),
         replace: z
-          .array(z.record(z.string().min(1).max(64), z.string().min(1).max(128)))
+          .array(
+            z.record(z.string().min(1).max(64), z.string().min(1).max(128)),
+          )
           .max(50)
           .optional(),
       })
@@ -749,7 +753,9 @@ export function createVideoProjectTools(
           assetIds,
         )
         return removedClips.every((clip) => {
-          const asset = current.project.assets.find((a) => a.id === clip.assetId)
+          const asset = current.project.assets.find(
+            (a) => a.id === clip.assetId,
+          )
           if (!asset) return true
           if (asset.origin?.kind === 'generated') return true
           const tr = cachedTranscripts.get(asset.id)
@@ -1468,7 +1474,10 @@ export function createVideoProjectTools(
             '当前宿主不支持时间线合成帧查看。',
             'frames_unsupported',
           )
-        const total = Math.max(0.2, timelineLayout(current.project).totalDuration)
+        const total = Math.max(
+          0.2,
+          timelineLayout(current.project).totalDuration,
+        )
         const count = args.count ?? 3
         const times =
           args.times ??
@@ -1823,7 +1832,9 @@ export function createVideoProjectTools(
           : (suiteRaw?.routing.ttsProvider ?? 'aliyun')
         : args.engine === 'macos-say'
           ? 'macos-say'
-          : (resolvedCloudProvider ?? expectedAnalysisProvider ?? 'aliyun-qwen-tts')
+          : (resolvedCloudProvider ??
+            expectedAnalysisProvider ??
+            'aliyun-qwen-tts')
       const engineLabel =
         (
           {
@@ -1933,8 +1944,10 @@ export function createVideoProjectTools(
             let placedClipId: string | null = null
             const placedSubtitleIds: string[] = []
             let subtitleTimingSource: SpeechTimingSource | undefined
-            const placedSubtitleCues: Array<TimedSpeechCue & { id: string }> = []
-            let narrationBinding: import('./narration-binding-schema').NarrationBinding | undefined
+            const placedSubtitleCues: Array<TimedSpeechCue & { id: string }> =
+              []
+            let narrationBinding:
+              import('./narration-binding-schema').NarrationBinding | undefined
             let latestProject = saved.project
             if (args.insertAtTime !== undefined && !target) {
               const clipStart = Math.max(0, args.insertAtTime)
@@ -1951,7 +1964,8 @@ export function createVideoProjectTools(
               const builtSubtitleDrafts: TimedSpeechCue[] = []
               if (args.addSubtitle) {
                 let subStart = clipStart
-                let subEnd = Math.round((clipStart + actualDuration) * 1000) / 1000
+                let subEnd =
+                  Math.round((clipStart + actualDuration) * 1000) / 1000
                 const sortedExisting = [...saved.project.subtitles].sort(
                   (a, b) => a.start - b.start,
                 )
@@ -1999,7 +2013,10 @@ export function createVideoProjectTools(
                     sessionId,
                     expectedRevision: saved.project.revision,
                     commands: placeCommands,
-                    mutation: { source: 'agent-edit', summary: '放置配音与字幕' },
+                    mutation: {
+                      source: 'agent-edit',
+                      summary: '放置配音与字幕',
+                    },
                     signal: context.signal,
                   })
                 : await deps.service.mutate({
@@ -2011,7 +2028,9 @@ export function createVideoProjectTools(
                   })
               latestProject = placed.project
               placedClipId = placed.selectedClipId ?? null
-              const priorSubIds = new Set(saved.project.subtitles.map((s) => s.id))
+              const priorSubIds = new Set(
+                saved.project.subtitles.map((s) => s.id),
+              )
               const addedSubs = placed.project.subtitles
                 .filter((s) => !priorSubIds.has(s.id))
                 .sort((a, b) => a.start - b.start)
@@ -2113,7 +2132,9 @@ export function createVideoProjectTools(
                       : {}),
                   }
                 : {}),
-              ...(synth.subtitlesSrt ? { subtitlesSrt: synth.subtitlesSrt } : {}),
+              ...(synth.subtitlesSrt
+                ? { subtitlesSrt: synth.subtitlesSrt }
+                : {}),
               ...(synth.warnings?.length ? { warnings: synth.warnings } : {}),
               revision: latestProject.revision,
             })

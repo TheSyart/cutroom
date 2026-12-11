@@ -12,6 +12,7 @@
  * Slots: `icon` (14px glyph), default (label).
  */
 import { DsChevronDown } from '../icons/ds'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 
 withDefaults(
   defineProps<{
@@ -28,10 +29,15 @@ withDefaults(
   <button
     type="button"
     class="ds-chip"
+    data-glass-host=""
     :data-tone="tone"
     :data-active="active || undefined"
     :disabled="disabled"
   >
+    <LiquidGlassLayer
+      :preset="tone === 'default' ? 'chip' : 'tinted'"
+      :disabled="disabled"
+    />
     <span v-if="$slots.icon" class="icon"><slot name="icon" /></span>
     <span class="label"><slot /></span>
     <DsChevronDown v-if="chevron" :size="14" class="chevron" />
@@ -40,6 +46,7 @@ withDefaults(
 
 <style scoped>
 .ds-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);

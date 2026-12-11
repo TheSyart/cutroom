@@ -21,6 +21,7 @@ Style: bold-editorial-type. Authoritative Swiss-grid editorial magazine cover on
 ```
 
 **Additional visual checks**:
+
 - Headline reads effortlessly in `< 0.5s` at mobile feed thumbnail size.
 - Strong visual rhythm between primary title, secondary line, and negative space (at least 30% uncluttered breathing room).
 - Zero accidental fake magazine dates, barcodes, issue numbers, or unlisted captions.

@@ -30,9 +30,7 @@ import type { SessionEvent } from '../session-log/types'
 import { ownEventsStartIndex } from './session-bindings'
 
 export type ProjectToolOutcomeOrigin =
-  | 'builtin_agent'
-  | 'managed_cli_mcp'
-  | 'external_mcp'
+  'builtin_agent' | 'managed_cli_mcp' | 'external_mcp'
 
 export type ProjectToolOutcomeStatus =
   | 'started'
@@ -261,7 +259,8 @@ export function reconcileInterruptedOperation(input: {
     return {
       kind: 'needs_reconcile',
       reason: 'draft_or_unproven_commit',
-      detail: '草稿写入在回执落盘前中断，缺少等同的唯一提交证明，请先回读当前草稿代数核对。',
+      detail:
+        '草稿写入在回执落盘前中断，缺少等同的唯一提交证明，请先回读当前草稿代数核对。',
     }
   }
   if (!isSingleWriteReconcilableTool(input.toolName)) {
@@ -290,7 +289,8 @@ export function reconcileInterruptedOperation(input: {
   if (
     last?.operationId === input.operationId &&
     last.revision === live.revision &&
-    (input.revisionBefore === null || last.revision === input.revisionBefore + 1)
+    (input.revisionBefore === null ||
+      last.revision === input.revisionBefore + 1)
   ) {
     return {
       kind: 'applied',
@@ -355,7 +355,9 @@ export function applyMediaAuthorizationToReceipt(
     return { result }
   }
   const baseMeta =
-    result.meta && typeof result.meta === 'object' && !Array.isArray(result.meta)
+    result.meta &&
+    typeof result.meta === 'object' &&
+    !Array.isArray(result.meta)
       ? (result.meta as Record<string, unknown>)
       : {}
   if (mediaAuthorized) {

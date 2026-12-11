@@ -767,7 +767,10 @@ export class NarrativeReviewGate {
     }
   }
 
-  cancelPending(sessionId: string): { cancelled: boolean; proposalId?: string } {
+  cancelPending(sessionId: string): {
+    cancelled: boolean
+    proposalId?: string
+  } {
     const saved = this.previews.get(sessionId)
     if (!saved) return { cancelled: false }
     const proposalId = saved.review.proposalId

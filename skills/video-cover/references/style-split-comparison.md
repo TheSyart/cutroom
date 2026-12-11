@@ -23,6 +23,7 @@ Style: split-comparison. Crisp two-zone comparison cover with a clean razor-shar
 ```
 
 **Additional visual checks**:
+
 - The A-vs-B contrast is immediately obvious even when blurred to thumbnail size.
 - The divider never slices awkwardly through a person's face or core letters.
 - Both side labels and the headline match the verbatim allowlist with accurate numbers and units.

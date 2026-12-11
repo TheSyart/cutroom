@@ -50,7 +50,7 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
      "assetId": "<asset-uuid>",
      "ranges": [
        { "start": 127.58, "end": 129.12 },
-       { "start": 133.26, "end": 134.10 }
+       { "start": 133.26, "end": 134.1 }
      ],
      "guardSeconds": 0.025,
      "fadeSeconds": 0.02
@@ -73,6 +73,7 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
 - [ ] Any user-flagged segment (e.g., `1:00–1:16`) verified clean at 10ms token resolution.
 
 **On-demand references** (load via `skill("precision-editing", reference="references/file.md#ID")`):
+
 - [references/narrative-structure.md](references/narrative-structure.md) — `#N1` Beat Sheet & Rough Cut, `#N2` Continuity & Splice-Pair Laws, `#N3` Pre-Submission Structural Review
 - [references/speech-cleanup-sop.md](references/speech-cleanup-sop.md) — `#P1` Fillers & Substantive Whitelist, `#P2` Explicit & Implicit Self-Corrections, `#P3` Repeated Take Selection, `#P4` Dead-Air & Breath Formula, `#P5` Anti-Pop Guards & Micro-Fragments
 - [references/review-and-pacing.md](references/review-and-pacing.md) — `#Q1` Mandatory Audit Loop, `#Q2` Targeted Segment Rework SOP, `#Q3` Audio-Subtitle Fidelity & Pacing Targets

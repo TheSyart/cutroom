@@ -213,7 +213,11 @@ export class MediaHandlers {
     start?: number
     end?: number
   }) {
-    if (input.volcSpeakerId?.trim() && !input.filePath?.trim() && !input.assetId) {
+    if (
+      input.volcSpeakerId?.trim() &&
+      !input.filePath?.trim() &&
+      !input.assetId
+    ) {
       const speakerId = input.volcSpeakerId.trim()
       const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-bind-'))
       try {
@@ -244,7 +248,8 @@ export class MediaHandlers {
           kind: 'voice',
           name: input.name,
           purpose:
-            input.purpose?.trim() || `火山豆包声音复刻 2.0 音色（${speakerId}）`,
+            input.purpose?.trim() ||
+            `火山豆包声音复刻 2.0 音色（${speakerId}）`,
           originalPath: wavPath,
           expectedSha256: sha,
           source: {

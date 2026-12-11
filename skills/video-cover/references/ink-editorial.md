@@ -25,6 +25,7 @@ Style: ink-editorial. Warm ivory fibrous paper, expressive black pen-and-ink con
 ```
 
 **Additional visual checks**:
+
 - Paper fibers, pen cross-hatching, and cream/black/vermilion hierarchy are clear at full resolution.
 - Headline reads instantaneously at phone-thumbnail scale before small details.
 - Decorative arrows or strokes never obscure lettering.

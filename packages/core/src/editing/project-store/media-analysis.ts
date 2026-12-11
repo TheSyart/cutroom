@@ -329,10 +329,7 @@ export class ProjectAnalysis {
           Number.isFinite(generated.duration) && generated.duration > 0
         const rawDuration = hasProbedDuration
           ? Math.round(generated.duration * 1000) / 1000
-          : Math.max(
-              1,
-              Math.round(input.text.trim().length * 0.25 * 100) / 100,
-            )
+          : Math.max(1, Math.round(input.text.trim().length * 0.25 * 100) / 100)
         const durationSource: 'probed' | 'estimated' = hasProbedDuration
           ? 'probed'
           : 'estimated'
@@ -741,7 +738,7 @@ export class ProjectAnalysis {
     const fps = 30
     const canvas = resolveCanvasSize(project.canvas)
     const layout = timelineLayout(project)
-    const totalFrames = Math.max(1, Math.round(layout.totalDuration * fps))
+    const _totalFrames = Math.max(1, Math.round(layout.totalDuration * fps))
     const scenes = (project.motionScenes ?? [])
       .slice()
       .sort((a, b) => a.startFrame - b.startFrame)
@@ -785,11 +782,7 @@ export class ProjectAnalysis {
           Math.max(0, activeScene.durationFrames - 1),
           Math.max(0, timelineFrame - activeScene.startFrame),
         )
-        const { captionAt } = motionInspectionCaptions(
-          project,
-          activeScene,
-          [],
-        )
+        const { captionAt } = motionInspectionCaptions(project, activeScene, [])
         const inspected = await this.services.options.inspectMotionScene(
           activeScene,
           {

@@ -59,6 +59,7 @@ import {
   inspectExternalCliMcp,
   setExternalCliMcpRegistration,
 } from './external-cli-integrations'
+import type { ExternalPluginInstallerOptions } from './external-plugin-installer'
 import { GrokCliAdapter } from './grok-cli-adapter'
 import { CUTROOM_BRIDGE_SKILLS } from './workspace-skills-sync'
 import type {
@@ -311,6 +312,37 @@ export class CliBridgeCoordinator {
     return this.detectStatus(id)
   }
 
+  async externalPluginOptions(
+    stateRoot: string,
+    ensureStarted = false,
+  ): Promise<ExternalPluginInstallerOptions> {
+    const launcherPath = ensureStarted
+      ? (await this.mcpHost.ensureStarted()).launcherPath
+      : this.mcpHost.ensureLauncherFiles()
+    return {
+      homeDir: this.homeDir,
+      stateRoot,
+      launcherPath,
+      skillsSourceDir: null,
+    }
+  }
+
+  async refreshAuthorizedExternalPlugins(stateRoot: string): Promise<string[]> {
+    try {
+      const { refreshAuthorizedExternalPlugins } =
+        await import('./external-plugin-installer')
+      const launcherPath = this.mcpHost.ensureLauncherFiles()
+      return refreshAuthorizedExternalPlugins({
+        homeDir: this.homeDir,
+        stateRoot,
+        launcherPath,
+        skillsSourceDir: null,
+      })
+    } catch {
+      return []
+    }
+  }
+
   bindActiveSession(sessionId: string | null): void {
     this.lastBoundSessionId = sessionId
     this.mcpHost.bindSession(sessionId)
@@ -481,7 +513,9 @@ export class CliBridgeCoordinator {
           // Verify account/profile live on the exact executing connection
           // inside adapter.runTurn() via `resolveNativeSessionForInstance`.
           const projected = projectSessionBindings(session)
-          hasDurableBindingCandidate = [...projected.activeByScope.values()].some(
+          hasDurableBindingCandidate = [
+            ...projected.activeByScope.values(),
+          ].some(
             (b) =>
               b.driver === cliId &&
               b.projectId === projectId &&
@@ -524,7 +558,8 @@ export class CliBridgeCoordinator {
         instanceKey: string | null,
         nativeId: string,
       ): ProviderSessionBinding | null => {
-        if (!useDurableBinding || !instanceKey || !nativeId) return activeBinding
+        if (!useDurableBinding || !instanceKey || !nativeId)
+          return activeBinding
         activeBinding = recordSessionBinding(session, {
           projectId,
           providerInstanceKey: instanceKey,
@@ -1100,8 +1135,7 @@ export class CliBridgeCoordinator {
             nativeSessionId: finalNativeSessionId,
             fromSeqExclusive: plan?.fromSeqExclusive ?? null,
             toSeqInclusive: Math.max(endOfTurnSeq, plan?.toSeqInclusive ?? -1),
-            projectRevision:
-              postProject?.revision ?? project?.revision ?? null,
+            projectRevision: postProject?.revision ?? project?.revision ?? null,
             state: 'accepted',
             itemRefs: plan?.itemRefs ?? [],
             omittedRefs: plan?.omittedRefs ?? [],

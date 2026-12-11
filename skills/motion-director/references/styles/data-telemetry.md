@@ -21,6 +21,7 @@ Precision quantitative storytelling, spatial maps, transit/pipeline schematics, 
 ### DT2 · Spatial Maps, Transit Lines & Flow Fields
 
 Distilled from 3D map explainers, satellite briefings, transit maps, and flow-field visuals:
+
 - **Orientation first**: Establish coastlines, region anchors, grid scale, or transit station hubs BEFORE drawing routes or flow particles.
 - **Route choreography**: Pan/settle the camera onto the origin first -> grow route arcs/transit lines via `growPath` -> reveal destination callout ONLY after the line lands and camera settles. Keep labels in a separate collision-free layer above map geometry.
 - **Flow fields**: Encode at most 2–3 distinct variables via vector density, direction, and streak length, computed deterministically from particle index + `t` (zero random flicker across scrubs).

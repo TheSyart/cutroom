@@ -4,10 +4,12 @@
  * visual testing (mounted by main.ts when the URL carries `?ui-gallery`;
  * captured by tests/visual/ui-gallery.spec.ts in light and dark).
  */
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { useTheme } from '../../composables/useTheme'
 import * as DsIcons from '../icons/ds'
 import { DS_ICON_NAMES } from '../icons/ds'
 import {
+  Button,
   Chip,
   CodeBlock,
   DiffBlock,
@@ -32,6 +34,15 @@ import {
   WebBlock,
 } from './index'
 import UiGalleryComponents from './UiGalleryComponents.vue'
+
+const { theme, set: setTheme, toggle: toggleTheme } = useTheme()
+
+onMounted(() => {
+  const param = new URLSearchParams(location.search).get('theme')
+  if (param === 'light' || param === 'dark') {
+    setTheme(param)
+  }
+})
 
 const icons = DS_ICON_NAMES.map((name) => ({
   name,
@@ -96,7 +107,17 @@ const jsonSample = {
   <main class="ui-gallery" data-testid="ui-gallery">
     <header class="gallery-head">
       <h1>Cutroom · dsh primitives</h1>
-      <Tabs v-model="tab" :tabs="tabs" />
+      <div class="gallery-head-actions">
+        <Tabs v-model="tab" :tabs="tabs" />
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="ui-gallery-theme-toggle"
+          @click="toggleTheme()"
+        >
+          {{ theme === 'dark' ? '切换浅色' : '切换深色' }}
+        </Button>
+      </div>
     </header>
 
     <section class="panel">

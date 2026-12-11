@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { VideoAgentActivityEvent } from '@emperor/core/editing'
+import { resolveExternalMcpIdentity } from '../../model/mcpClientIdentity'
 
 const props = defineProps<{
   activity: VideoAgentActivityEvent | null
@@ -9,6 +10,17 @@ const props = defineProps<{
 }>()
 
 const visible = computed(() => Boolean(props.activity && props.targetRect))
+const displayAgentLabel = computed(() => {
+  const act = props.activity
+  if (!act) return ''
+  if (act.origin === 'external_mcp' || act.source === 'external_mcp') {
+    return (
+      resolveExternalMcpIdentity({ agentLabel: act.agentLabel })?.displayName ||
+      act.agentLabel
+    )
+  }
+  return act.agentLabel
+})
 
 const cursorStyle = computed(() => {
   const rect = props.targetRect
@@ -45,7 +57,7 @@ const cursorStyle = computed(() => {
         />
       </svg>
       <div v-if="activity" class="ai-cursor-pill">
-        <span class="ai-cursor-name">{{ activity.agentLabel }}</span>
+        <span class="ai-cursor-name">{{ displayAgentLabel }}</span>
         <span class="ai-cursor-action"
           >{{ activity.actionLabel
           }}{{

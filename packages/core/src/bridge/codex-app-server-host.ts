@@ -93,13 +93,12 @@ export function parseCodexAccountIdentity(
   }
 }
 
-export function classifyCodexResumeError(
-  error: unknown,
-):
+export function classifyCodexResumeError(error: unknown):
   | { fallback: true; reason: 'native_missing' | 'native_unsupported' }
   | {
       fallback: false
-      reason: 'timeout' | 'disconnected' | 'unauthenticated' | 'ambiguous_delivery'
+      reason:
+        'timeout' | 'disconnected' | 'unauthenticated' | 'ambiguous_delivery'
     } {
   const rpcCode = error instanceof CodexRpcError ? error.rpcCode : undefined
   const message = error instanceof Error ? error.message : String(error)
@@ -1862,7 +1861,7 @@ export class CodexAppServerHost {
           input.onEvent({
             type: 'turn_terminal',
             nativeSessionId: threadId,
-            ...(nativeTurnId ?? sink.turnId
+            ...((nativeTurnId ?? sink.turnId)
               ? { nativeTurnId: nativeTurnId ?? sink.turnId ?? undefined }
               : {}),
             providerTurnStatus,
@@ -1933,8 +1932,7 @@ export class CodexAppServerHost {
           // `turn/started` notification may still carry the real `turn.id`.
         })
         .catch((error) => {
-          const message =
-            error instanceof Error ? error.message : String(error)
+          const message = error instanceof Error ? error.message : String(error)
           if (!sink.aborted) {
             sink.onEvent({ type: 'error', message })
           }

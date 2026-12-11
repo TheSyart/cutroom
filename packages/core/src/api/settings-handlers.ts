@@ -1,3 +1,4 @@
+import type { ExternalAgentPluginId } from '../bridge/external-plugin-installer'
 import type { CliBridgeStatus } from '../bridge/types'
 import {
   describeCutroomConfig,
@@ -204,6 +205,14 @@ export class SettingsHandlers {
       id: CliBridgeProviderId
       enabled: boolean
     }) => this.deps.modelService.setExternalCliMcp(input.id, input.enabled),
+    listExternalAgentPlugins: () =>
+      this.deps.modelService.listExternalAgentPlugins(),
+    installExternalAgentPlugins: (input: { ids: ExternalAgentPluginId[] }) =>
+      this.deps.modelService.installExternalAgentPlugins(input.ids),
+    uninstallExternalAgentPlugin: (input: { id: ExternalAgentPluginId }) =>
+      this.deps.modelService.uninstallExternalAgentPlugin(input.id),
+    dismissExternalAgentPrompt: () =>
+      this.deps.modelService.dismissExternalAgentPrompt(),
   }
 
   readonly cutroomConfig = {

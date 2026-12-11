@@ -38,7 +38,10 @@ const modes = [
 ] as const
 const STANDARD_RATIOS: readonly Variant['ratio'][] = ['16:9', '3:4', '9:16']
 
-async function reloadGallery(sessionId = props.sessionId, projectId = props.projectId) {
+async function reloadGallery(
+  sessionId = props.sessionId,
+  projectId = props.projectId,
+) {
   const data = await core('videoCover.get', { sessionId, projectId })
   gallery.value = data
   return data
@@ -114,7 +117,9 @@ const ready = computed(
 )
 const mainAssetId = computed(() => gallery.value?.mainAssetId)
 function isMainVariant(v: Variant | undefined) {
-  return Boolean(v?.assetId && mainAssetId.value && v.assetId === mainAssetId.value)
+  return Boolean(
+    v?.assetId && mainAssetId.value && v.assetId === mainAssetId.value,
+  )
 }
 const expandBaseVariant = computed(() => {
   if (selected.value?.status === 'ready' && selected.value.assetId) {
@@ -321,7 +326,11 @@ async function cleanupDrafts() {
               >{{ selected.width }} × {{ selected.height }}</span
             >
             <Button
-              v-if="selected.status === 'ready' && selected.assetId && !isMainVariant(selected)"
+              v-if="
+                selected.status === 'ready' &&
+                selected.assetId &&
+                !isMainVariant(selected)
+              "
               size="sm"
               variant="ghost"
               data-testid="cover-set-main"

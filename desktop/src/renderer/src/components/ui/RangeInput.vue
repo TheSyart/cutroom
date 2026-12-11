@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useAttrs, watch } from 'vue'
+import { useTheme } from '../../composables/useTheme'
+import { AsyncGlassSlider, useLiquidGlassEnabled } from './liquidGlassKit'
 
 defineOptions({ inheritAttrs: false })
 
@@ -10,6 +12,7 @@ const props = withDefaults(
     min?: number | string
     max?: number | string
     step?: number | string
+    glass?: boolean
   }>(),
   {
     tone: 'default',
@@ -17,8 +20,42 @@ const props = withDefaults(
     min: undefined,
     max: undefined,
     step: undefined,
+    glass: false,
   },
 )
+
+const emit = defineEmits<{ 'update:value': [value: number] }>()
+const attrs = useAttrs()
+const { theme } = useTheme()
+const glassEnabled = useLiquidGlassEnabled()
+const useGlassSlider = computed(() => props.glass && glassEnabled.value)
+
+const numericMin = computed(() => {
+  const n = Number(props.min)
+  return Number.isFinite(n) ? n : 0
+})
+const numericMax = computed(() => {
+  const n = Number(props.max)
+  return Number.isFinite(n) ? n : 100
+})
+const numericStep = computed(() => {
+  const n = Number(props.step)
+  return Number.isFinite(n) && n > 0 ? n : 1
+})
+const numericValue = computed(() => {
+  const n = Number(props.value)
+  return Number.isFinite(n) ? n : numericMin.value
+})
+
+function onGlassSlide(next: number): void {
+  emit('update:value', next)
+  const synthetic = {
+    target: { value: String(next) },
+    currentTarget: { value: String(next) },
+  }
+  const onInput = attrs.onInput as ((event: unknown) => void) | undefined
+  onInput?.(synthetic)
+}
 
 const inputRef = ref<HTMLInputElement | null>(null)
 
@@ -43,7 +80,24 @@ watch(
 </script>
 
 <template>
+  <AsyncGlassSlider
+    v-if="useGlassSlider"
+    class="ds-range-glass"
+    :class="attrs.class"
+    :model-value="numericValue"
+    :min="numericMin"
+    :max="numericMax"
+    :step="numericStep"
+    :disabled="Boolean(attrs.disabled)"
+    :aria-label="
+      typeof attrs['aria-label'] === 'string' ? attrs['aria-label'] : undefined
+    "
+    :theme="theme"
+    size="sm"
+    @update:model-value="onGlassSlide"
+  />
   <input
+    v-else
     ref="inputRef"
     v-bind="$attrs"
     class="ds-range-input"
@@ -57,6 +111,11 @@ watch(
 </template>
 
 <style scoped>
+.ds-range-glass {
+  width: 100%;
+  min-width: 0;
+}
+
 .ds-range-input {
   width: 100%;
   min-width: 0;

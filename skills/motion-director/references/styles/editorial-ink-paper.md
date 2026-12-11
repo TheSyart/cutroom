@@ -17,6 +17,7 @@ Warm archival paper, expressive black pen-and-ink storytelling, stroke-order edu
 ### EI2 · Stroke-Order Whiteboard, Chalkboard & Pen-Plotter
 
 Distilled from stroke-order explainers (whiteboard, chalkboard, sketchnote, stick-figure, pen-plotter):
+
 - **Design rule**: Reveal causality by **true drawing order** — base frame -> primary diagram paths -> directional arrows -> concise labels ONLY after their arrow lands. Keep consistent stroke weight per symbol tier.
 - **Execution**: Drive SVG `<path>` `stroke-dasharray` / `stroke-dashoffset` monotonically from `t` aligned to spoken clauses; for chalkboard, keep slate grain fixed (static texture pattern — NEVER per-frame random noise that flickers) with crisp white chalk strokes and pale yellow accents.
 - **Audit**: Scrub to the midpoint of any beat — completed strokes must clearly distinguish explained steps from the uncluttered empty area reserved for upcoming steps, and every equation/label must hold settled `>= 1.0s`.
@@ -24,6 +25,7 @@ Distilled from stroke-order explainers (whiteboard, chalkboard, sketchnote, stic
 ### EI3 · Engineering Blueprint & Technical Briefing Board
 
 Distilled from technical blueprints, instruction manuals, and engineering briefing boards:
+
 - **Surface**: Deep cyanotype Prussian blue `#0f2a47` with crisp `#e8f4ff` orthographic vector lines and `#60a5fa` dimension hairlines (or warm drafting vellum `#f3efe4` with technical black ink and red callout dimensions).
 - **Composition**: Orthographic side/top projections, clean dimension arrows (`width`, `height`, `y = 876px`), numbered part bubbles (`01`, `02`, `03`), and crisp monospace spec blocks.
 - **Motion**: Draw construction grid first (`0–0.3s`), trace orthographic contour lines (`0.3–0.9s`), pop dimension ticks & callout leaders on exact spoken numbers. Verify every leader line stays anchored to its geometry when panning or zooming.

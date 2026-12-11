@@ -105,7 +105,11 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
         return new Response('not found', { status: 404 })
       })
 
-      const svc = new SeedAudioService(dir, suite, fetchMock as unknown as typeof fetch)
+      const svc = new SeedAudioService(
+        dir,
+        suite,
+        fetchMock as unknown as typeof fetch,
+      )
 
       // 1) Short ref WAV (< 2s) is rejected
       expect(() =>
@@ -136,7 +140,9 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
 
       const content = payload.content as Array<Record<string, unknown>>
       const audioItem = content[1] as { audio_url: { url: string } }
-      expect(audioItem.audio_url.url.startsWith('data:audio/mp3;base64,')).toBe(true)
+      expect(audioItem.audio_url.url.startsWith('data:audio/mp3;base64,')).toBe(
+        true,
+      )
       expect(payload.audio_config).toEqual({
         sample_rate: 24000,
         speech_rate: 15,
@@ -166,9 +172,13 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
     try {
       const fakeSealer: SecretSealer = {
         available: true,
-        seal: (plain, ctx) => `el1:${Buffer.from(`${ctx}|${plain}`).toString('base64')}`,
+        seal: (plain, ctx) =>
+          `el1:${Buffer.from(`${ctx}|${plain}`).toString('base64')}`,
         open: (sealed, ctx) => {
-          const decoded = Buffer.from(sealed.replace(/^el1:/, ''), 'base64').toString('utf8')
+          const decoded = Buffer.from(
+            sealed.replace(/^el1:/, ''),
+            'base64',
+          ).toString('utf8')
           const prefix = `${ctx}|`
           if (!decoded.startsWith(prefix)) throw new Error('bad ctx')
           return decoded.slice(prefix.length)
@@ -177,7 +187,10 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
       writeFileSync(
         join(dir, 'video-analysis.json'),
         JSON.stringify({
-          sealedFunAsrKey: fakeSealer.seal('sk-aliyun-migrated-key', FUN_ASR_KEY_CONTEXT),
+          sealedFunAsrKey: fakeSealer.seal(
+            'sk-aliyun-migrated-key',
+            FUN_ASR_KEY_CONTEXT,
+          ),
         }),
       )
       writeFileSync(
@@ -271,7 +284,11 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
       mkdirSync(join(home, '.gemini', 'config'), { recursive: true })
       const cfgPath = join(home, '.gemini', 'config', 'mcp_config.json')
       writeFileSync(cfgPath, '') // 0-byte file as observed on user machine
-      const before = inspectExternalCliMcp('antigravity_cli', '/bin/cutroom-mcp', home)
+      const before = inspectExternalCliMcp(
+        'antigravity_cli',
+        '/bin/cutroom-mcp',
+        home,
+      )
       expect(before.connected).toBe(false)
 
       const after = setExternalCliMcpRegistration(
@@ -301,7 +318,9 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
   })
 
   it('M3 + M4: ExternalMcpSession exposes resource library + video_inspect_frames and returns MCP image blocks', async () => {
-    const imgBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const imgBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ])
     const binding = {
       sessionId: 'sess-1',
       projectId: 'proj-1',

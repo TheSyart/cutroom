@@ -26,6 +26,11 @@ import {
   type VideoAgentActivityEvent,
 } from '@emperor/core/editing'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import {
+  AsyncGlassButtonGroup,
+  useLiquidGlassEnabled,
+} from '../ui/liquidGlassKit'
 import LinkButton from '../ui/LinkButton.vue'
 import { formatTimecode } from './editingViewModel'
 import { useEditingWorkspace } from './editingStore'
@@ -40,7 +45,6 @@ import FilmAssetTree from './FilmAssetTree.vue'
 import MediaProcessBranch from './MediaProcessBranch.vue'
 import ActionSoundBranch from './ActionSoundBranch.vue'
 import PictureBoundaryNode from './PictureBoundaryNode.vue'
-import StyleTweakPopover from './StyleTweakPopover.vue'
 
 import FilmTreeWires from './filmTree/FilmTreeWires.vue'
 import FilmTreeNodeCard from './filmTree/FilmTreeNodeCard.vue'
@@ -102,6 +106,7 @@ const lightboxCover = ref<{
 
 const showOutlineHistory = ref(false)
 const xrayMode = ref(false)
+const glassEnabled = useLiquidGlassEnabled()
 const model = useFilmTreeModel(workspace, props)
 const {
   tree,
@@ -237,7 +242,23 @@ const {
   selectAct,
   toggleExpandAll,
 } = useFilmTreeNavigation(workspace, model, canvas, layout)
-defineExpose({ focusAssetUse, showMediaFile })
+const zoomGroupOptions = computed(() => [
+  { value: 'out', label: '−' },
+  { value: 'fit', label: `${Math.round(zoom.value * 100)}%` },
+  { value: 'in', label: '+' },
+])
+function handleZoomGroupSelect(value: string): void {
+  if (value === 'out') zoomStep(-0.15)
+  else if (value === 'in') zoomStep(0.15)
+  else fitCanvasView()
+}
+defineExpose({
+  focusAssetUse,
+  showMediaFile,
+  covers: computed(() => tree.value?.covers ?? []),
+  coverUrls,
+  openCoverLightbox,
+})
 const filmstrips = useFilmTreeFilmstrips(
   workspace,
   tree,
@@ -450,30 +471,6 @@ function openCoverLightbox(cov: FilmStructureCoverSummary): void {
   }
 }
 
-const totalScenes = computed(
-  () => tree.value?.chapters.reduce((n, ch) => n + ch.scenes.length, 0) ?? 0,
-)
-
-const statusSummary = computed(() => {
-  if (props.activity?.phase === 'start') {
-    return `${props.activity.agentLabel} · ${props.activity.actionLabel}`
-  }
-  const step = [...processNodes.value]
-    .reverse()
-    .find((n) => n.state === 'working' || n.state === 'waiting')
-  if (step)
-    return step.state === 'waiting' && !step.media
-      ? step.title + ' · 等待确认'
-      : step.title
-  if (!tree.value) return '等待打开工程'
-  if (tree.value.chapters.length === 0 && tree.value.sources.length === 0) {
-    return '空白工程 · 导入素材后由 Agent 自动读片定方向'
-  }
-  return tree.value.inferred
-    ? `双向工作流图 · ${tree.value.sources.length} 素材 / ${totalScenes.value} 场景`
-    : `双向工作流图 · ${tree.value.chapters.length} 幕 / ${totalScenes.value} 场景`
-})
-
 function referenceLightboxCover() {
   const cover = lightboxCover.value
   if (!cover) return
@@ -493,74 +490,6 @@ function referenceLightboxCover() {
     aria-label="成片结构树"
     data-testid="film-structure-tree"
   >
-    <div class="tree-toolbar">
-      <div class="tree-status">
-        <span
-          class="status-dot"
-          :data-live="
-            activity?.phase === 'start' || workspace.state.playing || undefined
-          "
-          aria-hidden="true"
-        />
-        <span class="status-text">{{ statusSummary }}</span>
-        <span
-          v-if="activeDiff"
-          class="diff-summary-pill"
-          data-testid="tree-diff-summary"
-        >
-          {{ activeDiff.summary }}
-        </span>
-      </div>
-
-      <div class="toolbar-actions">
-        <StyleTweakPopover
-          v-if="project"
-          :covers="tree?.covers ?? []"
-          :cover-urls="coverUrls"
-          @cover-chat="emit('cover-chat')"
-          @open-cover="openCoverLightbox"
-        />
-
-        <Button
-          size="sm"
-          variant="ghost"
-          :disabled="!treeDiff?.hasChanges"
-          :class="{ 'is-active': Boolean(activeDiff) }"
-          data-testid="tree-diff-toggle"
-          @click="diffMode = !diffMode"
-        >
-          <GitCompare :size="12" aria-hidden="true" />
-          <span>{{ activeDiff ? '隐藏改动对比' : '改动对比' }}</span>
-        </Button>
-
-        <Button
-          size="sm"
-          variant="ghost"
-          :class="{ 'is-active': followAgent && !followPausedByUser }"
-          data-testid="tree-follow-toggle"
-          @click="toggleFollow"
-        >
-          <Target :size="12" aria-hidden="true" />
-          <span>{{
-            followPausedByUser
-              ? '已暂停跟随'
-              : followAgent
-                ? '跟随视角'
-                : '自由漫游'
-          }}</span>
-        </Button>
-
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="tree-expand-all"
-          @click="toggleExpandAll"
-        >
-          {{ allExpanded ? '聚焦单幕' : '展开全部幕' }}
-        </Button>
-      </div>
-    </div>
-
     <div
       ref="viewportRef"
       class="canvas-viewport"
@@ -1258,7 +1187,9 @@ function referenceLightboxCover() {
                   <EditingProcessCard
                     v-for="n in sceneWork
                       .get(sc.id)
-                      ?.filter((n) => n.state !== 'done')"
+                      ?.filter(
+                        (n) => n.state === 'working' || n.state === 'waiting',
+                      )"
                     :key="n.id"
                     :data-process-owner="sc.id"
                     :ref="(el) => bindNodeRef(processKey(n), el)"
@@ -1350,57 +1281,119 @@ function referenceLightboxCover() {
         />
       </div>
 
-      <!-- Mind-Map Floating Zoom HUD -->
+      <!-- Mind-Map Floating Zoom & View HUD -->
       <div
         v-if="tree && (tree.chapters.length > 0 || tree.sources.length > 0)"
         class="canvas-zoom-hud"
         role="group"
-        aria-label="画布缩放控制"
+        aria-label="画布缩放与视图控制"
         data-testid="tree-zoom-hud"
       >
-        <Button
+        <AsyncGlassButtonGroup
+          v-if="glassEnabled"
+          label="画布缩放"
           size="sm"
-          variant="ghost"
-          aria-label="缩小画布"
-          data-testid="tree-zoom-out"
-          @click="zoomStep(-0.15)"
-        >
-          <Minus :size="12" aria-hidden="true" />
-        </Button>
-        <span class="zoom-pct" data-testid="tree-zoom-pct"
+          :options="zoomGroupOptions"
+          @select="handleZoomGroupSelect"
+        />
+        <span v-if="glassEnabled" class="sr-only" data-testid="tree-zoom-pct"
           >{{ Math.round(zoom * 100) }}%</span
         >
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label="放大画布"
-          data-testid="tree-zoom-in"
-          @click="zoomStep(0.15)"
-        >
-          <Plus :size="12" aria-hidden="true" />
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="tree-zoom-fit"
-          @click="fitCanvasView"
-        >
-          适配居中
-        </Button>
-        <span class="hud-sep" aria-hidden="true" />
-        <Button
-          size="sm"
-          variant="ghost"
-          class="xray-toggle"
-          :class="{ 'is-active': xrayMode }"
-          :aria-pressed="xrayMode"
-          title="切换结构透视，查看底层帧交界与原子片段"
-          data-testid="tree-xray-toggle"
-          @click="xrayMode = !xrayMode"
-        >
-          <Eye :size="12" aria-hidden="true" />
-          <span>结构透视</span>
-        </Button>
+        <div class="hud-pill" data-glass-host="">
+          <LiquidGlassLayer preset="pill" :swell="false" />
+          <template v-if="!glassEnabled">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="缩小画布"
+              data-testid="tree-zoom-out"
+              @click="zoomStep(-0.15)"
+            >
+              <Minus :size="12" aria-hidden="true" />
+            </Button>
+            <span class="zoom-pct" data-testid="tree-zoom-pct"
+              >{{ Math.round(zoom * 100) }}%</span
+            >
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="放大画布"
+              data-testid="tree-zoom-in"
+              @click="zoomStep(0.15)"
+            >
+              <Plus :size="12" aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="tree-zoom-fit"
+              @click="fitCanvasView"
+            >
+              适配居中
+            </Button>
+            <span class="hud-sep" aria-hidden="true" />
+          </template>
+          <Button
+            size="sm"
+            variant="ghost"
+            :class="{ 'is-active': followAgent && !followPausedByUser }"
+            :title="
+              followPausedByUser
+                ? '已暂停跟随 Agent 视角'
+                : followAgent
+                  ? '正在跟随 Agent 视角'
+                  : '自由漫游画布'
+            "
+            data-testid="tree-follow-toggle"
+            @click="toggleFollow"
+          >
+            <Target :size="12" aria-hidden="true" />
+            <span>{{
+              followPausedByUser ? '暂停' : followAgent ? '跟随' : '漫游'
+            }}</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            :title="allExpanded ? '聚焦单幕' : '展开全部幕'"
+            data-testid="tree-expand-all"
+            @click="toggleExpandAll"
+          >
+            {{ allExpanded ? '单幕' : '全部' }}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            :disabled="!treeDiff?.hasChanges"
+            :class="{ 'is-active': Boolean(activeDiff) }"
+            :title="activeDiff ? '隐藏改动对比' : '改动对比'"
+            data-testid="tree-diff-toggle"
+            @click="diffMode = !diffMode"
+          >
+            <GitCompare :size="12" aria-hidden="true" />
+            <span>对比</span>
+          </Button>
+          <span
+            v-if="activeDiff"
+            class="diff-summary-pill"
+            data-testid="tree-diff-summary"
+          >
+            {{ activeDiff.summary }}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="xray-toggle"
+            :class="{ 'is-active': xrayMode }"
+            :aria-pressed="xrayMode"
+            title="切换结构透视，查看底层帧交界与原子片段"
+            data-testid="tree-xray-toggle"
+            @click="xrayMode = !xrayMode"
+          >
+            <Eye :size="12" aria-hidden="true" />
+            <span>透视</span>
+          </Button>
+        </div>
       </div>
 
       <!-- Removed Scenes Diff Tray -->

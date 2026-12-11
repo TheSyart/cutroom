@@ -12,10 +12,12 @@ export function isTheme(value: unknown): value is ThemeName {
   )
 }
 
-// Apply a theme to the document root by setting data-theme. Returns the theme
+// Apply a theme to the document root by setting data-theme and syncing the
+// `.dark` class consumed by `@thegw/liquidglass-vue`. Returns the theme
 // actually applied (falls back to DEFAULT_THEME for invalid input).
 export function applyTheme(doc: Document, name: unknown): ThemeName {
   const theme = isTheme(name) ? name : DEFAULT_THEME
   doc.documentElement.dataset.theme = theme
+  doc.documentElement.classList?.toggle('dark', theme === 'dark')
   return theme
 }

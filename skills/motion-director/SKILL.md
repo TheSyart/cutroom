@@ -15,12 +15,14 @@ Direct motion graphics that explain ideas through **tactile materiality, authent
 ## 2. Hard Redlines (Blocking Gates vs Aesthetic Defaults)
 
 ### Blocking Runtime & Audit Gates (Mandatory — Never Bypass)
+
 1. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, etc.). Use exact official SVG `<path>` vectors (for 20-layer CSS `translateZ` 3D extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External URLs are blocked by sandbox CSP (`img-src data:`).
 2. **No hand-rolled Canvas2D painter's-algorithm 3D**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use **HTML/SVG + CSS `preserve-3d`** as primary 2.5D/3D craft, or Cutroom's native `scene3d` for standalone pure-geometry 3D scenes (`references/craft-3d-and-logos.md#L3`).
 3. **Dynamic multi-aspect safe zones & graded audit compliance**: Never hardcode one landscape pixel coordinate blindly; adapt content bounds to canvas ratio (`16:9` / `9:16` / `4:3` / `3:4`), active caption clearance, top-right watermark margin, and `stage_pip` inset. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` and clear every `error` (severe `bounds_overflow` on visible elements or `text_below_floor`; completely offscreen pan-track stops are exempt — `references/sandbox-runtime-contract.md#S4`).
 4. **Never ship blind**: Complex or multi-act motion MUST be visually verified across key frames (`video_motion_inspect({ includeMobileCheck: true })` + `video_inspect_frames({ target: "timeline", times })`) before finishing.
 
 ### Aesthetic Style Defaults (Unless Explicitly Requested by User Theme)
+
 5. **Avoid cheap AI-slop clichés by default**: Do NOT default to dark backgrounds with purple-blue glowing orbs, stacked `backdrop-filter` glassmorphism cards, neon dashed borders, or meaningless floating particles (only use neon/sci-fi/HUD visual vocabulary when the user's explicit genre or reference requests it).
 6. **Avoid static PowerPoint card walls**: Prefer empty physical slots + beat-timed module drops + `growPath` connectors, OR **3D physical apparatus metaphors** (`references/craft-progressive-ui.md#U4`).
 
@@ -29,18 +31,19 @@ Direct motion graphics that explain ideas through **tactile materiality, authent
 ### Orthogonal Policy: `motionIntensity` × Coverage × Form
 
 Always inspect `motionIntensity` first via `video_motion_read` (change only with `video_motion_set_intensity` and read back). Keep three axes strictly independent:
+
 - **`motionIntensity`** (`none` | `low` | `medium` | `high`): controls **visual craft richness ONLY** — NEVER alters requested coverage (a `high`-intensity local highlight keeps its exact requested start/end range and NEVER expands to full film; `high` works for both a single local beat and a full multi-act film).
 - **Coverage**: targeted local beat/section vs multi-act full film (always honor explicit user time bounds).
 - **Form**: `overlay` (over live footage), `stage` (full-frame authored canvas), `stage_pip` (stage content authored here; real presenter window/camera framing owned by `camera-and-transitions` `cameraClips`/`updateMotionPip`), or native `scene3d`.
 
 Every tier preserves existing subtitles, styles, visibility, and original audio edits.
 
-| `motionIntensity` | Visual Craft Richness (Independent of Coverage) |
-| --- | --- |
-| `none` | Author zero motion scenes |
-| `low` | Clean keyword emphasis, minimal lower-thirds, crisp data callouts |
-| `medium` | Structured 2.5D UI callouts, schematic diagrams, targeted connectors & badges |
-| `high` | Tactile industrial hardware, 20-layer 3D extruded logos, live 2.5D UI, 3D physical metaphors (for either a scoped local beat or multi-act full film) |
+| `motionIntensity` | Visual Craft Richness (Independent of Coverage)                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`            | Author zero motion scenes                                                                                                                            |
+| `low`             | Clean keyword emphasis, minimal lower-thirds, crisp data callouts                                                                                    |
+| `medium`          | Structured 2.5D UI callouts, schematic diagrams, targeted connectors & badges                                                                        |
+| `high`            | Tactile industrial hardware, 20-layer 3D extruded logos, live 2.5D UI, 3D physical metaphors (for either a scoped local beat or multi-act full film) |
 
 ### Fast Style Family Routing (Details in `references/styles/style-index.md`)
 
@@ -95,6 +98,7 @@ Every tier preserves existing subtitles, styles, visibility, and original audio 
 - [ ] Real composite timeline frames inspected via `video_inspect_frames({ target: "timeline", times })` verifying zero subtitle or `stage_pip` overlap.
 
 **Style Master Index & 8 Cutroom-Native Style Families** (load via `skill("motion-director", reference="references/styles/file.md#ID")`):
+
 - [references/styles/style-index.md](references/styles/style-index.md) — `#INDEX` Topic/Mood Router & Legacy 14-Archetype Mapping
 - [references/styles/industrial-hardware.md](references/styles/industrial-hardware.md) — `#IH1` Braun Ceramic/Obsidian, `#IH2` Glass Product & Clean Light, `#IH3` Accent & Contrast Discipline
 - [references/styles/editorial-ink-paper.md](references/styles/editorial-ink-paper.md) — `#EI1` Paper-and-Ink Editorial, `#EI2` Stroke-Order Whiteboard/Chalk/Plotter, `#EI3` Blueprint & Briefing Board
@@ -106,6 +110,7 @@ Every tier preserves existing subtitles, styles, visibility, and original audio 
 - [references/styles/presenter-and-narrative.md](references/styles/presenter-and-narrative.md) — `#PN1` Presenter Overlay & `stage_pip`, `#PN2` Documentary & Archival Narrative, `#PN3` Character Silhouette & Comic Beats
 
 **4 Core Craft Manuals** (load via `skill("motion-director", reference="references/file.md#ID")`):
+
 - [references/craft-3d-and-logos.md](references/craft-3d-and-logos.md) — `#L1` Official Logo Offline Pipeline, `#L2` 20-Layer `sculptLogo3D`, `#L3` CSS 3D vs `scene3d`, `#L4` Depth-Ring Anti-Clipping
 - [references/craft-progressive-ui.md](references/craft-progressive-ui.md) — `#U1` `growPath` & Empty-Slot Drop, `#U2` 2.5D Live UI & Cursor, `#U3` Continuous Pan/Zoom World, `#U4` 3D Apparatus Metaphors
 - [references/sandbox-runtime-contract.md](references/sandbox-runtime-contract.md) — `#S1` Signature & Time Bases, `#S2` Per-Frame DOM Cloning, `#S3` CSP & 8s Timeout, `#S4` Safe Zones & Batch 3C Audit, `#S5` Browser->Cutroom Pipeline

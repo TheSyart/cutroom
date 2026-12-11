@@ -14,6 +14,9 @@
  * - id?.
  * Emits: update:modelValue, change(value).
  */
+import { useTheme } from '../../composables/useTheme'
+import { AsyncGlassSwitch, useLiquidGlassEnabled } from './liquidGlassKit'
+
 const props = withDefaults(
   defineProps<{ disabled?: boolean; ariaLabel?: string; id?: string }>(),
   { disabled: false, ariaLabel: undefined, id: undefined },
@@ -21,16 +24,36 @@ const props = withDefaults(
 
 const model = defineModel<boolean>({ default: false })
 const emit = defineEmits<{ change: [value: boolean] }>()
+const { theme } = useTheme()
+const glassEnabled = useLiquidGlassEnabled()
 
 function toggle() {
   if (props.disabled) return
   model.value = !model.value
   emit('change', model.value)
 }
+
+function onGlassUpdate(next: boolean) {
+  if (props.disabled || next === model.value) return
+  model.value = next
+  emit('change', next)
+}
 </script>
 
 <template>
+  <AsyncGlassSwitch
+    v-if="glassEnabled"
+    :id="id"
+    class="ds-switch-glass"
+    :model-value="model"
+    :theme="theme"
+    :disabled="disabled"
+    :aria-label="ariaLabel"
+    size="sm"
+    @update:model-value="onGlassUpdate"
+  />
   <button
+    v-else
     :id="id"
     type="button"
     role="switch"
@@ -46,6 +69,10 @@ function toggle() {
 </template>
 
 <style scoped>
+.ds-switch-glass {
+  flex: none;
+}
+
 .ds-switch {
   position: relative;
   flex: none;

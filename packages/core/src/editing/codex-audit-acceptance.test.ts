@@ -121,30 +121,34 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
       })
       const library = new GeneratedResourceLibrary(join(stateRoot, 'library'))
       const seedAudio = new SeedAudioService(stateRoot, suite)
-      const mockVolcFetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body ?? '{}'))
-        expect(body.req_params.audio_params.enable_subtitle).toBe(true)
-        expect(body.req_params.audio_params).not.toHaveProperty('enable_timestamp')
-        const stream = [
-          JSON.stringify({ code: 0, data: realWavBytes.toString('base64') }),
-          JSON.stringify({
-            code: 0,
-            data: null,
-            sentence: {
-              text: '实测响应缩短到 9.2 秒。',
-              words: [
-                { word: '实测', startTime: 0.05, endTime: 0.45 },
-                { word: '响应', startTime: 0.45, endTime: 0.85 },
-                { word: '缩短到', startTime: 0.85, endTime: 1.35 },
-                { word: '9.2', startTime: 1.35, endTime: 1.85 },
-                { word: '秒', startTime: 1.85, endTime: 2.15 },
-              ],
-            },
-          }),
-          JSON.stringify({ code: 20000000, message: 'OK' }),
-        ].join('\n')
-        return new Response(stream, { status: 200 })
-      }) as unknown as typeof fetch
+      const mockVolcFetch = vi.fn(
+        async (_url: string | URL, init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body ?? '{}'))
+          expect(body.req_params.audio_params.enable_subtitle).toBe(true)
+          expect(body.req_params.audio_params).not.toHaveProperty(
+            'enable_timestamp',
+          )
+          const stream = [
+            JSON.stringify({ code: 0, data: realWavBytes.toString('base64') }),
+            JSON.stringify({
+              code: 0,
+              data: null,
+              sentence: {
+                text: '实测响应缩短到 9.2 秒。',
+                words: [
+                  { word: '实测', startTime: 0.05, endTime: 0.45 },
+                  { word: '响应', startTime: 0.45, endTime: 0.85 },
+                  { word: '缩短到', startTime: 0.85, endTime: 1.35 },
+                  { word: '9.2', startTime: 1.35, endTime: 1.85 },
+                  { word: '秒', startTime: 1.85, endTime: 2.15 },
+                ],
+              },
+            }),
+            JSON.stringify({ code: 20000000, message: 'OK' }),
+          ].join('\n')
+          return new Response(stream, { status: 200 })
+        },
+      ) as unknown as typeof fetch
 
       const voiceSuite = new VoiceSuiteService(
         stateRoot,
@@ -217,9 +221,7 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
         emit: () => {},
       })
       const motionTools = createMotionTools(service, () => 'test-model')
-      const byName = new Map(
-        [...tools, ...motionTools].map((t) => [t.name, t]),
-      )
+      const byName = new Map([...tools, ...motionTools].map((t) => [t.name, t]))
       const runTool = async (name: string, args: Record<string, unknown>) => {
         const tool = byName.get(name)
         if (!tool) throw new Error(`Missing tool ${name}`)
@@ -281,7 +283,9 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
       const s2 = readAfterStyle.subtitles.find((s: any) => s.id !== sub1Id)
       expect(s1.effectiveStyle.color).toBe('#FACC15')
       expect(s2.effectiveStyle.color).not.toBe('#FACC15')
-      const undoneStyle = await runTool('video_edit_history', { action: 'undo' })
+      const undoneStyle = await runTool('video_edit_history', {
+        action: 'undo',
+      })
       expect(undoneStyle.revision).toBeGreaterThan(styled.revision)
 
       // === PATH 3: Structure apply (SK-01) + UTF-16 mixed ZH/EN word highlight (SK-03) + undo ===
@@ -328,8 +332,22 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
             target: { kind: 'main' },
             start: 2.0,
             end: 5.0,
-            from: { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0, rotation: 0 },
-            to: { zoom: 1.65, focusX: 0.72, focusY: 0.34, tiltX: 0, tiltY: 0, rotation: 0 },
+            from: {
+              zoom: 1,
+              focusX: 0.5,
+              focusY: 0.5,
+              tiltX: 0,
+              tiltY: 0,
+              rotation: 0,
+            },
+            to: {
+              zoom: 1.65,
+              focusX: 0.72,
+              focusY: 0.34,
+              tiltX: 0,
+              tiltY: 0,
+              rotation: 0,
+            },
             enter: 0.45,
             exit: 0.35,
             easing: 'ease-in-out',
@@ -425,7 +443,9 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
         variantLabel: 'qa-verified',
       })
       expect(
-        artifactsRead.artifacts.find((a: any) => a.path === 'generated-inputs/口播.json'),
+        artifactsRead.artifacts.find(
+          (a: any) => a.path === 'generated-inputs/口播.json',
+        ),
       ).toMatchObject({
         role: 'script',
         format: 'json',
@@ -433,13 +453,17 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
         source: 'index',
       })
       expect(
-        artifactsRead.outputReceipts.some((r: any) => r.path === 'exports/终版.mp4'),
+        artifactsRead.outputReceipts.some(
+          (r: any) => r.path === 'exports/终版.mp4',
+        ),
       ).toBe(true)
 
       const latestSnapshot = await service.inspect(sessionId)
       const inv = await workspaceMediaInventory(latestSnapshot)
       expect(inv.outputs.map((o) => o.path)).toContain('exports/终版.mp4')
-      expect(inv.unresolved.map((u) => u.path)).not.toContain('exports/终版.mp4')
+      expect(inv.unresolved.map((u) => u.path)).not.toContain(
+        'exports/终版.mp4',
+      )
     } finally {
       rmSync(work, { recursive: true, force: true })
     }

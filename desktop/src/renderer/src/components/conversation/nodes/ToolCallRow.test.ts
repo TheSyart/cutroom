@@ -181,7 +181,12 @@ describe('ToolCallRow · durable operation receipts (A2)', () => {
     const root = mount(
       shallowRef(
         receiptRow(
-          { mediaDelivery: { status: 'unavailable', reason: 'media_unauthorized' } },
+          {
+            mediaDelivery: {
+              status: 'unavailable',
+              reason: 'media_unauthorized',
+            },
+          },
           false,
         ),
       ),

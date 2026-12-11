@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -144,7 +150,10 @@ it('SK-01/02/03 & motion-director: executable JSON examples in SKILL.md files pa
     type: string
     subtitleId: string
     text: string
-    highlight: { color: string; words: Array<{ from: number; to: number; start: number; end: number }> }
+    highlight: {
+      color: string
+      words: Array<{ from: number; to: number; start: number; end: number }>
+    }
   }
   expect(() => agentEditCommandSchema.parse(subtitleEx)).not.toThrow()
   expect(subtitleEx.highlight.color).toMatch(/^#[0-9a-fA-F]{6}$/)
@@ -200,10 +209,19 @@ it('PR-04: reports loaded skill source and SHA-256 digest across built-in overri
     syncWorkspaceSkills(projectRoot, 'codex_cli', join(root, 'skills'))
     const synced = inspectSyncedWorkspaceSkills(projectRoot, 'codex_cli')
     expect(synced).toHaveLength(8)
-    expect(synced.every((s) => s.source === 'synced_builtin' && s.sha256?.length === 16)).toBe(true)
+    expect(
+      synced.every(
+        (s) => s.source === 'synced_builtin' && s.sha256?.length === 16,
+      ),
+    ).toBe(true)
 
     // Project-level override takes precedence with distinct source & sha256 digest
-    const overrideDir = join(projectRoot, '.cutroom', 'skills', 'subtitle-craft')
+    const overrideDir = join(
+      projectRoot,
+      '.cutroom',
+      'skills',
+      'subtitle-craft',
+    )
     mkdirSync(overrideDir, { recursive: true })
     writeFileSync(
       join(overrideDir, 'SKILL.md'),

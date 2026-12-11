@@ -22,7 +22,13 @@
  */
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { findExecutable } from '../editing/analysis/paths'
 import { EmperorError } from '../errors'
@@ -45,10 +51,7 @@ export interface WordTimestamp {
 export type SpeechRateUnit = 'multiplier' | 'percent'
 export type PitchUnit = 'multiplier' | 'semitones'
 export type TtsTimestampStatus =
-  | 'word_timestamps'
-  | 'srt_subtitles'
-  | 'disabled'
-  | 'unavailable'
+  'word_timestamps' | 'srt_subtitles' | 'disabled' | 'unavailable'
 
 export interface AliyunHotFix {
   pronunciation?: Array<Record<string, string>>
@@ -208,7 +211,11 @@ export function resolveSpeechRate(
   unitUsed: SpeechRateUnit
 } {
   if (value === undefined) {
-    return { aliyunRate: 1.0, volcSpeechRate: 0, unitUsed: unit ?? 'multiplier' }
+    return {
+      aliyunRate: 1.0,
+      volcSpeechRate: 0,
+      unitUsed: unit ?? 'multiplier',
+    }
   }
   if (!Number.isFinite(value)) {
     throw new EmperorError('speechRate 必须为有限数值。', 'tts_invalid_param')
@@ -452,10 +459,7 @@ export function resolveAliyunTtsVoice(
   return explicit || DEFAULT_QWEN_AUDIO_31_SYSTEM_VOICE
 }
 
-function parseVolcWordEntries(
-  words: unknown,
-  out: WordTimestamp[],
-): void {
+function parseVolcWordEntries(words: unknown, out: WordTimestamp[]): void {
   if (!Array.isArray(words)) return
   for (const raw of words) {
     if (!raw || typeof raw !== 'object') continue
@@ -699,11 +703,7 @@ export class VoiceSuiteService {
     }
     form.append('key', key)
     form.append('success_action_status', '200')
-    form.append(
-      'file',
-      new Blob([sampleBuf], { type: 'audio/wav' }),
-      fileName,
-    )
+    form.append('file', new Blob([sampleBuf], { type: 'audio/wav' }), fileName)
     const upRes = await this.fetchImpl(d.upload_host!, {
       method: 'POST',
       body: form,
@@ -781,8 +781,7 @@ export class VoiceSuiteService {
     if (!res.ok || !voiceId) {
       throw new EmperorError(
         String(
-          data.message ??
-            `阿里云百炼声音复刻注册失败（HTTP ${res.status}）。`,
+          data.message ?? `阿里云百炼声音复刻注册失败（HTTP ${res.status}）。`,
         ),
         'voice_clone_failed',
       )
@@ -854,10 +853,7 @@ export class VoiceSuiteService {
       params.req.speechRate,
       params.req.speechRateUnit,
     )
-    const { aliyunPitch } = resolvePitch(
-      params.req.pitch,
-      params.req.pitchUnit,
-    )
+    const { aliyunPitch } = resolvePitch(params.req.pitch, params.req.pitchUnit)
     const { aliyunVolume } = resolveLoudness(params.req.loudness)
     const sampleRate = params.req.sampleRate ?? 48000
     const enableTimestamps = params.req.enableTimestamps ?? true
@@ -894,144 +890,145 @@ export class VoiceSuiteService {
       wsParams.hot_fix = params.req.hotFix
     }
 
-    return await new Promise<{ audio: Buffer; wordTimestamps: WordTimestamp[] }>(
-      (resolve, reject) => {
-        const taskId = randomUUID().replace(/-/g, '')
-        const chunks: Buffer[] = []
-        const wordTimestamps: WordTimestamp[] = []
-        const ws = new WS(this.aliyunWsEndpoint(params.workspaceId), {
-          headers: { Authorization: `Bearer ${params.apiKey}` },
-        })
-        ws.binaryType = 'arraybuffer'
-        let settled = false
-        const finish = (err?: Error) => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          params.signal?.removeEventListener('abort', onAbort)
-          try {
-            ws.close()
-          } catch {
-            // ignore close error
-          }
-          if (err) reject(err)
-          else resolve({ audio: Buffer.concat(chunks), wordTimestamps })
+    return await new Promise<{
+      audio: Buffer
+      wordTimestamps: WordTimestamp[]
+    }>((resolve, reject) => {
+      const taskId = randomUUID().replace(/-/g, '')
+      const chunks: Buffer[] = []
+      const wordTimestamps: WordTimestamp[] = []
+      const ws = new WS(this.aliyunWsEndpoint(params.workspaceId), {
+        headers: { Authorization: `Bearer ${params.apiKey}` },
+      })
+      ws.binaryType = 'arraybuffer'
+      let settled = false
+      const finish = (err?: Error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        params.signal?.removeEventListener('abort', onAbort)
+        try {
+          ws.close()
+        } catch {
+          // ignore close error
         }
-        const onAbort = () =>
-          finish(new EmperorError('语音合成已取消。', 'tts_cancelled'))
-        params.signal?.addEventListener('abort', onAbort, { once: true })
-        const timer = setTimeout(
-          () =>
-            finish(new EmperorError('阿里云百炼语音合成超时。', 'tts_failed')),
-          90_000,
+        if (err) reject(err)
+        else resolve({ audio: Buffer.concat(chunks), wordTimestamps })
+      }
+      const onAbort = () =>
+        finish(new EmperorError('语音合成已取消。', 'tts_cancelled'))
+      params.signal?.addEventListener('abort', onAbort, { once: true })
+      const timer = setTimeout(
+        () =>
+          finish(new EmperorError('阿里云百炼语音合成超时。', 'tts_failed')),
+        90_000,
+      )
+
+      ws.addEventListener('open', () => {
+        ws.send(
+          JSON.stringify({
+            header: {
+              action: 'run-task',
+              task_id: taskId,
+              streaming: 'duplex',
+            },
+            payload: {
+              task_group: 'audio',
+              task: 'tts',
+              function: 'SpeechSynthesizer',
+              model: params.model,
+              parameters: wsParams,
+              input: {},
+            },
+          }),
         )
+      })
 
-        ws.addEventListener('open', () => {
-          ws.send(
-            JSON.stringify({
-              header: {
-                action: 'run-task',
-                task_id: taskId,
-                streaming: 'duplex',
-              },
-              payload: {
-                task_group: 'audio',
-                task: 'tts',
-                function: 'SpeechSynthesizer',
-                model: params.model,
-                parameters: wsParams,
-                input: {},
-              },
-            }),
-          )
-        })
-
-        ws.addEventListener('message', (ev: MessageEvent) => {
-          if (typeof ev.data === 'string') {
-            try {
-              const msg = JSON.parse(ev.data) as {
-                header?: { event?: string; error_message?: string }
-                payload?: {
-                  output?: {
-                    sentence?: {
-                      words?: Array<{
-                        text?: string
-                        begin_time?: number
-                        end_time?: number
-                      }>
-                    }
+      ws.addEventListener('message', (ev: MessageEvent) => {
+        if (typeof ev.data === 'string') {
+          try {
+            const msg = JSON.parse(ev.data) as {
+              header?: { event?: string; error_message?: string }
+              payload?: {
+                output?: {
+                  sentence?: {
+                    words?: Array<{
+                      text?: string
+                      begin_time?: number
+                      end_time?: number
+                    }>
                   }
                 }
               }
-              const evt = msg.header?.event
-              if (evt === 'task-started') {
-                ws.send(
-                  JSON.stringify({
-                    header: {
-                      action: 'continue-task',
-                      task_id: taskId,
-                      streaming: 'duplex',
-                    },
-                    payload: { input: { text: params.text } },
-                  }),
-                )
-                ws.send(
-                  JSON.stringify({
-                    header: {
-                      action: 'finish-task',
-                      task_id: taskId,
-                      streaming: 'duplex',
-                    },
-                    payload: { input: {} },
-                  }),
-                )
-              } else if (evt === 'result-generated') {
-                const words = msg.payload?.output?.sentence?.words
-                if (Array.isArray(words)) {
-                  for (const w of words) {
-                    if (
-                      typeof w.text === 'string' &&
-                      typeof w.begin_time === 'number' &&
-                      typeof w.end_time === 'number'
-                    ) {
-                      wordTimestamps.push({
-                        text: w.text,
-                        startSec: w.begin_time / 1000,
-                        endSec: w.end_time / 1000,
-                      })
-                    }
+            }
+            const evt = msg.header?.event
+            if (evt === 'task-started') {
+              ws.send(
+                JSON.stringify({
+                  header: {
+                    action: 'continue-task',
+                    task_id: taskId,
+                    streaming: 'duplex',
+                  },
+                  payload: { input: { text: params.text } },
+                }),
+              )
+              ws.send(
+                JSON.stringify({
+                  header: {
+                    action: 'finish-task',
+                    task_id: taskId,
+                    streaming: 'duplex',
+                  },
+                  payload: { input: {} },
+                }),
+              )
+            } else if (evt === 'result-generated') {
+              const words = msg.payload?.output?.sentence?.words
+              if (Array.isArray(words)) {
+                for (const w of words) {
+                  if (
+                    typeof w.text === 'string' &&
+                    typeof w.begin_time === 'number' &&
+                    typeof w.end_time === 'number'
+                  ) {
+                    wordTimestamps.push({
+                      text: w.text,
+                      startSec: w.begin_time / 1000,
+                      endSec: w.end_time / 1000,
+                    })
                   }
                 }
-              } else if (evt === 'task-finished') {
-                finish()
-              } else if (evt === 'task-failed') {
-                finish(
-                  new EmperorError(
-                    `阿里云百炼语音合成失败：${msg.header?.error_message || 'task-failed'}`,
-                    'tts_failed',
-                  ),
-                )
               }
-            } catch (e) {
+            } else if (evt === 'task-finished') {
+              finish()
+            } else if (evt === 'task-failed') {
               finish(
                 new EmperorError(
-                  `阿里云百炼返回解析失败：${e instanceof Error ? e.message : String(e)}`,
+                  `阿里云百炼语音合成失败：${msg.header?.error_message || 'task-failed'}`,
                   'tts_failed',
                 ),
               )
             }
-          } else if (ev.data instanceof ArrayBuffer) {
-            chunks.push(Buffer.from(ev.data))
+          } catch (e) {
+            finish(
+              new EmperorError(
+                `阿里云百炼返回解析失败：${e instanceof Error ? e.message : String(e)}`,
+                'tts_failed',
+              ),
+            )
           }
-        })
+        } else if (ev.data instanceof ArrayBuffer) {
+          chunks.push(Buffer.from(ev.data))
+        }
+      })
 
-        ws.addEventListener('error', () => {
-          finish(
-            new EmperorError('阿里云百炼 WebSocket 连接异常。', 'tts_failed'),
-          )
-        })
-      },
-    )
+      ws.addEventListener('error', () => {
+        finish(
+          new EmperorError('阿里云百炼 WebSocket 连接异常。', 'tts_failed'),
+        )
+      })
+    })
   }
 
   /**
@@ -1066,8 +1063,7 @@ export class VoiceSuiteService {
         'voice_clone_invalid_audio',
       )
     }
-    const format =
-      extname(samplePath).replace(/^\./, '').toLowerCase() || 'wav'
+    const format = extname(samplePath).replace(/^\./, '').toLowerCase() || 'wav'
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Api-Request-Id': randomUUID(),
@@ -1188,7 +1184,11 @@ export class VoiceSuiteService {
     vendor: MediaSuiteVendorId,
     cloneOptions?: UnifiedTtsRequest['cloneOptions'],
     signal?: AbortSignal,
-  ): Promise<{ provider: MediaSuiteVendorId; model: string; externalVoiceId: string }> {
+  ): Promise<{
+    provider: MediaSuiteVendorId
+    model: string
+    externalVoiceId: string
+  }> {
     const raw = this.suite.loadRaw()
     if (vendor === 'aliyun') {
       if (!raw.aliyun.apiKey) {
@@ -1282,21 +1282,46 @@ export class VoiceSuiteService {
     const collectSeedIgnored = (): TtsIgnoredParam[] => {
       const ignored: TtsIgnoredParam[] = []
       if (req.seed !== undefined)
-        ignored.push({ param: 'seed', reason: 'Seed Audio 1.5 不支持 seed 固定种子。' })
+        ignored.push({
+          param: 'seed',
+          reason: 'Seed Audio 1.5 不支持 seed 固定种子。',
+        })
       if (req.enableSsml !== undefined)
-        ignored.push({ param: 'enableSsml', reason: 'Seed Audio 1.5 不支持 SSML。' })
+        ignored.push({
+          param: 'enableSsml',
+          reason: 'Seed Audio 1.5 不支持 SSML。',
+        })
       if (req.hotFix)
-        ignored.push({ param: 'hotFix', reason: 'Seed Audio 1.5 不支持 hot_fix 发音热修复。' })
+        ignored.push({
+          param: 'hotFix',
+          reason: 'Seed Audio 1.5 不支持 hot_fix 发音热修复。',
+        })
       if (req.emotion)
-        ignored.push({ param: 'emotion', reason: 'Seed Audio 1.5 通过 styleHint 自然语言控制情感，不接受结构化 emotion 字段。' })
+        ignored.push({
+          param: 'emotion',
+          reason:
+            'Seed Audio 1.5 通过 styleHint 自然语言控制情感，不接受结构化 emotion 字段。',
+        })
       if (req.emotionScale !== undefined)
-        ignored.push({ param: 'emotionScale', reason: 'Seed Audio 1.5 不支持 emotionScale。' })
+        ignored.push({
+          param: 'emotionScale',
+          reason: 'Seed Audio 1.5 不支持 emotionScale。',
+        })
       if (req.silenceDurationMs !== undefined)
-        ignored.push({ param: 'silenceDurationMs', reason: 'Seed Audio 1.5 不支持 silenceDurationMs。' })
+        ignored.push({
+          param: 'silenceDurationMs',
+          reason: 'Seed Audio 1.5 不支持 silenceDurationMs。',
+        })
       if (req.disableMarkdownFilter !== undefined)
-        ignored.push({ param: 'disableMarkdownFilter', reason: 'Seed Audio 1.5 不支持 disableMarkdownFilter。' })
+        ignored.push({
+          param: 'disableMarkdownFilter',
+          reason: 'Seed Audio 1.5 不支持 disableMarkdownFilter。',
+        })
       if (req.enableLatexTn !== undefined)
-        ignored.push({ param: 'enableLatexTn', reason: 'Seed Audio 1.5 不支持 enableLatexTn。' })
+        ignored.push({
+          param: 'enableLatexTn',
+          reason: 'Seed Audio 1.5 不支持 enableLatexTn。',
+        })
       return ignored
     }
 
@@ -1435,7 +1460,8 @@ export class VoiceSuiteService {
       if (req.emotion)
         ignoredParams.push({
           param: 'emotion',
-          reason: '阿里云百炼请使用 instruct 自然语言指令控制情感，不使用火山 emotion 字段。',
+          reason:
+            '阿里云百炼请使用 instruct 自然语言指令控制情感，不使用火山 emotion 字段。',
         })
       if (req.emotionScale !== undefined)
         ignoredParams.push({
@@ -1445,7 +1471,8 @@ export class VoiceSuiteService {
       if (req.silenceDurationMs !== undefined)
         ignoredParams.push({
           param: 'silenceDurationMs',
-          reason: '阿里云百炼不支持 silenceDurationMs，请使用 SSML <break/> 控制停顿。',
+          reason:
+            '阿里云百炼不支持 silenceDurationMs，请使用 SSML <break/> 控制停顿。',
         })
       if (req.disableMarkdownFilter !== undefined)
         ignoredParams.push({
@@ -1470,26 +1497,48 @@ export class VoiceSuiteService {
       }
       const hasHotFix = Boolean(
         req.hotFix &&
-          (req.hotFix.pronunciation?.length || req.hotFix.replace?.length),
+        (req.hotFix.pronunciation?.length || req.hotFix.replace?.length),
       )
       if (!useWsCloneModel) {
         if (req.speechRate !== undefined)
-          ignoredParams.push({ param: 'speechRate', reason: `模型 ${model} 的多模态 HTTP 接口不支持 speechRate。` })
+          ignoredParams.push({
+            param: 'speechRate',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 speechRate。`,
+          })
         if (req.pitch !== undefined)
-          ignoredParams.push({ param: 'pitch', reason: `模型 ${model} 的多模态 HTTP 接口不支持 pitch。` })
+          ignoredParams.push({
+            param: 'pitch',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 pitch。`,
+          })
         if (req.loudness !== undefined)
-          ignoredParams.push({ param: 'loudness', reason: `模型 ${model} 的多模态 HTTP 接口不支持 loudness。` })
+          ignoredParams.push({
+            param: 'loudness',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 loudness。`,
+          })
         if (req.seed !== undefined)
-          ignoredParams.push({ param: 'seed', reason: `模型 ${model} 的多模态 HTTP 接口不支持 seed。` })
+          ignoredParams.push({
+            param: 'seed',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 seed。`,
+          })
         if (req.enableSsml !== undefined)
-          ignoredParams.push({ param: 'enableSsml', reason: `模型 ${model} 的多模态 HTTP 接口不支持 enableSsml。` })
+          ignoredParams.push({
+            param: 'enableSsml',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 enableSsml。`,
+          })
         if (hasHotFix)
-          ignoredParams.push({ param: 'hotFix', reason: `模型 ${model} 的多模态 HTTP 接口不支持 hot_fix。` })
+          ignoredParams.push({
+            param: 'hotFix',
+            reason: `模型 ${model} 的多模态 HTTP 接口不支持 hot_fix。`,
+          })
       }
       const effectiveParams: TtsEffectiveParams = {
         ...baseEffectiveParams,
-        ...(appliedLanguageHints ? { languageHints: appliedLanguageHints } : {}),
-        ...(useWsCloneModel && req.seed !== undefined ? { seed: req.seed } : {}),
+        ...(appliedLanguageHints
+          ? { languageHints: appliedLanguageHints }
+          : {}),
+        ...(useWsCloneModel && req.seed !== undefined
+          ? { seed: req.seed }
+          : {}),
         ...(useWsCloneModel && req.enableSsml !== undefined
           ? { enableSsml: req.enableSsml }
           : {}),
@@ -1610,7 +1659,13 @@ export class VoiceSuiteService {
         const out = data.output as Record<string, unknown> | undefined
         const audio = out?.audio as Record<string, unknown> | undefined
         const sentence = out?.sentence as
-          | { words?: Array<{ text?: string; begin_time?: number; end_time?: number }> }
+          | {
+              words?: Array<{
+                text?: string
+                begin_time?: number
+                end_time?: number
+              }>
+            }
           | undefined
         if (Array.isArray(sentence?.words)) {
           for (const w of sentence.words) {
@@ -1724,7 +1779,8 @@ export class VoiceSuiteService {
           reason: '火山豆包语音不支持阿里云 hot_fix 字段。',
         })
       if (req.emotionScale !== undefined && !req.emotion?.trim()) {
-        const msg = 'emotionScale 需要配合 emotion 情感标签使用，未提供 emotion 时仅记录但可能不生效。'
+        const msg =
+          'emotionScale 需要配合 emotion 情感标签使用，未提供 emotion 时仅记录但可能不生效。'
         ignoredParams.push({ param: 'emotionScale', reason: msg })
         warnings.push(msg)
       }
@@ -1748,10 +1804,7 @@ export class VoiceSuiteService {
       if (req.emotion?.trim()) {
         audioParams.emotion = req.emotion.trim()
       }
-      if (
-        req.emotionScale !== undefined &&
-        Number.isFinite(req.emotionScale)
-      ) {
+      if (req.emotionScale !== undefined && Number.isFinite(req.emotionScale)) {
         audioParams.emotion_scale = clamp(req.emotionScale, 1, 5)
       }
 
@@ -1792,13 +1845,19 @@ export class VoiceSuiteService {
 
       const effectiveParams: TtsEffectiveParams = {
         ...baseEffectiveParams,
-        ...(req.languageHints?.length ? { languageHints: req.languageHints } : {}),
+        ...(req.languageHints?.length
+          ? { languageHints: req.languageHints }
+          : {}),
         ...(req.emotion?.trim() ? { emotion: req.emotion.trim() } : {}),
         ...(req.emotionScale !== undefined
           ? { emotionScale: clamp(req.emotionScale, 1, 5) }
           : {}),
         ...(req.silenceDurationMs !== undefined
-          ? { silenceDurationMs: Math.round(clamp(req.silenceDurationMs, 0, 30_000)) }
+          ? {
+              silenceDurationMs: Math.round(
+                clamp(req.silenceDurationMs, 0, 30_000),
+              ),
+            }
           : {}),
         disableMarkdownFilter: req.disableMarkdownFilter ?? true,
         ...(req.enableLatexTn !== undefined
@@ -1826,7 +1885,8 @@ export class VoiceSuiteService {
       if (!res.ok) {
         const errText = await res.text().catch(() => '')
         throw new EmperorError(
-          errText.slice(0, 220) || `火山豆包语音合成失败（HTTP ${res.status}）。`,
+          errText.slice(0, 220) ||
+            `火山豆包语音合成失败（HTTP ${res.status}）。`,
           'tts_failed',
         )
       }

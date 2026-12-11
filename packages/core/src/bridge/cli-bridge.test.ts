@@ -194,7 +194,7 @@ describe('Official CLI bridge adapters & MCP host', () => {
         const listed = await external.request(1, 'tools/list')
         expect(
           listed.tools.map((tool: { name: string }) => tool.name).sort(),
-        ).toEqual(['video_project_read', 'video_tree_read'])
+        ).toEqual(['cutroom_skill', 'video_project_read', 'video_tree_read'])
         expect(
           listed.tools.find(
             (t: { name: string }) => t.name === 'video_project_read',

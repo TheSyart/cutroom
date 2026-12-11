@@ -34,6 +34,15 @@ if (
   )
 } else if (
   import.meta.env.DEV &&
+  new URLSearchParams(location.search).has('liquid-glass-preview')
+) {
+  // Dev-only preview built verbatim on @thegw/liquidglass-vue components.
+  void import('./components/ui/LiquidGlassPreview.vue').then(
+    ({ default: LiquidGlassPreview }) =>
+      createApp(LiquidGlassPreview).mount('#app'),
+  )
+} else if (
+  import.meta.env.DEV &&
   new URLSearchParams(location.search).has('settings-gallery')
 ) {
   // Dev-only settings primitives gallery in a mock 564px settings column.

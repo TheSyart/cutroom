@@ -27,6 +27,7 @@ import {
   watch,
 } from 'vue'
 import { useFloatingMenu } from '../chat/floatingMenu'
+import LiquidGlassLayer from './LiquidGlassLayer.vue'
 import { MENU_CONTEXT } from './menuContext'
 
 const props = withDefaults(
@@ -125,6 +126,7 @@ onBeforeUnmount(() => {
       v-if="open"
       ref="menu"
       class="ds-menu ds-fade-in"
+      data-glass-host=""
       role="menu"
       :aria-label="label"
       :data-dense="dense || undefined"
@@ -132,6 +134,7 @@ onBeforeUnmount(() => {
       :style="{ ...floating.style.value, minWidth: `${width}px` }"
       @keydown="onKeydown"
     >
+      <LiquidGlassLayer preset="popover" />
       <div class="viewport"><slot /></div>
       <div v-if="$slots.footer" class="footer"><slot name="footer" /></div>
     </div>
@@ -146,6 +149,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   max-width: 360px;
   padding: var(--space-1);
+  overflow: visible;
   border: 1px solid var(--stroke-inverted);
   border-radius: var(--radius-card);
   background: rgb(var(--menu-fill));
@@ -157,6 +161,12 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.viewport::-webkit-scrollbar {
+  display: none;
 }
 
 .footer {

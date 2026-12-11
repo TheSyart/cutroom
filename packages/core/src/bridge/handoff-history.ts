@@ -71,7 +71,9 @@ export function* handoffHistory(
             revisionAfter: d.revisionAfter,
             ...(d.draft ? { draft: d.draft } : {}),
             targets: d.targets,
-            ...(d.reconcileReason ? { reconcileReason: d.reconcileReason } : {}),
+            ...(d.reconcileReason
+              ? { reconcileReason: d.reconcileReason }
+              : {}),
             ...(d.recoveredFromLastMutation
               ? { recoveredFromLastMutation: true }
               : {}),
@@ -287,7 +289,10 @@ export function handoffDeltaBrief(
   ]
 
   return {
-    hasDelta: hasHistoryLines || projectRevisionChanged || options.fromSeqExclusive === null,
+    hasDelta:
+      hasHistoryLines ||
+      projectRevisionChanged ||
+      options.fromSeqExclusive === null,
     text: sections.join('\n'),
     itemRefs,
     omittedRefs,

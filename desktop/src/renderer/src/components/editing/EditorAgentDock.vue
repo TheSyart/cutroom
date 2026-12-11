@@ -16,6 +16,7 @@ import {
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
 import { History, FolderPlus, MessageSquarePlus } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import ChatTimeline from '../conversation/ChatTimeline.vue'
 import {
@@ -45,7 +46,10 @@ import EditorTurnConversation from './EditorTurnConversation.vue'
 import EditingPermissionPicker from './EditingPermissionPicker.vue'
 import Modal from '../ui/Modal.vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
+import type { VideoAgentActivityEvent } from '@emperor/core/editing'
 import type { BridgeContinuitySummary } from '../../conversation/types'
+import { resolveExternalMcpIdentity } from '../../model/mcpClientIdentity'
+import type { ActivityFeedEntry } from './AgentActivityIsland.vue'
 import {
   isEditing,
   type EditRunAction,
@@ -79,6 +83,8 @@ const props = defineProps<{
   selectedTarget?: TimelineReferenceTarget | null
   captureFrame?: () => Promise<File>
   sessionId: string
+  externalActivity?: VideoAgentActivityEvent | null
+  latestFeedEntry?: ActivityFeedEntry | null
 }>()
 
 const ctx = useAppContext()
@@ -210,6 +216,73 @@ watch(
   { immediate: true, flush: 'post' },
 )
 const model = computed(() => ctx.boot.value?.modelConfig?.current ?? null)
+const manualModelOverrideAt = ref(0)
+const dismissedUnknownExternalAt = ref(0)
+
+const activeExternalSource = computed(() => {
+  const live = props.externalActivity
+  if (
+    live &&
+    (live.origin === 'external_mcp' || live.source === 'external_mcp')
+  ) {
+    return {
+      agentLabel: live.agentLabel,
+      timestamp: live.timestamp,
+      live: live.phase === 'start',
+    }
+  }
+  const latest = props.latestFeedEntry
+  if (
+    latest &&
+    latest.origin === 'external_mcp' &&
+    latest.timestamp > manualModelOverrideAt.value &&
+    !running.value &&
+    !sending.value
+  ) {
+    return {
+      agentLabel: latest.agentLabel,
+      timestamp: latest.timestamp,
+      live: latest.phase === 'start',
+    }
+  }
+  return null
+})
+
+const externalMcpIdentity = computed(() => {
+  const src = activeExternalSource.value
+  if (!src) return null
+  return resolveExternalMcpIdentity({ agentLabel: src.agentLabel })
+})
+
+const acpBrandOverride = computed(() => {
+  const id = externalMcpIdentity.value
+  if (!id || id.kind !== 'acp') return null
+  if (model.value?.provider === id.bridgeId) return null
+  const matched = modelEntries.value.find(
+    (entry) =>
+      entry.provider === id.bridgeId || entry.cliBridge?.cli === id.bridgeId,
+  )
+  const label = matched
+    ? matched.effectiveDisplayName ||
+      matched.displayName ||
+      matched.modelId ||
+      id.displayName
+    : id.displayName
+  return { iconId: id.iconId, label }
+})
+
+const unknownExternalAgentLabel = computed(() => {
+  const src = activeExternalSource.value
+  const id = externalMcpIdentity.value
+  if (!src || !id || id.kind !== 'unknown_external') return ''
+  if (!src.live && src.timestamp <= dismissedUnknownExternalAt.value) return ''
+  return `${id.displayName} · 外部 MCP`
+})
+
+function dismissUnknownExternalAgent(): void {
+  dismissedUnknownExternalAt.value = Date.now()
+  manualModelOverrideAt.value = Date.now()
+}
 const activeCliBridge = computed(() => {
   const cur = model.value
   if (!cur || cur.authMode !== 'external_cli') return null
@@ -891,6 +964,8 @@ const editingCommands = computed(() =>
   ),
 )
 function switchModel(entryId: string): void {
+  manualModelOverrideAt.value = Date.now()
+  dismissedUnknownExternalAt.value = Date.now()
   if (model.value?.entryId === entryId) return
   void ctx.runSafely(async () => {
     applyModelConfig(ctx.boot.value, await activateModelEntry(entryId))
@@ -1080,7 +1155,12 @@ defineExpose({
             @seek="workspace.applyAgentFocus({ time: $event })"
           />
         </div>
-        <div class="dock-body" @click.capture="seekConversationLink">
+        <div
+          class="dock-body"
+          data-glass-host=""
+          @click.capture="seekConversationLink"
+        >
+          <LiquidGlassLayer preset="card" />
           <ChatTimeline
             v-if="historyOpen"
             :key="sessionId"
@@ -1156,6 +1236,8 @@ defineExpose({
         :compacting="contextCompacting"
         :control="control"
         :current-model="model"
+        :acp-brand-override="acpBrandOverride"
+        :external-agent-label="unknownExternalAgentLabel"
         :model-entries="modelEntries"
         :provider-options="providerOptions"
         :cli-bridges="access.overview.value?.cliBridges ?? []"
@@ -1178,6 +1260,7 @@ defineExpose({
         @set-motion-intensity="workspace.setMotionIntensity"
         @compact="triggerCompact()"
         @refresh-context="refreshContextBreakdown()"
+        @dismiss-external-agent="dismissUnknownExternalAgent"
       >
         <template #editing-permission
           ><EditingPermissionPicker
@@ -1353,23 +1436,23 @@ defineExpose({
   flex: 0 1 auto;
   padding-inline-start: var(--space-6);
   overflow: hidden;
-  border-radius: var(--r-sm);
-  background: rgb(var(--editor-panel) / 0.9);
+  border-radius: var(--r-xl);
+  background: rgb(var(--editor-panel) / 0.85);
 }
 .editing-history .dock-tasks {
   max-height: 55%;
-  background: rgb(var(--editor-panel) / 0.95);
-  border-radius: var(--r-sm);
+  background: rgb(var(--editor-panel) / 0.88);
+  border-radius: var(--r-md);
 }
 .dock-composer {
   min-height: 0;
   margin: 0;
 }
 .dock-composer[data-open-card] {
-  background: rgb(var(--editor-panel));
+  background: transparent;
   max-height: min(38dvh, 320px);
-  border-radius: var(--r-md);
-  overflow: auto;
+  border-radius: var(--r-xl);
+  overflow: visible;
 }
 .dock-composer :deep(.composer-root) {
   padding: 0;

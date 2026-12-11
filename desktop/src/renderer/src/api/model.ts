@@ -221,6 +221,30 @@ export async function setExternalCliMcp(
   return invokeCore('model.setExternalCliMcp', input)
 }
 
+export async function listExternalAgentPlugins(): Promise<
+  CoreOperationResult<'model.listExternalAgentPlugins'>
+> {
+  return invokeCore('model.listExternalAgentPlugins')
+}
+
+export async function installExternalAgentPlugins(
+  input: CoreOperationArgs<'model.installExternalAgentPlugins'>[0],
+): Promise<CoreOperationResult<'model.installExternalAgentPlugins'>> {
+  return invokeCore('model.installExternalAgentPlugins', input)
+}
+
+export async function uninstallExternalAgentPlugin(
+  input: CoreOperationArgs<'model.uninstallExternalAgentPlugin'>[0],
+): Promise<CoreOperationResult<'model.uninstallExternalAgentPlugin'>> {
+  return invokeCore('model.uninstallExternalAgentPlugin', input)
+}
+
+export async function dismissExternalAgentPrompt(): Promise<
+  CoreOperationResult<'model.dismissExternalAgentPrompt'>
+> {
+  return invokeCore('model.dismissExternalAgentPrompt')
+}
+
 export async function getProviderQuotas(options?: {
   forceRefresh?: boolean
 }): Promise<CoreOperationResult<'model.getProviderQuotas'>> {

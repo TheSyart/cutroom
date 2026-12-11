@@ -368,9 +368,9 @@ export function createDirectorNoteTool(
           styleDirective: args.styleDirective,
         },
       )
-      let registeredArtifacts: Awaited<
-        ReturnType<typeof upsertProductionArtifacts>
-      >['entries'] | undefined
+      let registeredArtifacts:
+        | Awaited<ReturnType<typeof upsertProductionArtifacts>>['entries']
+        | undefined
       if (args.artifacts?.length) {
         const updatedIndex = await upsertProductionArtifacts(
           snapshot.projectPath,
@@ -382,9 +382,9 @@ export function createDirectorNoteTool(
         )
         registeredArtifacts = updatedIndex.entries
       }
-      let registeredLegacyReceipt: Awaited<
-        ReturnType<typeof registerVerifiedLegacyExportReceipt>
-      > | undefined
+      let registeredLegacyReceipt:
+        | Awaited<ReturnType<typeof registerVerifiedLegacyExportReceipt>>
+        | undefined
       if (args.registerLegacyExportReceipt) {
         const receiptPath =
           typeof args.registerLegacyExportReceipt === 'string'
@@ -419,7 +419,9 @@ export function createDirectorNoteTool(
         totalNotes: document.notes.length,
         goal: document.goal ?? null,
         styleDirective: document.styleDirective ?? null,
-        ...(registeredArtifacts ? { productionArtifacts: registeredArtifacts } : {}),
+        ...(registeredArtifacts
+          ? { productionArtifacts: registeredArtifacts }
+          : {}),
         ...(updatedLineage !== undefined ? { lineage: updatedLineage } : {}),
         ...(registeredLegacyReceipt
           ? { registeredExportOutput: registeredLegacyReceipt }

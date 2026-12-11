@@ -10,12 +10,7 @@ import { core } from '../../api/http'
 import { selectDirectory } from '../../api/backend'
 import Button from '../ui/Button.vue'
 import Notice from '../ui/Notice.vue'
-import {
-  SettingsCard,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-} from './ui'
+import { SettingsCard, SettingsGroup, SettingsRow, SettingsSection } from './ui'
 import { refreshAction, useSettingsHeader } from './settingsHeader'
 
 type WorkspaceConfig = CoreOperationResult<'videoProject.workspaceConfig'>

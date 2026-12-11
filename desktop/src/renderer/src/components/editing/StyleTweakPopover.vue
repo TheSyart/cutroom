@@ -143,6 +143,7 @@ function requestCoverRedraw(): void {
             :key="preset.id"
             variant="ghost"
             size="sm"
+            :glass="false"
             class="preset-card"
             :class="{ 'is-active': currentPresetId === preset.id }"
             :disabled="disabled || isReadOnly || busy"
@@ -187,6 +188,7 @@ function requestCoverRedraw(): void {
             :key="cov.variantId"
             variant="ghost"
             size="sm"
+            :glass="false"
             class="cover-option"
             :class="{ 'is-primary': cov.primary }"
             :disabled="busy"
@@ -285,7 +287,7 @@ function requestCoverRedraw(): void {
   gap: var(--space-2);
 }
 
-.preset-card {
+.ds-button.preset-card {
   height: auto;
   flex-direction: column;
   align-items: stretch;
@@ -295,10 +297,11 @@ function requestCoverRedraw(): void {
   border-radius: var(--r-md);
   border: 0.5px solid var(--stroke-1);
   background: rgb(var(--surface-raised));
+  white-space: normal;
   text-align: left;
 }
 
-.preset-card.is-active {
+.ds-button.preset-card.is-active {
   border-color: rgb(var(--editor-accent));
   background: var(--surface-active);
 }
