@@ -1,3 +1,4 @@
+export { withPilotReference } from './production/context'
 export { MotionEventClock } from './motion-event-clock'
 export { createPartSampler } from './motion-part-animation'
 export { createScene3dSampler } from './motion-3d-sample'
@@ -11,6 +12,7 @@ export type {
 export type * from './types'
 export {
   clipContainsAnchor,
+  localEnd as motionSourceEnd,
   motionFrameAt,
   motionObjectTimelineRange,
   motionTimelineFrame,

@@ -34,14 +34,14 @@ const TOUR_STEPS: readonly TourStep[] = [
     selector: '[data-testid="editor-agent-only-dock"], #editor-chat-panel',
     title: '自然语言下达剪辑指令',
     description:
-      '在这里用自然语言指导剪辑方向、切换模型与思考/动效强度，也可以通过 @ 引用画布片段或 / 调用内置剪辑技能。',
+      '在这里用自然语言指导剪辑方向、切换模型与思考强度，也可以通过 @ 引用画布片段或 / 调用内置剪辑技能。',
   },
   {
     id: 'settings',
     selector: '[data-testid="topbar-tools-group"]',
-    title: '随时调整模型、语音与外观',
+    title: '动效库、资源库、设置与主题',
     description:
-      '在设置中随时接入本机 Codex / Claude Code / Antigravity 或 API Key、切换云端或本地语音转写，或在全局资源库中复用已生成素材。',
+      '顶栏右侧集成 372 种动效风格库与全局资源库，并独立提供设置（接入本地 Codex / Claude Code / Antigravity 或 API Key）与明暗主题切换。',
   },
 ]
 

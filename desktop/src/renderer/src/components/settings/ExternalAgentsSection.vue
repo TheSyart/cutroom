@@ -12,6 +12,8 @@ import {
   uninstallExternalAgentPlugin,
 } from '../../api/model'
 import { useAppContext } from '../../composables/useAppContext'
+import ExternalAgentMark from './ExternalAgentMark.vue'
+import ExternalAgentDetails from './ExternalAgentDetails.vue'
 import Badge from '../ui/Badge.vue'
 import Button from '../ui/Button.vue'
 import Notice from '../ui/Notice.vue'
@@ -28,21 +30,6 @@ const expandedIds = ref<Set<ExternalAgentPluginId>>(new Set())
 const copiedGeneric = ref(false)
 
 const hosts = computed(() => overview.value?.hosts ?? [])
-
-function hostShortCode(id: ExternalAgentPluginId): string {
-  switch (id) {
-    case 'antigravity':
-      return 'AG'
-    case 'claude_code':
-      return 'CC'
-    case 'codex':
-      return 'CX'
-    case 'cursor':
-      return 'CU'
-    case 'claude_desktop':
-      return 'CD'
-  }
-}
 
 function hostDescription(host: ExternalAgentPluginStatus): string {
   switch (host.id) {
@@ -182,9 +169,7 @@ onMounted(() => {
         :data-external-host="host.id"
       >
         <template #leading>
-          <span class="host-monogram" aria-hidden="true">{{
-            hostShortCode(host.id)
-          }}</span>
+          <ExternalAgentMark :id="host.id" />
         </template>
 
         <template #meta>
@@ -206,8 +191,8 @@ onMounted(() => {
               @click="toggleExpand(host.id)"
             >
               <span>{{ expandedIds.has(host.id) ? '收起' : '明细' }}</span>
-              <ChevronUp v-if="expandedIds.has(host.id)" :size="13" />
-              <ChevronDown v-else :size="13" />
+              <ChevronUp v-if="expandedIds.has(host.id)" :size="14" />
+              <ChevronDown v-else :size="14" />
             </Button>
 
             <template v-if="host.installState === 'installed_local'">
@@ -230,7 +215,7 @@ onMounted(() => {
             >
               <Button
                 size="sm"
-                variant="primary"
+                variant="secondary"
                 :loading="Boolean(busyById[host.id])"
                 :data-testid="`install-host-${host.id}`"
                 @click="handleInstall(host)"
@@ -261,7 +246,7 @@ onMounted(() => {
             <template v-else>
               <Button
                 size="sm"
-                :variant="host.clientDetected ? 'primary' : 'secondary'"
+                variant="secondary"
                 :loading="Boolean(busyById[host.id])"
                 :data-testid="`install-host-${host.id}`"
                 @click="handleInstall(host)"
@@ -272,26 +257,15 @@ onMounted(() => {
           </div>
         </template>
 
-        <div
+        <ExternalAgentDetails
           v-if="expandedIds.has(host.id)"
           class="host-disclosure"
           :data-testid="`host-detail-${host.id}`"
-        >
-          <div class="disclosure-label">托管路径</div>
-          <div v-for="path in host.targetPaths" :key="path" class="mono-path">
-            {{ path }}
-          </div>
-          <div class="disclosure-label">包含组件</div>
-          <div class="component-chips">
-            <span
-              v-for="item in host.components"
-              :key="item"
-              class="component-chip"
-            >
-              {{ item }}
-            </span>
-          </div>
-        </div>
+          path-label="托管路径"
+          :paths="host.targetPaths"
+          items-label="包含组件"
+          :items="host.components"
+        />
       </SettingsCard>
     </div>
 
@@ -308,8 +282,8 @@ onMounted(() => {
             data-testid="copy-generic-mcp-json"
             @click="copyGenericJson"
           >
-            <Check v-if="copiedGeneric" :size="13" />
-            <Copy v-else :size="13" />
+            <Check v-if="copiedGeneric" :size="14" />
+            <Copy v-else :size="14" />
             <span>{{ copiedGeneric ? '已复制' : '复制标准 JSON' }}</span>
           </Button>
         </div>
@@ -328,21 +302,6 @@ onMounted(() => {
   gap: var(--space-2-5);
 }
 
-.host-monogram {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.02em;
-  color: rgb(var(--text-1));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-}
-
 .host-actions {
   display: inline-flex;
   align-items: center;
@@ -352,43 +311,6 @@ onMounted(() => {
 
 .host-disclosure {
   margin-top: var(--space-2-5);
-  padding-top: var(--space-2-5);
-  border-top: 1px dashed var(--stroke-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1-5);
-}
-
-.disclosure-label {
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-3));
-  font-weight: var(--weight-medium);
-}
-
-.mono-path {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-  border-radius: 7px;
-  padding: 5px 8px;
-  overflow-wrap: anywhere;
-}
-
-.component-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.component-chip {
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-  border-radius: 6px;
-  padding: 2px 8px;
 }
 
 .generic-card {
@@ -396,9 +318,9 @@ onMounted(() => {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border-radius: 12px;
-  background: rgb(var(--surface-1));
-  border: 1px solid var(--stroke-2);
+  border-radius: var(--r-md);
+  background: rgb(var(--surface-base));
+  border: 0.5px solid var(--stroke-2);
 }
 
 .generic-head {
@@ -417,9 +339,9 @@ onMounted(() => {
 .generic-code {
   margin: 0;
   padding: var(--space-2-5) var(--space-3);
-  border-radius: 8px;
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface-raised));
+  border: 0.5px solid var(--stroke-2);
   font-family: var(--font-mono);
   font-size: var(--fs-xxs);
   line-height: 1.5;

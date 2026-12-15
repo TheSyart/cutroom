@@ -81,7 +81,10 @@ function sequence(project: VideoProject): Span[] {
   const spoken = project.clips.filter(
     (c) => assets.get(c.assetId)?.kind !== 'image',
   )
-  const clips = spoken.filter((c) => c.trackId === main)
+  return spansInOrder(spoken.filter((c) => c.trackId === main))
+}
+
+function spansInOrder(clips: VideoProject['clips']): Span[] {
   const spans: Span[] = []
   for (const clip of clips
     .slice()
@@ -263,6 +266,69 @@ function structureChanges(before: Span[], after: Span[]): string[] {
   return [...reasons]
 }
 
+/** The write guard must also see silent picture and still-image ordering, even without ASR. */
+export function narrativeOrderChanges(
+  before: VideoProject,
+  after: VideoProject,
+) {
+  const reasons = new Set<string>()
+  const tracks = new Set([...before.tracks, ...after.tracks].map((t) => t.id))
+  const story = (p: VideoProject) =>
+    p.clips.filter(
+      (c) =>
+        !['music', 'ambience', 'soundEffect'].includes(
+          c.audioUsage?.role ?? '',
+        ),
+    )
+  const old = story(before)
+  const current = story(after)
+  for (const id of tracks) {
+    const earlier = spansInOrder(old.filter((c) => c.trackId === id))
+    const next = spansInOrder(current.filter((c) => c.trackId === id))
+    if (!earlier.length || signature(earlier) === signature(next)) continue
+    for (const reason of structureChanges(earlier, next)) reasons.add(reason)
+  }
+  // Detect a shot crossing another track. Tied starts have no precedence.
+  const positions = new Map(old.map((c) => [c.id, c.timelineStart]))
+  let latest = -Infinity,
+    group = -Infinity,
+    at = -Infinity
+  for (const c of current.sort((a, b) => a.timelineStart - b.timelineStart)) {
+    const prior = positions.get(c.id)
+    if (prior === undefined) continue
+    if (c.timelineStart > at + epsilon) {
+      latest = Math.max(latest, group)
+      group = -Infinity
+      at = c.timelineStart
+    }
+    if (prior < latest - epsilon) reasons.add('段落调序')
+    group = Math.max(prior, group)
+  }
+  const reordered = (a: string[], b: string[]) => {
+    const ranks = new Map(a.map((id, i) => [id, i]))
+    let prev = -1
+    for (const id of b) {
+      const rank = ranks.get(id)
+      if (rank === undefined) continue
+      if (rank < prev) return true
+      prev = rank
+    }
+    return false
+  }
+  const scenes = (p: VideoProject) =>
+    p.structure?.chapters.flatMap((c) => c.scenes.map((s) => s.id)) ?? []
+  const motion = (p: VideoProject) =>
+    [...(p.motionScenes ?? [])]
+      .sort((a, b) => a.startFrame - b.startFrame)
+      .map((s) => s.id)
+  if (
+    reordered(scenes(before), scenes(after)) ||
+    reordered(motion(before), motion(after))
+  )
+    reasons.add('段落调序')
+  return [...reasons]
+}
+
 export interface NarrativeContext {
   captionWarnings?: string[]
   scope: readonly (string | number)[]
@@ -345,7 +411,7 @@ export async function compareNarrative(
     protectedSections: order(reviews.flatMap((r) => r.protectedSections)),
   }
 }
-function timelineCaptions(project: VideoProject): NarrativeCaption[] {
+export function timelineCaptions(project: VideoProject): NarrativeCaption[] {
   return project.subtitles
     .slice()
     .sort((a, b) => a.start - b.start)

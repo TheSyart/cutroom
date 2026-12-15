@@ -715,12 +715,6 @@ onBeforeUnmount(() => {
 .resource-preview {
   min-width: 0;
 }
-.resource-preview button,
-.original-dialog button {
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
 .resource-preview button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -1121,22 +1115,16 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   padding: 0;
-  background: color-mix(
-    in srgb,
-    rgb(var(--monitor-fs-accent-hover)) 27%,
-    rgb(var(--media-overlay-fg))
-  );
-  color: rgb(var(--monitor-fs-on-accent));
-  border: 0;
-  border-radius: 50%;
+  background: rgb(var(--monitor-fs-panel-raised));
+  color: var(--editor-library-preview-ink);
   margin-right: var(--space-1);
 }
 .cr-player .cr-transport-play.ds-icon-button:hover {
-  background: color-mix(
-    in srgb,
-    rgb(var(--monitor-fs-accent-hover)) 38%,
-    rgb(var(--media-overlay-fg))
-  );
+  background: rgb(var(--monitor-fs-selected));
+}
+.cr-transport-play svg {
+  position: relative;
+  fill: currentColor;
 }
 .cr-current,
 .cr-end {

@@ -1,4 +1,5 @@
 import { mcpTestClient } from './mcp-test-client'
+import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt'
 import {
   mkdirSync,
   mkdtempSync,
@@ -166,7 +167,7 @@ describe('Official CLI bridge adapters & MCP host', () => {
       expect(CUTROOM_CLI_TURN_TOOLS.has('video_generate_image')).toBe(true)
       expect(CUTROOM_CLI_TURN_TOOLS.has('video_cover')).toBe(true)
       expect(CUTROOM_CLI_TURN_TOOLS.has('video_motion_set_intensity')).toBe(
-        true,
+        false,
       )
       expect(CUTROOM_CLI_TURN_TOOLS.has('video_start_precision_edit')).toBe(
         true,
@@ -237,6 +238,30 @@ describe('Official CLI bridge adapters & MCP host', () => {
             expect.objectContaining({ turnId: 'turn-a', model: 'test-vision' }),
           )
         }
+        const request = { requestAssessment: { versionId: 'v1' } }
+        const first = await cli.call(5, 'video_handoff_note', request)
+        expect(first.isError).toBe(false)
+        expect(await cli.call(6, 'video_handoff_note', request)).toEqual(first)
+        expect(
+          executeTool.mock.calls.filter(
+            ([, name]) => name === 'video_handoff_note',
+          ),
+        ).toHaveLength(1)
+        const early = { requestAssessment: { versionId: 'v2' } }
+        executeTool.mockResolvedValueOnce({
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ pendingReview: true, attempts: [] }),
+            },
+          ],
+          isError: false,
+        })
+        expect(
+          (await cli.call(7, 'video_handoff_note', early)).content[0].text,
+        ).toContain('pendingReview')
+        await cli.call(8, 'video_handoff_note', { assessment: {} })
+        expect(await cli.call(9, 'video_handoff_note', early)).toEqual(first)
         const frameJson = await cli.call(4, 'video_inspect_frames', {})
         expect(frameJson.isError).toBe(false)
         expect(frameJson.content[1]).toEqual({
@@ -255,6 +280,7 @@ describe('Official CLI bridge adapters & MCP host', () => {
 
   it('derives the bound-turn preamble from the synced skills and covers every native video tool', async () => {
     const preamble = cutroomCliTurnPrompt()
+    expect(preamble).toContain(DIRECTOR_PROTOCOL)
     for (const skill of CUTROOM_BRIDGE_SKILLS) {
       expect(preamble).toContain(`\`${skill}\``)
     }
@@ -459,4 +485,17 @@ describe('Official CLI bridge adapters & MCP host', () => {
     expect(fakeAdapter.runTurn).not.toHaveBeenCalled()
     await coordinator.close()
   })
+})
+
+it('returns pending without cancelling or approving a slow host assessment', async () => {
+  const { reviewReply } = await import('./cutroom-mcp-host')
+  let finish!: (value: Record<string, unknown>) => void
+  const pending = new Promise<Record<string, unknown>>((resolve) => {
+    finish = resolve
+  })
+  expect(JSON.stringify(await reviewReply(pending, 1))).toContain(
+    'pendingReview',
+  )
+  finish({ isError: true })
+  expect(await reviewReply(pending)).toEqual({ isError: true })
 })

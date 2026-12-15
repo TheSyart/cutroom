@@ -1,10 +1,9 @@
+import { shotDirectionSchema } from '../shot-direction'
 import { referencePlanSchema } from '../reference-plan'
 import type { inspectMotionContinuity } from '../motion-continuity'
-import {
-  motionIntensitySchema,
-  type MotionIntensity,
-} from '../motion-intensity'
 import { masterLoudnessSchema } from '../types'
+
+const legacyMotionIntensitySchema = z.enum(['none', 'low', 'medium', 'high'])
 import { z } from 'zod'
 import type { TurnResult } from '../../harness/host/scope'
 import {
@@ -90,6 +89,7 @@ export const editTreatmentSchema = z
             sourceIn: timeSchema,
             sourceOut: timeSchema,
             summary: line,
+            shot: shotDirectionSchema.optional(),
           })
           .strict(),
       )
@@ -97,7 +97,7 @@ export const editTreatmentSchema = z
       .optional(),
     excludedAssetIds: z.array(z.string().min(1).max(128)).max(200).optional(),
     motionPlan: z.array(line).max(20).optional(),
-    motionIntensity: motionIntensitySchema.optional(),
+    motionIntensity: legacyMotionIntensitySchema.optional(),
     motionCoverage: z.enum(['highlights', 'full']).optional(),
     projectBrief: projectBriefSchema.optional(),
     referencePlan: referencePlanSchema.optional(),
@@ -129,10 +129,11 @@ export type EditRecipient = z.infer<typeof recipientSchema>
 export type DraftDelivery = z.infer<typeof draftDeliverySchema>
 export type EditRunAction = 'cancel' | 'resume' | 'restore' | 'adopt'
 export const managedEditingInstructions = [
+  '托管无需再次询问。video_review_draft 后按要求读取剪口与证据，立即用 video_handoff_note 的 requestAssessment:{autoDirector:true,versionId,sha256} 一次委派完整制作端自检和独立子会话音画审片，含每幕。running 时以完全相同参数轮询直到双审实际返回，再 video_finish_draft，禁止另起工程。',
   '完全托管。用户将当前任务内的创作选择交给你。自行决定风格、节奏、分镜和修复方式，不向用户提问。',
   '本轮已有独立精剪草稿。首先用 video_analyze_workspace 读取当前 generation 和素材。对已有素材按任务范围保留素材证据。',
   '通过 video_propose_treatment 提交你的导演大纲；原生动画可直接用 video_motion_* 创建。零素材工程用原生绘图、字幕等制作，不需要导入文件。',
-  '用 video_preview_edit/video_stage_edit 或 video_motion_* 修改草稿。按工具回执修复，执行 video_review_draft 渲染整片；video_read_evidence 读回所有目标帧，video_read_video(detail) 从头看到尾，再调用 video_finish_draft。必须收到 delivered 和 exportPath 才能报告交付，宿主将自动采用已审片的同一 MP4。',
+  '用 video_preview_edit/video_stage_edit 或 video_motion_* 修改草稿。按工具回执修复，执行 video_review_draft 渲染整片；video_read_evidence 读回所有目标帧，video_read_video(detail) 从头看到尾，提交制作自检并由宿主另开全新上下文子 Agent 复审，有音轨时双方须实际听音。通过后再调用 video_finish_draft。必须收到 delivered 和 exportPath 才能报告交付，宿主将自动采用已审片的同一 MP4。',
 ].join('\n')
 
 export type EditRunMode = 'new' | 'revision' | 'revise_treatment'
@@ -164,7 +165,9 @@ const loudnessMeasurement = z.object({
   truePeakDbtp: z.number().finite().nullable(),
   lraLu: z.number().finite().nullable(),
 })
+import { runtimeModelSchema } from '../review/runtime-models'
 const reviewSchema = z.object({
+  runtimeModels: runtimeModelSchema.optional(),
   generation: z.number().int().positive(),
   fingerprint: z.string().optional(),
   duration: z.number().finite().nonnegative(),
@@ -244,7 +247,8 @@ export const runSchema = z.object({
   recipient: recipientSchema,
   brief: z.string(),
   treatment: editTreatmentSchema.optional(),
-  motionSettingAtProposal: motionIntensitySchema.optional(),
+  motionEnabledAtProposal: z.boolean().optional(),
+  motionSettingAtProposal: legacyMotionIntensitySchema.optional(),
   lastProposedTreatment: editTreatmentSchema.optional(),
   editingBrief: savedEditingBriefSchema.optional(),
   pendingEditingBrief: savedEditingBriefSchema.optional(),
@@ -327,9 +331,7 @@ export interface EditRunOptions {
       project: VideoProject,
       options: { signal?: AbortSignal },
     ): ReturnType<typeof inspectMotionContinuity>
-    motionSettings?(input: {
-      sessionId: string
-    }): Promise<{ enabled: boolean; motionIntensity?: MotionIntensity }>
+    motionSettings?(input: { sessionId: string }): Promise<{ enabled: boolean }>
     transcripts?(
       snapshot: VideoProjectResult,
       assetIds: readonly string[],
@@ -341,7 +343,10 @@ export interface EditRunOptions {
   }
   stateRoot: string
   recipient(sessionId: string): EditRecipient | null
-  ready(snapshot: VideoProjectResult): Promise<{
+  ready(
+    snapshot: VideoProjectResult,
+    brief?: string,
+  ): Promise<{
     ffmpegPath: string
     transcriptionProvider?: TranscriptionProvider
   }>
@@ -350,6 +355,22 @@ export interface EditRunOptions {
     ffmpegPath: string,
     selectedPaths?: readonly string[],
   ): Promise<VideoAsset[]>
+  attachReview?: (
+    snapshot: VideoProjectResult,
+    path: string,
+    duration: number,
+    errors: string[],
+    scope: string,
+    began?: import('../review/tasks').Task,
+    holds?: import('../review/tasks').Edition['holds'],
+    runtimeModels?: import('../review/runtime-models').RuntimeModels,
+  ) => Promise<string | undefined>
+  guardDelivery?: (
+    snapshot: VideoProjectResult,
+    publish: () => Promise<string>,
+    sha256?: string,
+    scope?: string,
+  ) => Promise<string>
   review: typeof reviewEditDraft
   reviewSpeech?(input: {
     snapshot: VideoProjectResult

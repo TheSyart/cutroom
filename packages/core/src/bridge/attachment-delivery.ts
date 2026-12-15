@@ -18,7 +18,7 @@
 import type { Session } from '../session-log/session'
 import type { SessionEvent } from '../session-log/types'
 import { ownEventsStartIndex } from './session-bindings'
-import type { CliBridgeId } from './types'
+import type { CliBridgeProviderId as CliBridgeId } from '../config/model-config'
 
 export type AttachmentDeliveryStatus =
   'sent' | 'extracted_text' | 'controlled_path' | 'unsupported' | 'missing'

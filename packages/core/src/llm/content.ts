@@ -62,6 +62,7 @@ function mapImages(
 export function projectRecipientImages(
   messages: readonly Message[],
   permittedScope: string | undefined,
+  isolatedReview = false,
 ): Message[] {
   let boundary = messages.length - 1
   let toolSteps = 0
@@ -77,7 +78,11 @@ export function projectRecipientImages(
     boundary -= 1
   }
   return messages.map((message, index) => {
-    const canSend = index > boundary && message.source.kind === 'tool'
+    const canSend =
+      (index > boundary && message.source.kind === 'tool') ||
+      (isolatedReview &&
+        messages.length === 1 &&
+        message.source.kind === 'user')
     const content = mapImages(message.content, (image) => {
       if (image.recipientScope === undefined) return undefined
       if (image.recipientScope !== permittedScope)

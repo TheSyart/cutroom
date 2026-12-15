@@ -23,6 +23,19 @@ export default defineConfig({
         output: {
           manualChunks(id) {
             if (id.includes('/node_modules/zod/')) return 'validation'
+            // Keep shared project schemas and the mutation context below the
+            // director layer. Motion authoring imports both at runtime.
+            if (
+              id.endsWith('/packages/core/src/editing/production/schema.ts') ||
+              id.endsWith('/packages/core/src/editing/mcp-operation.ts') ||
+              id.endsWith('/packages/core/src/llm/error.ts')
+            )
+              return 'motion'
+            if (
+              id.includes('/packages/core/src/editing/production/') ||
+              id.includes('/packages/core/src/editing/review/')
+            )
+              return 'director'
             // Heavy parser/watch libraries stay in cacheable vendor chunks so
             // the main entry is not one multi-megabyte file.
             if (id.includes('/node_modules/yaml/')) return 'yaml'
@@ -86,10 +99,13 @@ export default defineConfig({
           // Project command validation is only needed when a write must be
           // replayed. Keep its schemas with that lazy path during bundling.
           manualChunks(id) {
+            if (id.endsWith('/editing/motionStyleCatalog.ts'))
+              return 'motion-style-catalog'
             if (
               id.includes('/node_modules/zod/') ||
               id.endsWith('/renderer/src/csp-zod.ts') ||
-              /\/editing\/(motion-schema|motion-constants|motion-event-clock|motion-part-animation|motion-3d-schema|canvas-size|reference-plan|narration-binding(?:s|-schema)|audio-gain(?:-schema)?|caption-highlight|camera-schema|motion-intensity|types)\.ts$/.test(
+              id.endsWith('/editing/production/schema.ts') ||
+              /\/editing\/(motion-schema|motion-constants|motion-event-clock|motion-part-animation|motion-3d-schema|canvas-size|reference-plan|narration-binding(?:s|-schema)|audio-gain(?:-schema)?|caption-highlight|camera-schema|shot-direction|types)\.ts$/.test(
                 id,
               )
             )

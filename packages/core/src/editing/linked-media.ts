@@ -236,6 +236,46 @@ export async function matchLinkedVideoSources(
   return matches
 }
 
+// Revalidation can wait on an OS permission dialog. Keep the real digest
+// alive after the deadline so a retry cannot spawn duplicate file opens.
+// Never trust an unverified link. Limit simultaneous probes so stalled
+// files cannot consume all four default libuv workers.
+const linkChecks = new Map<string, Promise<string | null>>()
+const waitingChecks = new Set<() => void>()
+let activeChecks = 0
+function verifyLinkedSource(
+  path: string,
+  signature: string,
+): Promise<string | null> {
+  const key = JSON.stringify([path, signature])
+  const existing = linkChecks.get(key)
+  if (existing) return existing
+  const check = new Promise<string | null>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      // Queued work has not started. An active check stays deduplicated
+      // until its file handle closes, even after callers see it as offline.
+      if (waitingChecks.delete(begin)) linkChecks.delete(key)
+      resolve(null)
+    }, 2_000)
+    function begin() {
+      waitingChecks.delete(begin)
+      activeChecks++
+      void sourceHash(path, signature)
+        .then(resolve, reject)
+        .then(() => {
+          clearTimeout(timer)
+          linkChecks.delete(key)
+          activeChecks--
+          waitingChecks.values().next().value?.()
+        })
+    }
+    if (activeChecks < 2) begin()
+    else waitingChecks.add(begin)
+  })
+  linkChecks.set(key, check)
+  return check
+}
+
 /** Only a registered video or content-addressed library link may leave the project. */
 export async function resolveLinkedVideo(
   root: string,
@@ -279,12 +319,20 @@ export async function resolveLinkedVideo(
       (asset.libraryResourceId ||
         linkedPath !== source.path ||
         signature !== source.identity) &&
-      (await sourceHash(linkedPath, signature)) !== source.sha256
+      (await verifyLinkedSource(linkedPath, signature)) !== source.sha256
     )
       return null
     return linkedPath
   } catch (cause) {
-    if (isMissingFile(cause)) return null
+    const code = (cause as NodeJS.ErrnoException)?.code
+    if (
+      isMissingFile(cause) ||
+      code === 'EACCES' ||
+      code === 'EPERM' ||
+      code === 'EINTR' ||
+      code === 'ETIMEDOUT'
+    )
+      return null
     throw cause
   }
 }

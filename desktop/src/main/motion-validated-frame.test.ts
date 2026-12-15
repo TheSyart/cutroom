@@ -562,3 +562,26 @@ it('Batch 3C: emits valid JS with multi-aspect graded font floor and severe over
   expect(motionDrawProgram).toContain('severeOverflowPx')
   expect(motionDrawProgram).toContain('clippedRatio >= 0.15')
 })
+
+it('keeps adjacent high-cadence samples distinct across preview and export', async () => {
+  const current = { ...scene, sampling: 'project' as const }
+  const first = await previewMotionFrame(current, 5, 640)
+  const next = await previewMotionFrame(current, 5.625, 640)
+  expect(first.bytes).not.toEqual(next.bytes)
+  expect(await previewMotionFrame(current, 5.625, 640)).toEqual(next)
+  await exportMotionFrame(current, 64.5, undefined, { outputFps: 60 })
+  expect(
+    execute.mock.calls
+      .map(([script]) => script)
+      .filter((script) => script.startsWith('window.drawCutroomFrame(')),
+  ).toEqual([
+    expect.stringContaining('(5,'),
+    expect.stringContaining('(5.625,'),
+    expect.stringContaining('(64.5,'),
+  ])
+  for (const frame of [4.99, 65, Infinity, NaN]) {
+    await expect(exportMotionFrame(current, frame)).rejects.toMatchObject({
+      code: 'motion_frame_invalid',
+    })
+  }
+})

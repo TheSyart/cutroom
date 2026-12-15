@@ -10,6 +10,7 @@ import {
 } from '@emperor/core/api'
 import {
   CAPTION_FONT,
+  MOTION_FPS,
   normalizeMotionMode,
   motionVisualParts,
   createScene3dSampler,
@@ -234,7 +235,10 @@ class PaintSurface {
           nodeIntegration: false,
           webviewTag: false,
           backgroundThrottling: false,
-          offscreen: true,
+          // Electron OSR loses composited canvas layers on repeat captures
+          // at fractional device scales. Keep the sandbox hidden (show: false)
+          // and let Chromium composite into its normal window surface.
+          offscreen: false,
           disableDialogs: true,
           webSecurity: true,
         },
@@ -363,16 +367,34 @@ class PaintSurface {
         { color: { r: 0, g: 0, b: 0, a: 0 } },
       )
       await wc.executeJavaScript(gsapSource + '\n;void 0')
+      const usesProgrammaticThree = allObjects.some(
+        (object) =>
+          typeof object.draw === 'string' &&
+          /\b(?:cm\.webgl|THREE)\b/.test(object.draw),
+      )
+      if (scene.scene3d || usesProgrammaticThree) {
+        const { default: inlineSource } =
+          await import('virtual:cutroom-scene3d')
+        const source =
+          inlineSource ||
+          readFileSync(
+            new URL('./assets/scene3d-runtime.js', import.meta.url),
+            'utf8',
+          )
+        await wc.executeJavaScript(source + '\n;void 0')
+      }
       await wc.executeJavaScript(
         `(${motionDrawProgram})(${JSON.stringify(allObjects)},${JSON.stringify({
           width: canvas.width,
           height: canvas.height,
+          pixelWidth: width,
+          pixelHeight: height,
           authoredWidth: fit.authoredWidth,
           authoredHeight: fit.authoredHeight,
           scale: fit.scale,
           offsetX: fit.offsetX,
           offsetY: fit.offsetY,
-          duration: scene.durationFrames / 30,
+          duration: scene.durationFrames / MOTION_FPS,
           sourceInFrame: scene.sourceInFrame,
           mode: normalizedMode,
           background: baseBackground,
@@ -384,15 +406,6 @@ class PaintSurface {
         })})`,
       )
       if (scene.scene3d) {
-        const { default: inlineSource } =
-          await import('virtual:cutroom-scene3d')
-        const source =
-          inlineSource ||
-          readFileSync(
-            new URL('./assets/scene3d-runtime.js', import.meta.url),
-            'utf8',
-          )
-        await wc.executeJavaScript(source + '\n;void 0')
         await wc.executeJavaScript(
           'window.installCutroom3d(' +
             [
@@ -414,9 +427,10 @@ class PaintSurface {
         : undefined
       this.sceneKey = key
     }
-    await wc.executeJavaScript(
-      `window.drawCutroomFrame(${frame},${JSON.stringify(layerFilter)},${JSON.stringify(background)},${JSON.stringify(scope) ?? 'null'}${this.sampleParts ? ',' + JSON.stringify(this.sampleParts(frame)) : ''})`,
+    const roots = await wc.executeJavaScript(
+      `window.drawCutroomFrame(${frame},${JSON.stringify(layerFilter)},${JSON.stringify(background)},${JSON.stringify(scope) ?? 'null'}${this.sampleParts ? ',' + JSON.stringify(this.sampleParts(frame)) : options?.onModelRoots ? ',null' : ''}${options?.onModelRoots ? ',true' : ''})`,
     )
+    options?.onModelRoots?.(roots)
     if (this.sample3d) {
       const sample = this.sample3d(frame)
       await wc.executeJavaScript(

@@ -5,7 +5,17 @@ description: Direct a complete Cutroom film from raw footage, a topic, or a lock
 
 # Cutroom Editorial Director
 
+Classify every scene issue consistently with the film report. Use `severity: "required"` for defects that need repair and `severity: "suggestion"` only for optional polish. Omitting severity leaves the issue blocking.
+
+For an explicit unattended footage order on an already authorized managed project, create the task with unattended true and the requested ordinary or managed mode. Continue when approved. A delegation applies only to the original owner, epoch and direction. Never fill in a user confirmation. For its full candidate call video_handoff_note with requestAssessment {autoDirector:true,versionId,sha256} alone. This performs the production self-check followed by an independent host review. Both read the actual media and evaluate each scene. Repeat the identical request while running. Read the verdict, resolve blocking issues, and verify delivery on the exact reviewed bytes. Missing authority or media evidence permits preview only.
+
+Read the task queue before each batch. Record per-scene director checks with `video_handoff_note.sceneReview`, using the current sceneId, fingerprint and time. Require a separate result for every scene and a fresh full-film check. Retry only rejected work. Stop at three material repair rounds per scene. Only the user may accept listed defects on this version, add rounds or change approach. Preserve unresolved evidence and pause on uncertain charges.
+
 Own the whole-film creative spine: premise, hook, act structure, emotional pacing, and specialist routing across all 8 Cutroom roles. Always inspect real project state first (`video_tree_read` or `video_project_read` with `detail: "compact"` on large projects; `video_analyze_workspace` in autonomous precision runs) and use only returned IDs.
+
+Read the active direction before choosing a specialist. Load [references/direction-and-review.md](references/direction-and-review.md) as needed. Use `#D1` for scope and source locks, `#D2` for differentiated trials and scene.shot, and `#D3` for independent playback review and evidence-based repair. Preserve originals and work autonomously within the authorized direction.
+
+On creation, share the task reviewUrl immediately. Recover it with video_export(action=review_link). Always use the local Cutroom page. Claim queued feedback at the next safe step, pause affected shots, preserve unrelated work, then report the version and time of the repair. Search before generating. Collect every approved reusable item, even unused candidates. Inspect individual assets and the final version separately. Each requires maker self-check followed by an independent host child in fresh context. If unavailable, offer a pending preview only.
 
 ## 1. Scope & Triggers
 
@@ -15,7 +25,7 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 
 ## 2. Hard Redlines
 
-- **Story before polish**: Never cut into micro-fragments or author motion before confirming the premise, hook, and act arc.
+- **Story before polish**: Decide the premise, opening and arc before detailed edits. Ask only for a real change of direction.
 - **Sound & cut spine first**: Lock spoken cuts (`precision-editing` + `video_speech_audit` clean) or voiceover timing (`audio-designer`) before placing B-roll, subtitles, or motion scenes.
 - **Never fabricate unseen reference media**: When a user supplies a reference video or URL, inspect real frames/transcripts (or open via browser if CLI cannot read it); borrow ONLY the dimensions requested (`references/reference-deconstruction.md#R1`).
 - **Preserve locked wording**: For a user-locked script, keep every word verbatim unless the user approves rewrites; for a topic brief, write spoken-natural copy free of generic AI filler and jargon piles.
@@ -42,7 +52,7 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 ## 4. Execution Loop & Minimal Tool Examples
 
 1. **Inventory & Diagnose**: Read project tree (`video_tree_read`), media metadata, frames, transcripts, and structured production artifacts (`video_handoff_read({ view: "artifacts" })` or `video_analyze_workspace({})`).
-2. **Align Direction**: Summarize observed footage and propose 2–3 concrete editorial angles (hook, target length, tone, visual form).
+2. **Align Direction**: Summarize observed footage and develop different ways of telling the story. Test the critical shots in the project and choose by playback.
 3. **Lock Structure**: Write confirmed outline and chapters via `video_structure_apply` (replace placeholder `expectedRevision` and IDs with values read from the project):
    ```json
    {
@@ -78,14 +88,16 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 
 ## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent (60 tools)**: Confirm open creative tradeoffs with `ask_user_question`; for an autonomous whole-film precision pass call `video_start_precision_edit` as the **sole tool** on that turn (do not mix with `todo_write`); propose motion via `video_motion_propose`; reconnect moved originals with `video_reconnect_assets`.
-- **Managed CLI (`cli-bridge` turn, 58 tools)**: Same 56 domain tools plus `todo_write` and `ask_user_question` (including precision runs, `video_motion_propose`, and `video_reconnect_assets`); loads synced workspace skills directly instead of calling the `skill` tool.
-- **Standalone External MCP (`cutroom-mcp`, 34 direct tools)**: Bind the project via `cutroom_project` (keep default `focus: false` unless intentionally foregrounding); uses direct `video_edit_preview` / `video_edit_apply`, `video_structure_apply`, `video_motion_begin..finish` (no `video_motion_propose`, no `video_start_precision_edit`, no `video_reconnect_assets`); import media with `video_import_assets`; handle narrative confirmation via `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })`; exchange notes/artifacts via `video_handoff_read` / `video_handoff_note`.
+- **Built-in Agent**: Confirm open creative tradeoffs with `ask_user_question`; for an autonomous whole-film precision pass call `video_start_precision_edit` as the **sole tool** on that turn (do not mix with `todo_write`); propose motion via `video_motion_propose`; reconnect moved originals with `video_reconnect_assets`.
+- **Managed CLI (`cli-bridge` turn)**: Check the visible domain tools plus `todo_write` and `ask_user_question` (including precision runs, `video_motion_propose`, and `video_reconnect_assets`); loads synced workspace skills directly instead of calling the `skill` tool.
+- **Standalone External MCP (`cutroom-mcp`, 34 direct tools)**: Bind the project via `cutroom_project` (keep default `focus: false` unless intentionally foregrounding); uses direct `video_edit_preview` / `video_edit_apply`, `video_structure_apply`, `video_motion_begin..finish` (no `video_motion_propose`, no `video_start_precision_edit`, no `video_reconnect_assets`); import media with `video_import_assets`; ask pending direction questions in the current conversation, wait for the actual user reply and record it through `video_edit_apply({decision:{taskId,epoch,questionId,choice,reply}})` before re-previewing; exchange notes/artifacts via `video_handoff_read` / `video_handoff_note`.
+- For a film, read `video_handoff_read({view:"task"})`. Use `video_handoff_note` with taskAction to create a direction with source ranges for all required material, or explicitly take over the same task. Preserve existing limits. Only enable reorder/splice within approved scope. Choose managed only on explicit delegation.
+- Automatically request `video_export` action `review` at rough, fine and revision milestones, or stage `requested` on demand. Return the local reviewUrl. Check the feedback view after each batch, before rendering and before closing. Claim queued feedback and record the actual result per item, including versionId and position or deletion. Prepare the exact final MP4 with `prepare_final`, inspect playback and resolve QC errors. For ordinary tasks wait for confirmation of this version. Call `deliver` with versionId, QA and any required confirmation. Verify the delivered path and fingerprint.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 
 - [ ] First 3 seconds establish clear stakes or visual intrigue without filler intro.
-- [ ] Every act has a clear role, smooth transition, and 3–5s audiovisual pacing breath.
+- [ ] Every act has a purpose. Check the actual time needed to read the result, follow the gesture and hear the answer.
 - [ ] Spoken audio is audited clean (`highIssues === 0`, `subtitleMismatches === 0`) and loudness is verified.
 - [ ] Composite frames from every act were visually inspected via `video_inspect_frames({ target: "timeline" })`.
 - [ ] Optional cover (`video-cover`) and platform prep (`platform-publish`) match the final cut.
@@ -93,3 +105,8 @@ Own the whole-film creative spine: premise, hook, act structure, emotional pacin
 **On-demand references** (load via `skill("editorial-director", reference="references/file.md#ID")`):
 
 - [references/reference-deconstruction.md](references/reference-deconstruction.md) — `#R1` Four-Dimension Reference Matrix, `#R2` Scoped Execution & Verification
+
+### Full audiovisual review
+Send the exact candidate and its hash to a fresh host child. Review in original order at 1×. For audio films longer than eight seconds, return hostReview.playback as contiguous {start,end,rate:1,sync} intervals of at most eight seconds from zero through the actual end. Describe the relationship of a specific sound or spoken phrase to what is visible. A host with no synchronized media support must stop at preview. The local repository helper desktop/scripts/review-av.mjs FILE NEW_DIRECTORY decodes paired full-frame sheets and audio on one clock for inspection. Running the helper alone is never evidence of viewing. Do not assert native playback from a contact sheet. Report missing coverage. For every reviewWindows cue return hostReview.changes in order as {at,before,after} and a timestamped video observation. Flag static or unrelated changes as required repairs.
+
+Run node desktop/scripts/review-playback.mjs FILE COVERAGE_DIRECTORY on the same local file and the preceding coverage directory to check Chrome media-clock playback. Verify native-meter.json against coverage.json and investigate unexpected silence or dropped frames. Output gain is zero. The child must still hear and inspect the paired media, and must state how it observed the work.

@@ -231,12 +231,7 @@ export function queryTimeline(
       hold: Math.max(0, clip.end - clip.start - clip.enter - clip.exit),
       ...(query.cameraTime !== undefined || cameraIds
         ? {
-            frame: sampleCamera(
-              project,
-              clip,
-              query.cameraTime ??
-                Math.ceil(clip.start * MOTION_FPS - 1e-8) / MOTION_FPS,
-            ),
+            frame: sampleCamera(project, clip, query.cameraTime ?? clip.start),
           }
         : {}),
     })),

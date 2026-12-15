@@ -1,6 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -10,6 +16,7 @@ import { VoiceSuiteService } from '../media-gen/voice-suite-service'
 import { GeneratedResourceLibrary } from '../media/resource-library'
 import { findExecutable } from './analysis/paths'
 import { VideoAnalysisService } from './analysis/service'
+import { readDirectorNotes } from './director-notes'
 import { createMotionTools } from './motion-tools'
 import { VideoProjectService } from './project-store'
 import { createVideoProjectTools } from './tools'
@@ -257,6 +264,37 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
       })
       expect(library.search({ kind: 'audio' })).toHaveLength(0)
 
+      const sample = await service.inspectTimelineFrames({
+        sessionId,
+        times: [1, 3],
+      })
+      expect(sample.frames.map((f) => f.source)).toEqual([
+        'timeline_composited',
+        'timeline_composited',
+      ])
+      // This source is solid dark gray. Check actual decoded pixels, not captionText.
+      const peak = sample.frames.map((frame) => {
+        const decoded = spawnSync(
+          findExecutable('ffmpeg') ?? 'ffmpeg',
+          [
+            '-v',
+            'error',
+            '-i',
+            'pipe:0',
+            '-vf',
+            'crop=iw:ih/3:0:ih*2/3,format=gray',
+            '-f',
+            'rawvideo',
+            'pipe:1',
+          ],
+          { input: frame.bytes, maxBuffer: 8 * 1024 * 1024 },
+        )
+        expect(decoded.status).toBe(0)
+        return decoded.stdout.reduce((max, val) => Math.max(max, val), 0)
+      })
+      expect(peak[0]).toBeGreaterThan(150)
+      expect(peak[1]).toBeLessThan(80)
+
       // Add a second subtitle to verify single-cue style inheritance isolation
       const addedSub2 = await runTool('video_edit_apply', {
         expectedRevision: ttsRes.revision,
@@ -359,11 +397,8 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
       expect(camRead.cameraClips[0].start).toBe(2.0)
       expect(camRead.cameraClips[0].end).toBe(5.0)
 
-      // === PATH 4: High-intensity scoped local motion beat NEVER expands coverage (SK-08) ===
-      const setHigh = await runTool('video_motion_set_intensity', {
-        motionIntensity: 'high',
-      })
-      expect(setHigh.motionIntensity).toBe('high')
+      // === PATH 4: Scoped local motion beat NEVER expands coverage (SK-08) ===
+      await service.setMotionEnabled({ sessionId, enabled: true })
       const began = await runTool('video_motion_begin', {
         sceneId: 'local-high-beat',
         name: 'Local High Beat',
@@ -378,7 +413,6 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
           palette: ['#f4f1ea', '#131418', '#c84b31'],
         },
       })
-      expect(began.motionIntensity).toBe('high')
       expect(began.frame).toBe(60)
       const motionSnap = service.motion.latest(sessionId)
       expect(motionSnap?.sceneId).toBe('local-high-beat')
@@ -410,6 +444,38 @@ describe('Codex Audit End-to-End Acceptance (Work Packages A–E on real project
           sha256: legacySha,
         }),
       )
+
+      const summary = '登记交付文件'
+      const noteCount = async () =>
+        (await readDirectorNotes(projectDir)).notes.length
+      const before = await noteCount()
+      await expect(
+        runTool('video_handoff_note', {
+          summary,
+          artifacts: [{ role: 'delivery', path: legacyOutPath }],
+        }),
+      ).rejects.toThrow()
+      await expect(
+        runTool('video_handoff_note', {
+          summary,
+          artifacts: [{ role: 'script', path: 'generated-inputs/口播.json' }],
+          registerLegacyExportReceipt: 'wrong.json',
+        }),
+      ).rejects.toThrow()
+      expect(await noteCount()).toBe(before)
+      expect(
+        existsSync(join(projectDir, '.cutroom/production-index.json')),
+      ).toBe(false)
+      const receipts = await Promise.all(
+        [1, 2].map(() => runTool('video_handoff_note', { summary })),
+      )
+      expect(receipts[0].entry.id).toBe(receipts[1].entry.id)
+      expect(await noteCount()).toBe(before + 1)
+      const registration = await runTool('video_handoff_note', {
+        registerLegacyExportReceipt: true,
+      })
+      expect(registration.registeredExportOutput.sha256).toBe(legacySha)
+      expect(await noteCount()).toBe(before + 1)
 
       const noteRes = await runTool('video_handoff_note', {
         summary: '完成首轮验收并登记口播稿、变体谱系与旧导出回执',

@@ -36,6 +36,10 @@ export interface ExternalMcpProjects {
   inspect(sessionId: string): Promise<ProjectBinding>
   open(path: string): Promise<ProjectBinding>
   create(name: string): Promise<ProjectBinding>
+  precision?(
+    binding: ProjectBinding,
+    request?: { brief: string; model: string },
+  ): Promise<unknown>
   createRoot(): Promise<string>
   transcripts(project: ProjectBinding): Promise<unknown>
 }
@@ -50,6 +54,7 @@ export type McpExecution = McpTurn & {
   callId: string
   retryOf?: string
   clientInfo?: { name: string; version: string }
+  externalCurrent?: () => boolean
   externalBinding?: ProjectBinding
   externalScope?: string
   /** Explicit `_meta["cutroom/operationId"]` supplied by the caller (subordinate ID). */

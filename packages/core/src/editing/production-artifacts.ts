@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { z } from 'zod'
 import { EmperorError } from '../errors'
+import { withPersistenceLock } from '../store/persistence/io'
 import { writeJsonAtomic } from '../store/atomic-json'
 import { PROJECT_PRIVATE_DIR } from './project-layout'
 import { safeWorkspaceFile, workspaceInputs } from './workspace-inputs'
@@ -139,7 +140,7 @@ export async function readProductionIndex(
   }
 }
 
-export async function upsertProductionArtifacts(
+export async function prepareProductionArtifacts(
   root: string,
   projectId: string,
   inputs: ReadonlyArray<{
@@ -149,17 +150,9 @@ export async function upsertProductionArtifacts(
     revision?: number
     label?: string
   }>,
-): Promise<ProductionIndex> {
+) {
   const canonicalRoot = await realpath(root)
-  const existing = (await readProductionIndex(canonicalRoot, projectId)) ?? {
-    schemaVersion: 1 as const,
-    projectId,
-    entries: [],
-  }
-  const byKey = new Map<string, ProductionArtifactEntry>()
-  for (const entry of existing.entries) {
-    byKey.set(`${entry.role}:${entry.path}`, entry)
-  }
+  const prepared: ProductionArtifactEntry[] = []
   const now = new Date().toISOString()
   for (const item of inputs) {
     const cleanPath = item.path.replace(/\\/g, '/').trim()
@@ -192,19 +185,36 @@ export async function upsertProductionArtifacts(
       ...(item.label?.trim() ? { label: item.label.trim() } : {}),
       updatedAt: now,
     })
-    byKey.set(`${entry.role}:${entry.path}`, entry)
+    prepared.push(entry)
   }
-  const next: ProductionIndex = {
-    schemaVersion: 1,
-    projectId,
-    entries: [...byKey.values()].slice(-200),
+  return async () => {
+    const privateDir = join(canonicalRoot, PROJECT_PRIVATE_DIR)
+    await mkdir(privateDir, { recursive: true, mode: 0o700 })
+    if ((await realpath(privateDir)) !== privateDir)
+      throw new EmperorError('工程资料目录无效。', 'invalid_artifact_path')
+    const file = join(canonicalRoot, PRODUCTION_INDEX_FILE)
+    return withPersistenceLock(file, async () => {
+      const existing = await readProductionIndex(canonicalRoot, projectId)
+      const byKey = new Map<string, ProductionArtifactEntry>()
+      for (const entry of [...(existing?.entries ?? []), ...prepared]) {
+        byKey.set(`${entry.role}:${entry.path}`, entry)
+      }
+      const next: ProductionIndex = {
+        schemaVersion: 1,
+        projectId,
+        entries: [...byKey.values()].slice(-200),
+      }
+      await writeJsonAtomic(file, next, { mode: 0o600 })
+      return next
+    })
   }
-  const privateDir = join(canonicalRoot, PROJECT_PRIVATE_DIR)
-  await mkdir(privateDir, { recursive: true, mode: 0o700 })
-  await writeJsonAtomic(join(canonicalRoot, PRODUCTION_INDEX_FILE), next, {
-    mode: 0o600,
-  })
-  return next
+}
+
+export async function upsertProductionArtifacts(
+  ...args: Parameters<typeof prepareProductionArtifacts>
+) {
+  const commit = await prepareProductionArtifacts(...args)
+  return commit()
 }
 
 function classifyLegacyFallback(

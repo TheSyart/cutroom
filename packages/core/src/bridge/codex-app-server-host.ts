@@ -342,6 +342,7 @@ function summarizeApproval(
 
 export class CodexAppServerHost {
   private child: ChildProcess | null = null
+  private disposed = false
   private startPromise: Promise<void> | null = null
   private nextRpcId = 1
   private readonly pendingRpcs = new Map<number, PendingRpc>()
@@ -408,35 +409,52 @@ export class CodexAppServerHost {
     method: string,
     params: Record<string, unknown>,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
     const id = this.nextId()
     let timer: ReturnType<typeof setTimeout> | undefined
+    const cancel = () => {
+      const pending = this.pendingRpcs.get(id)
+      this.pendingRpcs.delete(id)
+      pending?.reject(new Error('Codex 请求已取消'))
+    }
     return new Promise<Record<string, unknown>>((resolve, reject) => {
+      signal?.throwIfAborted()
       if (timeoutMs)
         timer = setTimeout(() => {
           this.pendingRpcs.delete(id)
           reject(new Error(`Codex ${method} 请求超时`))
         }, timeoutMs)
       this.pendingRpcs.set(id, { resolve, reject })
+      signal?.addEventListener('abort', cancel, { once: true })
       try {
         this.sendRaw({ id, method, params })
       } catch (error) {
         this.pendingRpcs.delete(id)
         reject(error instanceof Error ? error : new Error(String(error)))
       }
-    }).finally(() => clearTimeout(timer))
+    }).finally(() => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+    })
   }
 
   private notify(method: string, params: Record<string, unknown>): void {
     this.sendRaw({ method, params })
   }
 
+  private assertActive() {
+    if (this.disposed) throw new Error('Codex CLI 服务已经关闭。')
+  }
+
   async ensureStarted(): Promise<void> {
+    this.assertActive()
     if (this.startPromise) return this.startPromise
     if (this.child && this.child.exitCode === null && !this.child.killed) return
 
     this.startPromise = (async () => {
       const executable = await this.executablePath()
+      this.assertActive()
       if (!executable) {
         throw new Error('未找到 Codex CLI（codex），请先安装后再使用。')
       }
@@ -1402,7 +1420,14 @@ export class CodexAppServerHost {
 
     if (input.resolveThreadForAccount) {
       try {
-        const accountRes = await this.request('account/read', {}, 8_000)
+        // An account refresh on a cold CLI can take over ten seconds. Keep
+        // identity verification mandatory, but allow Stop during the wait.
+        const accountRes = await this.request(
+          'account/read',
+          {},
+          25_000,
+          input.signal,
+        )
         if (input.signal.aborted) {
           return {
             modelSelection: selection,
@@ -1952,6 +1977,13 @@ export class CodexAppServerHost {
           })
         })
     })
+  }
+
+  // Status probes can still be resolving a CLI path during app shutdown.
+  // A connection reset remains restartable. Final disposal must be terminal.
+  dispose(): void {
+    this.disposed = true
+    this.close()
   }
 
   close(): void {

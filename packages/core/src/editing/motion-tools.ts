@@ -5,11 +5,8 @@ import {
   samplePartAnimation,
 } from './motion-part-animation'
 import { createScene3dTools } from './scene3d-tools'
-import {
-  authorizedMotionIntensity,
-  motionIntensitySchema,
-} from './motion-intensity'
 import { z } from 'zod'
+import { MOTION_FPS } from './motion-constants'
 import { projectOperation } from './mcp-operation'
 import { currentTurnSource } from '../harness/host/turn-source'
 import type { Agent } from '../harness/agent/agent'
@@ -45,6 +42,7 @@ const OPT_APPROVE_PROJECT = '同意且本工程后续直接制作'
 const OPT_DECLINE = '暂不需要'
 
 export interface MotionToolsDeps {
+  agentExport?: import('./project-tool-types').VideoProjectToolDeps['agentExport']
   onMediaStage?: import('./project-tool-types').VideoProjectToolDeps['onMediaStage']
   questions?: Pick<UserQuestionService, 'ask'>
   attachments?: AttachmentStore
@@ -102,7 +100,8 @@ function readPart(
     runId: target.runId,
     generation: target.generation,
     sceneVersion: scene.version,
-    fps: 30,
+    fps: MOTION_FPS,
+    sampling: scene.sampling ?? 'integer',
     parts,
   }
 }
@@ -193,32 +192,6 @@ export function createMotionTools(
       },
     }),
     defineTool({
-      name: 'video_motion_set_intensity',
-      category: 'editing',
-      description:
-        'Set the persistent project motion preference ONLY when the user explicitly requests a level: none (无, no new motion), low (低, restrained emphasis), medium (中, a legible change or relationship), high (高, expressive choreography with paced transitions and holds). Any level can apply to a highlight or the whole film. Affects future motion objects and their explicit revisions only. Preserve captions, cue timing and styles, clip edits and source audio. Read existing scenes and current setting with video_motion_read. Preserve agreed composition, scope and proposal approvals.',
-      input: z.object({ motionIntensity: motionIntensitySchema }).strict(),
-      execute: async (args, call) => {
-        const { ctx } = context(call)
-        await service.setMotionIntensity({
-          sessionId: ctx.sessionId,
-          motionIntensity: args.motionIntensity,
-        })
-        const current = await service.inspect(ctx.sessionId)
-        deps.emit?.({
-          event: 'video_project_changed',
-          session_id: ctx.sessionId,
-          revision: current.project.revision,
-          totalDuration: timelineLayout(current.project).totalDuration,
-        })
-        return JSON.stringify({
-          ...(await service.motionSettings({ sessionId: ctx.sessionId })),
-          projectId: current.project.projectId,
-          revision: current.project.revision,
-        })
-      },
-    }),
-    defineTool({
       name: 'video_motion_propose',
       category: 'editing',
       description:
@@ -228,6 +201,25 @@ export function createMotionTools(
       execute: async (args, call) => {
         const { agent, ctx } = context(call)
         const current = await service.inspect(ctx.sessionId)
+        // A motion approval must never obscure or supersede the open direction question.
+        if (current.projectPath) {
+          const { active, loadTasks, pending } = await import('./review/tasks')
+          const task = active(await loadTasks(current))
+          if (task?.pending) {
+            const reviewUrl = await (
+              await import('./review/render')
+            )
+              .reviewLink(current, deps.agentExport ?? {})
+              .catch(() => undefined)
+            return JSON.stringify({
+              ...pending(task),
+              ...(reviewUrl
+                ? { reviewUrl }
+                : { reviewUnavailable: true, retryAction: 'review_link' }),
+              next: '立即向用户展示审片链接和待确认方向，等用户实际答复后再提动效方案。',
+            })
+          }
+        }
         const reuse = args.scenes.flatMap((scene) =>
           (scene.assetPlan ?? []).filter((ref) => ref.source === 'reuse'),
         )
@@ -252,18 +244,7 @@ export function createMotionTools(
             )
         }
         const canvas = resolveCanvasSize(current.project.canvas)
-        const stored = current.motionIntensity ?? 'none'
-        const motionIntensity =
-          args.motionIntensity ?? authorizedMotionIntensity(stored)
-        if (stored !== 'none' && motionIntensity !== stored)
-          throw new ToolError(
-            '分镜强度与工程设置不同，请读取当前设置后重新提案。',
-            'motion_intensity_changed',
-          )
-        const detail = formatMotionProposalMarkdown(
-          { ...args, motionIntensity },
-          canvas,
-        )
+        const detail = formatMotionProposalMarkdown(args, canvas)
         let approved = false
         let persistent = false
         let feedback = ''
@@ -346,14 +327,6 @@ export function createMotionTools(
         }
 
         call.signal.throwIfAborted()
-        const settings = await service.motionSettings({
-          sessionId: ctx.sessionId,
-        })
-        if (settings.motionIntensity !== stored)
-          throw new ToolError(
-            '审核期间工程动效强度已改变，请按新设置重新提案。',
-            'motion_intensity_changed',
-          )
         let revision = current.project.revision
         let nextCanvas = resolveCanvasSize(current.project.canvas)
         let canvasUpdated = false
@@ -380,12 +353,10 @@ export function createMotionTools(
 
         await service.grantMotionConsent(ctx.sessionId, {
           persistent,
-          motionIntensity,
         })
         return JSON.stringify({
           approved: true,
           persistent,
-          motionIntensity,
           revision,
           canvasUpdated,
           canvas: nextCanvas,
@@ -485,11 +456,16 @@ export function createMotionTools(
           speechAnchors = anchors.slice(0, 600)
         }
 
+        const index = await (
+          await import('./review/tasks')
+        ).objectIndex(await service.inspect(ctx.sessionId))
         return JSON.stringify({
-          motionIntensity: (
+          registeredObjects: index.filter(
+            (o) => !scene || scene.id === o.sceneId,
+          ),
+          motionEnabled: (
             await service.motionSettings({ sessionId: ctx.sessionId })
-          ).motionIntensity,
-          authoringIntensity: target.motionIntensity ?? null,
+          ).enabled,
           motionAuthorized: target.motionAuthorized,
           canvas: resolveCanvasSize(target.project.canvas),
           revision: target.project.revision,

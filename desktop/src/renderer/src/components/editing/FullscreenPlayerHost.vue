@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { AtSign, Minimize2 } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
+import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 
 export interface PlayerSlotRect {
   x: number
@@ -60,11 +61,9 @@ const hostStyle = computed<Record<string, string>>(() => {
             {{ spec }}
           </span>
         </div>
-        <div class="fs-actions">
+        <div class="fs-actions" data-glass-host="">
+          <LiquidGlassLayer preset="tinted" :swell="false" />
           <Button
-            size="sm"
-            variant="ghost"
-            :glass="true"
             class="fs-pill-btn"
             data-testid="fullscreen-ref-scene"
             @click="emit('reference')"
@@ -73,9 +72,6 @@ const hostStyle = computed<Record<string, string>>(() => {
             <span>引用当前片段</span>
           </Button>
           <Button
-            size="sm"
-            variant="ghost"
-            :glass="true"
             class="fs-pill-btn"
             data-testid="fullscreen-close"
             title="退出全屏 (Esc)"
@@ -199,26 +195,22 @@ const hostStyle = computed<Record<string, string>>(() => {
 }
 
 .fs-actions {
+  position: relative;
+  padding: var(--space-1);
+  border-radius: var(--r-full);
+  background: rgb(var(--monitor-fs-panel-raised));
+  box-shadow: var(--monitor-fs-pill-shadow);
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex: none;
 }
 
-.fs-pill-btn {
-  gap: var(--space-1-5);
-  height: var(--control-md);
-  padding-inline: var(--space-3);
-  border-radius: var(--r-full);
-  background: var(--monitor-fs-pill-bg);
-  box-shadow: var(--monitor-fs-pill-shadow);
+.fs-actions .ds-button.fs-pill-btn {
   color: rgb(var(--monitor-fs-text));
-  backdrop-filter: blur(var(--backdrop-blur));
 }
-
-.fs-pill-btn:hover:not(:disabled) {
-  background: var(--monitor-fs-pill-hover);
-  box-shadow: var(--monitor-fs-pill-shadow-hover);
+.fs-actions .ds-button.fs-pill-btn:hover:not(:disabled) {
+  background: rgb(var(--monitor-fs-selected));
   color: rgb(var(--monitor-fs-text));
 }
 

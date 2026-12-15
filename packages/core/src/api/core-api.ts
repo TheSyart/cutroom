@@ -1,3 +1,9 @@
+import { activeEntry, resolveModelAuthMode } from '../config/model-config'
+import type { DirectorInput } from './director-input'
+import type { DirectorResult } from './director'
+import type { AgentExportDeps } from '../editing/export-job-tool'
+import type { VideoProjectServiceOptions } from '../editing/project-store'
+import type { ReviewServer } from '../editing/review/server'
 import { SessionHandlers } from './session-handlers'
 import { MediaHandlers } from './media-handlers'
 import { SettingsHandlers } from './settings-handlers'
@@ -143,12 +149,14 @@ export class CoreApi {
 
   readonly videoCover: ProjectCoverService
 
+  private reviewServer?: ReviewServer
   readonly exportJobs = new ExportJobService()
 
   readonly douyin: DouyinCliService
 
   readonly platforms: PlatformRegistry
 
+  readonly director: (input: DirectorInput) => Promise<DirectorResult>
   readonly videoProject: VideoProjectService
 
   readonly videoAnalysis: VideoAnalysisService
@@ -206,10 +214,22 @@ export class CoreApi {
       openExternal: opts.openExternal,
     })
     this.cliBridge = new CliBridgeCoordinator({
+      skillsSourceDir: kept.skillLoaders.builtinDir,
       externalProjects: externalMcpProjects(
         () => this.videoProject,
         () => this.projects.list().map((p) => p.project_path),
         () => this.videoAnalysis,
+        () => {
+          const entry = activeEntry(host.kept.modelConfig)
+          return entry &&
+            resolveModelAuthMode(entry) === 'external_cli' &&
+            ((entry.cliBridge?.cli ?? entry.provider) === 'antigravity_cli' ||
+              ((entry.cliBridge?.cli ?? entry.provider) === 'codex_cli' &&
+                process.env.CUTROOM_HOST_CODEX_MODEL?.trim() ===
+                  (entry.cliBridge?.slug || entry.modelId)))
+            ? entry.cliBridge?.slug || entry.modelId
+            : undefined
+        },
       ),
       onProjectActivated: (binding, options) => {
         try {
@@ -237,6 +257,13 @@ export class CoreApi {
       this.cliBridge,
       async (sessionId, brief) => {
         if (!this.videoProject.isManaged(sessionId)) return undefined
+        // Delegated project permissions don't force a precision run when the
+        // creator explicitly chose a regular timeline workflow.
+        if (
+          /(?:用|采用|走|按|选择)(?:普通剪辑|托管制作)/u.test(brief) &&
+          !/自主精剪/u.test(brief)
+        )
+          return undefined
         const runs = await this.editingHandlers.videoEditRuns()
         const run = await runs.create(sessionId, brief, 'new', true)
         const { managedEditingInstructions } =
@@ -395,6 +422,22 @@ export class CoreApi {
       mediaSuite: this.mediaSuiteConfig,
       voiceSuite: this.voiceSuiteService,
     })
+    const grantPreview: NonNullable<
+      VideoProjectServiceOptions['grantPreview']
+    > = ({ sessionId, file, source, identity }) =>
+      workspaceMediaUrl(
+        this.mediaGrants.grant(
+          {
+            sessionId,
+            absPath: file,
+            filePath: source,
+            streamable: true,
+            mimeType: mimeFor(file, 'image/jpeg'),
+            ...(identity ? { identity } : {}),
+          },
+          { sliding: true, ttlMs: 30 * 60_000 },
+        ).token,
+      )
     this.videoProject = new VideoProjectService({
       resourceLibrary: this.resourceLibrary,
       renderMotionFrame: this.renderMotionFrame,
@@ -405,20 +448,7 @@ export class CoreApi {
       renameSession: (sessionId, title) => {
         kept.sessionStore.rename(sessionId, title)
       },
-      grantPreview: ({ sessionId, file, source, identity }) =>
-        workspaceMediaUrl(
-          this.mediaGrants.grant(
-            {
-              sessionId,
-              absPath: file,
-              filePath: source,
-              streamable: true,
-              mimeType: mimeFor(file, 'image/jpeg'),
-              ...(identity ? { identity } : {}),
-            },
-            { sliding: true, ttlMs: 30 * 60_000 },
-          ).token,
-        ),
+      grantPreview,
       validateMotionFrame: opts.validateMotionFrame,
       inspectMotionScene: opts.inspectMotionScene,
       getSession: (sessionId) => kept.sessionStore.get(sessionId),
@@ -544,6 +574,48 @@ export class CoreApi {
           project_id: projectId,
         }),
     )
+    const agentExport: AgentExportDeps = {
+      getReviewServer: async () => {
+        const { ReviewServer } = await import('../editing/review/server')
+        return (this.reviewServer ??= new ReviewServer((sessionId) =>
+          this.videoProject.inspect(sessionId),
+        ))
+      },
+      reviewSiteDirectory: opts.reviewSiteDirectory,
+      jobs: this.exportJobs,
+      renderer: {
+        brandOutroDirectory: opts.brandOutroDirectory,
+        renderMotionFrame: this.renderMotionFrame,
+        renderPipAssets: this.renderPipAssets,
+      },
+      onExportJob: (sessionId, job) => {
+        this.host.emitHost({
+          event: 'video_export_job',
+          session_id: sessionId,
+          ...job,
+        })
+      },
+    }
+    this.director = async (input) => {
+      this.access.requireReadableSession(
+        input.sessionId,
+        'videoProject.director',
+      )
+      const { runDirector } = await import('./director')
+      return runDirector(input, {
+        service: this.videoProject,
+        runs: await this.editingHandlers.videoEditRuns(),
+        grantPreview,
+        agentExport,
+        changed: (project) =>
+          host.emitHost({
+            event: 'video_project_changed',
+            session_id: input.sessionId,
+            revision: project.revision,
+            totalDuration: timelineLayout(project).totalDuration,
+          }),
+      })
+    }
     host.installVideoProjectTools(
       this.videoProject,
       this.imageService,
@@ -559,21 +631,8 @@ export class CoreApi {
         voiceSuite: this.voiceSuiteService,
         douyin: this.douyin,
         platforms: this.platforms,
-        agentExport: {
-          jobs: this.exportJobs,
-          renderer: {
-            brandOutroDirectory: opts.brandOutroDirectory,
-            renderMotionFrame: this.renderMotionFrame,
-            renderPipAssets: this.renderPipAssets,
-          },
-          onExportJob: (sessionId, job) => {
-            this.host.emitHost({
-              event: 'video_export_job',
-              session_id: sessionId,
-              ...job,
-            })
-          },
-        },
+        agentExport,
+        reviewRoutes: opts.reviewRoutes,
       },
     )
     this.sessionTransitionService = new SessionTransitionService({
@@ -888,6 +947,7 @@ export class CoreApi {
       await this.resourceScan.settle().catch(() => {})
       await this.cliBridge.close().catch(() => {})
       await this.editingHandlers.dispose()
+      this.reviewServer?.close()
       await this.exportJobs.close()
       this.flushAll()
       await this.host.close()

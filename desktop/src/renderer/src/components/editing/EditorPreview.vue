@@ -619,7 +619,10 @@ defineExpose({
       @pointerenter="onHudPointerEnter"
       @pointerleave="onHudPointerLeave"
     >
-      <LiquidGlassLayer preset="pill" :swell="false" />
+      <LiquidGlassLayer
+        :preset="props.cinemaHosted || fullscreen ? 'tinted' : 'pill'"
+        :swell="false"
+      />
       <div
         ref="scrubberWrap"
         class="scrubber-wrap"

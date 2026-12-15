@@ -9,9 +9,14 @@ import {
   type ResolvedPipRect,
 } from './motion'
 
+import { outputFrameForMotion } from './timebase'
+
 export type MotionLayerFilter = 'all' | 'under-pip' | 'over-pip'
 
 export interface RenderMotionFrameOptions {
+  /** Presentation cadence, independent of the scene's authoring units. */
+  outputFps?: number
+  onModelRoots?: (roots: readonly string[]) => void
   canvas?: MotionCanvasSize
   layerFilter?: MotionLayerFilter
   assets?: Record<string, string>
@@ -43,10 +48,12 @@ export async function renderMotionLayer(
   signal?: AbortSignal,
   progress?: (completed: number) => void,
   options?: RenderMotionFrameOptions & {
+    /** Half-open absolute output-frame coordinates, before the final range trim. */
     frameRange?: { startFrame: number; endFrame: number }
   },
 ): Promise<void> {
   signal?.throwIfAborted()
+  const fps = options?.outputFps ?? MOTION_FPS
   const child = spawn(
     ffmpeg,
     [
@@ -58,7 +65,7 @@ export async function renderMotionLayer(
       '-c:v',
       'png',
       '-framerate',
-      String(MOTION_FPS),
+      String(fps),
       '-i',
       'pipe:0',
       '-an',
@@ -84,12 +91,15 @@ export async function renderMotionLayer(
     )
   })
   async function* frames() {
-    const from = options?.frameRange?.startFrame ?? scene.startFrame
+    const from =
+      options?.frameRange?.startFrame ??
+      outputFrameForMotion(scene.startFrame, fps)
     const to =
-      options?.frameRange?.endFrame ?? scene.startFrame + scene.durationFrames
+      options?.frameRange?.endFrame ??
+      outputFrameForMotion(scene.startFrame + scene.durationFrames, fps)
     for (let frame = from; frame < to; frame++) {
       signal?.throwIfAborted()
-      const local = motionFrameAt(scene, frame / MOTION_FPS)
+      const local = motionFrameAt(scene, frame / fps)
       if (local === null) throw new Error('请先重新绑定此动效的原声。')
       yield await render(scene, local, signal, options)
       progress?.(frame - from + 1)

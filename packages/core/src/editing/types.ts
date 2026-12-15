@@ -1,8 +1,10 @@
+import { productionSchema } from './production/schema'
 import { partAnimationPatch } from './motion-part-animation'
 import { referencePlanSchema, setReferencePlanSchema } from './reference-plan'
 import { z } from 'zod'
 import { cameraClipSchema, cameraCommandSchemas } from './camera-schema'
 import { clipDuckingSchema, clipGainKeyframesSchema } from './audio-gain-schema'
+import { shotDirectionSchema } from './shot-direction'
 import { narrationBindingSchema } from './narration-binding-schema'
 import {
   captionHighlightSchema,
@@ -369,6 +371,7 @@ export const projectStructureSceneSchema = z
     planStatus: z.enum(['thinking', 'planned', 'executed']).optional(),
     rationale: z.string().trim().max(300).optional(),
     rationaleRevision: revision.optional(),
+    shot: shotDirectionSchema.optional(),
     thumbnailTime: finite.nonnegative().max(86_400).optional(),
   })
   .strict()
@@ -491,6 +494,7 @@ export const videoProjectSchema = z
     clips: z.array(videoClipSchema).max(5000),
     referencePlan: referencePlanSchema.optional(),
     cameraClips: z.array(cameraClipSchema).max(5000).optional(),
+    production: productionSchema.optional(),
     motionScenes: z.array(motionSceneSchema).max(5000).optional(),
     pictureTransitions: z.array(pictureTransition).max(5000).optional(),
     masterLoudness: masterLoudnessSchema.optional(),
@@ -1041,7 +1045,7 @@ export interface VideoProjectSession {
 }
 
 export interface VideoProjectResult {
-  motionIntensity?: import('./motion-intensity').MotionIntensity
+  motionEnabled?: boolean
   readOnlyReason?: string
   editRunRecovery?: string
   project: VideoProject

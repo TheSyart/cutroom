@@ -73,12 +73,14 @@ describe('protected Emperor state', () => {
       'browser',
       'secrets',
       'project-media-grants',
+      'review-inference',
     ])
     expect(protectedStateDirs(state)).toEqual([
       join(state, 'computer-use'),
       join(state, 'browser'),
       join(state, 'secrets'),
       join(state, 'project-media-grants'),
+      join(state, 'review-inference'),
     ])
     // A symlinked state root resolves to where the data really is.
     symlinkSync(state, join(base, 'alias'))
@@ -87,6 +89,7 @@ describe('protected Emperor state', () => {
       join(state, 'browser'),
       join(state, 'secrets'),
       join(state, 'project-media-grants'),
+      join(state, 'review-inference'),
     ])
   })
 
@@ -100,6 +103,7 @@ describe('protected Emperor state', () => {
       join(state, 'browser', 'profiles', 'p1', 'Cookies'),
       join(state, 'secrets', 'local.key'),
       join(state, 'project-media-grants', 'receipt'),
+      join(state, 'review-inference', 'session', 'call-0.json'),
     ])
       expect(await isProtectedStatePath(path, state), path).toBe(true)
     for (const path of [
@@ -153,6 +157,7 @@ describe('protected Emperor state', () => {
       join(home, '.emperor', 'browser'),
       join(home, '.emperor', 'secrets'),
       join(home, '.emperor', 'project-media-grants'),
+      join(home, '.emperor', 'review-inference'),
     ])
     symlinkSync(home, join(base, 'home-link'))
     expect(
@@ -162,6 +167,7 @@ describe('protected Emperor state', () => {
       join(base, 'home-link', '.emperor', 'browser'),
       join(base, 'home-link', '.emperor', 'secrets'),
       join(base, 'home-link', '.emperor', 'project-media-grants'),
+      join(base, 'home-link', '.emperor', 'review-inference'),
     ])
     expect(
       await protectedStateDirsUnder(join(state, 'sessions'), state),

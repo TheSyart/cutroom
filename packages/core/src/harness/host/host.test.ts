@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LlmClient } from '../../llm/client'
+import { DIRECTOR_PROTOCOL } from '../../editing/review/director-prompt'
 import { messageText } from '../../llm/message'
 import type { RouteSpec } from '../../llm/route'
 import type { GenerateOptions } from '../../llm/types'
@@ -376,6 +377,7 @@ describe('HarnessHost', () => {
       const motion = contexts.find(
         (context) => context.name === 'project-motion-authoring',
       )
+      expect(editing?.text).toContain(DIRECTOR_PROTOCOL)
       for (const skill of [
         'editorial-director',
         'precision-editing',

@@ -361,7 +361,7 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
       getPrompt: async () => ({ messages: [] }),
     }
     const projects = {
-      list: async () => [binding],
+      list: async () => [{ ...binding, key: 'k-1' }],
       open: async () => binding,
       create: async () => binding,
       inspect: async () => binding,
@@ -380,6 +380,18 @@ describe('Batch 1: Audio (A1-A4, A9) & External MCP (M1-M5)', () => {
     expect(listed).toContain('video_resource_use')
 
     await session.bindDefault('sess-1')
+    expect(
+      await session.call(
+        'video_inspect_frames',
+        {},
+        new AbortController().signal,
+      ),
+    ).toMatchObject({ _meta: { code: 'project_required' } })
+    await session.call(
+      'cutroom_project',
+      { action: 'open', key: 'k-1' },
+      new AbortController().signal,
+    )
     const res = await session.call(
       'video_inspect_frames',
       { target: 'timeline', times: [1.5] },

@@ -24,7 +24,7 @@
 ```
 
 - `--launch`：本机已安装 Cutroom 桌面端但尚未启动时自动唤起应用。
-- `--bootstrap`：当本机尚未安装或尚未打开 Cutroom 桌面端时，不崩溃退出，而是正常完成 MCP 握手并进入优雅引导态提示下载/启动；待 Cutroom 打开后免重启当前 Agent 自动热切入完整 35 工具会话。
+- `--bootstrap`：当本机尚未安装或尚未打开 Cutroom 桌面端时，不崩溃退出，而是正常完成 MCP 握手并进入优雅引导态提示下载/启动；待 Cutroom 打开后免重启当前 Agent 自动热切入完整 34 工具会话。
 - 跨平台默认数据目录：macOS 为 `~/Library/Application Support/Cutroom`，Windows 为 `%APPDATA%\Cutroom`，Linux 为 `$XDG_CONFIG_HOME/Cutroom`（或 `~/.config/Cutroom`）；也可通过 `CUTROOM_DATA_DIR` 指定独立配置目录。
 
 ### 方式三：从仓库本地打包调试

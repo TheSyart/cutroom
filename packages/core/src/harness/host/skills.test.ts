@@ -59,6 +59,36 @@ async function waitFor(
 }
 
 describe('HarnessHost skills', () => {
+  it('refreshes a changed bundled skill exactly once without loading user overrides automatically', async () => {
+    const { host, root, adapter } = await makeHost({ watchSkills: false })
+    const file = join(root, 'skills', 'editorial-director', 'SKILL.md')
+    writeSkill(join(root, 'skills'), 'editorial-director')
+    const agent = host.agentFor(
+      host.kept.sessionStore.create('direct', { mode: 'chat' }).id,
+    )
+    const turn = async () => {
+      adapter.push({ text: 'done' })
+      agent.followup(userText('Continue'))
+      await agent.whenIdle()
+      return adapter.requests.at(-1)!.messages.map(messageText).join('\n')
+    }
+    adapter.push({
+      tools: [{ name: 'skill', args: { name: 'editorial-director' } }],
+    })
+    await turn()
+    const header =
+      '---\nname: editorial-director\ndescription: direction skill\n---\n'
+    writeFileSync(file, header + 'Changed production rule')
+    expect(await turn()).toContain('Changed production rule')
+    expect((await turn()).match(/Changed production rule/g)).toHaveLength(1)
+    const override = join(root, 'home', 'skills')
+    writeSkill(override, 'editorial-director')
+    writeFileSync(
+      join(override, 'editorial-director', 'SKILL.md'),
+      header + 'Private rule',
+    )
+    expect(await turn()).not.toContain('Private rule')
+  })
   it('reads linked bundled references by entry and keeps the main instructions loaded', async () => {
     const { host, root, adapter } = await makeHost({ watchSkills: false })
     const skillDir = join(root, 'skills', 'director')

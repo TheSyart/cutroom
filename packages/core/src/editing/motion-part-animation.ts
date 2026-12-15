@@ -9,6 +9,13 @@ const scale = z.number().finite().min(0.001).max(1000)
 const alpha = z.number().min(0).max(1)
 export const partAnimationSchema = z.strictObject({
   startFrame: frame.optional(),
+  // Signed local offset preserves progress when a movement crosses a cut.
+  phaseFrames: z
+    .number()
+    .min(-MAX_MOTION_FRAME)
+    .max(MAX_MOTION_FRAME)
+    .optional(),
+  easing: z.enum(['linear', 'smooth', 'quintic', 'out-cubic']).optional(),
   dependsOn: z
     .strictObject({
       objectId: id.optional(),
@@ -83,13 +90,19 @@ export function samplePartAnimation(
   start: number,
   frame: number,
 ) {
-  const progress = Math.max(
-    0,
-    Math.min(1, (frame - start) / part.durationFrames),
-  )
+  const elapsed = frame - start + (part.phaseFrames ?? 0)
+  const t = Math.max(0, Math.min(1, elapsed / part.durationFrames))
+  const progress =
+    part.easing === 'smooth'
+      ? t * t * (3 - 2 * t)
+      : part.easing === 'quintic'
+        ? t * t * t * (t * (t * 6 - 15) + 10)
+        : part.easing === 'out-cubic'
+          ? 1 - (1 - t) ** 3
+          : t
   return {
     startFrame: start,
-    visible: frame >= start,
+    visible: elapsed >= 0,
     rotationDegrees: part.rotationDegrees * progress,
     x: (part.translation?.x ?? 0) * progress,
     y: (part.translation?.y ?? 0) * progress,

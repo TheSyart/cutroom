@@ -9,6 +9,22 @@ import type { ProjectStorePorts } from './ports'
 
 import type { HistorySnapshot, HistoryEntry } from './history-types'
 
+// An adopted take belongs to the edit, unlike a file imported into the bin.
+// Only match the producer's exact internal blob so other imports survive undo.
+function followsHistory(asset: VideoProject['assets'][number]) {
+  if (asset.libraryResourceId) return true
+  const origin = asset.origin
+  const sha = origin?.kind === 'generated' ? origin.sha256 : undefined
+  return (
+    origin?.kind === 'generated' &&
+    origin.provider === 'Cutroom' &&
+    !!sha &&
+    /^[a-f0-9]{64}$/.test(sha) &&
+    asset.id === 'take-' + sha &&
+    asset.path.replaceAll('\\', '/') === '.cutroom/production/' + sha + '.mp4'
+  )
+}
+
 export class ProjectHistory {
   constructor(
     private readonly services: Pick<
@@ -96,21 +112,18 @@ export class ProjectHistory {
         })
         return this.result(root, input.sessionId, current)
       }
-      const targetLibraryIds = new Set(
-        target.assets
-          .filter((asset) => asset.libraryResourceId)
-          .map((asset) => asset.id),
+      const targetAssetIds = new Set(
+        target.assets.filter(followsHistory).map((asset) => asset.id),
       )
       const currentIds = new Set(current.assets.map((asset) => asset.id))
       const restored = {
         ...current,
         assets: [
           ...current.assets.filter(
-            (asset) =>
-              !asset.libraryResourceId || targetLibraryIds.has(asset.id),
+            (asset) => !followsHistory(asset) || targetAssetIds.has(asset.id),
           ),
           ...target.assets.filter(
-            (asset) => asset.libraryResourceId && !currentIds.has(asset.id),
+            (asset) => followsHistory(asset) && !currentIds.has(asset.id),
           ),
         ],
         tracks: target.tracks,
@@ -123,6 +136,7 @@ export class ProjectHistory {
         annotations: target.annotations,
         cameraClips: target.cameraClips,
         motionScenes: target.motionScenes,
+        production: target.production,
         pictureTransitions: target.pictureTransitions,
         structure: target.structure,
         canvas: target.canvas,
@@ -198,7 +212,7 @@ export class ProjectHistory {
   ): VideoProjectResult {
     const history = this.history(root, project)
     return {
-      motionIntensity: this.services.motion.intensity(sessionId) ?? 'none',
+      motionEnabled: this.services.motion.motionEnabled(sessionId),
       missingAssetIds: this.services.repository.missingAssetIds(project) ?? [],
       project,
       sessionId,

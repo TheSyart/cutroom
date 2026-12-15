@@ -1,4 +1,3 @@
-import { type MotionIntensity } from './motion-intensity'
 import { type ProjectBaseSettingsPatch } from './project-manifest'
 import { EditingMediaCache } from './media-cache'
 import { type PreviewQuality } from './preview-quality'
@@ -77,8 +76,8 @@ export class VideoProjectService {
   }
 
   /** Read-only summaries for home project cards (never mutates, migrates, or creates sessions). */
-  listSummaries(projectPaths: readonly string[]) {
-    return this.services.queries.listSummaries(projectPaths)
+  listSummaries(...args: Parameters<ProjectQueries['listSummaries']>) {
+    return this.services.queries.listSummaries(...args)
   }
 
   /** Allocate a fresh project folder inside the default workspace (or parentDir) and initialize all base files. */
@@ -135,10 +134,7 @@ export class VideoProjectService {
     return this.services.motion.hasMotionConsent(sessionId)
   }
 
-  grantMotionConsent(
-    sessionId: string,
-    options?: { persistent?: boolean; motionIntensity?: MotionIntensity },
-  ) {
+  grantMotionConsent(sessionId: string, options?: { persistent?: boolean }) {
     return this.services.motion.grantMotionConsent(sessionId, options)
   }
 
@@ -166,13 +162,6 @@ export class VideoProjectService {
 
   setMotionEnabled(...args: Parameters<ProjectMotion['setMotionEnabled']>) {
     return this.services.motion.setMotionEnabled(...args)
-  }
-
-  setMotionIntensity(input: {
-    sessionId: string
-    motionIntensity: MotionIntensity
-  }) {
-    return this.services.motion.setMotionIntensity(input)
   }
 
   leaveMotionWorkspace(

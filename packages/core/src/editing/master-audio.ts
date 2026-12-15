@@ -14,6 +14,7 @@ import { duckingRanges, gainFilter } from './audio-gain'
 import { resolveLinkedVideo } from './linked-media'
 import { createEditingStaging } from './staging'
 import { timelineLayout } from './timeline'
+import { mixSampleAt } from './timebase'
 import type { VideoAsset, VideoProjectResult } from './types'
 
 function time(value: number) {
@@ -145,7 +146,7 @@ export function clipAudioFilter(
       `afade=t=out:st=${time(entry.duration - length)}:d=${time(length)}`,
     )
   }
-  return `${source}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempoFilters(clip.speed).join(',')},atrim=end_sample=${Math.round(entry.duration * 48000)},${gainFilter(clip, ranges)},${fades.length ? fades.join(',') + ',' : ''}adelay=${Math.round(entry.start * 48000)}S:all=1${channel}`
+  return `${source}asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,${tempoFilters(clip.speed).join(',')},atrim=end_sample=${mixSampleAt(entry.start + entry.duration) - mixSampleAt(entry.start)},${gainFilter(clip, ranges)},${fades.length ? fades.join(',') + ',' : ''}adelay=${mixSampleAt(entry.start)}S:all=1${channel}`
 }
 
 function peakLimiter(ceilingDbtp: number): string {
@@ -182,9 +183,9 @@ export function hasOverlappingMix(
     .sort((a, b) => a.start - b.start)
   let endSample = 0
   for (const entry of spans) {
-    const start = Math.round(entry.start * 48000)
+    const start = mixSampleAt(entry.start)
     if (start < endSample) return true
-    endSample = start + Math.round(entry.duration * 48000)
+    endSample = mixSampleAt(entry.start + entry.duration)
   }
   return false
 }

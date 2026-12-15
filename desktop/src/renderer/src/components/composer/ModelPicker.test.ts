@@ -20,7 +20,7 @@ async function flush(): Promise<void> {
 }
 
 describe('ModelPicker (DS-02 v2.9)', () => {
-  it('renders unified trigger with model + thinking + motion and hides none/off', async () => {
+  it('renders unified trigger with model + thinking and omits legacy motion badge', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     app = createApp(() =>
@@ -44,7 +44,6 @@ describe('ModelPicker (DS-02 v2.9)', () => {
         providerOptions: [
           { name: 'deepseek', displayName: 'DeepSeek' } as never,
         ],
-        motionIntensity: 'medium',
       }),
     )
     app.mount(host)
@@ -57,9 +56,7 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     expect(
       host.querySelector('[data-testid="trigger-effort"]')?.textContent,
     ).toContain('高')
-    expect(
-      host.querySelector('[data-testid="trigger-motion"]')?.textContent,
-    ).toContain('中')
+    expect(host.querySelector('[data-testid="trigger-motion"]')).toBeNull()
   })
 
   it('keeps the model list clean without an inline 添加模型… button', async () => {
@@ -87,10 +84,9 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     ).toBeNull()
   })
 
-  it('renders 50/50 split 思考强度 & 动效强度 panes and updates each independently', async () => {
+  it('renders dedicated full-height 思考强度 pane without legacy 动效强度 pane', async () => {
     const host = document.createElement('div')
     document.body.append(host)
-    const selectMotion = vi.fn()
     const selectReasoning = vi.fn()
     app = createApp(() =>
       h(ModelPicker, {
@@ -117,8 +113,6 @@ describe('ModelPicker (DS-02 v2.9)', () => {
           },
         ],
         providerOptions: [],
-        motionIntensity: 'low',
-        onSelectMotionIntensity: selectMotion,
         onSelectReasoning: selectReasoning,
       }),
     )
@@ -130,22 +124,50 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     await flush()
 
     const effortPane = document.querySelector('[data-testid="effort-pane"]')!
-    const motionPane = document.querySelector('[data-testid="motion-pane"]')!
     expect(effortPane.textContent).toContain('思考强度')
     expect(effortPane.textContent).toContain('3档')
-    expect(motionPane.textContent).toContain('动效强度')
+    expect(document.querySelector('[data-testid="motion-pane"]')).toBeNull()
 
     const highBtn = document.querySelector<HTMLButtonElement>(
       '[data-effort-option="high"]',
     )!
     expect(highBtn.title).toBe('选「中」时也按「高」发送')
+    highBtn.click()
+    await flush()
+    expect(selectReasoning).toHaveBeenCalledWith('high')
+  })
 
-    document
-      .querySelector<HTMLButtonElement>('[data-motion-option="high"]')!
+  it('collapses the right column cleanly when the active model has no reasoning options', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp(() =>
+      h(ModelPicker, {
+        entries: [
+          {
+            entryId: 'main',
+            provider: 'deepseek',
+            modelId: 'deepseek-chat',
+            effectiveDisplayName: 'DeepSeek',
+          } as ModelEntry,
+        ],
+        activeId: 'main',
+        label: 'DeepSeek',
+        reasoningLabel: '',
+        reasoningValue: '',
+        reasoningOptions: [],
+        providerOptions: [],
+      }),
+    )
+    app.mount(host)
+    await flush()
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="model-trigger"]')!
       .click()
     await flush()
-    expect(selectMotion).toHaveBeenCalledWith('high')
-    expect(selectReasoning).not.toHaveBeenCalled()
+
+    const panel = document.querySelector('[data-testid="model-picker-panel"]')!
+    expect(panel.classList.contains('no-right')).toBe(true)
+    expect(document.querySelector('[data-testid="effort-pane"]')).toBeNull()
   })
 
   it('renders pinned single-row quota footer for active ACP pool and balance for API vendors', async () => {

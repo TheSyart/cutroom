@@ -17,6 +17,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ModelEntry } from '../config/model-config'
+import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt'
 import { EmperorError } from '../errors'
 import type {
   HarnessHost,
@@ -132,7 +133,8 @@ const CLI_STATUS_CACHE_TTL_MS = 45_000
 export function cutroomCliTurnPrompt(): string {
   const skills = CUTROOM_BRIDGE_SKILLS.map((name) => `\`${name}\``).join(', ')
   return [
-    'You are working inside Cutroom via the `cutroom` MCP server. For reusable media search video_resource_search first. Use video_resource_use on a suitable result. If missing, call video_resource_generate with a useful name and general purpose. To compare versions, request candidateOnly and use exactly one candidateId; collect other versions only on explicit request.',
+    'You are working inside Cutroom via the `cutroom` MCP server. For reusable media search video_resource_search first. Use video_resource_use on a suitable result. If missing, call video_resource_generate with a useful name and general purpose. To compare versions, request candidateOnly and use exactly one candidateId; collect every independently approved reusable alternative even when unused.',
+    DIRECTOR_PROTOCOL,
     'Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_preview`, `video_edit_apply`, `video_inspect_frames`, `video_motion_*`, `video_scene3d_read`, `video_scene3d_edit`, `video_reconnect_assets`, `video_export`, `video_generate_image`, `video_generate_sound`, `video_cover`, `todo_write`, `ask_user_question`) to inspect, edit, animate, and export the currently open project directly. Reconnect offline originals with `video_reconnect_assets` before starting an autonomous precision edit, and after `video_export` read back the job status, file size and media streams.',
     `Follow the synced Cutroom skills (${skills}). Reply concisely in the user’s language without exposing internal tool JSON variable names.`,
   ].join(' ')
@@ -169,6 +171,8 @@ export class CliBridgeCoordinator {
     }
     this.mcpHost = new CutroomMcpHost(options.stateRoot, {
       externalProjects: options.externalProjects,
+      resolveSkills: (projectPath) =>
+        options.host.kept.skillLoaders.forProject(projectPath).resolvedSkills(),
       resolveSessionId: () => this.lastBoundSessionId,
       listVideoToolCatalog: (allowed) =>
         options.host.listVideoToolCatalog(allowed),
@@ -323,7 +327,7 @@ export class CliBridgeCoordinator {
       homeDir: this.homeDir,
       stateRoot,
       launcherPath,
-      skillsSourceDir: null,
+      skillsSourceDir: this.options.skillsSourceDir ?? null,
     }
   }
 
@@ -336,7 +340,7 @@ export class CliBridgeCoordinator {
         homeDir: this.homeDir,
         stateRoot,
         launcherPath,
-        skillsSourceDir: null,
+        skillsSourceDir: this.options.skillsSourceDir ?? null,
       })
     } catch {
       return []
@@ -383,7 +387,9 @@ export class CliBridgeCoordinator {
     for (const controller of this.activeAborts.values()) controller.abort()
     this.activeAborts.clear()
     for (const adapter of Object.values(this.adapters)) adapter.disposeAll()
-    this.codexHost.close()
+    // An injected host may be reused by the next coordinator.
+    if (this.options.codexHost) this.codexHost.close()
+    else this.codexHost.dispose()
     await this.mcpHost.close()
   }
 
@@ -628,6 +634,7 @@ export class CliBridgeCoordinator {
       const buildPromptWithContext = (ctx: string) =>
         [
           cutroomCliTurnPrompt(),
+          project?.directionContext,
           ctx ? `\n${ctx}` : '',
           `User request:\n${userTurnBody}`,
         ]

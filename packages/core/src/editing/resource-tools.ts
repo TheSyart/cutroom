@@ -1,3 +1,10 @@
+import { childCheck, selfCheck, submitChildCheck } from './review/asset-check'
+import {
+  saveOriginalProof,
+  readOriginalProof,
+  type OriginalProof,
+} from '../media/resource-proof'
+import { assetHash } from './review/object-registry'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -27,6 +34,12 @@ import {
 import type { VideoProjectToolDeps } from './project-tool-types'
 import { timelineLayout } from './timeline-layout'
 
+import {
+  logoInfo,
+  resourceReview,
+  reviewStatus,
+} from '../media/resource-review'
+import { portableDigest } from './project-layout'
 const execFileAsync = promisify(execFile)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().trim().min(1).max(512)
@@ -90,8 +103,10 @@ const card = ({
   listed,
   sources,
   voiceProfile,
+  review,
 }: GeneratedResource) => ({
   resourceId: id,
+  reviewStatus: reviewStatus(review),
   name,
   purpose,
   kind,
@@ -104,6 +119,17 @@ function agentOf(context: ToolRunContext) {
   if (!context.agent)
     throw new ToolError('需要当前剪辑工程。', 'agent_required')
   return context.agent
+}
+export async function reviewOriginalPath(
+  deps: Pick<VideoProjectToolDeps, 'resourceLibrary' | 'resourceCandidates'>,
+  projectId: string,
+  archive: { candidateId?: string; resourceId?: string },
+) {
+  if (archive.candidateId && deps.resourceCandidates)
+    return deps.resourceCandidates.originalPath(projectId, archive.candidateId)
+  if (archive.resourceId && deps.resourceLibrary)
+    return deps.resourceLibrary.originalPath(archive.resourceId)
+  throw new ToolError('原件不可用。', 'resource_original_unavailable')
 }
 async function use(
   deps: VideoProjectToolDeps,
@@ -163,6 +189,29 @@ async function use(
         )
       ).id
     }
+    const entry = deps.resourceLibrary!.get(resourceId)
+    const status = reviewStatus(entry.review)
+    if (
+      status === 'passed' &&
+      !entry.sources.some((x) => x.projectId === current.project.projectId)
+    ) {
+      const path = await deps.resourceLibrary!.originalPath(entry.id)
+      if (!(await readOriginalProof(path, entry.id).catch(() => undefined)))
+        throw new ToolError(
+          '原件双审凭据缺失或已变化，请重新复核。',
+          'resource_review_required',
+        )
+    }
+    if (
+      status === 'rejected' ||
+      (status !== 'passed' &&
+        entry.kind !== 'voice' &&
+        !entry.sources.some((x) => x.projectId === current.project.projectId))
+    )
+      throw new ToolError(
+        '跨工程复用前请用 video_resource_collect 提交该原件的复核结果。',
+        'resource_review_required',
+      )
     return add.call(deps.service, {
       sessionId,
       resourceId,
@@ -193,6 +242,7 @@ async function use(
   return {
     resourceId,
     assetId: asset.id,
+    reviewStatus: reviewStatus(deps.resourceLibrary!.get(resourceId!).review),
     displayName: asset.displayName,
     kind: asset.kind,
     duration: asset.duration,
@@ -232,13 +282,18 @@ export async function generateResource(
   const rejected = new Set(args.rejected?.map((x) => x.resourceId))
   const matches = deps
     .resourceLibrary!.search({ kind: args.kind, query })
+    .filter(
+      (x) =>
+        !rejected.has(x.id) &&
+        reviewStatus(x.review) !== 'rejected' &&
+        reviewStatus(x.review) !== 'project_only',
+    )
     .slice(0, 100)
-    .filter((x) => !rejected.has(x.id))
   if (matches.length) {
     const exact = matches.filter(
       (x) => x.name === args.name || x.name === query,
     )
-    if (exact.length === 1) {
+    if (exact.length === 1 && reviewStatus(exact[0]!.review) === 'passed') {
       const resourceId = exact[0]!.id
       if (args.candidateOnly) return { status: 'existing', ...card(exact[0]!) }
       return {
@@ -250,7 +305,7 @@ export async function generateResource(
       status: 'review_matches',
       matches: matches.slice(0, 100).map(card),
       instruction:
-        '选择合适的资源调用 video_resource_use。均不合适时，针对每个候选填写 rejected 后继续生成。',
+        '待审原件请先调用 video_resource_collect 提交复核结果，复核通过后调用 video_resource_use。均不合适时，针对每个候选填写 rejected 后继续生成。',
     }
   }
   const sceneId = args.location?.sceneId
@@ -343,16 +398,13 @@ export async function generateResource(
           const first = outcome.tracks[0]
           if (!outcome.ok || !first?.savedPath || !first.duration)
             throw new ToolError(outcome.message, 'sound_generation_failed')
-          try {
-            return {
-              bytes: await readFile(first.savedPath),
-              extension: '.wav',
-              provider: outcome.provider,
-              model: outcome.model,
-              receiptId: outcome.requestId ?? outcome.generationId,
-            }
-          } finally {
-            await rm(first.savedPath, { force: true }).catch(() => undefined)
+          return {
+            cleanup: () => rm(first.savedPath!, { force: true }),
+            bytes: await readFile(first.savedPath),
+            extension: '.wav',
+            provider: outcome.provider,
+            model: outcome.model,
+            receiptId: outcome.requestId ?? outcome.generationId,
           }
         }
         if (!deps.soundGenerator)
@@ -368,16 +420,13 @@ export async function generateResource(
         )
         if (!result.ok || !result.savedPath || !result.duration)
           throw new ToolError(result.message, 'sound_generation_failed')
-        try {
-          return {
-            bytes: await readFile(result.savedPath),
-            extension: '.wav',
-            provider: result.provider,
-            model: result.model,
-            receiptId: result.requestId ?? result.generationId,
-          }
-        } finally {
-          await rm(result.savedPath, { force: true }).catch(() => undefined)
+        return {
+          cleanup: () => rm(result.savedPath!, { force: true }),
+          bytes: await readFile(result.savedPath),
+          extension: '.wav',
+          provider: result.provider,
+          model: result.model,
+          receiptId: result.requestId ?? result.generationId,
         }
       }
       if (args.kind === 'image') {
@@ -493,6 +542,7 @@ export async function generateResource(
     return {
       ...prepared,
       status: 'candidate',
+      reviewStatus: 'pending',
       projectId: project.projectId,
       ...scope,
     }
@@ -523,10 +573,10 @@ export function createResourceTools(
       name: 'video_resource_search',
       category: 'editing',
       description:
-        'Search reusable AI sound effects, BGM, character voices (kind="voice"), images or footage by kind, keywords, provider, model, name and purpose before generating. Omit query to browse. Use resourceId to read provenance, voice bindings, or add a reference.',
+        'Use kind=component to find standalone Blender/Remotion sources, then read or use with componentId. Search reusable AI sound effects, BGM, character voices (kind="voice"), images or footage by kind, keywords, provider, model, name and purpose before generating. Omit query to browse. Use resourceId to read provenance, voice bindings, or add a reference.',
       input: z
         .object({
-          kind: mediaKind.optional(),
+          kind: z.union([mediaKind, z.literal('component')]).optional(),
           query: label.optional(),
           offset: z.number().int().nonnegative().optional(),
         })
@@ -536,7 +586,19 @@ export function createResourceTools(
         await deps.service.inspect(agentOf(ctx).session.id)
         await deps.resourceScan?.ensure()
         const { offset = 0, ...query } = args
-        const found = library.search(query)
+        if (query.kind === 'component') {
+          const found = (await library.components.search(query.query)).filter(
+            (x) => x.verified,
+          )
+          return JSON.stringify({
+            total: found.length,
+            components: found.slice(offset, offset + 50),
+            nextOffset: offset + 50 < found.length ? offset + 50 : null,
+          })
+        }
+        const found = library
+          .search({ ...query, kind: query.kind })
+          .filter((x) => !x.review || reviewStatus(x.review) === 'passed')
         return JSON.stringify({
           total: found.length,
           resources: found.slice(offset, offset + 50).map(card),
@@ -548,28 +610,72 @@ export function createResourceTools(
       name: 'video_resource_read',
       category: 'editing',
       description:
-        'Read generation sources and saved project placements with clip or motion-object IDs, scene ranges in timeline seconds, and unplaced project assets. Pass nextPlacementOffset as placementOffset to read another page. Set candidates:true to list generation alternatives for the current project.',
+        'Read generation sources and saved project placements with clip or motion-object IDs, scene ranges in timeline seconds, and unplaced project assets. Pass nextPlacementOffset as placementOffset to read another page. Set pendingScan:true for unplaced project originals awaiting review. Set candidates:true to list generation alternatives for the current project.',
       input: z
         .object({
           resourceId: digest.optional(),
           candidates: z.boolean().optional(),
+          pendingScan: z.boolean().optional(),
+          componentId: digest.optional(),
           placementOffset: z.number().int().nonnegative().optional(),
         })
         .strict(),
       isConcurrencySafe: () => true,
       execute: async (args, ctx) => {
         const snap = await deps.service.inspect(agentOf(ctx).session.id)
+        if (args.componentId) {
+          const { proof, ...component } = await library.components.read(
+            args.componentId,
+          )
+          if (!proof)
+            throw new ToolError(
+              '组件缺少双审记录。',
+              'resource_review_required',
+            )
+          return JSON.stringify({
+            ...component,
+            reviewProof: {
+              checkId: proof.checkId,
+              standard: proof.standard,
+              dependency: proof.dependency,
+            },
+          })
+        }
+        if (args.pendingScan) {
+          const report = await deps.resourceScan?.ensure()
+          return JSON.stringify(
+            report?.projects
+              .find(
+                (p) =>
+                  p.projectId === snap.project.projectId &&
+                  p.projectPath === snap.projectPath,
+              )
+              ?.assets.filter(
+                (x) => x.status === 'unused' || x.status === 'unverified',
+              ) ?? [],
+          )
+        }
         if (args.candidates)
           return JSON.stringify(await candidates.list(snap.project.projectId))
         if (!args.resourceId)
           throw new ToolError('需要资源 ID。', 'invalid_resource')
         const resource = library.get(args.resourceId)
+        if (
+          resource.review &&
+          reviewStatus(resource.review) !== 'passed' &&
+          !resource.sources.some((x) => x.projectId === snap.project.projectId)
+        )
+          throw new ToolError(
+            '素材没有跨工程复用资格。',
+            'resource_review_required',
+          )
         const placements = await deps.resourceScan?.placements(resource.id)
         const offset = args.placementOffset ?? 0
         const next = offset + placementsPerPage
         return JSON.stringify({
           ...card(resource),
           sources: resource.sources,
+          review: resource.review,
           uses: library.uses(resource.id),
           ...(placements && {
             placements: placements.slice(offset, next),
@@ -586,17 +692,33 @@ export function createResourceTools(
       name: 'video_resource_use',
       category: 'editing',
       description:
-        'Reference one library resourceId in this project, or choose one candidateId to collect its AI original and reference it. Returns the actual project assetId. In an approved precision draft supply runId and generation then place via video_stage_edit.',
+        'Pass componentId alone to check out an editable copy in production/ without changing the timeline. Reference one library resourceId in this project, or choose one candidateId to collect its AI original and reference it. Returns the actual project assetId. In an approved precision draft supply runId and generation then place via video_stage_edit.',
       input: z
         .object({
           resourceId: digest.optional(),
           candidateId: digest.optional(),
+          componentId: digest.optional(),
           expectedRevision,
           ...generationScopeFields,
         })
         .strict(),
       isConcurrencySafe: () => false,
-      execute: async (args, ctx) => JSON.stringify(await use(deps, ctx, args)),
+      execute: async (args, ctx) => {
+        if (!args.componentId) return JSON.stringify(await use(deps, ctx, args))
+        if (Object.keys(args).some((key) => key !== 'componentId'))
+          throw new ToolError('请单独指定组件。', 'invalid_resource')
+        const s = await deps.service.inspect(agentOf(ctx).session.id)
+        if (s.readOnlyReason)
+          throw new ToolError('工程只读。', 'project_read_only')
+        return JSON.stringify(
+          await library.components.use(
+            s.projectPath,
+            args.componentId,
+            ctx.signal,
+            true,
+          ),
+        )
+      },
     }),
     defineTool({
       name: 'video_resource_remove',
@@ -649,14 +771,22 @@ export function createResourceTools(
     }),
     defineTool({
       name: 'video_resource_collect',
+      timeoutMs: 900_000,
       category: 'editing',
       description:
-        'Save one pending alternative by candidateId, one verifiable generated project asset by assetId, OR extract/save a reusable Character Voice (pass assetId + asVoice with optional start/end seconds, 2-30s clean speech) to the shared Global Resource Library. Does not place a clip.',
+        'Self-check via review. For each registered object pass objectId and its viewPilotId as pilotId, providing separate review.views.front/side/back observations. On awaiting_independent use requestAssetReview:checkId alone in the embedded agent. External hosts use cutroom_project action dispatch_review with subjectId=checkId and sha256. Without a trusted child retain a preview. Child submits only independentCheck:{checkId,review}. Approved reusable items archive automatically. If archival fails, retry the original self-check. Pass pilotId plus review for a reusable Blender/Remotion source. The exact reviewed MP4 must be reproducible from declared dependencies in a fresh checkout. To review any original, pass review with its exact sha256, verdict, reusable and concrete observed evidence. Passing reusable alternatives are archived even if never selected. Use resourceId for an existing library original, or assetId plus logo for an imported project logo (variant original, transparent or palette with sourceUrl and originalResourceId for derivatives). Omit review to archive pending, never to claim approval. Save one pending alternative by candidateId, one verifiable generated project asset by assetId, OR extract/save a reusable Character Voice (pass assetId + asVoice with optional start/end seconds, 2-30s clean speech) to the shared Global Resource Library. Does not place a clip.',
       input: z
         .object({
           candidateId: digest.optional(),
           assetId: label.optional(),
           ...labels,
+          requestAssetReview: z.uuid().optional(),
+          independentCheck: childCheck.optional(),
+          objectId: label.optional(),
+          review: resourceReview.optional(),
+          pilotId: label.optional(),
+          resourceId: digest.optional(),
+          logo: logoInfo.optional(),
           asVoice: z
             .object({
               start: z.number().finite().min(0).optional(),
@@ -674,115 +804,277 @@ export function createResourceTools(
       isConcurrencySafe: () => false,
       execute: async (args, ctx) => {
         const s = await deps.service.inspect(agentOf(ctx).session.id)
-        if (Boolean(args.candidateId) === Boolean(args.assetId))
-          throw new ToolError(
-            '请选择一个候选或一个工程素材。',
-            'invalid_resource',
-          )
-        if (args.asVoice && args.assetId) {
-          const asset = s.project.assets.find((a) => a.id === args.assetId)
-          if (!asset) {
-            throw new ToolError('工程中未找到指定素材。', 'asset_not_found')
-          }
-          const srcPath = isAbsolute(asset.path)
-            ? asset.path
-            : resolve(s.projectPath, asset.path)
-          const ffmpeg =
-            (await deps.service.analysisStatus().catch(() => null))
-              ?.ffmpegPath ?? findExecutable('ffmpeg')
-          if (!ffmpeg) {
-            throw new ToolError('提取角色音色需要 FFmpeg。', 'ffmpeg_missing')
-          }
-          const start = Math.max(0, args.asVoice.start ?? 0)
-          const duration =
-            args.asVoice.end !== undefined
-              ? Math.max(2, Math.min(30, args.asVoice.end - start))
-              : 20
-          const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-'))
-          try {
-            const wavPath = join(stage, 'voice-sample.wav')
-            await execFileAsync(
-              ffmpeg,
-              [
-                '-y',
-                '-v',
-                'error',
-                '-ss',
-                String(start),
-                '-t',
-                String(duration),
-                '-i',
-                srcPath,
-                '-vn',
-                '-ac',
-                '1',
-                '-ar',
-                '24000',
-                '-c:a',
-                'pcm_s16le',
-                wavPath,
-              ],
-              { timeout: 60_000 },
+        const archive = async (target: typeof args, proof?: OriginalProof) => {
+          const args = target
+          if (args.pilotId) {
+            if (
+              !args.review ||
+              args.resourceId ||
+              args.candidateId ||
+              args.assetId ||
+              args.logo ||
+              args.asVoice
             )
-            const bytes = await readFile(wavPath)
-            const sha = createHash('sha256').update(bytes).digest('hex')
-            const voiceResource = await library.importOriginal({
-              kind: 'voice',
-              name: args.name ?? `${asset.displayName} 角色音色`,
-              purpose:
-                args.purpose ??
-                `提取自工程「${s.project.name}」素材「${asset.displayName}」的可复用角色人声样本`,
-              originalPath: wavPath,
-              expectedSha256: sha,
-              source: {
-                projectId: s.project.projectId,
-                assetId: asset.id,
-                projectName: s.project.name,
-                provider:
-                  asset.origin?.kind === 'generated'
-                    ? asset.origin.provider
-                    : 'project_extract',
-                model:
-                  asset.origin?.kind === 'generated' && asset.origin.model
-                    ? asset.origin.model
-                    : '24kHz WAV',
-                subtype: 'voice_sample',
-                duration,
-                generatedAt: new Date().toISOString(),
-              },
-              voiceProfile: {
-                originType:
-                  asset.origin?.kind === 'generated'
-                    ? 'ai_generated'
-                    : 'project_extract',
-                language: args.asVoice.language ?? 'zh',
-                styleTags: args.asVoice.styleTags ?? [],
-                bindings: [],
-              },
-            })
-            return JSON.stringify(card(voiceResource))
-          } finally {
-            await rm(stage, { recursive: true, force: true }).catch(() => {})
+              throw new ToolError(
+                '请单独指定试拍和复核记录。',
+                'invalid_resource',
+              )
+            return JSON.stringify(
+              await library.components.collect(
+                s,
+                args.pilotId,
+                args.review,
+                ctx.signal,
+                proof,
+              ),
+            )
           }
-        }
-        const resource = args.candidateId
-          ? await candidates.collect(
+          if (
+            [args.candidateId, args.assetId, args.resourceId].filter(Boolean)
+              .length !== 1 ||
+            (args.logo && !args.assetId) ||
+            (args.asVoice && (!args.assetId || args.review || args.logo))
+          )
+            throw new ToolError(
+              '请选择一个候选或一个工程素材。',
+              'invalid_resource',
+            )
+          if (args.resourceId) {
+            if (
+              !args.review ||
+              (await portableDigest(
+                await library.originalPath(args.resourceId),
+              )) !== args.resourceId
+            )
+              throw new ToolError(
+                '请复核完整的库内原件。',
+                'resource_review_required',
+              )
+            return JSON.stringify(
+              card(library.recordReview(args.resourceId, args.review)),
+            )
+          }
+          if (args.candidateId && args.review) {
+            const result = await candidates.review(
               s.project.projectId,
               args.candidateId,
+              args.review,
               args,
             )
-          : await deps.resourceScan?.collect({
-              projectPath: s.projectPath,
-              assetId: args.assetId!,
-              name: args.name,
-              purpose: args.purpose,
-            })
-        if (!resource)
+            return JSON.stringify('id' in result ? card(result) : result)
+          }
+          if (args.asVoice && args.assetId) {
+            const asset = s.project.assets.find((a) => a.id === args.assetId)
+            if (!asset) {
+              throw new ToolError('工程中未找到指定素材。', 'asset_not_found')
+            }
+            const srcPath = isAbsolute(asset.path)
+              ? asset.path
+              : resolve(s.projectPath, asset.path)
+            const ffmpeg =
+              (await deps.service.analysisStatus().catch(() => null))
+                ?.ffmpegPath ?? findExecutable('ffmpeg')
+            if (!ffmpeg) {
+              throw new ToolError('提取角色音色需要 FFmpeg。', 'ffmpeg_missing')
+            }
+            const start = Math.max(0, args.asVoice.start ?? 0)
+            const duration =
+              args.asVoice.end !== undefined
+                ? Math.max(2, Math.min(30, args.asVoice.end - start))
+                : 20
+            const stage = await mkdtemp(join(tmpdir(), 'cutroom-voice-'))
+            try {
+              const wavPath = join(stage, 'voice-sample.wav')
+              await execFileAsync(
+                ffmpeg,
+                [
+                  '-y',
+                  '-v',
+                  'error',
+                  '-ss',
+                  String(start),
+                  '-t',
+                  String(duration),
+                  '-i',
+                  srcPath,
+                  '-vn',
+                  '-ac',
+                  '1',
+                  '-ar',
+                  '24000',
+                  '-c:a',
+                  'pcm_s16le',
+                  wavPath,
+                ],
+                { timeout: 60_000 },
+              )
+              const bytes = await readFile(wavPath)
+              const sha = createHash('sha256').update(bytes).digest('hex')
+              const voiceResource = await library.importOriginal({
+                kind: 'voice',
+                name: args.name ?? `${asset.displayName} 角色音色`,
+                purpose:
+                  args.purpose ??
+                  `提取自工程「${s.project.name}」素材「${asset.displayName}」的可复用角色人声样本`,
+                originalPath: wavPath,
+                expectedSha256: sha,
+                source: {
+                  projectId: s.project.projectId,
+                  assetId: asset.id,
+                  projectName: s.project.name,
+                  provider:
+                    asset.origin?.kind === 'generated'
+                      ? asset.origin.provider
+                      : 'project_extract',
+                  model:
+                    asset.origin?.kind === 'generated' && asset.origin.model
+                      ? asset.origin.model
+                      : '24kHz WAV',
+                  subtype: 'voice_sample',
+                  duration,
+                  generatedAt: new Date().toISOString(),
+                },
+                voiceProfile: {
+                  originType:
+                    asset.origin?.kind === 'generated'
+                      ? 'ai_generated'
+                      : 'project_extract',
+                  language: args.asVoice.language ?? 'zh',
+                  styleTags: args.asVoice.styleTags ?? [],
+                  bindings: [],
+                },
+              })
+              return JSON.stringify(card(voiceResource))
+            } finally {
+              await rm(stage, { recursive: true, force: true }).catch(() => {})
+            }
+          }
+          const resource = args.candidateId
+            ? await candidates.collect(
+                s.project.projectId,
+                args.candidateId,
+                args,
+              )
+            : await deps.resourceScan?.collect({
+                projectPath: s.projectPath,
+                assetId: args.assetId!,
+                name: args.name,
+                purpose: args.purpose,
+                logo: args.logo,
+                review: args.review,
+              })
+          if (!resource)
+            throw new ToolError(
+              '未找到可收藏的原件。',
+              'resource_original_unavailable',
+            )
+          return JSON.stringify(card(resource))
+        }
+        const publish = async (target: typeof args, proof?: OriginalProof) => {
+          const output = await archive(target, proof)
+          if (proof && !target.pilotId)
+            await saveOriginalProof(
+              await library.originalPath(proof.self.sha256),
+              proof,
+            )
+          return output
+        }
+        if (args.objectId && (!args.pilotId || !args.review))
           throw new ToolError(
-            '未找到可收藏的原件。',
-            'resource_original_unavailable',
+            '对象复核需要独立试拍及复核记录。',
+            'invalid_resource',
           )
-        return JSON.stringify(card(resource))
+        const lookup = (a: Parameters<typeof reviewOriginalPath>[2]) =>
+          reviewOriginalPath(deps, s.project.projectId, a)
+        const finish = async ({
+          archive: target,
+          proof,
+          ...receipt
+        }: Awaited<ReturnType<typeof submitChildCheck>>) => {
+          if (!target) return JSON.stringify(receipt)
+          // Only the immutable request accepted from the owner may be archived.
+          // Never expose its contents or the library to the review-only caller.
+          try {
+            await publish(target, proof)
+            return JSON.stringify({ ...receipt, archived: true })
+          } catch {
+            return JSON.stringify({
+              ...receipt,
+              archived: false,
+              retry: 'owner_collect',
+            })
+          }
+        }
+        if (args.independentCheck || args.requestAssetReview) {
+          if (Object.keys(args).length !== 1)
+            throw new ToolError('仅可提交独立复审。', 'invalid_resource')
+          if (args.requestAssetReview) {
+            const { requestAssetReview } =
+              await import('./review/asset-dispatch')
+            return JSON.stringify(
+              await requestAssetReview(
+                s,
+                args.requestAssetReview,
+                ctx.signal,
+                deps.authorizeReview,
+                ctx,
+                lookup,
+                finish,
+              ),
+            )
+          }
+          return finish(
+            await submitChildCheck(s, args.independentCheck!, lookup),
+          )
+        }
+        if (args.review?.verdict === 'passed') {
+          if (
+            [
+              args.assetId,
+              args.resourceId,
+              args.candidateId,
+              args.pilotId,
+            ].filter(Boolean).length !== 1 ||
+            args.asVoice
+          )
+            throw new ToolError('请选择一个复核对象。', 'invalid_resource')
+          if (
+            args.resourceId &&
+            (args.resourceId !== args.review.sha256 ||
+              (await portableDigest(
+                await library.originalPath(args.resourceId),
+              )) !== args.resourceId)
+          )
+            throw new ToolError('原件摘要不符。', 'resource_review_stale')
+          if (
+            args.pilotId &&
+            s.project.production?.pilots.find((p) => p.id === args.pilotId)
+              ?.sha256 !== args.review.sha256
+          )
+            throw new ToolError('试拍摘要不符。', 'resource_review_stale')
+          if (args.assetId) {
+            const asset = s.project.assets.find((a) => a.id === args.assetId)
+            if (!asset || (await assetHash(s, asset.id)) !== args.review.sha256)
+              throw new ToolError('素材摘要已变化。', 'resource_review_stale')
+          }
+          if (
+            args.candidateId &&
+            (await portableDigest(
+              await candidates.originalPath(
+                s.project.projectId,
+                args.candidateId,
+              ),
+            )) !== args.review.sha256
+          )
+            throw new ToolError('候选摘要不符。', 'resource_review_stale')
+          if (args.logo && !args.assetId)
+            throw new ToolError('标志必须指向工程素材。', 'invalid_resource')
+          const result = await selfCheck(s, args, args.review)
+          if (result.status !== 'passed' || !result.reusable)
+            return JSON.stringify(result)
+          return publish(args, result.proof)
+        }
+        return archive(args)
       },
     }),
     defineTool({

@@ -1,4 +1,3 @@
-import { type MotionIntensity } from '../motion-intensity'
 import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, rename, rm, unlink } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
@@ -319,7 +318,7 @@ export class ProjectManifestWriter {
       touchOpenedAt?: boolean
       initialSettings?: ProjectBaseSettingsPatch
       settingsOverride?: ProjectBaseSettings
-      motionIntensity?: MotionIntensity
+      motionEnabled?: boolean
     },
   ): Promise<ProjectManifest> {
     return withPersistenceLock(join(root, PROJECT_MANIFEST_FILE), async () => {
@@ -332,8 +331,8 @@ export class ProjectManifestWriter {
       } else if (existing) {
         const patch: ProjectBaseSettingsPatch = {
           ...(options.initialSettings ?? {}),
-          ...(options.motionIntensity !== undefined
-            ? { motionIntensity: options.motionIntensity }
+          ...(options.motionEnabled !== undefined
+            ? { motionEnabled: options.motionEnabled }
             : {}),
         }
         settings =
@@ -343,8 +342,8 @@ export class ProjectManifestWriter {
       } else {
         settings = defaultProjectSettings({
           ...(options.initialSettings ?? {}),
-          ...(options.motionIntensity !== undefined
-            ? { motionIntensity: options.motionIntensity }
+          ...(options.motionEnabled !== undefined
+            ? { motionEnabled: options.motionEnabled }
             : {}),
         })
       }

@@ -1,74 +1,79 @@
 ---
 name: motion-director
-description: Plan, prototype, author, and visually verify Cutroom 2.5D/3D motion graphics — pairing 8 distilled Cutroom-native style families (industrial hardware, editorial ink, live product UI, data telemetry, kinetic typography, tactile collage, mechanical 3D, presenter/narrative) with strict anti-AI-slop guardrails, offline official SVG/PNG logo craft, and multi-aspect graded visual audits.
+description: Direct, prototype, author, and visually verify Cutroom 2.5D/3D motion graphics under one unified high-craft standard — combining a 3-axis decoupled system (10 Cutroom-native visual materiality families × continuous camera/physics grammar × strict 2-3 color editorial layout), native offline THREE (cm.webgl) + CSS preserve-3d engines, zero-emoji & clean screencast zoom redlines, and deterministic project playback review.
 ---
 
-# Cutroom Motion Director
+# Cutroom Motion Director (V3 · Unified High-Craft Standard)
 
-Direct motion graphics that explain ideas through **tactile materiality, authentic official brand marks, progressive causal connections, and deliberate camera choreography** — never generic text cards fading in on dark neon gradients.
+For `cm.webgl` give each complete root a stable literal name such as `pool.name = "pool"` matching its registered reference. Keep steps, limbs and props under the correct subject. Register grouped decorations under their own named root. The renderer checks roots across frames, including subjects that enter later. Resolve unknown roots before finishing that scene.
 
-## 1. Scope & Triggers
+Register each complete model or decoration group with `video_handoff_note.registerObjects` (preview first). Use sceneId, a stable id, root reference, parts, viewPilotId and front/side/back times in the isolated pilot. A script may contain several subjects. Verify the source, object views and contact frames in context. Before authoring a deliberate hold record `video_handoff_note.intent` with taskId, epoch, expectedRevision, requestId, start, end, cue, effect and reason. Match one spoken interval and obtain independent confirmation of legibility.
 
-- Use before planning, proposing, authoring, revising, or visually auditing any Cutroom motion scene (`overlay`, `stage`, `stage_pip`, or native `scene3d`).
-- First load `references/styles/style-index.md` to pick **one cohesive primary style family** (light/dark alternation within the same family is encouraged), then load only the needed `#ID` style anchor and craft manual via `skill("motion-director", reference="references/...")`.
+Direct motion graphics that explain ideas through **continuous spatial choreography, living 2.5D/3D physical mechanisms, authentic official brand marks, deterministic parametric craft, and zero static card walls**. There are no multi-tier motion intensity levels — every motion beat is authored to the same uncompromising production standard.
 
-## 2. Hard Redlines (Blocking Gates vs Aesthetic Defaults)
+For each new spoken idea record the timed cue, subject and visible action in designBrief.beats. Use video_motion_read with includeSpeechAnchors. Review the action against actual narration. Background motion, subtitle updates and camera drift alone cannot explain new information. Declare intentional reading holds. Isolate each generated model in front, side and production views. Inspect moving joints and contact poses. Self-check, then obtain a fresh independent host child review per asset. Check occlusion and intersections again during composite playback. Keep reusable source, dependencies, parameters and preview with the asset.
 
-### Blocking Runtime & Audit Gates (Mandatory — Never Bypass)
+Import separate model renders via video_import_assets using filenames 模型预览 · <unique object name> · <view>.png (正面, 侧面, 实拍机位). Verify them under 素材与进度 → 模型 on the original local review page. Keep these stills off the timeline. Never substitute the entire scene for an isolated view.
 
-1. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, etc.). Use exact official SVG `<path>` vectors (for 20-layer CSS `translateZ` 3D extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External URLs are blocked by sandbox CSP (`img-src data:`).
-2. **No hand-rolled Canvas2D painter's-algorithm 3D**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use **HTML/SVG + CSS `preserve-3d`** as primary 2.5D/3D craft, or Cutroom's native `scene3d` for standalone pure-geometry 3D scenes (`references/craft-3d-and-logos.md#L3`).
-3. **Dynamic multi-aspect safe zones & graded audit compliance**: Never hardcode one landscape pixel coordinate blindly; adapt content bounds to canvas ratio (`16:9` / `9:16` / `4:3` / `3:4`), active caption clearance, top-right watermark margin, and `stage_pip` inset. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` and clear every `error` (severe `bounds_overflow` on visible elements or `text_below_floor`; completely offscreen pan-track stops are exempt — `references/sandbox-runtime-contract.md#S4`).
-4. **Never ship blind**: Complex or multi-act motion MUST be visually verified across key frames (`video_motion_inspect({ includeMobileCheck: true })` + `video_inspect_frames({ target: "timeline", times })`) before finishing.
+## 1. Scope & 3-Axis Decoupled Design System
 
-### Aesthetic Style Defaults (Unless Explicitly Requested by User Theme)
+- Use before planning, prototyping, authoring, revising, or visually auditing any Cutroom motion scene (`stage`, `overlay`, `stage_pip`, or native `cm.webgl` / `scene3d`).
+- Never stack conflicting style prompts monolithically. Separate every film into **3 orthogonal design roles** via `references/styles/style-index.md#INDEX`:
+  1. **Axis A · Primary Visual Materiality (1 of 10 Families)**: Pick **one** cohesive material world per film (light/dark luminance alternation inside the same family is encouraged).
+  2. **Axis B · Motion & Camera Physics Grammar (`references/motion-patterns-1080p.md`)**: Choose how scenes travel and connect (one-take `camZ`/`camX` flight, match cut, titanium occlusion wipe, seeded particle morphing, pen-tip stroke growth, 3Blue1Brown geometric interpolation, or living mechanical apparatus).
+  3. **Axis C · Editorial Layout & 2–3 Color Discipline (`references/styles/kinetic-typography.md#KT1`)**: Lock exact font hierarchy, mobile-safe floors (`>= 28px` body at 1080p), and at most 2 restrained accent colors over 90%+ neutral ground.
 
-5. **Avoid cheap AI-slop clichés by default**: Do NOT default to dark backgrounds with purple-blue glowing orbs, stacked `backdrop-filter` glassmorphism cards, neon dashed borders, or meaningless floating particles (only use neon/sci-fi/HUD visual vocabulary when the user's explicit genre or reference requests it).
-6. **Avoid static PowerPoint card walls**: Prefer empty physical slots + beat-timed module drops + `growPath` connectors, OR **3D physical apparatus metaphors** (`references/craft-progressive-ui.md#U4`).
+## 2. Six Blocking Combat Redlines (Mandatory — Never Bypass)
 
-## 3. Editorial / Craft Decision Tree
+1. **Authentic official logos only (offline `data:` CSP)**: Never hand-sketch knockoff logos for real brands (Cutroom, Claude, Codex, GPT, Gemini, GitHub, Meta, Figma, Google, YouTube, etc.). Use exact official SVG `<path>` vectors (20-layer CSS `translateZ` extrusion) or 2× Retina pre-scaled `data:image/png;base64,...` inline assets (`references/craft-3d-and-logos.md#L1`, `#L2`). External `http:`/`https:`/`file:` URLs are blocked by sandbox CSP (`img-src data:`).
+2. **Strict Zero-Emoji Canvas**: Never render system emojis anywhere on the `1920×1080` or `1080×1920` video stage. Replace every icon, flag, badge, or UI glyph with precision linear SVG vectors or architectural typography badges (`US / JP`, `01..06`).
+3. **Clean Screen-Recording Cinema Camera (Zero Callout Boxes/Masks)**: When presenting real desktop, web, or mobile screen recordings, NEVER overlay misaligned red highlight boxes, dark vignette masks, or floating text callouts over the footage. Keep recordings 100% clean and drive smooth edge-clamped zoom/pan camera framing (`cameraClips` / `sampleCam`, `references/styles/live-ui-product.md#UI3`) keeping paired UI elements (e.g., label + action button) cleanly in-frame together.
+4. **Purposeful motion and readable results**:
+   - NEVER paste static AI-generated PNG stickers pretending to be motion; reserve generated/real raster assets strictly for factual real-world evidence or hero sculptural props.
+   - NEVER default to isolated `#0B0F19` dark glass PPT dashboard walls, purple-blue glowing orbs, neon dashed borders, or flat black openers. Start bright/tactile by default unless the user explicitly asks for dark noir.
+   - Carry the subject and focal point into the next shot, or make an intentional cut. Keep the result still during reading. Record the reason for a hold in designBrief.holds.
+5. **Dual Native 3D Depth Engines (Ban Hand-Rolled Canvas2D 3D)**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use:
+   - **HTML/SVG + CSS `preserve-3d`** for 2.5D live product windows, 20-layer `sculptLogo3D`, isometric teardowns, and mechanical consoles;
+   - **Native Offline `cm.webgl(canvas, setup)` (`THREE` PBR)** for continuous 3D sculpture galleries, physical lighting/materials (`MeshStandardMaterial` / `MeshPhysicalMaterial`), and 3D space tunnels paired with `view.project(x, y, z)` razor-sharp HTML/SVG HUD pins (`references/sandbox-runtime-contract.md#S3`, `references/craft-3d-and-logos.md#L3`).
+6. **Audio-First Natural Pacing & Graded Visual Verification**: Lock final natural-speed (`0.96×–1.0×`) voiceover timestamps BEFORE animating — never animate against guessed durations. Always read **`audit.issues`** (never `warnings`) from `video_motion_inspect({ includeMobileCheck: true })` clearing every `error`, and verify real composited frames via `video_inspect_frames({ target: "timeline", times })`.
 
-### Orthogonal Policy: `motionIntensity` × Coverage × Form
+## 3. Orthogonal Scope Decision: Coverage × Form
 
-Always inspect `motionIntensity` first via `video_motion_read` (change only with `video_motion_set_intensity` and read back). Keep three axes strictly independent:
+Every motion request only decides two independent operational axes (existing subtitles, styles, visibility, and raw audio cuts are always preserved):
 
-- **`motionIntensity`** (`none` | `low` | `medium` | `high`): controls **visual craft richness ONLY** — NEVER alters requested coverage (a `high`-intensity local highlight keeps its exact requested start/end range and NEVER expands to full film; `high` works for both a single local beat and a full multi-act film).
-- **Coverage**: targeted local beat/section vs multi-act full film (always honor explicit user time bounds).
-- **Form**: `overlay` (over live footage), `stage` (full-frame authored canvas), `stage_pip` (stage content authored here; real presenter window/camera framing owned by `camera-and-transitions` `cameraClips`/`updateMotionPip`), or native `scene3d`.
+- **Coverage**: **Scoped Highlight** (honor exact user start/end beat bounds; NEVER expand to full film) vs **Full Multi-Act Film** (tightly joined consecutive acts: `prev.startFrame + prev.durationFrames === next.startFrame`, optional `extendToProjectEnd: true` on the final act).
+- **Form**: `stage` (full-frame authored 2.5D/3D canvas), `overlay` (transparent callout over live footage — never occlude active video with an opaque full-frame backdrop), or `stage_pip` (stage authored here; real presenter inset/camera framing owned by `camera-and-transitions` `cameraClips`/`updateMotionPip`).
+- **Optional Narrative Weapon for Faceless Long-Form Explainers**: When a mid/long-form explainer or pitfall guide has no real presenter footage, consider mounting a **multi-pose parametric banter mascot rig + crisp emotion bubbles** (`references/styles/presenter-and-narrative.md#PN2`) cleanly docked above the subtitle safe line (`y = 876px`) to sustain warmth and pacing.
 
-Every tier preserves existing subtitles, styles, visibility, and original audio edits.
-
-| `motionIntensity` | Visual Craft Richness (Independent of Coverage)                                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`            | Author zero motion scenes                                                                                                                            |
-| `low`             | Clean keyword emphasis, minimal lower-thirds, crisp data callouts                                                                                    |
-| `medium`          | Structured 2.5D UI callouts, schematic diagrams, targeted connectors & badges                                                                        |
-| `high`            | Tactile industrial hardware, 20-layer 3D extruded logos, live 2.5D UI, 3D physical metaphors (for either a scoped local beat or multi-act full film) |
-
-### Fast Style Family Routing (Details in `references/styles/style-index.md`)
+### Fast 10-Family Materiality Router (Full Matrix in `references/styles/style-index.md#INDEX`)
 
 - **AI tools / hardware / engineering**: `industrial-hardware.md` (`#IH1` Braun ceramic/obsidian + light/dark alternation)
-- **Essays / satirical hooks / hand-drawn explainers**: `editorial-ink-paper.md` (`#EI1` ink & paper, `#EI2` stroke-order sketch, `#EI3` blueprint)
-- **Software demos / MCP / live workflows**: `live-ui-product.md` (`#UI1` 2.5D live window + cursor, `#UI2` terminal-to-canvas arc)
-- **Benchmarks / metrics / maps / pipelines**: `data-telemetry.md` (`#DT1` tabular telemetry, `#DT2` spatial maps, `#DT3` acoustic/circuit flows)
-- **Headlines / punchy quotes / countdowns**: `kinetic-typography.md` (`#KT1` Swiss grid, `#KT2` flash cuts & counters, `#KT3` 1080p/390px floor)
-- **Archive investigations / layered stories / print**: `tactile-collage-material.md` (`#TC1` risograph/collage, `#TC2` layered pop-up lightbox)
-- **Teardowns / layered architecture / devices**: `mechanical-3d-objects.md` (`#M3D1` exploded cutaway, `#M3D3` 3D phone & apparatus)
-- **Talking-head packaging / documentaries / characters**: `presenter-and-narrative.md` (`#PN1` `stage_pip` presenter, `#PN2` documentary framing)
+- **Chinese culture / festive / poetic intros**: `chinese-traditional-craft.md` (`#CN1` `destination-out` paper-cut, `#CN2` xuan ink wash, `#CN3` Dunhuang mineral & shadow puppet)
+- **Essays / whiteboard / briefing walls**: `editorial-ink-paper.md` (`#EI1` editorial ink, `#EI2` double-pass pen-tip whiteboard, `#EI3` physical enamel briefing wall)
+- **High-impact comic / cel / cinematic noir**: `comic-cel-and-cinematic.md` (`#CC1` hero comic halftone, `#CC2` 12fps cel line boil, `#CC3` 1-point rain/depth cinema)
+- **Software demos / MCP / screen recordings**: `live-ui-product.md` (`#UI1` 2.5D live window + cursor, `#UI2` terminal-to-canvas arc, `#UI3` clean `sampleCam` recording zoom)
+- **Benchmarks / math / maps / audio terrain**: `data-telemetry.md` (`#DT1` tabular telemetry, `#DT2` spatial maps, `#DT3` 3Blue1Brown morphing & acoustic terrain)
+- **Headlines / magazine covers / countdowns**: `kinetic-typography.md` (`#KT1` Swiss grid & magazine palettes, `#KT2` flash cuts & split-flap, `#KT3` 1080p/390px floors)
+- **Archive investigations / layered print**: `tactile-collage-material.md` (`#TC1` offscreen grain & risograph, `#TC2` layered pop-up lightbox, `#TC3` optical dither/radar)
+- **Teardowns / mechanical stages / 3D worlds**: `mechanical-3d-objects.md` (`#M3D1` CSS 3D living mechanisms, `#M3D2` native `cm.webgl` `THREE` PBR flying gallery, `#M3D3` 3D phone & cutaway)
+- **Talking-head packaging / faceless explainers**: `presenter-and-narrative.md` (`#PN1` `stage_pip` presenter, `#PN2` parametric banter mascot rig, `#PN3` archival & depth-ring crowd)
 
-## 4. Execution Loop & Minimal Tool Examples
+## 4. Project Execution Loop & Tool Contract
 
-1. **Read State & Lock Audio Timing**: Call `video_motion_read` to inspect `motionIntensity`, `revision`, and `version`. Lock final voiceover/cut timestamps first — never animate against guessed durations.
-2. **Choose Style Family & Prepare Assets**: Select 1 primary style family + at most 1–2 restrained accent colors; prepare official SVG `<path>` entries and 2× Retina inline PNGs.
-3. **Prototype Multi-Act Scenes in Browser Studio (Recommended for `high` / multi-act)**: Build a deterministic `1920×1080` single-page preview (`renderStageAtAbsTime(absT)` + `?stageOnly=1&t=...`), visually audit key frames in headless Chromium, and fix clipping/overflow/scale issues before compiling.
-4. **Author into Cutroom Scenes**:
-   - Keep consecutive acts tightly joined (`prev.startFrame + prev.durationFrames === next.startFrame`; set `extendToProjectEnd: true` on the final act when appropriate).
-   - Obey `references/sandbox-runtime-contract.md` (`draw(root, t, frame, gsap, cm)`, prepend `* { transition: none !important; animation: none !important; }`, zero cross-frame DOM state). Replace placeholder `<scene-id>`, `expectedVersion`, and `expectedRevision` with values from `video_motion_read`:
+1. **Read State & Lock Audio**: Call `video_motion_read` to inspect `motionEnabled`, `motionAuthorized`, `canvas`, `revision`, and existing scenes. Lock final voiceover/cut timestamps first.
+2. **Select 3-Axis Spec & Prepare Offline Assets**: Pick 1 Materiality Family + 1–2 Motion Grammars + 2–3 Color Tokens; prepare official SVG `<path>` vectors and 2× Retina inline `data:` PNGs. Use deterministic seeded PRNG `mulberry32(seed)` (NEVER `Math.random()`) and cache static paper grains / cutouts once at startup (`references/sandbox-runtime-contract.md#S1`, `#S2`).
+3. **Rehearse within the project**. Stage a specific action before decorating the frame. Plan foreground, subject and background in one space. Define contact, resistance, follow-through, settle and the matching camera or sound event where appropriate. For open engines use production cueVariant to drive editable source timing from a named project event, with origin in project seconds and unit frames or seconds. Check the actual render for timing drift. If alternatives share the same weakness, revisit their premise and movement before spending on polish. Read task and scene.shot first. Reuse the project review link for multi-act and local work. Try materially different treatments at key turning points, preserving original timing, gesture targets and fixed sound cues. Continue within authorization without a separate approval for every trial. Follow `references/sandbox-runtime-contract.md#S5`.
+
+For a spatial rehearsal, bind foreground, subject and background to distinct editable identities. Animate a cause, its follow-through and the next attention target on the event clock. Compare physical changes in the two pilots. Preserve individual timing exceptions. Re-check occlusion and continuity against shot.blocking.beats in the rendered camera view. For combined camera travel and scaling, plan the screen path, solve for focus, and check the full projected subject on every frame of the move. See the tracking example in `references/motion-patterns-1080p.md#P1`. If removing the action leaves the same meaning, restage the shot.
+
+- Use `video_motion_propose` only on a host exposing it when motion consent is needed. Then use `video_motion_begin`, `video_motion_object`, `video_motion_inspect({ includeMobileCheck: true })` and `video_motion_finish` after clearing every blocking issue.
+
+4. **Minimal `video_motion_begin` Example** (replace placeholders from `video_motion_read`; prepend `* { transition: none !important; animation: none !important; }`):
    ```json
    {
      "sceneId": "<scene-id>",
-     "name": "Act 1 Workbench Reveal",
-     "story": "Establish empty ceramic cartridge slots then drop in the 20-layer 3D logo on beat 1.",
+     "name": "Act 1 3D Gallery Entry",
+     "story": "Continuous camera flies across ceramic PBR exhibits with projected SVG callout pins.",
      "mode": "stage",
      "startFrame": 0,
      "durationFrames": 180,
@@ -76,42 +81,60 @@ Every tier preserves existing subtitles, styles, visibility, and original audio 
      "expectedRevision": 4,
      "background": "#f4f1ea",
      "designBrief": {
-       "look": "Braun industrial hardware ceramic workbench with 20-layer 3D logo reveal and empty-slot drop",
-       "palette": ["#f4f1ea", "#131418", "#c84b31"]
+       "look": "Braun ceramic 3D PBR continuous gallery with projected HUD pins and zero static cards",
+       "palette": ["#f4f1ea", "#15161a", "#e84c1e"]
      }
    }
    ```
-   Call `video_motion_begin` -> `video_motion_object` (with valid `markers`) -> `video_motion_inspect({ includeMobileCheck: true })` -> verify `audit.issues` has zero `error` -> `video_motion_finish` (or `video_motion_cancel`).
-5. **Composite Timeline Verification**: After finishing acts, run `video_inspect_frames({ target: "timeline", times: [...] })` to verify the real rendered composition with footage, motion, and subtitles together.
+5. **Composite Timeline Verification**: After committing acts, ALWAYS run `video_inspect_frames({ target: "timeline", times: [...] })` to verify footage, motion, `stage_pip`, and subtitles together.
 
 ## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
 
-- **Built-in Agent**: If form (`overlay` / `stage` / `stage_pip` / mixed) or coverage (highlights vs full film) is unspecified, confirm both via `ask_user_question` first, then run `video_motion_propose` before `video_motion_begin`.
-- **Managed CLI (`cli-bridge` turn)**: Has the same full motion toolset (`video_motion_read`, `video_motion_propose`, `video_motion_begin..finish`, `video_motion_part_*`, `video_motion_inspect_film`) plus `ask_user_question`.
-- **Standalone External MCP (`cutroom-mcp`)**: Exposes `video_motion_set_intensity`, `video_motion_read`, `video_motion_begin`, `video_motion_object`, `video_motion_inspect`, `video_motion_finish`, `video_motion_cancel` (and `video_scene3d_*`), WITHOUT `video_motion_propose` or `video_motion_part_*`. Pass `replaceActiveDraft: true` (or call `video_motion_cancel`) if a prior draft exists. All surfaces receive MCP image blocks from `video_motion_inspect` and `video_inspect_frames({ target: "timeline", times })`.
+- **Built-in Agent**: Choose coverage and form within the task. Use `ask_user_question` for an unresolved change of direction and `video_motion_propose` only when consent is needed.
+- **Managed CLI (`cli-bridge` turn)**: Full motion toolset (`video_motion_read`, `video_motion_propose`, `video_motion_begin..finish`, `video_motion_part_*`, `video_motion_inspect_film`) plus `ask_user_question`.
+- **Standalone External MCP (`cutroom-mcp`, 34 tools)**: Exposes `video_motion_read`, `video_motion_begin`, `video_motion_object`, `video_motion_inspect`, `video_motion_finish`, `video_motion_cancel` (and `video_scene3d_*`), WITHOUT `video_motion_propose` or `video_motion_part_*`. Pass `replaceActiveDraft: true` (or call `video_motion_cancel`) when reworking an active draft.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 
-- [ ] One cohesive style family with zero cheap AI neon, glassmorphism piles, or static text card walls.
-- [ ] All brand logos use official SVG paths or 2× Retina offline `data:` PNGs; zero broken `http:`/`file:` images.
-- [ ] `video_motion_inspect({ includeMobileCheck: true })` checked on **`audit.issues`** with 0 blocking `error` items and crisp 390px mobile legibility (`>= 28px` body at 1080p).
-- [ ] Real composite timeline frames inspected via `video_inspect_frames({ target: "timeline", times })` verifying zero subtitle or `stage_pip` overlap.
+- [ ] 1 cohesive Materiality Family + continuous spatial transitions + living 2.5D/3D mechanisms; zero dark card walls or static AI stickers.
+- [ ] Zero system emojis on canvas; zero misaligned callout boxes on screen recordings (clean `sampleCam` / `cameraClips` zoom only).
+- [ ] Official SVG `<path>` or 2× Retina `data:` logos only; deterministic `mulberry32(seed)` PRNG (zero `Math.random()`).
+- [ ] `video_motion_inspect({ includeMobileCheck: true })` verified on **`audit.issues`** (0 `error`, `>= 28px` body at 1080p) AND `video_inspect_frames({ target: "timeline", times })` verified for zero subtitle / `stage_pip` overlap.
 
-**Style Master Index & 8 Cutroom-Native Style Families** (load via `skill("motion-director", reference="references/styles/file.md#ID")`):
+**Master Index & 10 Cutroom-Native Materiality Families** (`skill("motion-director", reference="references/styles/file.md#ID")`):
 
-- [references/styles/style-index.md](references/styles/style-index.md) — `#INDEX` Topic/Mood Router & Legacy 14-Archetype Mapping
-- [references/styles/industrial-hardware.md](references/styles/industrial-hardware.md) — `#IH1` Braun Ceramic/Obsidian, `#IH2` Glass Product & Clean Light, `#IH3` Accent & Contrast Discipline
-- [references/styles/editorial-ink-paper.md](references/styles/editorial-ink-paper.md) — `#EI1` Paper-and-Ink Editorial, `#EI2` Stroke-Order Whiteboard/Chalk/Plotter, `#EI3` Blueprint & Briefing Board
-- [references/styles/live-ui-product.md](references/styles/live-ui-product.md) — `#UI1` 2.5D Live Product Window & Cursor, `#UI2` Terminal-to-Canvas MCP Arc, `#UI3` Telestrator & X-Ray Focus
-- [references/styles/data-telemetry.md](references/styles/data-telemetry.md) — `#DT1` Telemetry & Animated Charts, `#DT2` Spatial Maps & Flow Fields, `#DT3` Pipelines, Circuits & Acoustic Terrain
-- [references/styles/kinetic-typography.md](references/styles/kinetic-typography.md) — `#KT1` Swiss Grid & Broadcast Titles, `#KT2` Flash Cuts & Split-Flap Counters, `#KT3` 1080p & 390px Typography Floors
-- [references/styles/tactile-collage-material.md](references/styles/tactile-collage-material.md) — `#TC1` Paper Collage, Risograph & Halftone, `#TC2` Layered Pop-Up Lightbox, `#TC3` Restrained Optical Materials
-- [references/styles/mechanical-3d-objects.md](references/styles/mechanical-3d-objects.md) — `#M3D1` Exploded Teardown & Cutaway, `#M3D2` Low-Poly & Isometric Diorama, `#M3D3` 3D Device & Physical Metaphors
-- [references/styles/presenter-and-narrative.md](references/styles/presenter-and-narrative.md) — `#PN1` Presenter Overlay & `stage_pip`, `#PN2` Documentary & Archival Narrative, `#PN3` Character Silhouette & Comic Beats
+- [references/styles/style-index.md](references/styles/style-index.md) — `#INDEX` 3-Axis Routing Matrix (10 Families × Motion Grammar × Palettes)
+- [references/styles/industrial-hardware.md](references/styles/industrial-hardware.md) — `#IH1` Braun Ceramic/Obsidian, `#IH2` Glass Product & Clean Light, `#IH3` Luminance Alternation
+- [references/styles/chinese-traditional-craft.md](references/styles/chinese-traditional-craft.md) — `#CN1` Polar `destination-out` Paper-Cut, `#CN2` Xuan-Paper Ink Wash, `#CN3` Dunhuang Mineral & Shadow Puppet
+- [references/styles/editorial-ink-paper.md](references/styles/editorial-ink-paper.md) — `#EI1` Paper-and-Ink World, `#EI2` Double-Pass Pen-Tip Whiteboard, `#EI3` Physical Enamel Briefing Wall
+- [references/styles/comic-cel-and-cinematic.md](references/styles/comic-cel-and-cinematic.md) — `#CC1` Hero Comic Halftone & Page-Flip, `#CC2` 12fps Cel Line Boil, `#CC3` 1-Point Atmospheric Rain/Depth Cinema
+- [references/styles/live-ui-product.md](references/styles/live-ui-product.md) — `#UI1` 2.5D Live Window & Cursor, `#UI2` Terminal-to-Canvas MCP Arc, `#UI3` Clean `sampleCam` Screen-Recording Zoom
+- [references/styles/data-telemetry.md](references/styles/data-telemetry.md) — `#DT1` Tabular Telemetry & FinOps Charts, `#DT2` Spatial Maps & Flow Fields, `#DT3` 3Blue1Brown Morphing & Acoustic Terrain
+- [references/styles/kinetic-typography.md](references/styles/kinetic-typography.md) — `#KT1` Swiss Grid & Magazine Cover Palettes, `#KT2` Flash Cuts & Split-Flap Counters, `#KT3` 1080p & 390px Floors
+- [references/styles/tactile-collage-material.md](references/styles/tactile-collage-material.md) — `#TC1` Cached Paper Grain & Risograph, `#TC2` Layered Pop-Up Lightbox, `#TC3` Optical Dither & Radar
+- [references/styles/mechanical-3d-objects.md](references/styles/mechanical-3d-objects.md) — `#M3D1` CSS `preserve-3d` Living Apparatus Library, `#M3D2` Native `cm.webgl` `THREE` PBR Continuous Gallery, `#M3D3` Cutaway & 3D Phone QA
+- [references/styles/presenter-and-narrative.md](references/styles/presenter-and-narrative.md) — `#PN1` `stage_pip` Presenter Framing, `#PN2` Multi-Pose Parametric Banter Mascot Rig, `#PN3` Archival & Depth-Ring Crowd
 
-**4 Core Craft Manuals** (load via `skill("motion-director", reference="references/file.md#ID")`):
+**4 Core Craft Manuals** (`skill("motion-director", reference="references/file.md#ID")`):
 
-- [references/craft-3d-and-logos.md](references/craft-3d-and-logos.md) — `#L1` Official Logo Offline Pipeline, `#L2` 20-Layer `sculptLogo3D`, `#L3` CSS 3D vs `scene3d`, `#L4` Depth-Ring Anti-Clipping
-- [references/craft-progressive-ui.md](references/craft-progressive-ui.md) — `#U1` `growPath` & Empty-Slot Drop, `#U2` 2.5D Live UI & Cursor, `#U3` Continuous Pan/Zoom World, `#U4` 3D Apparatus Metaphors
-- [references/sandbox-runtime-contract.md](references/sandbox-runtime-contract.md) — `#S1` Signature & Time Bases, `#S2` Per-Frame DOM Cloning, `#S3` CSP & 8s Timeout, `#S4` Safe Zones & Batch 3C Audit, `#S5` Browser->Cutroom Pipeline
-- [references/motion-patterns-1080p.md](references/motion-patterns-1080p.md) — `#P1` Camera & Transition Patterns 1–6, `#P2` Objects, UI & Data Patterns 7–16
+- [references/craft-3d-and-logos.md](references/craft-3d-and-logos.md) — `#L1` Offline Logo Pipeline, `#L2` 20-Layer `sculptLogo3D`, `#L3` Dual 3D Engines (`preserve-3d` vs `cm.webgl` `THREE`), `#L4` Depth-Ring Anti-Clipping
+- [references/craft-progressive-ui.md](references/craft-progressive-ui.md) — `#U1` `growPath` & Empty-Slot Drop, `#U2` 2.5D Live UI & `sampleCam` Zoom, `#U3` Continuous World Matrix, `#U4` Physical Apparatus Table
+- [references/sandbox-runtime-contract.md](references/sandbox-runtime-contract.md) — `#S1` Signature & `mulberry32(seed)`, `#S2` DOM Cloning & Once-Cached Textures, `#S3` Native `cm.webgl` `THREE` Contract, `#S4` Safe Zones & Graded Audit, `#S5` Project Trials and Local Review
+- [references/motion-patterns-1080p.md](references/motion-patterns-1080p.md) — `#P1` One-Take Camera Physics (`camZ`/`camX`, Focal Kick, Shake), `#P2` Seeded Particle Rejection-Sampling & Glyph Morph, `#P3` Living Physical Apparatus & Conduit Patterns
+
+**Full 342-Style Community Prompt Catalog (372 Total with 30 Cutroom Native Styles)** — load any exact style ID on demand via `skill("motion-director", reference="references/catalog/<file>#<ID>")` (e.g. `references/catalog/series-ag.md#B6`, `references/catalog/series-z.md#Z5`, `references/catalog/series-m.md#M18`):
+
+- [references/catalog/series-ag.md](references/catalog/series-ag.md) — Series A–G Code Samples + One-Take `#B6` (27 styles: `#A1`..`#G2`, `#B6`)
+- [references/catalog/series-m.md](references/catalog/series-m.md) — Series M Dynamic & Explainer Grammar (40 styles: `#M1`..`#M40`)
+- [references/catalog/series-k.md](references/catalog/series-k.md) — Series K Cartoon & Character Aesthetics (38 styles: `#K1`..`#K38`)
+- [references/catalog/series-z.md](references/catalog/series-z.md) — Series Z Chinese Traditional Craft (15 styles: `#Z1`..`#Z15`)
+- [references/catalog/series-h.md](references/catalog/series-h.md) — Series H Ready-Made Editorial Layouts (12 styles: `#H1`..`#H12`)
+- [references/catalog/series-l-1.md](references/catalog/series-l-1.md) (`#L1`..`#L7`), [references/catalog/series-l-2.md](references/catalog/series-l-2.md) (`#L8`..`#L17`), [references/catalog/series-l-3.md](references/catalog/series-l-3.md) (`#L18`..`#L29`), [references/catalog/series-l-4.md](references/catalog/series-l-4.md) (`#L30`..`#L41`), [references/catalog/series-l-5.md](references/catalog/series-l-5.md) (`#L42`..`#L52`), [references/catalog/series-l-6.md](references/catalog/series-l-6.md) (`#L53`..`#L59`) — Series L Visual Evidence & Multi-Genre Craft (59 styles)
+- [references/catalog/series-v.md](references/catalog/series-v.md) — Series V MG Motion Graphics (15 styles: `#V1`..`#V15`)
+- [references/catalog/series-x.md](references/catalog/series-x.md) — Series X Code-Video Motion Styles (31 styles: `#X1`..`#X31`)
+- [references/catalog/series-r.md](references/catalog/series-r.md) — Series R Cinematic & Cyberpunk References (7 styles: `#R1`..`#R7`)
+- [references/catalog/series-o-1.md](references/catalog/series-o-1.md) (`#O1`..`#O45`), [references/catalog/series-o-2.md](references/catalog/series-o-2.md) (`#O46`..`#O90`), [references/catalog/series-o-3.md](references/catalog/series-o-3.md) (`#O91`..`#O98`) — Series O Classic Cinema Visual Styles (98 styles)
+- [references/catalog/attribution.md](references/catalog/attribution.md) — Open-source attribution & free-sharing terms
+
+### Isolate embedded Three.js models
+For trusted local copies run node desktop/scripts/extract-three.mjs TIMELINE_JSON NEW_DIRECTORY --blend from the Cutroom repository. Select the representative pose with --frame=N. Inspect manifest.json warnings. Groups are candidates, including nested parts. Verify the standalone createModel(THREE) module in a fresh isolated browser. Register each complete editable .blend together with its .mjs and .glb in production/ as one source, use 24 fps and render [0,0.125) for the three views. Submit pilotId and the exact review digest via video_resource_collect, obtain an independent reviewOnly child check before reuse. Look up approved entries with kind=component. Never promote isolated parts as a complete character or assume a static pose retains its animation rig.

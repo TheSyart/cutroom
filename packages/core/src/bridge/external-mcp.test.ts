@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt'
 import { expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -376,24 +378,38 @@ it('lets a local HTTP/stdio client create, edit, undo, animate and read without 
       ).messages[0]?.content,
     ).toMatchObject({ type: 'text', text: expect.stringContaining('飞鸟') })
 
-    // A second connection is bound to the desktop's current project and cannot
-    // read the first connection's project resources.
+    // A second connection with identical clientInfo must select independently.
     await api.bootstrap({ sessionId: second.sessionId })
     await other.connect(
       new StdioClientTransport({ command: endpoint.launcherPath, args: [] }),
     )
     await expect(other.readResource({ uri: firstUris[0]! })).rejects.toThrow()
+    const selectOther = (action: string, name?: string) =>
+      other.callTool({
+        name: 'cutroom_project',
+        arguments: { action, ...(name ? { key: key(name) } : {}) },
+      })
+    expect(parse(await selectOther('status'))).toBeNull()
     expect(
-      parse(
-        await other.callTool({
-          name: 'cutroom_project',
-          arguments: { action: 'status' },
-        }),
-      ).projectId,
-    ).toBe(second.projectId)
+      await other.callTool({ name: 'video_edit_apply', arguments: {} }),
+    ).toMatchObject({ _meta: { code: 'project_required' } })
+    expect(parse(await selectOther('open', 'First')).projectId).toBe(
+      first.projectId,
+    )
+    expect(await selectOther('open', 'Second')).toMatchObject({
+      _meta: { code: 'project_in_use' },
+    })
+    expect(parse(await selectOther('status')).projectId).toBe(first.projectId)
     expect(
       parse(await call('cutroom_project', { action: 'status' })).projectId,
     ).toBe(second.projectId)
+    await call('cutroom_project', { action: 'release' })
+    expect(parse(await selectOther('open', 'Second')).projectId).toBe(
+      second.projectId,
+    )
+    expect(await call('video_edit_apply', {})).toMatchObject({
+      _meta: { code: 'project_required' },
+    })
   } finally {
     await Promise.allSettled([client.close(), other.close()])
     await api.close()
@@ -441,9 +457,16 @@ it.skipIf(
   spawnSync('ffmpeg', ['-version']).status !== 0 ||
     spawnSync('ffprobe', ['-version']).status !== 0,
 )(
-  'creates a project and returns a real exported MP4 with no consent callback',
+  'blocks unreviewed video delivery and renders a playable private MP4 preview',
   async () => {
-    const { api, root } = await makeApi()
+    const { api, root } = await makeApi({
+      extra: {
+        reviewSiteDirectory: join(
+          process.cwd(),
+          '../../desktop/src/renderer/public/review',
+        ),
+      },
+    })
     const projectsDir = join(root, 'projects')
     vi.stubEnv('CUTROOM_PROJECTS_DIR', projectsDir)
     const client = new Client({ name: 'SDK film client', version: '1.0' })
@@ -494,16 +517,28 @@ it.skipIf(
         resolutionPreset: '720p',
         filename: 'via-mcp',
       })
-      expect(result.isError, JSON.stringify(result)).not.toBe(true)
-      const job = parse(result)
+      expect(result.isError).toBe(true)
+      expect(result.content).toMatchObject([
+        { text: expect.stringContaining('prepare_final') },
+      ])
+      const preview = await call('video_export', {
+        action: 'review',
+        stage: 'requested',
+      })
+      expect(preview.isError, JSON.stringify(preview)).not.toBe(true)
+      const job = await api.exportJobs.status(
+        await api.videoProject.inspect(created.sessionId),
+        parse(preview).jobId,
+      )
       expect(job.status).toBe('succeeded')
+      expect(job.reviewOnly).toBe(true)
       const history = parse(await call('video_export', { action: 'list' }))
-      expect(history.jobs[0].jobId).toBe(job.jobId)
-      expect(existsSync(job.output.path)).toBe(true)
+      expect(history.jobs).toHaveLength(0)
+      expect(existsSync(job.output!.path)).toBe(true)
       const streams = JSON.parse(
         execFileSync(
           'ffprobe',
-          ['-v', 'error', '-show_streams', '-of', 'json', job.output.path],
+          ['-v', 'error', '-show_streams', '-of', 'json', job.output!.path],
           { encoding: 'utf8' },
         ).toString(),
       ).streams
@@ -511,6 +546,111 @@ it.skipIf(
         expect.arrayContaining(['video', 'audio']),
       )
       expect(snap.project.projectId).toBe(job.projectId)
+      const task = parse(
+        await call('video_handoff_note', {
+          taskAction: {
+            kind: 'create',
+            requestId: randomUUID(),
+            policy: {
+              direction: '保留原画和原声',
+              protectedSections: [
+                {
+                  assetId: added.project.assets[0]!.id,
+                  start: 0,
+                  end: 1,
+                  label: '完整演示',
+                },
+              ],
+            },
+          },
+        }),
+      )
+      const approve = async (questionId: string) =>
+        parse(
+          await call('video_edit_apply', {
+            decision: {
+              taskId: task.taskId,
+              epoch: task.epoch,
+              questionId,
+              choice: 'approve',
+              reply: '已确认此方案',
+            },
+          }),
+        )
+      expect((await approve(task.pending.questionId)).approved).toBe(true)
+      const current = await api.videoProject.inspect(created.sessionId)
+      const command = {
+        type: 'updateClip',
+        clipId: current.project.clips[0]!.id,
+        muted: true,
+      }
+      const candidate = parse(await call('video_edit_preview', { command }))
+      expect(
+        candidate.narrativeReview?.proposalId,
+        JSON.stringify(candidate),
+      ).toBeTruthy()
+      const apply = {
+        command,
+        narrativeReviewId: candidate.narrativeReview.proposalId,
+      }
+      const wait = parse(await call('video_edit_apply', apply))
+      expect(wait.status).toBe('pending_confirmation')
+      expect(
+        (await api.videoProject.inspect(created.sessionId)).project.revision,
+      ).toBe(current.project.revision)
+      expect((await approve(wait.questionId)).approved).toBe(true)
+      expect((await call('video_edit_apply', apply)).isError).not.toBe(true)
+      expect(
+        (await api.videoProject.inspect(created.sessionId)).project.clips[0]!
+          .muted,
+      ).toBe(true)
+      const reviewed = await call('video_export', {
+        action: 'review',
+        stage: 'rough',
+      })
+      expect(reviewed.isError, JSON.stringify(reviewed)).not.toBe(true)
+      const video = parse(reviewed)
+      const again = parse(
+        await call('video_export', {
+          action: 'review',
+          stage: 'rough',
+          background: true,
+        }),
+      )
+      expect(again.versionId).toBe(video.versionId)
+      expect(
+        parse(
+          await call('video_export', { action: 'status', jobId: video.jobId }),
+        ).versionId,
+      ).toBe(video.versionId)
+      const url = new URL(video.reviewUrl)
+      expect((await fetch(url)).status).toBe(200)
+      const response = await fetch(new URL(video.versionId + '.mp4', url), {
+        headers: { Range: 'bytes=0-7' },
+      })
+      expect(response.status).toBe(206)
+      expect((await response.arrayBuffer()).byteLength).toBe(8)
+      expect((await call('video_export', { action: 'start' })).isError).toBe(
+        true,
+      )
+      const batch = {
+        batchId: randomUUID(),
+        items: [{ versionId: video.versionId, at: 0.2, text: '复看动作' }],
+      }
+      for (let i = 0; i < 2; i++) {
+        const post = await fetch(new URL('batches', url), {
+          method: 'POST',
+          headers: { Origin: url.origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify(batch),
+        })
+        expect(post.status).toBe(200)
+      }
+      expect(
+        parse(await call('video_handoff_read', { view: 'feedback' })).feedback,
+      ).toHaveLength(1)
+      expect(
+        (await api.videoProject.inspect(created.sessionId)).project.revision,
+      ).toBe(current.project.revision + 1)
       expect(approvalAsks(api, created.sessionId)).toBe(0)
     } finally {
       await client.close()
@@ -526,9 +666,16 @@ it.skipIf(
   spawnSync('ffmpeg', ['-version']).status !== 0 ||
     spawnSync('ffprobe', ['-version']).status !== 0,
 )(
-  'verifies caption presets + undo, companion .srt export, and bidirectional MCP handoff on a real project',
+  'verifies caption presets + undo, reviewed companion .srt export, and bidirectional MCP handoff on a real project',
   async () => {
-    const { api, root } = await makeApi()
+    const { api, root } = await makeApi({
+      extra: {
+        reviewSiteDirectory: join(
+          process.cwd(),
+          '../../desktop/src/renderer/public/review',
+        ),
+      },
+    })
     const projectsDir = join(root, 'projects')
     vi.stubEnv('CUTROOM_PROJECTS_DIR', projectsDir)
     const client = new Client({ name: 'Codex MCP Acceptance', version: '1.0' })
@@ -544,7 +691,7 @@ it.skipIf(
           action: 'create',
           name: 'DualPathAcceptance',
         }),
-      ) as { sessionId: string; projectId: string }
+      ) as { sessionId: string; projectId: string; key: string }
 
       const file = join(root, 'clip.mp4')
       execFileSync('ffmpeg', [
@@ -630,7 +777,7 @@ it.skipIf(
         '已完成 S01 字幕与暖黑底卡样式配置',
       )
 
-      // 3. Export with preset=recommended & exportSrt=true and verify both MP4 and UTF-8 .srt on disk
+      // 3. Direct agent video export is blocked. Verify the same timeline via independent MCP review.
       await api.videoProject.updateProjectSettings({
         sessionId: created.sessionId,
         settings: { defaultExport: { brandOutro: false } },
@@ -641,13 +788,146 @@ it.skipIf(
         exportSrt: true,
         filename: 'dual-path-delivery',
       })
-      expect(exp.isError, JSON.stringify(exp)).not.toBe(true)
-      const job = parse(exp)
-      expect(job.status).toBe('succeeded')
-      expect(existsSync(job.output.path)).toBe(true)
+      expect(exp.isError).toBe(true)
+      expect(exp.content).toMatchObject([
+        { text: expect.stringContaining('prepare_final') },
+      ])
+      const checked = async (name: string, args: Record<string, unknown>) => {
+        const result = await call(name, args)
+        expect(result.isError, JSON.stringify(result)).not.toBe(true)
+        return parse(result)
+      }
+      const task = await checked('video_handoff_note', {
+        taskAction: {
+          kind: 'create',
+          requestId: randomUUID(),
+          policy: { direction: '保留字幕和测试音', protectedSections: [] },
+        },
+      })
+      expect(task.reviewUrl).toMatch(/^http:\/\/127\.0\.0\.1:/)
+      const opening = await fetch(task.reviewUrl + 'state')
+      expect(opening.status).toBe(200)
+      expect(await opening.json()).toMatchObject({
+        versions: [],
+        progress: { direction: '保留字幕和测试音' },
+      })
+      await checked('video_edit_apply', {
+        decision: {
+          taskId: task.taskId,
+          epoch: task.epoch,
+          questionId: task.pending.questionId,
+          choice: 'approve',
+          reply: '确认方案',
+        },
+      })
+      const { versionId, sha256 } = await checked('video_export', {
+        action: 'prepare_final',
+      })
+      const delivery = {
+        action: 'deliver',
+        versionId,
+        qa: '测试字幕与音频',
+        confirmation: '确认交付该版本',
+        exportSrt: true,
+      }
+      expect((await call('video_export', delivery)).isError).toBe(true)
+      // Synthetic host reports exercise the protocol, not a real viewer.
+      const report = {
+        versionId,
+        sha256,
+        visual: 'full',
+        audio: 'listened',
+        summary: '字幕与测试音',
+        issues: [],
+      }
+      const self = await checked('video_handoff_note', {
+        assessment: { ...report, role: 'director' },
+      })
+      expect(self.reviewMediaUrl).not.toContain(task.reviewUrl)
+      expect(
+        (await fetch(self.reviewMediaUrl, { headers: { Range: 'bytes=0-7' } }))
+          .status,
+      ).toBe(206)
+      expect((await fetch(new URL('state', self.reviewMediaUrl))).status).toBe(
+        410,
+      )
+      const reviewer = new Client({
+        name: 'Codex MCP Acceptance',
+        version: '1.0',
+      })
+      try {
+        await reviewer.connect(
+          new StdioClientTransport({ command: launcherPath, args: [] }),
+        )
+        const opened = await reviewer.callTool({
+          name: 'cutroom_project',
+          arguments: { action: 'open', key: created.key, reviewOnly: true },
+        })
+        expect(parse(opened).reviewOnly).toBe(true)
+        const independent = await reviewer.callTool({
+          name: 'video_handoff_note',
+          arguments: {
+            assessment: {
+              ...report,
+              role: 'independent',
+              hostReview: {
+                freshContext: true,
+                subagent: true,
+                observations: [
+                  { at: 0.4, kind: 'video', detail: '黑色背景上出现卡片字幕' },
+                  { at: 0.6, kind: 'audio', detail: '持续的单频测试音' },
+                ],
+              },
+            },
+          },
+        })
+        // An ordinary second connection cannot attest its own independence.
+        expect(independent.isError).toBe(true)
+        expect((await call('video_export', delivery)).isError).toBe(true)
+        // Seed the trusted boundary only for this SRT integration test.
+        const { seedReview } =
+          await import('../editing/review/scenes-test-fixture')
+        const { update, active } = await import('../editing/review/tasks')
+        const snapshot = await api.videoProject.inspect(created.sessionId)
+        await update(snapshot, (db) => {
+          const t = active(db)!,
+            v = t.versions.find((x) => x.versionId === versionId)!
+          const child = 'e'.repeat(64)
+          seedReview(t, v, child)
+          v.assessments!.push({
+            versionId,
+            sha256,
+            visual: 'full',
+            audio: 'listened',
+            issues: [],
+            summary: '测试音与字幕',
+            role: 'independent',
+            reviewer: child,
+            receiptEpoch: t.epoch,
+            submittedAt: Date.now(),
+            evidence: {
+              source: 'host',
+              hostSession: child,
+              recipientHash: 'test',
+              start: 0,
+              end: v.duration,
+              media: [],
+              observations: [
+                { at: 0.4, kind: 'video', detail: '黑色背景上出现卡片字幕' },
+                { at: 0.6, kind: 'audio', detail: '持续的单频测试音' },
+              ],
+            },
+          })
+        })
+      } finally {
+        await reviewer.close()
+      }
+      const job = await checked('video_export', delivery)
+      expect(job.status).toBe('delivered')
+      expect(existsSync(job.exportPath)).toBe(true)
       expect(job.srtPath).toBeTruthy()
-      expect(existsSync(job.srtPath)).toBe(true)
-      const srtText = readFileSync(job.srtPath, 'utf8')
+      expect(existsSync(job.srtPath!)).toBe(true)
+      const srtText = readFileSync(job.srtPath!, 'utf8')
       expect(srtText).toContain('00:00:00,100 --> 00:00:01,000')
       expect(srtText).toContain('Cutroom 双端协同实测字幕')
     } finally {
@@ -842,6 +1122,7 @@ it('exposes initialize.instructions, project-independent cutroom_skill (#ID slic
     const instructions = client.getInstructions()
     expect(instructions).toContain('cutroom_skill')
     expect(instructions).toContain('stage_pip')
+    expect(instructions).toContain(DIRECTOR_PROTOCOL)
 
     // 2) cutroom_skill works BEFORE any project is bound
     const listRes = await client.callTool({
@@ -870,6 +1151,19 @@ it('exposes initialize.instructions, project-independent cutroom_skill (#ID slic
     )
     expect(sliced.name).toBe('motion-director')
     expect(sliced.content).toContain('### IH1')
+    const recipe = parse(
+      await client.callTool({
+        name: 'cutroom_skill',
+        arguments: {
+          action: 'read',
+          name: 'editorial-director',
+          reference: 'references/direction-and-review.md#D3',
+        },
+      }),
+    )
+    expect(recipe.content).toContain('### D3')
+    expect(recipe.content).toContain('requestAssessment')
+    expect(recipe.content).not.toContain('### D2')
 
     // 4) Opening a project exposes .cutroom/skills in projectSkills and cutroom_skill
     const openRes = await client.callTool({
@@ -1015,3 +1309,54 @@ it('stdio bridge auto-restores boundProjectKey after restart and never retries t
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('requires transport-confirmed takeover across live stdio conversations and protects the previous project after failed selection', async () => {
+  const { api, root } = await makeApi()
+  const projects = join(root, 'projects')
+  mkdirSync(projects)
+  vi.stubEnv('CUTROOM_PROJECTS_DIR', projects)
+  const first = new Client({ name: 'owner', version: '1' })
+  const second = new Client(
+    { name: 'next', version: '1' },
+    { capabilities: { elicitation: { form: {} } } },
+  )
+  let allow = false
+  const { ElicitRequestSchema } =
+    await import('@modelcontextprotocol/sdk/types.js')
+  second.setRequestHandler(ElicitRequestSchema, async (req) => {
+    expect(req.params.message).toContain('One')
+    return allow
+      ? { action: 'accept' as const, content: { confirm: true } }
+      : { action: 'decline' as const }
+  })
+  const select = (client: Client, args: Record<string, unknown>) =>
+    client.callTool({ name: 'cutroom_project', arguments: args })
+  try {
+    const { launcherPath } = await api.cliBridge.mcpHost.ensureStarted()
+    for (const client of [first, second])
+      await client.connect(
+        new StdioClientTransport({ command: launcherPath, args: [] }),
+      )
+    const one = parse(await select(first, { action: 'create', name: 'One' }))
+    const two = parse(await select(second, { action: 'create', name: 'Two' }))
+    expect(one.projectId).not.toBe(two.projectId)
+    const args = { action: 'open', key: one.key }
+    const conflict = await select(second, args)
+    expect(conflict.isError).toBe(true)
+    const { takeoverId } = parse(conflict)
+    expect(takeoverId).toBeTruthy()
+    const takeover = { ...args, takeoverId, userReply: '确认接管' }
+    await expect(select(second, takeover)).rejects.toThrow('用户未授权接管')
+    expect(parse(await select(first, { action: 'status' })).projectId).toBe(
+      one.projectId,
+    )
+    allow = true
+    expect(parse(await select(second, takeover)).projectId).toBe(one.projectId)
+    expect(parse(await select(first, { action: 'status' }))).toBeNull()
+  } finally {
+    await Promise.all([first.close(), second.close()])
+    await api.close()
+    vi.unstubAllEnvs()
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 20000)

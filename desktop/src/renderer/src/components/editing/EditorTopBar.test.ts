@@ -2,6 +2,10 @@
 import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EditorTopBar from './EditorTopBar.vue'
+import {
+  resetSelectedMotionStylesForTests,
+  selectedMotionStyleIdsFor,
+} from './motionStyleSelection'
 
 const mock = vi.hoisted(() => ({
   state: null as any,
@@ -84,6 +88,7 @@ afterEach(() => {
   app?.unmount()
   root.remove()
   document.body.innerHTML = ''
+  resetSelectedMotionStylesForTests()
   vi.clearAllMocks()
 })
 
@@ -142,9 +147,18 @@ describe('editor top bar', () => {
     expect(
       root.querySelector('[data-testid="topbar-tools-group"]'),
     ).not.toBeNull()
+    const librariesGroup = root.querySelector(
+      '[data-testid="topbar-utility-group"]',
+    )!
     expect(
-      root.querySelector('[data-testid="editor-library-button"]'),
+      librariesGroup.querySelector('[data-testid="motion-style-trigger"]'),
     ).not.toBeNull()
+    expect(
+      librariesGroup.querySelector('[data-testid="editor-library-button"]'),
+    ).not.toBeNull()
+    expect(
+      librariesGroup.querySelector('[data-testid="editor-settings-button"]'),
+    ).toBeNull()
     expect(
       root.querySelector('[data-testid="editor-theme-toggle"]'),
     ).not.toBeNull()
@@ -173,6 +187,35 @@ describe('editor top bar', () => {
     await nextTick()
     expect(emitted.openManager).toHaveBeenCalledOnce()
     expect(emitted.openLibrary).toHaveBeenCalledOnce()
+  })
+
+  it('opens the 372-style motion library from the top-right creative libraries capsule and updates shared selection', async () => {
+    await mount()
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="motion-style-trigger"]')!
+      .click()
+    await nextTick()
+    expect(
+      document.querySelector('[data-testid="motion-style-count"]')?.textContent,
+    ).toContain('372 / 372 款')
+
+    const search = document.querySelector<HTMLInputElement>(
+      '[data-testid="motion-style-search"]',
+    )!
+    search.value = 'B6'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    document
+      .querySelector<HTMLButtonElement>('[data-style-option="B6"]')!
+      .click()
+    await nextTick()
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="motion-style-apply"]')!
+      .click()
+    await nextTick()
+
+    expect(selectedMotionStyleIdsFor('session-1')).toEqual(['B6'])
   })
 
   it('keeps the export, progress and cancellation attached to the originating project and run', async () => {

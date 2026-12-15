@@ -641,6 +641,10 @@ defineExpose({ scrollToBottom, scrollToKey, revealCall, revealAgents })
           <span>会话记录读取失败：{{ openError }}</span>
           <Button size="sm" variant="secondary" @click="retryOpen">重试</Button>
         </div>
+        <slot
+          v-if="openState === 'open' && !order.length && !running"
+          name="empty"
+        />
         <DynamicScroller
           ref="list"
           class="list"

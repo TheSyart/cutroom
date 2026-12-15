@@ -50,6 +50,16 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   resource_kind_conflict: '这份原件已登记为其他媒体类型。',
   resource_library_version:
     '当前应用无法读取这个版本的资源库，请更新 Cutroom。',
+  resource_logo_origin: '请先登记 Logo 原件，再保存透明版或配色版。',
+  reviewer_conflict:
+    '审片身份、版本或媒体凭据不符，请由已获授权的独立子会话重新检查。',
+  review_unauthorized:
+    '这个工程尚未授权宿主子会话查看画面和声音，当前仅可预览。',
+  intent_too_late: '该片段已制作，不能事后补充停留理由。',
+  user_consent_required: '请在宿主中确认对当前版本的决定。',
+  delivery_unverified: '当前版本暂不能交付，请核对审核记录与导出文件。',
+  resource_review_required: '该素材仍待复核，通过后才能跨工程复用。',
+  resource_review_stale: '素材已变化，请重新检查当前版本。',
   resource_not_found: '找不到这项资源，请重新打开资源库。',
   resource_original_invalid: '资源原件无效或为空，请检查文件。',
   resource_original_mismatch: '资源原件与生成记录不一致，请核对文件。',
@@ -167,6 +177,10 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_project_directory: '工程记录或交付目录无效，请检查工程文件夹。',
   export_failed: '视频导出失败，请检查素材和 FFmpeg。',
   ffprobe_missing: '未找到 ffprobe，请安装包含 ffprobe 的 FFmpeg。',
+  invalid_export_range: '所选审片区间没有画面，请调整起止时间。',
+  creative_repair_required: '审片发现必须修改的问题，请返修后重新检查。',
+  creative_review_required:
+    '当前版本还需要完整观看，请完成独立审片或记录导演复核。',
   invalid_export_options: '请至少选择视频导出或音频导出。',
   invalid_export_destination: '请选择有效的 MP4 导出位置。',
   replacement_too_short:

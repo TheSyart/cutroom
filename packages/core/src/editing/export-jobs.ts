@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { EmperorError } from '../errors'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { reviewRangeSchema } from './export-range'
+export { reviewRangeSchema } from './export-range'
 import { probeMedia } from './analysis/media-process'
 import {
   renderVideoProject,
@@ -12,7 +14,7 @@ import {
 } from './export'
 import { portableDigest, PROJECT_PRIVATE_DIR } from './project-layout'
 import { readProjectManifest } from './project-manifest'
-import { DEFAULT_PROJECT_FPS } from './timebase'
+import { DEFAULT_PROJECT_FPS, SUPPORTED_EXPORT_FPS } from './timebase'
 import type { VideoProjectResult } from './types'
 import { recordWorkspaceOutput } from './workspace-inputs'
 
@@ -21,17 +23,12 @@ export const exportPresetFields = {
   format: z.enum(['mp4', 'mov']),
   codec: z.enum(['h264', 'hevc']),
   quality: z.enum(['standard', 'recommended', 'high']),
-  fps: z.union([
-    z.literal(24),
-    z.literal(25),
-    z.literal(30),
-    z.literal(50),
-    z.literal(60),
-  ]),
+  fps: z.literal(SUPPORTED_EXPORT_FPS),
 }
 const exportOptions = z
   .object({
     ...exportPresetFields,
+    reviewRange: reviewRangeSchema,
     exportVideo: z.boolean(),
     brandOutro: z.boolean(),
     exportSrt: z.boolean(),
@@ -58,6 +55,7 @@ const jobSchema = z.object({
   jobId: z.uuid(),
   projectId: z.string(),
   revision: z.number().int(),
+  reviewOnly: z.boolean().optional(),
   source: z.enum(['manual', 'agent', 'managed']),
   createdAt: z.number(),
   finishedAt: z.number().optional(),
@@ -199,9 +197,11 @@ export class ExportJobService {
   async start(
     snapshot: VideoProjectResult,
     source: 'agent' | 'manual',
-    options: RenderVideoOptions,
+    options: RenderVideoOptions & { reviewOnly?: boolean },
   ) {
     const supplied = exportOptions.parse(options)
+    if (supplied.reviewRange && !options.reviewOnly)
+      throw new EmperorError('区间输出仅供审片。', 'invalid_export_range')
     options.signal?.throwIfAborted()
     const missing = new Set(snapshot.missingAssetIds)
     if (snapshot.project.clips?.some((clip) => missing.has(clip.assetId)))
@@ -220,11 +220,12 @@ export class ExportJobService {
       ? 'mov'
       : (supplied.format ?? 'mp4')
     const brandOutro =
-      supplied.exportVideo === false
+      supplied.exportVideo === false || supplied.reviewRange
         ? false
         : (supplied.brandOutro ?? settings?.defaultExport.brandOutro ?? true)
-    const exportSrt =
-      supplied.exportSrt ?? settings?.defaultExport.exportSrt ?? false
+    const exportSrt = supplied.reviewRange
+      ? false
+      : (supplied.exportSrt ?? settings?.defaultExport.exportSrt ?? false)
     const job: Job = {
       jobId: randomUUID(),
       projectId: snapshot.project.projectId,
@@ -232,6 +233,7 @@ export class ExportJobService {
       createdAt: Date.now(),
       status: 'running',
       source,
+      ...(options.reviewOnly ? { reviewOnly: true } : {}),
       pid: process.pid,
       progress: 0,
       settings: {
@@ -279,12 +281,13 @@ export class ExportJobService {
           },
         })
         job.output = await outputReceipt(root, result.path, options.ffmpegPath)
-        await recordWorkspaceOutput(snapshot, result.path, {
-          sha256: job.output.sha256,
-          sizeBytes: job.output.sizeBytes,
-          revision: job.revision,
-          source: 'export',
-        }).catch(() => undefined)
+        if (!options.reviewOnly)
+          await recordWorkspaceOutput(snapshot, result.path, {
+            sha256: job.output.sha256,
+            sizeBytes: job.output.sizeBytes,
+            revision: job.revision,
+            source: 'export',
+          }).catch(() => undefined)
         if (result.audioPath && result.audioPath !== result.path) {
           job.audioOutput = await outputReceipt(
             root,
@@ -453,7 +456,7 @@ export class ExportJobService {
     jobs.sort(
       (a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt),
     )
-    return { jobs, unreadableJobIds }
+    return { jobs: jobs.filter((j) => !j.reviewOnly), unreadableJobIds }
   }
 
   async list(snapshot: VideoProjectResult) {

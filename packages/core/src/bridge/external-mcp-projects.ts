@@ -27,6 +27,7 @@ export function externalMcpProjects(
   projects: () => VideoProjectService,
   knownPaths: () => string[],
   analysis: () => VideoAnalysisService,
+  precisionModel?: () => string | undefined,
 ): ExternalMcpProjects {
   async function identity(path: string) {
     const info = await stat(path, { bigint: true })
@@ -44,6 +45,36 @@ export function externalMcpProjects(
   }
   return {
     inspect,
+    async precision(binding, request) {
+      const service = projects()
+      const { sessionId } = binding
+      if (!sameBinding(binding, await inspect(sessionId)))
+        throw new Error('精剪工程绑定已改变。')
+      const current = await service.editRunStatus({ sessionId })
+      if (!request || current) {
+        if (!current) return null
+        const { runId, state, message, exportPath } = current
+        return {
+          runId,
+          state,
+          message,
+          ...(state === 'delivered' ? { exportPath } : {}),
+        }
+      }
+      if (
+        precisionModel?.() !== request.model ||
+        (await service.editingPermission({ sessionId })).mode !== 'managed'
+      )
+        throw new Error('请先在此工程启用托管，并使用与宿主相同的 CLI 模型。')
+      if (!sameBinding(binding, await inspect(sessionId)))
+        throw new Error('工程已切换。')
+      const { runId, state } = await service.startEditRun({
+        sessionId,
+        brief: request.brief,
+        mode: 'new',
+      })
+      return { runId, state }
+    },
     async list() {
       const paths = [
         ...new Set([
@@ -51,7 +82,7 @@ export function externalMcpProjects(
           ...(await projects().discoverDefaultWorkspaceProjects()),
         ]),
       ]
-      const summaries = await projects().listSummaries(paths)
+      const summaries = await projects().listSummaries(paths, 'binding')
       const found = []
       for (const p of summaries) {
         if (p.missing) continue

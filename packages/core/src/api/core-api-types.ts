@@ -7,6 +7,8 @@ import type { WebFetchClient } from '../network/web-fetch-client'
 import type { PreviewToolRunner } from '../workspace/preview-convert'
 
 export interface CoreApiCreateOptions extends HarnessHostOptions {
+  reviewSiteDirectory?: string
+  reviewRoutes?: () => readonly import('../editing/production/reviewer').IndependentMediaRoute[]
   brandOutroDirectory?: string
   imageGenerationBackends?: Partial<
     Record<SubscriptionImageProvider, ImageGenerationBackend>

@@ -1,12 +1,12 @@
-# Live 2.5D Product UI & Focus Style Family
+# Live 2.5D Product UI & Clean Screen-Recording Camera Style Family
 
-High-clarity software choreography replacing blurry full-screen screenshots with razor-sharp 2.5D live product interfaces, terminal-to-canvas agent bridges, and restrained focus callouts. Load `#UI1`, `#UI2`, or `#UI3`.
+High-clarity software choreography: crisp 2.5D live product windows, terminal-to-canvas agent bridges, and zero-box Screen Studio cinema camera zooms on real recordings. Load `#UI1`, `#UI2`, or `#UI3`.
 
 ## Index
 
 - `#UI1` 2.5D Live Product Window, Cursor & Spreadsheet Choreography
 - `#UI2` Terminal-to-Canvas MCP Arc & Code Execution
-- `#UI3` Tactical Telestrator & X-Ray Focus Callout
+- `#UI3` Clean Screen-Recording Cinema Zoom (`sampleCam` & `cameraClips` — Zero Boxes)
 
 ### UI1 · 2.5D Live Product Window, Cursor & Spreadsheet Choreography
 
@@ -21,10 +21,18 @@ High-clarity software choreography replacing blurry full-screen screenshots with
 - **Causal beat**: Type the real command/tool call deterministically (`str.slice(0, Math.floor(p * str.length))`), hit Enter, launch a `growPath` emerald or vermilion signal arc straight into the app's Activity Island, then trigger real canvas nodes or timeline updates on impact.
 - **Typography**: Keep terminal font `>= 26–30px` at 1080p, maximum 4–6 visible lines (never dump 40 lines of tiny log soup), highlighting the single decisive command or returned metric.
 
-### UI3 · Tactical Telestrator & X-Ray Focus Callout
+### UI3 · Clean Screen-Recording Cinema Zoom (`sampleCam` & `cameraClips` — Zero Boxes)
 
-Distilled from sports telestrators and X-ray reveal callouts (strictly replacing cheap sci-fi neon HUDs):
+Battle-tested Screen Studio standard replacing error-prone red callout boxes and dark masks over real desktop/mobile recordings:
 
-- **Telestrator annotation**: Draw clean crisp ink/chalk tactical circles, directional movement arrows, and zone highlights over real footage or UI stills; give frame boxes clean breathing padding outside the target so they never hide button labels.
-- **X-Ray / Cutaway inspection**: Slide a crisp bounded inspection lens/band across a product window or timeline to expose underlying architecture (e.g., source coordinates, audio waveform, or render layers) and retract cleanly when returning to the main view.
-- **Audit**: Every annotation, cursor, and lens mask has an independent ID; labels augment real UI text without replacing it.
+- **Strict Zero-Box / Zero-Mask Rule**: NEVER draw red highlight rectangles, dark spotlight masks, or floating text arrows over live screen recordings (they constantly misalign when UI scrolls or resolutions vary and clutter the real product). Keep the recording 100% crisp and unobstructed.
+- **Edge-Clamped Smooth Camera Zoom (`sampleCam` / `addCameraClip`)**:
+  - Use Cutroom native `addCameraClip` (`video_edit_apply`) on real video clips, or in a source animation apply edge-clamped zoom/pan `sampleCam(absT, keyframes)` so the scaled frame NEVER leaks black margins:
+    ```js
+    const maxTx = ((zoom - 1) * W) / 2,
+      maxTy = ((zoom - 1) * H) / 2
+    const tx = clamp((0.5 - focusX) * W * zoom, -maxTx, maxTx)
+    const ty = clamp((0.5 - focusY) * H * zoom, -maxTy, maxTy)
+    ```
+  - **Paired-Control Framing Check**: When zooming onto a setting row (e.g. left label `Google One` + right button `Manage`), calibrate `zoom` (`1.35×–2.1×`) and `(focusX, focusY)` by inspecting actual key frames (`video_inspect_frames`) so BOTH the identifying label and the clicked button remain clearly inside the viewport together.
+- **Optional X-Ray Cutaway**: Only when explaining internal system architecture (not clicking real UI), slide a clean bounded cutaway band to reveal underlying coordinates/waveforms and retract cleanly.

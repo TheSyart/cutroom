@@ -3,6 +3,7 @@ import { lstat, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { readJson, writeJsonAtomic } from '../../store/atomic-json'
 import { findExecutable } from '../analysis/paths'
+import { readProjectOutputFps } from '../project-manifest'
 import { EditingMediaCache } from '../media-cache'
 import { isManagedVideoPath, isLibraryAssetPath } from '../linked-media'
 import type { PreviewMediaCache, PreviewMediaKind } from '../preview-media'
@@ -232,6 +233,10 @@ export class ProjectPlayback {
     )
     if (!boundary) error('当前修订没有这个画面交界。', 'boundary_missing')
     const range = picturePreviewRange(boundary)
+    const fps = await readProjectOutputFps(
+      snapshot.projectPath,
+      snapshot.project.projectId,
+    )
     const used = new Set(snapshot.project.clips.map((c) => c.assetId))
     for (const scene of snapshot.project.motionScenes ?? [])
       if (
@@ -255,7 +260,8 @@ export class ProjectPlayback {
     const key = createHash('sha256')
       .update(
         JSON.stringify([
-          'picture-boundary-v3',
+          'picture-boundary-v4',
+          fps,
           snapshot.project,
           input.runId,
           input.generation,
@@ -282,7 +288,7 @@ export class ProjectPlayback {
             return await renderVideoProject(snapshot, {
               destination: file,
               ffmpegPath,
-              fps: 30,
+              fps,
               brandOutro: false,
               recordWorkspaceOutput: false,
               preferHardwareEncoding: false,

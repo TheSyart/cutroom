@@ -1,7 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { activeEntry, resolveModelAuthMode } from '../../config/model-config'
+import {
+  activeEntry,
+  findEntry,
+  resolveModelAuthMode,
+} from '../../config/model-config'
+import { entryPrices, ledgerUsage, usageCostUsd } from '../../model/usage-cost'
+import { ProjectMediaGrants } from '../approval/project-media'
+import {
+  createReviewer,
+  type IndependentMediaRoute,
+} from '../../editing/production/reviewer'
 import { routeRecipientScope } from '../../llm/route'
+import { directionSnapshot } from '../../editing/review/tasks'
+import { withDirectionScope } from '../../editing/review/agent'
 import { projectOperation } from '../../editing/mcp-operation'
 import { createMotionTools } from '../../editing/motion-tools'
 import {
@@ -39,16 +51,127 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       | 'voiceSuite'
     > & {
       agentExport?: AgentExportDeps
+      reviewRoutes?: () => readonly IndependentMediaRoute[]
       douyin?: import('../../douyin/service').DouyinCliService
       platforms?: import('../../platforms/registry').PlatformRegistry
     },
   ): void {
     if (this.videoProjectToolsInstalled) return
     this.videoProjectToolsInstalled = true
+    const focusDraft = async (agent: Agent) => {
+      const recipient =
+        projectOperation.getStore()?.sessionId === agent.id
+          ? this.visionRecipientFor(agent)
+          : this.precisionRecipient(agent.id)
+      if (recipient && this.precisionRuns?.isRunning(agent.id))
+        return this.precisionRuns.source(agent.id, recipient.scope)
+    }
     const regularTools = createVideoProjectTools({
       ...resources,
       soundGenerator,
       narrativeQuestions: this.questions,
+      authorizeReview: async (ctx, tool) => {
+        const model = process.env.CUTROOM_HOST_ACP_MODEL?.trim()
+        if (
+          !model ||
+          !tool.agent ||
+          resources?.reviewRoutes ||
+          this.taskBudget().maxCostUsd !== undefined ||
+          projectOperation.getStore()?.source === 'external_mcp'
+        )
+          return
+        const grants = new ProjectMediaGrants(this.kept.paths.stateRoot)
+        const scope = {
+          projectId: ctx.project.projectId,
+          projectPath: ctx.projectPath,
+          recipient: 'antigravity-acp:' + model,
+        }
+        const persistent: string[] = []
+        for (const kind of ['video', 'audio']) {
+          const toolName = 'video_handoff_note:review-' + kind
+          if (!(await grants.has(scope, toolName))) {
+            if (!tool.agent.session.hasOpenTurn()) return
+            const approved = await this.approval.request({
+              agent: tool.agent,
+              callId: tool.callId,
+              toolName,
+              risk: 'disclosure',
+              signal: tool.signal,
+              projectMedia: scope,
+              reason:
+                '是否向本机 Antigravity 独立子会话（' +
+                model +
+                '）发送工程「' +
+                ctx.project.name +
+                '」审片所需的' +
+                (kind === 'audio' ? '声音' : '画面') +
+                '？',
+            })
+            if (approved !== 'allowed-once') return
+          }
+          if (await grants.has(scope, toolName)) persistent.push(toolName)
+        }
+        return {
+          model,
+          current: async () =>
+            !tool.signal.aborted &&
+            process.env.CUTROOM_HOST_ACP_MODEL?.trim() === model &&
+            this.taskBudget().maxCostUsd === undefined &&
+            (
+              await Promise.all(
+                persistent.map((name) => grants.has(scope, name)),
+              )
+            ).every(Boolean),
+        }
+      },
+      requestAssessment: createReviewer({
+        llm: this.llm,
+        grants: new ProjectMediaGrants(this.kept.paths.stateRoot),
+        ffmpegPath: async () => (await service.analysisStatus()).ffmpegPath,
+        mediaRoutes: resources?.reviewRoutes,
+        ...(process.env.CUTROOM_DEEPSEEK_REVIEW_MODEL && {
+          visualReview: {
+            stateRoot: this.kept.paths.stateRoot,
+            model: process.env.CUTROOM_DEEPSEEK_REVIEW_MODEL,
+            windowLimit: Number(
+              process.env.CUTROOM_DEEPSEEK_REVIEW_WINDOWS ?? 12,
+            ),
+          },
+        }),
+        prices: (routeId) => {
+          const entry = findEntry(this.kept.modelConfig, routeId)
+          return entry ? entryPrices(entry) : null
+        },
+        remainingUsd: (sessionId) => {
+          const cap = this.taskBudget().maxCostUsd
+          return cap === undefined
+            ? undefined
+            : Math.max(
+                0,
+                cap - this.taskTree(sessionId).verdict().spentUsdNanos / 1e9,
+              )
+        },
+        chargeUsd: (sessionId, cost) =>
+          this.taskTree(sessionId).chargeUsd(cost),
+        recordUsage: (sessionId, route, usage, pilot) => {
+          const entry = findEntry(this.kept.modelConfig, route.id)
+          const counts = ledgerUsage(usage)
+          const costUsd = entry
+            ? usageCostUsd(counts, entryPrices(entry))
+            : null
+          if (costUsd !== null) this.taskTree(sessionId).chargeUsd(costUsd)
+          this.kept.tokenTracker.record(
+            route.modelId,
+            { ...counts },
+            {
+              provider: entry?.provider ?? null,
+              usageType: pilot ? 'pilot_review' : 'independent_review',
+              modelEntryId: route.id,
+              costUsd,
+            },
+          )
+        },
+      }),
       onMediaStage: (context, stage) => this.recordMediaStage(context, stage),
       activeExternalMediaCalls: (sessionId) =>
         this.activeExternalEditingCalls(sessionId),
@@ -71,14 +194,22 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       commitGeneratedAsset: (sessionId, target, write) =>
         this.precisionRuns?.commitGeneratedAsset(sessionId, target, write) ??
         write(),
-      focusDraft: async (agent) => {
+      stageProduction: async (agent, runId, generation, project, signal) => {
         const recipient =
           projectOperation.getStore()?.sessionId === agent.id
             ? this.visionRecipientFor(agent)
             : this.precisionRecipient(agent.id)
-        if (recipient && this.precisionRuns?.isRunning(agent.id))
-          return this.precisionRuns.source(agent.id, recipient.scope)
+        if (!this.precisionRuns || !recipient) throw Error('精剪任务已经失效。')
+        return this.precisionRuns.stageProduction(
+          agent.id,
+          recipient.scope,
+          runId,
+          generation,
+          project,
+          signal,
+        )
       },
+      focusDraft,
       covers,
       ...(images
         ? {
@@ -113,6 +244,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
           service,
           resources.agentExport,
           (sessionId) => this.precisionRuns?.isRunning(sessionId) ?? false,
+          focusDraft,
         ),
       )
     }
@@ -130,6 +262,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         : this.visionRecipientFor(agent)?.scope
     }
     const motionTools = createMotionTools(service, motionScope, {
+      agentExport: resources?.agentExport,
       onMediaStage: (context, stage) => this.recordMediaStage(context, stage),
       questions: this.questions,
       attachments: this.attachments,
@@ -196,7 +329,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
     for (const tool of videoTools) {
       this.allowedVideoTools.add(tool.name)
       this.lifecycle.addTeardown(
-        this.tools.register(tool, {
+        this.tools.register(withDirectionScope(tool), {
           visible: (agent) =>
             this.isEditingAgent(agent) &&
             (tool.name !== 'video_generate_image' ||
@@ -204,6 +337,30 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         }),
       )
     }
+    const taskContexts = new WeakMap<Agent, string>()
+    const refreshDirection = async ({ agent }: { agent: Agent }) => {
+      if (!this.isEditingAgent(agent)) return
+      const snapshot = await service
+        .inspect(agent.session.id)
+        .then(directionSnapshot)
+        .catch(
+          () =>
+            'Task unavailable. Read video_handoff_read(view=task) before any edit.',
+        )
+      taskContexts.set(agent, snapshot)
+    }
+    this.middleware.preAssemble.push(refreshDirection)
+    this.lifecycle.addTeardown(() => {
+      const index = this.middleware.preAssemble.indexOf(refreshDirection)
+      if (index >= 0) this.middleware.preAssemble.splice(index, 1)
+    })
+    this.lifecycle.addTeardown(
+      this.prompt.context({
+        name: 'cutroom-direction',
+        order: 119,
+        text: ({ agent }) => (agent ? (taskContexts.get(agent) ?? '') : ''),
+      }),
+    )
     const motionSkillPath = join(
       this.kept.templatesDir,
       'agent',
@@ -297,7 +454,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
     for (const tool of tools) {
       this.allowedVideoTools.add(tool.name)
       this.lifecycle.addTeardown(
-        this.tools.register(tool, {
+        this.tools.register(withDirectionScope(tool), {
           visible: (agent) =>
             this.isEditingAgent(agent) &&
             (tool.name === 'video_start_precision_edit'

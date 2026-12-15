@@ -19,13 +19,24 @@ export type ProjectOperationCommit = {
   settings?: { before: ProjectBaseSettings; after: ProjectBaseSettings }
   targets: ProjectOperationTarget[]
 }
+export interface DirectionLease {
+  taskId: string
+  epoch: number
+  revision: number
+  directionVersion: number
+  proposalId?: string
+  changeKey?: string
+}
+
 type Operation = {
+  externalCurrent?: () => boolean
   externalBinding?: {
     projectId: string
     path: string
     identity: string
     sessionId: string
   }
+  reviewLease?: DirectionLease
   externalScope?: string
   observedRevision: number | null
   turn: number
@@ -57,6 +68,12 @@ export function committedTargets(
         add(id, prev.get(id), next.get(id))
     }
   }
+  for (const key of ['groups', 'events', 'sources', 'pilots'] as const)
+    changed<{ id: string }>(
+      before.production?.[key] ?? [],
+      after.production?.[key] ?? [],
+      (id) => targets.push({ kind: key, id }),
+    )
   changed(
     before.motionScenes ?? [],
     after.motionScenes ?? [],

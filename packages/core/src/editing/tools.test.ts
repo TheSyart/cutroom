@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { userText } from '../llm/message'
+import type { SessionEvent } from '../session-log/types'
+import { withDirectionScope } from './review/agent'
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -125,6 +129,86 @@ async function run(
 }
 
 describe('video project agent tools', () => {
+  it('guards actual subtitle writes, binds each approval to one user message and avoids a second dialog', async () => {
+    const { service, sessionId } = await seeded()
+    const ask = vi.fn()
+    const { byName } = toolsFor(service, 'allowed-once', undefined, { ask })
+    const events: SessionEvent[] = []
+    const invoke = async (name: string, args: unknown) => {
+      const tool = withDirectionScope(byName.get(name)!)
+      const call = context(sessionId)
+      Object.assign(call.agent!.session, { events })
+      return JSON.parse(String(await tool.execute(tool.parse(args), call)))
+    }
+    const reply = () =>
+      events.push({
+        type: 'user/message',
+        time: Date.now(),
+        seq: events.length,
+        data: userText('同意'),
+      })
+    await invoke('video_edit_apply', {
+      command: { type: 'addSubtitle', start: 1, end: 2, text: '14:23' },
+    })
+    const before = (await service.inspect(sessionId)).project
+    const task = await invoke('video_handoff_note', {
+      taskAction: {
+        kind: 'create',
+        requestId: randomUUID(),
+        policy: { direction: '时间不可改', input: 'lockedScript' },
+      },
+    })
+    const decide = (questionId: string) =>
+      invoke('video_handoff_note', {
+        decision: {
+          taskId: task.taskId,
+          epoch: task.epoch,
+          questionId,
+          choice: 'approve',
+          reply: '同意',
+        },
+      })
+    await expect(decide(task.pending.questionId)).rejects.toMatchObject({
+      code: 'user_reply_required',
+    })
+    reply()
+    await decide(task.pending.questionId)
+    const command = {
+      type: 'updateSubtitle',
+      subtitleId: before.subtitles[0]!.id,
+      text: '14:24',
+    }
+    const preview = async () =>
+      (await invoke('video_edit_preview', { command })).narrativeReview
+        .proposalId
+    const apply = async () =>
+      invoke('video_edit_apply', {
+        command,
+        narrativeReviewId: await preview(),
+        expectedRevision: before.revision,
+      })
+    const question = await apply()
+    expect(question.status).toBe('pending_confirmation')
+    expect((await service.inspect(sessionId)).project.subtitles[0]!.text).toBe(
+      '14:23',
+    )
+    await expect(decide(question.questionId)).rejects.toMatchObject({
+      code: 'user_reply_required',
+    })
+    reply()
+    await decide(question.questionId)
+    await expect(
+      invoke('video_edit_apply', {
+        command: { ...command, text: '14:25' },
+        narrativeReviewId: question.proposalId,
+      }),
+    ).rejects.toMatchObject({ code: 'narrative_preview_required' })
+    await apply()
+    expect((await service.inspect(sessionId)).project.subtitles[0]!.text).toBe(
+      '14:24',
+    )
+    expect(ask).not.toHaveBeenCalled()
+  })
   it('lists the editing tools', async () => {
     const { service } = await seeded()
     const { tools } = toolsFor(service)

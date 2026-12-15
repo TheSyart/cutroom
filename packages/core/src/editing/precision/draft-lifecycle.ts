@@ -6,7 +6,6 @@ import {
   readEditingBrief,
   saveEditingBrief,
 } from '../editing-brief'
-import { authorizedMotionIntensity } from '../motion-intensity'
 import { verifyRetakeAnchor } from '../speech-audit'
 import {
   compareNarrative,
@@ -14,6 +13,8 @@ import {
   type NarrativePageRequest,
   type ProtectedSection,
 } from '../narrative-review'
+import { currentDirection, checkDirection, guardDraft } from '../review/tasks'
+import { mergeDirectionReview } from '../review/direction'
 import { backwardSeams } from '../narrative-audit'
 import { assertReferenceEdit } from '../reference-plan-edits'
 import { requireReferenceVideo } from '../reference-plan-files'
@@ -27,7 +28,11 @@ import {
   currentObservedSourceIds,
   sourceFileFingerprint,
 } from '../source-notes'
-import { equalsTimeline, visualProgress } from '../draft-observation'
+import {
+  describeDraftChange,
+  equalsTimeline,
+  visualProgress,
+} from '../draft-observation'
 import { resolveCaptionStyle } from '../timeline'
 import {
   fail,
@@ -80,7 +85,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
           'edit_run_vision_required',
         )
       const { ffmpegPath, transcriptionProvider = 'whisper' } =
-        await this.options.ready(current)
+        await this.options.ready(current, brief)
       let previousProposal: EditTreatment | undefined
       if (mode === 'revise_treatment') {
         const prior = previous?.run
@@ -299,27 +304,13 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
     return this.locked(sessionId, async () => {
       const { root, run, current } = await this.require(sessionId, scope)
       this.assertGeneration(run, expectedGeneration)
-      const stored = current.motionIntensity ?? 'none'
-      if (
-        stored !== 'none' &&
-        treatment.motionIntensity &&
-        treatment.motionIntensity !== stored
-      )
-        fail(
-          '精剪方案的动效强度与工程设置不同，请刷新方案。',
-          'motion_intensity_changed',
-        )
+      const storedEnabled = Boolean(current.motionEnabled)
       treatment = {
         ...treatment,
         ...(treatment.referencePlan &&
         !treatment.referencePlan.dimensions.includes('captions')
           ? { captionPolicy: 'locked' as const }
           : {}),
-        motionIntensity:
-          treatment.motionIntensity ??
-          (treatment.motionPlan?.length
-            ? authorizedMotionIntensity(stored)
-            : stored),
       }
       if (
         run.state !== 'analyzing' &&
@@ -435,7 +426,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         await requireReferenceVideo(root, run.draft, treatment.referencePlan)
       run.approved = false
       run.treatment = treatment
-      run.motionSettingAtProposal = stored
+      run.motionEnabledAtProposal = storedEnabled
       run.lastProposedTreatment = treatment
       delete run.pendingEditingBrief
       const proposed =
@@ -809,8 +800,16 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         treatmentApproved:
           saved.run.approved && saved.run.state !== 'awaiting_approval',
         project: saved.run.draft,
-        motionIntensity: saved.run.treatment?.motionIntensity,
-        motionSettingAtProposal: saved.run.motionSettingAtProposal,
+        motionEnabled:
+          Boolean(saved.run.treatment?.motionPlan?.length) ||
+          Boolean(saved.run.motionEnabledAtProposal) ||
+          (saved.run.motionSettingAtProposal !== undefined &&
+            saved.run.motionSettingAtProposal !== 'none'),
+        motionEnabledAtProposal:
+          saved.run.motionEnabledAtProposal ??
+          (saved.run.motionSettingAtProposal !== undefined
+            ? saved.run.motionSettingAtProposal !== 'none'
+            : undefined),
         runId: saved.run.runId,
         generation: saved.run.generation,
       }
@@ -963,7 +962,9 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
           sessionId,
           review,
           narrative.id,
-          narrative.confirm,
+          (await currentDirection(saved.current))
+            ? async () => {}
+            : narrative.confirm,
         )
     }
     return this.stageCommands(
@@ -977,7 +978,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
       narrative,
     )
   }
-  private narrativeFor(
+  private async narrativeFor(
     saved: Saved,
     after: VideoProject,
     commands: readonly VideoProjectCommand[],
@@ -1008,7 +1009,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         sections,
       ),
     ]
-    return compareNarrative({
+    const review = await compareNarrative({
       scope: [
         run.sessionId,
         saved.root,
@@ -1034,6 +1035,37 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
           ids,
         )) ?? new Map(),
     })
+    const task = await currentDirection(current)
+    return task
+      ? mergeDirectionReview(review, task.policy, run.draft, after, [
+          current.project.projectId,
+          current.project.revision,
+          run.runId,
+          run.generation,
+          commands,
+        ])
+      : review
+  }
+  async stageProduction(
+    sessionId: string,
+    scope: string,
+    runId: string,
+    generation: number,
+    project: VideoProject,
+    signal: AbortSignal,
+  ) {
+    const result = await this.stageCommands(
+      sessionId,
+      scope,
+      'fine_cut',
+      [],
+      signal,
+      generation,
+      runId,
+      undefined,
+      project,
+    )
+    return { generation: result.generation, runId: result.runId }
   }
   private async stageCommands(
     sessionId: string,
@@ -1044,6 +1076,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
     expectedGeneration?: number,
     motionRunId?: string,
     narrative?: { id?: string; protectedSections?: ProtectedSection[] },
+    production?: VideoProject,
   ) {
     return this.locked(sessionId, async () => {
       signal?.throwIfAborted()
@@ -1062,7 +1095,38 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
       if (motionRunId) await this.assertSources(saved)
       await this.assertPlacementAssets(root, run, commands)
       const before = run.draft
-      const applied = await this.applyEditingBatch(saved, commands)
+      if (production) {
+        if (
+          production.projectId !== before.projectId ||
+          production.revision !== before.revision ||
+          !production.production
+        )
+          fail('精剪制作基版已改变。', 'draft_generation_conflict')
+        for (const asset of production.assets) {
+          if (before.assets.some((a) => a.id === asset.id)) continue
+          const sha =
+            asset.origin?.kind === 'generated' &&
+            asset.origin.provider === 'Cutroom'
+              ? asset.origin.sha256
+              : undefined
+          if (
+            !sha ||
+            asset.path !== '.cutroom/production/' + sha + '.mp4' ||
+            !production.production.pilots.some(
+              (p) => p.sha256 === sha && p.clipId,
+            ) ||
+            (await mediaFingerprint(root, asset)) !== 'sha256:' + sha
+          )
+            fail('精剪试拍文件已改变。', 'draft_asset_changed')
+          run.fingerprint[asset.id] = 'sha256:' + sha
+        }
+      }
+      const applied = production
+        ? {
+            ...describeDraftChange(before, production),
+            captionWarnings: [] as string[],
+          }
+        : await this.applyEditingBatch(saved, commands)
       const {
         project: draft,
         selected,
@@ -1084,11 +1148,18 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         undefined,
         applied.captionWarnings,
       )
+      const directed = await currentDirection(saved.current)
+      if (directed) {
+        const waiting = await checkDirection(saved.current, review, draft)
+        if (waiting) fail(JSON.stringify(waiting), 'direction_required')
+      }
       const alreadySigned =
         review &&
         review.proposalId === run.signedStructure &&
         (!narrative?.id || narrative.id === run.signedStructure)
-      if (!alreadySigned)
+      // Motion tools submit their entire candidate directly. A shared
+      // approval above binds the exact change even without a separate ID field.
+      if (!alreadySigned && !(directed && motionRunId))
         await this.narrative.confirm(sessionId, review, narrative?.id)
       signal?.throwIfAborted()
       if (!equalsTimeline(run.draft, draft)) {
@@ -1126,7 +1197,12 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
               : '正在根据回看证据返修并同步时间线。'
         if (run.permission === 'managed') {
           // The adopted film remains intact until the model reviews the rendered draft.
-          await this.store.save(root, run, true, signal)
+          await guardDraft(
+            saved.current,
+            run.draft,
+            () => this.store.save(root, run, true, signal),
+            before,
+          )
         } else {
           const status = await this.merge.commit(
             saved,

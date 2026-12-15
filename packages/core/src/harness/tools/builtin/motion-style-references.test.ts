@@ -8,7 +8,9 @@ import { createSkillTool } from './skill'
 
 const EXPECTED_STYLE_FAMILIES = [
   'references/styles/industrial-hardware.md',
+  'references/styles/chinese-traditional-craft.md',
   'references/styles/editorial-ink-paper.md',
+  'references/styles/comic-cel-and-cinematic.md',
   'references/styles/live-ui-product.md',
   'references/styles/data-telemetry.md',
   'references/styles/kinetic-typography.md',
@@ -24,7 +26,7 @@ const EXPECTED_CRAFT_MANUALS = [
   'references/motion-patterns-1080p.md',
 ] as const
 
-it('serves the master style index, all 8 Cutroom-native style families, and all 4 craft manuals via progressive disclosure', async () => {
+it('serves the master style index, all 10 Cutroom-native style families, and all 4 craft manuals via progressive disclosure without legacy motionIntensity tiers', async () => {
   const root = fileURLToPath(new URL('../../../../../../', import.meta.url))
   const stateRoot = mkdtempSync(join(tmpdir(), 'cutroom-style-references-'))
   try {
@@ -52,6 +54,8 @@ it('serves the master style index, all 8 Cutroom-native style families, and all 
     const main = await read()
     expect(main).toContain('references/styles/style-index.md')
     expect(main).not.toContain('lemo-opuscar')
+    expect(main).not.toContain('motionIntensity')
+    expect(main).not.toContain('video_motion_set_intensity')
 
     const styleIndex = await read('references/styles/style-index.md#INDEX')
     for (const family of EXPECTED_STYLE_FAMILIES) {
@@ -74,7 +78,7 @@ it('serves the master style index, all 8 Cutroom-native style families, and all 
         expect(section).not.toContain('lemo-opuscar')
       }
     }
-    expect(seenIds.size).toBeGreaterThanOrEqual(24)
+    expect(seenIds.size).toBeGreaterThanOrEqual(30)
 
     for (const manual of EXPECTED_CRAFT_MANUALS) {
       expect(main).toContain(manual)
@@ -88,6 +92,22 @@ it('serves the master style index, all 8 Cutroom-native style families, and all 
     const contract = await read('references/sandbox-runtime-contract.md#S4')
     expect(contract).toContain('audit.issues')
     expect(contract).toContain('visibleW === 0')
+    const webgl = await read('references/sandbox-runtime-contract.md#S3')
+    expect(webgl).toContain('cm.webgl')
+    const cn = await read('references/styles/chinese-traditional-craft.md#CN1')
+    expect(cn).toContain('destination-out')
+    const mascot = await read(
+      'references/styles/presenter-and-narrative.md#PN2',
+    )
+    expect(mascot).toContain('Banter')
+    const b6 = await read('references/catalog/series-ag.md#B6')
+    expect(b6).toContain('camZ')
+    const z5 = await read('references/catalog/series-z.md#Z5')
+    expect(z5).toContain('destination-out')
+    const l10 = await read('references/catalog/series-l-2.md#L10')
+    expect(l10).toContain('Engineering Briefing Board')
+    const o58 = await read('references/catalog/series-o-2.md#O58')
+    expect(o58.length).toBeGreaterThan(80)
   } finally {
     rmSync(stateRoot, { recursive: true, force: true })
   }

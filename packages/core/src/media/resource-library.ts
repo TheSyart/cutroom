@@ -1,3 +1,5 @@
+import { portableDigest } from '../editing/project-layout'
+import { ResourceComponents } from './resource-component'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   closeSync,
@@ -9,7 +11,7 @@ import {
   renameSync,
   rmSync,
 } from 'node:fs'
-import { mkdir, open, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, open, readdir, rm, stat, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, extname, isAbsolute, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -34,6 +36,12 @@ export type {
   ResourceReferenceChange,
 } from './resource-library-references'
 
+import {
+  logoInfo,
+  resourceReview,
+  verifyReview,
+  type ResourceReview,
+} from './resource-review'
 const label = z.string().trim().min(1)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const mediaKind = z.enum(['audio', 'image', 'video', 'voice'])
@@ -63,6 +71,7 @@ const voiceProfileSchema = z
   .strict()
 const sourceSchema = z
   .object({
+    logo: logoInfo.optional(),
     projectId: label,
     assetId: label,
     projectName: label,
@@ -113,6 +122,7 @@ export interface GeneratedResource {
   bytes: number
   listed: boolean
   sources: ResourceSource[]
+  review?: ResourceReview
   voiceProfile?: VoiceProfileMetadata
 }
 
@@ -188,6 +198,9 @@ async function stageOriginal(input: ResourceOriginal, temporary: string) {
  * different desktop processes without holding a lock during media copying. */
 export class GeneratedResourceLibrary {
   constructor(private readonly root: string) {}
+  get components() {
+    return new ResourceComponents(this.root)
+  }
 
   private database<T>(write: boolean, run: (db: DatabaseSync) => T): T {
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
@@ -203,9 +216,9 @@ export class GeneratedResourceLibrary {
       const cleanup =
         observed >= 2 &&
         Boolean(db.prepare('SELECT 1 FROM removed_originals LIMIT 1').get())
-      db.exec(observed < 3 || write || cleanup ? 'BEGIN IMMEDIATE' : 'BEGIN')
+      db.exec(observed < 4 || write || cleanup ? 'BEGIN IMMEDIATE' : 'BEGIN')
       const version = readVersion()
-      if (version > 3)
+      if (version > 4)
         throw new EmperorError(
           '资源库版本超出当前应用支持范围。',
           'resource_library_version',
@@ -213,6 +226,11 @@ export class GeneratedResourceLibrary {
       if (version === 0) db.exec(createTables)
       if (version < 2) db.exec(upgradeReferences)
       if (version < 3) db.exec(upgradeVoiceProfiles)
+      if (version < 4)
+        db.exec(`CREATE TABLE IF NOT EXISTS resource_reviews(
+        resourceId TEXT PRIMARY KEY REFERENCES resources(id) ON DELETE CASCADE,
+        snapshot TEXT NOT NULL
+      ); PRAGMA user_version=4;`)
       if (cleanup) this.cleanupRemoved(db)
       const result = run(db)
       db.exec('COMMIT')
@@ -230,7 +248,7 @@ export class GeneratedResourceLibrary {
     const rows = db
       .prepare(
         `
-      SELECT r.*, (SELECT json_group_array(json(snapshot)) FROM
+      SELECT r.*, (SELECT snapshot FROM resource_reviews WHERE resourceId=r.id) AS review, (SELECT json_group_array(json(snapshot)) FROM
         (SELECT snapshot FROM sources WHERE resourceId = r.id ORDER BY sourceKey)
       ) AS provenance,
       vp.originType AS vpOriginType,
@@ -253,6 +271,9 @@ export class GeneratedResourceLibrary {
         extension: String(row.extension),
         bytes: Number(row.bytes),
         listed: row.listed === 1,
+        ...(row.review && typeof row.review === 'string'
+          ? { review: resourceReview.parse(JSON.parse(row.review)) }
+          : {}),
         sources: z
           .array(sourceSchema)
           .parse(JSON.parse(String(row.provenance))),
@@ -324,11 +345,27 @@ export class GeneratedResourceLibrary {
             'resource_kind_conflict',
           )
         const s = input.source
+        if (s.logo?.originalResourceId) {
+          const original = this.required(db, s.logo.originalResourceId)
+          if (
+            original.id === id ||
+            !original.sources.some(
+              (x) =>
+                x.logo?.variant === 'original' &&
+                x.logo.sourceUrl === s.logo?.sourceUrl,
+            )
+          )
+            throw new EmperorError(
+              'Logo 派生版本需要匹配来源的独立原件。',
+              'resource_logo_origin',
+            )
+        }
         const sourceKey = JSON.stringify([
           s.projectId,
           s.assetId,
           s.sceneId ?? s.sceneName ?? '',
           s.receiptId ?? '',
+          ...(s.logo ? [s.logo] : []),
         ])
         db.prepare(
           'INSERT INTO sources VALUES (?, ?, ?) ON CONFLICT(resourceId, sourceKey) DO NOTHING',
@@ -372,6 +409,27 @@ export class GeneratedResourceLibrary {
     }
   }
 
+  recordReview(id: string, review: ResourceReview) {
+    verifyReview(review, id)
+    return this.database(true, (db) => {
+      const previous = this.required(db, id)
+      if (
+        review.verdict !== 'passed' ||
+        !review.reusable ||
+        JSON.stringify(previous.review) !==
+          JSON.stringify(resourceReview.parse(review))
+      )
+        rmSync(this.blobPath(id, previous.extension) + '.review.json', {
+          force: true,
+        })
+      db.prepare('INSERT OR REPLACE INTO resource_reviews VALUES (?,?)').run(
+        id,
+        JSON.stringify(resourceReview.parse(review)),
+      )
+      return this.required(db, id)
+    })
+  }
+
   get(id: string): GeneratedResource {
     return this.database(false, (db) => this.required(db, id))
   }
@@ -391,7 +449,7 @@ export class GeneratedResourceLibrary {
         instr(lower(r.name || ' ' || r.purpose), lower(?)) > 0 OR EXISTS (
           SELECT 1 FROM sources s, json_each(s.snapshot) field
           WHERE s.resourceId = r.id
-            AND field.key IN ('projectName','sceneName','usage','provider','model','subtype','mode','voiceName','generatedAt','prompt')
+            AND field.key IN ('projectName','sceneName','usage','provider','model','subtype','mode','voiceName','generatedAt','prompt','logo')
             AND instr(lower(field.value), lower(?)) > 0
         )
       )`)
@@ -408,7 +466,12 @@ export class GeneratedResourceLibrary {
       if (error.code !== 'ENOENT') throw error
       return null
     })
-    if (!info?.isFile() || info.size !== resource.bytes)
+    if (
+      !info?.isFile() ||
+      info.size !== resource.bytes ||
+      (resource.review &&
+        (await portableDigest(await realpath(file))) !== resource.id)
+    )
       throw new EmperorError(
         '库内原文件缺失或不完整。',
         'resource_original_unavailable',
@@ -494,6 +557,21 @@ export class GeneratedResourceLibrary {
         .get(id)
       if (!existing) return
       assertUnused(db, id)
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM sources WHERE json_extract(snapshot,'$.logo.originalResourceId')=? LIMIT 1",
+          )
+          .get(id)
+      )
+        throw new EmperorError(
+          '请先移除依赖此原件的 Logo 派生版本。',
+          'resource_in_use',
+        )
+      rmSync(this.blobPath(id, String(existing.extension)) + '.review.json', {
+        force: true,
+      })
+      db.prepare('DELETE FROM resource_reviews WHERE resourceId=?').run(id)
       db.prepare('INSERT OR REPLACE INTO removed_originals VALUES (?,?)').run(
         id,
         String(existing.extension),

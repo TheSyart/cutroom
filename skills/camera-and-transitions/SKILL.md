@@ -5,14 +5,20 @@ description: Direct shot grammar, B-roll cutaways, J/L-cut pacing, transitions, 
 
 # Cutroom Camera & Transitions
 
+On actual playback inspect object contact, limb collisions, occlusion and the cut with both adjacent scenes visible. For each sceneReview locate what the viewer sees before and after the move. A slow drift alone cannot carry a new spoken idea. Recheck the adjoining scenes when a transition changes.
+
 Own visual continuity, shot framing, camera movement, and editorial transitions across real footage, product screen recordings, Vlog storytelling, and presenter-plus-stage compositions. Always inspect `video_project_read` / `video_tree_read` and real pixel coordinates via `video_inspect_frames` before placing any camera move or overlay.
+
+Read the bound direction and scene.shot. Follow the same subject and action through the cut. Check the presenter gesture against the target, hold for the visible answer, and verify both boundary frames and playback.
 
 ## 1. Scope & Triggers
 
 - Use for shot selection, B-roll cutaway placement, J-cut / L-cut audio bridges, restrained transitions, `stage_pip` presenter layout, software/product screencast `cameraClips` zooms, and Vlog room-tone & reaction editing.
 - Do NOT mix word-level filler cleanup (`precision-editing`), caption typography (`subtitle-craft`), or full 2.5D/3D canvas coding (`motion-director`) into this role.
 
-## 2. Hard Redlines
+## 2. Protect continuity
+
+Read the creative standards and the intended viewing size. Screen recording timings below apply to UI legibility. For original motion, plan the change in scale or position from the subject and the viewer's question. Use depth, overlap and parallax only when objects occupy a coherent space. A held view may show causality better. Preserve eyelines and screen direction. Watch entry, interruption, handoff, settle and exit at real speed. Record the precise weak interval and suggest a different staging when the viewer loses the subject. When focus and magnification change together, verify the projected subject against the usable picture throughout the move. Check for interior overshoot, unintentional loss and tracking that hides the action. For authored motion, coordinate the projected path with the motion director.
 
 - **Screencast Cause -> Action -> Result integrity**: NEVER cut in the middle of a UI action or clip off the visible result frame (`references/screencast-and-vlog.md#S1`).
 - **Verify real pixels before zooming**: NEVER guess `focusX`/`focusY` or `window` coordinates blindly — inspect the frame first, then read back `cameraIds` + `cameraTime` + `windowPixels` and visually inspect the settled frame.
@@ -30,6 +36,8 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
 | Talking-head B-roll & shot variety  | Alternate wide/medium/close or 10%–15% punch-in on emphasis; place B-roll on upper free lane (`placement: "available"`)                                                       | `references/shot-grammar-and-transitions.md#T1` |
 | Smooth audio/visual bridges         | Use J-cut (`0.25–0.6s` audio lead) to pull viewers forward and L-cut (`0.3–0.8s` audio tail) to land reactions                                                                | `references/shot-grammar-and-transitions.md#T2` |
 | Presenter + Stage PiP (`stage_pip`) | Own presenter framing & PiP window via `cameraClips` / `updateMotionPip`; coordinate reserved stage box with `motion-director` and verify via `cameraIds` + composited frames | `references/shot-grammar-and-transitions.md#T3` |
+
+For a multi-stage move, set enter and exit to 0. Supply via as strictly increasing interior points {at,state,subject?,easing?} between 0 and 1 of the original shot. Use measured focus positions from actual subject bounds. Let the camera arrive ahead of contact, hold by repeating the same state, then release to the result. Clear the path with via: []. Bind an interior point to a production focus event for retiming and read the actual camera state after the edit.
 
 ## 4. Execution Loop & Minimal Tool Examples
 
@@ -64,7 +72,7 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
      }
    }
    ```
-   - Use `updateCameraClip` (`patch`) to refine existing moves, `convertLegacyZoom` for legacy zoom clips, `setPictureTransition` (`kind: "cut" | "dissolve"`, `durationFrames` at 30fps) on boundaries from `video_tree_read`, and `addClip({ placement: "available", timelineStart })` to drop B-roll cleanly on an upper lane.
+   - Use `updateCameraClip` (`patch`) to refine existing moves, `convertLegacyZoom` for legacy zoom clips, `setPictureTransition` (`kind: "cut" | "dissolve"`, `durationFrames` on the project transition timebase) on boundaries from `video_tree_read`, and `addClip({ placement: "available", timelineStart })` to drop B-roll cleanly on an upper lane.
 3. **Read Back & Visually Verify**: Call `video_project_read({ cameraIds, cameraTime })` to check `windowPixels`, then call `video_inspect_frames({ target: "timeline", times: [settleTime] })` to verify the target button/subject is framed cleanly, readable, and clear of subtitles.
 
 ## 5. Entry Surfaces (Built-in Agent · Managed CLI · Standalone MCP)
@@ -76,8 +84,8 @@ Own visual continuity, shot framing, camera movement, and editorial transitions 
 ## 6. Pre-Delivery Checklist & Reference Index
 
 - [ ] Every screencast step retains Cause -> Action -> Result with `>= 0.6s` readable settle hold.
-- [ ] Every `cameraClip` starts `0.3–0.5s` pre-action, dwells `>= 0.8s` (recommended `1.0–1.5s`), stays within `zoom <= 2.5`, and was visually verified at its settled frame.
-- [ ] Adjacent camera clips keep `>= 0.5s` baseline framing buffer.
+- [ ] For typical UI demonstrations, check whether each `cameraClip` starts `0.3–0.5s` pre-action, dwells `>= 0.8s` (recommended `1.0–1.5s`), stays within `zoom <= 2.5`, and was visually verified at its settled frame.
+- [ ] For separate UI actions verify a return to clear framing. A starting point is a short settled hold between actions.
 - [ ] B-roll, `stage_pip`, and transitions preserve audio continuity, clean room tone, and subtitle legibility.
 
 **On-demand references** (load via `skill("camera-and-transitions", reference="references/file.md#ID")`):

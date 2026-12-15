@@ -80,7 +80,7 @@ it.skipIf(!available)(
         )
       }
       const stamp = '2026-12-05T00:00:00Z'
-      for (const fps of [24, 25, 30, 50, 60] as const) {
+      for (const fps of [24, 25, 30, 48, 50, 60] as const) {
         const start = (fps === 30 ? 2 : 2.25) / fps
         const sourceSpan = Math.max(4 / fps, 0.1)
         const seam = start + sourceSpan / 4

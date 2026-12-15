@@ -10,8 +10,11 @@ import {
   dismissExternalAgentPrompt,
   installExternalAgentPlugins,
 } from '../../api/model'
+import ExternalAgentMark from '../settings/ExternalAgentMark.vue'
+import ExternalAgentDetails from '../settings/ExternalAgentDetails.vue'
 import Badge from '../ui/Badge.vue'
 import Button from '../ui/Button.vue'
+import IconButton from '../ui/IconButton.vue'
 import Modal from '../ui/Modal.vue'
 import Notice from '../ui/Notice.vue'
 import { pushToast } from '../ui/toasts'
@@ -89,26 +92,17 @@ function toggleSelect(host: ExternalAgentPluginStatus): void {
   selected.value = next
 }
 
+function checked(host: ExternalAgentPluginStatus) {
+  return isSelectable(host)
+    ? selected.value.has(host.id)
+    : host.installState === 'installed_local'
+}
+
 function toggleExpand(id: ExternalAgentPluginId): void {
   const next = new Set(expanded.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expanded.value = next
-}
-
-function shortCode(id: ExternalAgentPluginId): string {
-  switch (id) {
-    case 'antigravity':
-      return 'AG'
-    case 'claude_code':
-      return 'CC'
-    case 'codex':
-      return 'CX'
-    case 'cursor':
-      return 'CU'
-    case 'claude_desktop':
-      return 'CD'
-  }
 }
 
 function stateBadge(host: ExternalAgentPluginStatus): {
@@ -171,7 +165,7 @@ async function handleDismiss(): Promise<void> {
     v-model:open="open"
     :width="640"
     title="将 Cutroom 插件装载到你的外部 Agent"
-    description="一次授权即可把 cutroom-mcp 本地桥接（35 个剪辑/动效/封面工具）与 8 项 cutroom-* 创作技能原子装入所选客户端，在外部 IDE 中直接操控当前画布并双向续接。"
+    description="一次授权即可把 cutroom-mcp 本地桥接（34 个剪辑/动效/封面工具）与 8 项 cutroom-* 创作技能原子装入所选客户端，在外部 IDE 中直接操控当前画布并双向续接。"
   >
     <div class="auth-body" data-testid="external-agent-auth-modal">
       <Notice v-if="errorText" tone="error" :title="errorText" />
@@ -188,30 +182,20 @@ async function handleDismiss(): Promise<void> {
         >
           <div class="auth-row">
             <div class="auth-left">
-              <button
-                type="button"
+              <IconButton
+                size="xs"
                 class="auth-checkbox"
-                :class="{
-                  checked: isSelectable(host) && selected.has(host.id),
-                  done: host.installState === 'installed_local',
-                  disabled: !isSelectable(host),
-                }"
+                role="checkbox"
+                :tooltip="false"
+                :aria-checked="checked(host)"
                 :disabled="!isSelectable(host)"
-                :aria-label="`选择 ${host.title}`"
+                :label="`选择 ${host.title}`"
                 :data-testid="`auth-toggle-${host.id}`"
                 @click="toggleSelect(host)"
               >
-                <Check
-                  v-if="
-                    (isSelectable(host) && selected.has(host.id)) ||
-                    host.installState === 'installed_local'
-                  "
-                  :size="12"
-                />
-              </button>
-              <span class="auth-monogram" aria-hidden="true">{{
-                shortCode(host.id)
-              }}</span>
+                <Check v-if="checked(host)" :size="14" />
+              </IconButton>
+              <ExternalAgentMark :id="host.id" />
               <div class="auth-meta">
                 <div class="auth-name-row">
                   <span class="auth-name">{{ host.title }}</span>
@@ -234,38 +218,27 @@ async function handleDismiss(): Promise<void> {
               <span>{{
                 expanded.has(host.id) ? '收起明细' : '路径与组件'
               }}</span>
-              <ChevronUp v-if="expanded.has(host.id)" :size="13" />
-              <ChevronDown v-else :size="13" />
+              <ChevronUp v-if="expanded.has(host.id)" :size="14" />
+              <ChevronDown v-else :size="14" />
             </Button>
           </div>
 
-          <div
+          <ExternalAgentDetails
             v-if="expanded.has(host.id)"
             class="auth-detail"
             :data-testid="`auth-detail-${host.id}`"
-          >
-            <div class="detail-label">授权写入路径</div>
-            <div v-for="path in host.targetPaths" :key="path" class="mono-path">
-              {{ path }}
-            </div>
-            <div v-if="host.supportsBundledSkills" class="detail-label">
-              包含技能（独立命名空间，不覆盖自有技能）
-            </div>
-            <div v-if="host.supportsBundledSkills" class="skill-chips">
-              <span
-                v-for="skill in CUTROOM_SKILL_CHIPS"
-                :key="skill"
-                class="skill-chip"
-              >
-                {{ skill }}
-              </span>
-            </div>
-          </div>
+            path-label="授权写入路径"
+            :paths="host.targetPaths"
+            items-label="包含技能（独立命名空间，不覆盖自有技能）"
+            :items="
+              host.supportsBundledSkills ? CUTROOM_SKILL_CHIPS : undefined
+            "
+          />
         </div>
       </div>
 
       <div class="trust-note">
-        <ShieldCheck :size="15" aria-hidden="true" />
+        <ShieldCheck :size="16" aria-hidden="true" />
         <span>
           安全边界：仅写入受管插件目录并记录校验清单，绝不触碰宿主账号登录态或覆盖你的自有技能；随时可在「设置
           → 外部 Agent 插件」一键卸载。
@@ -315,14 +288,14 @@ async function handleDismiss(): Promise<void> {
 }
 
 .auth-item {
-  border-radius: 12px;
-  border: 1px solid var(--stroke-2);
-  background: rgb(var(--surface-1));
+  border-radius: var(--r-md);
+  border: 0.5px solid var(--stroke-2);
+  background: rgb(var(--surface-base));
   transition: border-color 0.15s ease;
 }
 
 .auth-item.is-selected {
-  border-color: rgb(var(--ai-live));
+  border-color: var(--stroke-3);
 }
 
 .auth-row {
@@ -341,49 +314,11 @@ async function handleDismiss(): Promise<void> {
 }
 
 .auth-checkbox {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  border: 1.5px solid var(--stroke-1);
-  background: transparent;
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  cursor: pointer;
+  border: 0.5px solid var(--stroke-3);
 }
-
-.auth-checkbox.checked {
-  background: rgb(var(--ai-live));
-  border-color: rgb(var(--ai-live));
-}
-
-.auth-checkbox.done {
-  background: rgb(var(--ok) / 0.14);
-  border-color: rgb(var(--ok));
-  color: rgb(var(--ok));
-  cursor: default;
-}
-
-.auth-checkbox.disabled:not(.done) {
-  opacity: 0.38;
-  cursor: default;
-}
-
-.auth-monogram {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: var(--weight-semibold);
-  color: rgb(var(--text-1));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-  flex-shrink: 0;
+.auth-checkbox[aria-checked='true'] {
+  background: rgb(var(--accent));
+  color: rgb(var(--text-on-accent));
 }
 
 .auth-meta {
@@ -398,7 +333,7 @@ async function handleDismiss(): Promise<void> {
 }
 
 .auth-name {
-  font-size: var(--fs-sm);
+  font-size: var(--fs-s);
   font-weight: var(--weight-semibold);
   color: rgb(var(--text-1));
 }
@@ -406,47 +341,11 @@ async function handleDismiss(): Promise<void> {
 .auth-sub {
   font-size: var(--fs-xxs);
   color: rgb(var(--text-2));
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 
 .auth-detail {
-  padding: var(--space-2) var(--space-3) var(--space-3) 44px;
-  border-top: 1px dashed var(--stroke-2);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.detail-label {
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-3));
-}
-
-.mono-path {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxs);
-  color: rgb(var(--text-2));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-  border-radius: 6px;
-  padding: 4px 8px;
-  overflow-wrap: anywhere;
-}
-
-.skill-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.skill-chip {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: rgb(var(--text-2));
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
-  border-radius: 6px;
-  padding: 2px 7px;
+  margin: 0 var(--space-3) var(--space-3);
 }
 
 .trust-note {
@@ -454,9 +353,9 @@ async function handleDismiss(): Promise<void> {
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-2-5) var(--space-3);
-  border-radius: 10px;
-  background: rgb(var(--surface-2));
-  border: 1px solid var(--stroke-2);
+  border-radius: var(--r-sm);
+  background: rgb(var(--surface-raised));
+  border: 0.5px solid var(--stroke-2);
   font-size: var(--fs-xxs);
   line-height: 1.5;
   color: rgb(var(--text-2));

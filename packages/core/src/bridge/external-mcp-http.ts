@@ -1,4 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { verifiedReviewHost, verifyReviewHost } from './verified-review-host'
+import { sceneConsent } from '../editing/review/scene-consent'
+import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt.js'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -12,6 +15,8 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
+import { join } from 'node:path'
+import { ExternalMcpOwners } from './external-mcp-owners'
 import { ExternalMcpSession } from './external-mcp-session'
 import type { CutroomMcpHostDelegate } from './cutroom-mcp-contract'
 
@@ -49,6 +54,12 @@ export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
   '1. Call `cutroom_project({ action: "status" })` first. If unbound (`null`), call `cutroom_project({ action: "list" })` then `open` (with `key`) or `create` (with `name`).',
   '2. Pass `focus: true` only when intentionally bringing the project to the foreground in Cutroom Desktop. Check returned `projectSkills` for project-specific workflows.',
   '',
+  '3. Each MCP connection must explicitly bind. Never share an editing connection between conversations. For an occupied project use takeoverId to request host confirmation. Without elicitation require the original owner to release. Use release when relinquishing the project. For independent reports only use open with reviewOnly:true on a separate connection.',
+  '## Direction and local review',
+  DIRECTOR_PROTOCOL,
+  'For a film task, read video_handoff_read(view=task). Create via video_handoff_note(taskAction={kind:create,requestId:UUID,policy:{direction,protectedSections},mode:ordinary|managed}). Use managed only on explicit delegation. Take over with taskId and epoch only to continue the same task.',
+  'For changes of creative direction beyond the approved scope, use taskAction kind propose with the full revised policy and change summary. Present pending questions in this conversation as a card or plain text. Stop affected writes and wait. Only after explicit reply use video_edit_apply(decision={taskId,epoch,questionId,choice,reply}), preview again and check the latest revision. Never invent approval or wait for a desktop dialog.',
+  'At rough, fine and revision completion automatically call video_export(action=review,stage=rough|fine|revision,background=true). Poll status by jobId until verified. On demand use stage=requested. Share reviewUrl locally. Never build a separate server. Read video_handoff_read(view=feedback) after writes, before rendering and before completion. Claim and resolve with taskAction. Use prepare_final then deliver with QA and versionId. Ordinary delivery requires explicit confirmation of that exact version.',
   '## Skill Router — Load Before Authoring (`cutroom_skill`)',
   'Call `cutroom_skill({ action: "read", name, reference? })` BEFORE authoring complex edits, camera moves, motion scenes, voiceover, covers, or exports:',
   '- `editorial-director`: full-film outline, storyboard, pacing & real-footage inventory',
@@ -70,7 +81,19 @@ export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
 
 export class ExternalMcpHttp {
   private readonly connections = new Map<string, Connection>()
-  constructor(private readonly delegate: CutroomMcpHostDelegate) {}
+  private readonly owners: ExternalMcpOwners
+  private readonly authority?: string
+  constructor(
+    private readonly delegate: CutroomMcpHostDelegate,
+    private readonly runtimeDir?: string,
+    private readonly sceneRelayKey?: string,
+  ) {
+    this.owners = new ExternalMcpOwners(
+      runtimeDir && join(runtimeDir, 'mcp-owners'),
+    )
+    if (runtimeDir)
+      this.authority = createHash('sha256').update(runtimeDir).digest('hex')
+  }
   async handle(
     req: IncomingMessage,
     res: ServerResponse,
@@ -98,6 +121,7 @@ export class ExternalMcpHttp {
         instructions: EXTERNAL_CUTROOM_MCP_INSTRUCTIONS,
       },
     )
+    const tokenHeader = req.headers['x-cutroom-resume-token']
     const session = new ExternalMcpSession(
       this.delegate,
       this.delegate.externalProjects,
@@ -106,12 +130,21 @@ export class ExternalMcpHttp {
         const info = server.getClientVersion()
         return { name: label(info?.name), version: label(info?.version) }
       },
+      this.owners,
+      typeof tokenHeader === 'string' ? tokenHeader : undefined,
+      this.authority,
     )
     let idle: NodeJS.Timeout | undefined
     let inFlight = 0
     const requests = new Map<
       string | number,
-      { controller: AbortController; res: ServerResponse; done: Promise<void> }
+      {
+        controller: AbortController
+        res: ServerResponse
+        done: Promise<void>
+        sceneApproval?: string
+        approval?: string
+      }
     >()
     const requestSignal = (id: string | number, signal: AbortSignal) => {
       const pending = requests.get(id)
@@ -167,7 +200,15 @@ export class ExternalMcpHttp {
               resolve()
             })
           })
-          requests.set(requestId, { controller, res, done })
+          const consent = req.headers['x-cutroom-confirmed-takeover']
+          const scene = req.headers['x-cutroom-scene-approval']
+          requests.set(requestId, {
+            sceneApproval: typeof scene === 'string' ? scene : undefined,
+            controller,
+            res,
+            done,
+            approval: typeof consent === 'string' ? consent : undefined,
+          })
         }
         clearTimeout(idle)
         inFlight++
@@ -197,15 +238,78 @@ export class ExternalMcpHttp {
       },
     }
     server.setRequestHandler(ListToolsRequestSchema, () => session.listTools())
+    const scenePrompts = new Map<string, { message: string; until: number }>()
     server.setRequestHandler(
       CallToolRequestSchema,
-      ({ params }, { signal, requestId }) =>
-        session.call(
-          params.name,
-          params.arguments ?? {},
-          requestSignal(requestId, signal),
-          params._meta?.['cutroom/operationId'],
-        ),
+      async ({ params }, { signal, requestId }) => {
+        const reviewRequest =
+          (params.name === 'cutroom_project' &&
+            (params.arguments?.action === 'dispatch_review' ||
+              params.arguments?.action === 'precision_start')) ||
+          (params.name === 'video_handoff_note' &&
+            params.arguments?.requestAssessment)
+        const execute = () =>
+          session.call(
+            params.name,
+            params.arguments ?? {},
+            requestSignal(requestId, signal),
+            params.arguments?.sceneDecision || reviewRequest
+              ? undefined
+              : params._meta?.['cutroom/operationId'],
+            {
+              conversation: params._meta?.['cutroom/conversationId'],
+              shared:
+                params._meta?.['cutroom/shared'] === true ||
+                tokenHeader === 'shared',
+              approvedTakeover: requests.get(requestId)?.approval,
+            },
+          )
+        const host = reviewRequest
+          ? await verifyReviewHost(
+              requests.get(requestId)?.res.socket,
+              this.runtimeDir,
+              tokenHeader,
+              signal,
+            )
+          : undefined
+        const invoke = () =>
+          host ? verifiedReviewHost.run(host, execute) : execute()
+        if (
+          !reviewRequest &&
+          (params.name !== 'video_handoff_note' ||
+            !params.arguments?.sceneDecision)
+        )
+          return execute()
+        const approval = requests.get(requestId)?.sceneApproval
+        const [challenge, signature] = approval?.split('.') ?? []
+        const prior = challenge ? scenePrompts.get(challenge) : undefined
+        if (challenge) scenePrompts.delete(challenge)
+        let prompt = ''
+        const result = await sceneConsent.run(async (message) => {
+          if (
+            this.sceneRelayKey &&
+            prior &&
+            prior.until > Date.now() &&
+            prior.message === message
+          ) {
+            const expected = createHmac('sha256', this.sceneRelayKey)
+              .update(JSON.stringify([challenge, message, params.arguments]))
+              .digest('hex')
+            if (signature === expected) return true
+          }
+          prompt = message
+          return false
+        }, invoke)
+        if (!prompt || approval) return result
+        const id = randomUUID()
+        scenePrompts.clear()
+        scenePrompts.set(id, { message: prompt, until: Date.now() + 90000 })
+        return {
+          content: [{ type: 'text' as const, text: prompt }],
+          isError: true,
+          _meta: { scenePrompt: { id, message: prompt } },
+        }
+      },
     )
     server.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({
       resourceTemplates: [],

@@ -1,7 +1,3 @@
-import {
-  authorizedMotionIntensity,
-  motionIntensityLabels,
-} from './motion-intensity'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { editTreatmentSchema } from './edit-run'
@@ -61,8 +57,8 @@ export function editingPlanScope(
     projectPath: snapshot.projectPath,
     revision: snapshot.project.revision,
     canvas: resolveCanvasSize(snapshot.project.canvas),
-    ...(snapshot.motionIntensity
-      ? { motionIntensity: snapshot.motionIntensity }
+    ...(snapshot.motionEnabled !== undefined
+      ? { motionEnabled: snapshot.motionEnabled }
       : {}),
     recipient,
   }
@@ -84,13 +80,6 @@ export function executionReviewMarkdown(
   )
   const label =
     execution.tool === 'video_propose_treatment' ? '精剪方案' : '动效分镜'
-  const level = scope.motionIntensity ?? 'none'
-  const hasMotion =
-    execution.tool === 'video_motion_propose' ||
-    Boolean(execution.arguments.motionPlan?.length)
-  const effective =
-    execution.arguments.motionIntensity ??
-    (hasMotion ? authorizedMotionIntensity(level) : level)
   const effect =
     execution.tool === 'video_propose_treatment'
       ? '确认后按这些字段执行精剪。如工程没有剪辑思路文件，将据此建立 editing-brief.md。'
@@ -103,9 +92,8 @@ export function executionReviewMarkdown(
   return [
     `# ${title}`,
     '## 随计划签字的执行明细',
-    `工程：${escape(scope.projectPath)} · 当前画幅：${scope.canvas.aspectRatio} · ${label}${scope.motionIntensity ? ' · 工程动效强度：' + motionIntensityLabels[scope.motionIntensity] : ''}`,
+    `工程：${escape(scope.projectPath)} · 当前画幅：${scope.canvas.aspectRatio} · ${label}`,
     effect,
-    ...(hasMotion ? ['本次动效强度：' + motionIntensityLabels[effective]] : []),
     fence + 'json',
     json,
     fence,
@@ -132,7 +120,6 @@ function matchesPlainTreatment(
     t.projectBrief ||
     t.speechAnchors?.length ||
     t.excludedAssetIds?.length ||
-    t.motionIntensity ||
     t.motionCoverage ||
     t.motionPlan?.length
   )

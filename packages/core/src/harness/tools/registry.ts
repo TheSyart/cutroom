@@ -15,7 +15,7 @@ import type { UserMessage } from '../../llm/message'
 import type { ContentBlock, ToolSchema } from '../../llm/types'
 import { snapshotJsonValue } from '../../session-log/json'
 import type { JsonValue } from '../../session-log/json'
-import { deadline, timeoutOf } from '../../util/timeout'
+import { deadline, raceAbort, timeoutOf } from '../../util/timeout'
 import type { Agent } from '../agent/agent'
 import {
   normalizeToolReturn,
@@ -114,34 +114,6 @@ interface CallState {
   concludes: boolean
   conclusion?: ToolTurnConclusion
   bodyInvoked: boolean
-}
-
-/**
- * Settle with `body`, or reject with the signal's reason as soon as it
- * aborts. The body keeps running (its lease stays held until it settles);
- * the listener is removed once either side wins.
- */
-function raceAbort<T>(body: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    body.catch(() => undefined)
-    return Promise.reject(signal.reason as Error)
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => {
-      reject(signal.reason as Error)
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    body.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(value)
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(error as Error)
-      },
-    )
-  })
 }
 
 export class ToolRegistry {

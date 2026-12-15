@@ -463,8 +463,7 @@ export function describeVideoToolActivity(
     case 'video_motion_inspect':
     case 'video_motion_finish':
     case 'video_motion_cancel':
-    case 'video_motion_read':
-    case 'video_motion_set_intensity': {
+    case 'video_motion_read': {
       const labelByTool: Record<string, string> = {
         video_motion_propose: '规划动效方案',
         video_motion_begin: '创建动效场景',
@@ -473,7 +472,6 @@ export function describeVideoToolActivity(
         video_motion_finish: '提交动效场景',
         video_motion_cancel: '取消动效草稿',
         video_motion_read: '读取动效场景',
-        video_motion_set_intensity: '设置动效强度',
       }
       return {
         actionLabel: labelByTool[toolName] ?? '处理动效',

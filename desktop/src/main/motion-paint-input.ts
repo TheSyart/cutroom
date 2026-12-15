@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto'
 import { motionSceneSchema } from '@emperor/core/api'
-import { sampledMotionFrame, type MotionScene } from '@emperor/core/editing'
+import {
+  motionSourceEnd,
+  sampledMotionFrame,
+  type MotionScene,
+} from '@emperor/core/editing'
 
 export class MotionRenderInputError extends Error {
   constructor(
@@ -25,6 +29,15 @@ export function checkedScene(input: unknown): MotionScene {
 
 export function checkSourceFrame(scene: MotionScene, frame: number): void {
   const first = sampledMotionFrame(scene, scene.startFrame)
+  if (scene.sampling === 'project') {
+    const end = motionSourceEnd(scene)
+    if (!Number.isFinite(frame) || frame < first || frame >= end)
+      throw new MotionRenderInputError(
+        'motion_frame_invalid',
+        '动效采样时间超出了片段范围。',
+      )
+    return
+  }
   const last = sampledMotionFrame(
     scene,
     scene.startFrame + scene.durationFrames - 1,

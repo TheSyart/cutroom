@@ -35,12 +35,11 @@ function growPath(d, len, p, stroke = '#149a58', width = 3, dashFlow = 0) {
 3. **Connect on seat**: Trigger `growPath` immediately after adjacent modules seat.
 4. **Zoom-out bus reveal**: Once all slots lock in, energize the shared bottom bus or pull back to show the full system.
 
-### U2 · Live 2.5D Product Window & Cursor Choreography
+### U2 · Live 2.5D Product Window, Cursor & Clean `sampleCam` Recording Zoom
 
-- Rebuild only the relevant UI slice in crisp HTML/SVG inside a gently tilted 2.5D container (`transform: perspective(1650px) rotateY(-4deg) rotateX(4deg)`).
-- Keep controls authentic and legible: top bar revision counter & undo pulse, dot-grid node canvas, dynamic activity island, bezier links, and `@ref` prompt chips.
-- Drive `macCursorSvg(x, y, clicking)` along an eased trajectory to the target button, fire `.click-ripple` on press, and mutate the live UI state synchronously.
-- For external MCP orchestration, position a dark `.term-window` beside the 2.5D app, type the real command character-by-character, shoot a `growPath` signal arc into the app's Activity Island, and illuminate canvas nodes on impact.
+- **2.5D rebuilt product UI**: Rebuild only the relevant UI slice in crisp HTML/SVG inside a gently tilted 2.5D container (`transform: perspective(1650px) rotateY(-4deg) rotateX(4deg)`). Drive `macCursorSvg(x, y, clicking)` along an eased trajectory to the target button, fire `.click-ripple` on press, and mutate live UI state synchronously.
+- **External MCP orchestration**: Position a dark `.term-window` beside the 2.5D app, type the real command character-by-character, shoot a `growPath` signal arc into the app's Activity Island, and illuminate canvas nodes on impact.
+- **Real screen recordings (Zero Callout Boxes)**: Never draw red highlight boxes or dark masks over real desktop/mobile recordings; keep footage 100% clean and apply edge-clamped Screen Studio smooth zoom/pan (`addCameraClip` or `sampleCam`, `references/styles/live-ui-product.md#UI3`) verifying paired label + button visibility on actual inspected frames.
 
 ### U3 · Continuous Pan & Zoom World Camera Matrix
 

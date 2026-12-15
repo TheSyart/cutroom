@@ -150,48 +150,16 @@ function useParent(
   return projectRoot
 }
 
-export function resolveStructureFacts(
+export function visitAssetUses(
   project: VideoProject,
-  scenes: FactScene[],
-  duration: number,
+  addUse: (use: ClipUse | MotionUse) => void,
 ) {
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
-  const uses: ((ClipUse | MotionUse) & { parent: Parent })[] = []
-  const sceneEntries: SceneEntry[] = []
-  const useCounts = new Map<string, number>()
   const unresolvedMotionBindings: {
     motionSceneId: string
     objectId: string
     reason: string
   }[] = []
-  function addUse(use: ClipUse | MotionUse) {
-    const owners: FactScene[] = []
-    for (const scene of scenes) {
-      const start = Math.max(use.start, scene.start)
-      const end = Math.min(use.end, scene.end)
-      if (end - start <= EPS) continue
-      owners.push(scene)
-      sceneEntries.push({
-        id: factId('entry', scene.id, use.id),
-        sceneId: scene.id,
-        useId: use.id,
-        start,
-        end,
-        ...(use.kind === 'clip' && {
-          sourceIn: Math.max(
-            use.sourceIn,
-            use.sourceIn + (start - use.start) * use.speed,
-          ),
-          sourceOut: Math.min(
-            use.sourceOut,
-            use.sourceIn + (end - use.start) * use.speed,
-          ),
-        }),
-      })
-    }
-    uses.push({ ...use, parent: useParent(use, owners, project, duration) })
-    useCounts.set(use.assetId, (useCounts.get(use.assetId) ?? 0) + 1)
-  }
   for (const clip of project.clips) {
     const asset = assets.get(clip.assetId)
     if (asset) addUse(clipUse(clip, asset))
@@ -259,6 +227,46 @@ export function resolveStructureFacts(
       })
     }
   }
+  return unresolvedMotionBindings
+}
+
+export function resolveStructureFacts(
+  project: VideoProject,
+  scenes: FactScene[],
+  duration: number,
+) {
+  const uses: ((ClipUse | MotionUse) & { parent: Parent })[] = []
+  const sceneEntries: SceneEntry[] = []
+  const useCounts = new Map<string, number>()
+  function addUse(use: ClipUse | MotionUse) {
+    const owners: FactScene[] = []
+    for (const scene of scenes) {
+      const start = Math.max(use.start, scene.start)
+      const end = Math.min(use.end, scene.end)
+      if (end - start <= EPS) continue
+      owners.push(scene)
+      sceneEntries.push({
+        id: factId('entry', scene.id, use.id),
+        sceneId: scene.id,
+        useId: use.id,
+        start,
+        end,
+        ...(use.kind === 'clip' && {
+          sourceIn: Math.max(
+            use.sourceIn,
+            use.sourceIn + (start - use.start) * use.speed,
+          ),
+          sourceOut: Math.min(
+            use.sourceOut,
+            use.sourceIn + (end - use.start) * use.speed,
+          ),
+        }),
+      })
+    }
+    uses.push({ ...use, parent: useParent(use, owners, project, duration) })
+    useCounts.set(use.assetId, (useCounts.get(use.assetId) ?? 0) + 1)
+  }
+  const unresolvedMotionBindings = visitAssetUses(project, addUse)
   const files = project.assets.map((asset) => ({
     assetId: asset.id,
     kind: asset.kind,

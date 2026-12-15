@@ -1,6 +1,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { resolveCanvasSize } from '@emperor/core/editing'
-import { aspectRatioOption, fitCanvasBox } from './monitorFit'
+import {
+  aspectRatioOption,
+  fitCanvasBox,
+  motionRenderWidth,
+} from './monitorFit'
 import type { EditingWorkspace } from './editingStore'
 
 /**
@@ -89,10 +93,10 @@ export function useMonitorFit(workspace: EditingWorkspace) {
   const motionPreviewWidth = computed(() => {
     const visibleWidth = fittedBox.value.width * (window.devicePixelRatio || 1)
     const canvas = canvasSize.value
-    const tierWidth = previewHeight.value * (canvas.width / canvas.height)
-    return Math.max(
-      128,
-      Math.min(1920, tierWidth, Math.ceil((visibleWidth || 640) / 64) * 64),
+    return motionRenderWidth(
+      previewHeight.value,
+      canvas.width / canvas.height,
+      visibleWidth,
     )
   })
   const cacheScope = computed(() =>

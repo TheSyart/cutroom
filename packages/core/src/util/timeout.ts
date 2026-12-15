@@ -184,3 +184,34 @@ export function abortableSleep(
     signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
+
+/**
+ * Settle with `body`, or reject with the signal's reason as soon as it
+ * aborts. The body keeps running until it settles.
+ * the listener is removed once either side wins.
+ */
+export function raceAbort<T>(
+  body: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    body.catch(() => undefined)
+    return Promise.reject(signal.reason as Error)
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(signal.reason as Error)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    body.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error as Error)
+      },
+    )
+  })
+}

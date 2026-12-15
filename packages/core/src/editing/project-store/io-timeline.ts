@@ -1,5 +1,5 @@
+import { publishChecked } from '../review/tasks'
 import { committedTargets, projectOperation } from '../mcp-operation'
-import { resolveMotionIntensity } from '../motion-intensity'
 import { randomUUID } from 'node:crypto'
 import {
   copyFile,
@@ -144,6 +144,7 @@ export class ProjectRepository {
     if (bound) {
       const directory = await lstat(root, { bigint: true })
       if (
+        projectOperation.getStore()?.externalCurrent?.() === false ||
         bound.sessionId !== sessionId ||
         bound.path !== root ||
         bound.projectId !== loaded.project.projectId ||
@@ -153,7 +154,7 @@ export class ProjectRepository {
     }
     this.services.motion.rememberMotionSetting(
       sessionId,
-      resolveMotionIntensity(metadata),
+      Boolean(metadata?.motionEnabled),
     )
     return loaded.project
   }
@@ -193,13 +194,56 @@ export class ProjectRepository {
     root: string,
     manifest: ProjectManifestFile,
     manifestOnly = false,
-  ): Promise<{ project: VideoProject; migrated: boolean }> {
+    allowReadOnlyPreview = false,
+  ): Promise<{
+    project: VideoProject
+    migrated: boolean
+    readOnlyReason?: string
+  }> {
     const path = resolve(root, manifest)
     const raw = await this.readManifestJson(path)
     const version =
       raw && typeof raw === 'object' && 'schemaVersion' in raw
         ? (raw as { schemaVersion?: unknown }).schemaVersion
         : undefined
+    // Never feed a forward-compatible projection to a writer. Only the
+    // explicit folder-open path can show fields this build understands.
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const prod = 'production' in raw ? raw.production : undefined
+      const prodVersion =
+        prod && typeof prod === 'object' && 'schemaVersion' in prod
+          ? prod.schemaVersion
+          : undefined
+      const futureProduction =
+        typeof prodVersion === 'number' &&
+        Number.isSafeInteger(prodVersion) &&
+        prodVersion > 1
+      const futureTimeline =
+        typeof version === 'number' &&
+        Number.isSafeInteger(version) &&
+        version > 2
+      if (futureTimeline || (version === 2 && futureProduction)) {
+        const reason =
+          '此工程由更新版本的 Cutroom 创建。当前只读显示可识别的内容，请升级后编辑。'
+        if (!allowReadOnlyPreview) error(reason, 'project_invalid')
+        const preview = videoProjectSchema.strip().safeParse({
+          ...raw,
+          schemaVersion: 2,
+          ...(futureProduction ? { production: undefined } : {}),
+        })
+        if (!preview.success)
+          error(
+            '此工程使用了更新的格式，无法安全预览。请升级 Cutroom 后打开。',
+            'project_invalid',
+          )
+        await this.validateProject(root, preview.data)
+        return {
+          project: preview.data,
+          migrated: false,
+          readOnlyReason: reason,
+        }
+      }
+    }
     let project: VideoProject
     let migrated = false
     if (version === 1) {
@@ -329,7 +373,15 @@ export class ProjectRepository {
           }
           if (prepareLinks) await prepareLinks((undo) => rollback.push(undo))
           if (prepareLinks || changed) await this.validateProject(root, saved)
-          await writeJsonAtomic(manifestPath, saved, { signal })
+          await publishChecked(
+            {
+              projectPath: root,
+              project: current,
+              sessionId: operation?.sessionId ?? '',
+            },
+            saved,
+            () => writeJsonAtomic(manifestPath, saved, { signal }),
+          )
         } catch (cause) {
           for (const undo of rollback.reverse())
             await undo().catch(() => undefined)

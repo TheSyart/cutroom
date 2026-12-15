@@ -1,8 +1,4 @@
 import { projectOperation } from '../mcp-operation'
-import {
-  motionSettingFields,
-  resolveMotionIntensity,
-} from '../motion-intensity'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
@@ -249,10 +245,11 @@ export class ProjectWorkspace {
     let sessionId = 'sessionId' in input ? input.sessionId : null
     const manifest = existingManifest ?? TIMELINE_FILE
     const loaded = existingManifest
-      ? await this.services.repository.loadProject(root, manifest)
+      ? await this.services.repository.loadProject(root, manifest, false, true)
       : null
     if (loaded) {
       try {
+        if (loaded.readOnlyReason) throw new Error(loaded.readOnlyReason)
         if (metadataProblem) throw metadataProblem
         editRunRecovery = await prepareProjectLayout(
           root,
@@ -321,23 +318,19 @@ export class ProjectWorkspace {
     const boundMetadata =
       metadata?.projectId === project.projectId ? metadata : null
     const previousManifest = await readProjectManifest(root)
-    const storedIntensity = resolveMotionIntensity(
-      boundMetadata,
-      previousManifest?.projectId === project.projectId
-        ? previousManifest.settings.motionIntensity
-        : 'none',
-    )
-    const motionIntensity = resolveMotionIntensity(
-      options?.initialSettings,
-      storedIntensity,
-    )
+    const storedEnabled =
+      boundMetadata?.motionEnabled ??
+      (previousManifest?.projectId === project.projectId
+        ? previousManifest.settings.motionEnabled
+        : false)
+    const motionEnabled =
+      options?.initialSettings?.motionEnabled ?? storedEnabled
     if (
       !hadCurrentBinding ||
       !boundMetadata ||
       boundMetadata.chatSessionId !== sessionId ||
       boundMetadata.manifest !== manifest ||
-      boundMetadata.motionIntensity !== motionIntensity ||
-      boundMetadata.motionEnabled !== (motionIntensity !== 'none')
+      boundMetadata.motionEnabled !== motionEnabled
     )
       await this.services.files.writeWorkspaceMetadata(root, {
         ...(boundMetadata ?? {}),
@@ -345,19 +338,19 @@ export class ProjectWorkspace {
         projectId: project.projectId,
         chatSessionId: sessionId,
         manifest,
-        ...motionSettingFields(motionIntensity),
+        motionEnabled,
       })
     await this.services.manifests.syncProjectManifest(root, current, {
       manifestFile: manifest,
       touchOpenedAt: true,
       initialSettings: options?.initialSettings,
-      motionIntensity,
+      motionEnabled,
     })
     this.services.settings.rememberPermission(
       sessionId,
       boundMetadata?.editingPermission === 'managed',
     )
-    this.services.motion.rememberMotionSetting(sessionId, motionIntensity)
+    this.services.motion.rememberMotionSetting(sessionId, motionEnabled)
     this.services.motion.motion.reopen(sessionId)
     this.services.options.ensureSession?.(sessionId)
     this.services.playback.warmPlaybackProxies(root, current.assets)

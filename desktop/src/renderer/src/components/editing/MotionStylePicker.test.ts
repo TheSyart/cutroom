@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { createApp, h, nextTick, ref, type App } from 'vue'
+import { afterEach, describe, expect, it } from 'vitest'
+import MotionStylePicker from './MotionStylePicker.vue'
+import {
+  formatMotionStyleDirective,
+  getMotionStyleById,
+  MAX_SELECTED_MOTION_STYLES,
+  MOTION_STYLE_ITEMS,
+  MOTION_STYLE_SERIES,
+  prependMotionStyleDirective,
+} from './motionStyleCatalog'
+
+let app: App | null = null
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  document.body.innerHTML = ''
+})
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+  }
+}
+
+describe('MotionStylePicker & 372-style catalog', () => {
+  it('exposes all 372 concrete styles across 11 series tabs plus ALL with rgb palettes', () => {
+    expect(MOTION_STYLE_ITEMS).toHaveLength(372)
+    expect(MOTION_STYLE_SERIES).toHaveLength(12)
+    expect(MOTION_STYLE_SERIES[0]).toEqual({
+      id: 'ALL',
+      name: '全部风格',
+      count: 372,
+    })
+    const sum = MOTION_STYLE_SERIES.slice(1).reduce(
+      (acc, s) => acc + s.count,
+      0,
+    )
+    expect(sum).toBe(372)
+    for (const item of MOTION_STYLE_ITEMS) {
+      expect(item.id.length).toBeGreaterThan(0)
+      expect(item.name.length).toBeGreaterThan(0)
+      expect(item.ref).toMatch(/^references\/.+\.md#/)
+      expect(item.palette).toHaveLength(3)
+      for (const color of item.palette) {
+        expect(color).toMatch(/^rgb\(/)
+      }
+    }
+    expect(getMotionStyleById('B6')?.name).toContain('光速穿梭')
+    expect(getMotionStyleById('CN1')?.series).toBe('CR')
+    expect(getMotionStyleById('M1')?.series).toBe('M')
+  })
+
+  it('filters by series tab and keyword search, supports single apply, combo up to 3, and reset', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const selected = ref<string[]>([])
+    app = createApp(() =>
+      h(MotionStylePicker, {
+        selectedIds: selected.value,
+        'onUpdate:selectedIds': (next: string[]) => {
+          selected.value = next
+        },
+      }),
+    )
+    app.mount(host)
+    await flush()
+
+    const trigger = host.querySelector<HTMLButtonElement>(
+      '[data-testid="motion-style-trigger"]',
+    )!
+    expect(trigger.textContent).toContain('动效风格')
+    trigger.click()
+    await flush()
+
+    expect(
+      document.querySelector('[data-testid="motion-style-count"]')?.textContent,
+    ).toContain('372 / 372 款')
+
+    const dialog = document.querySelector('dialog.cr-catalog')!
+    expect(dialog.getAttribute('aria-label')).toBe('动效库')
+    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(372)
+    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(372)
+
+    // Switch to Z series (15 styles)
+    document.querySelector<HTMLButtonElement>('[data-series-tab="Z"]')!.click()
+    await flush()
+    expect(
+      document.querySelector('[data-testid="motion-style-count"]')?.textContent,
+    ).toContain('15 / 372 款')
+
+    // Switch to ALL and search B6
+    document
+      .querySelector<HTMLButtonElement>('[data-series-tab="ALL"]')!
+      .click()
+    await flush()
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-testid="motion-style-search"]',
+    )!
+    input.value = 'B6'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    const b6Card = document.querySelector<HTMLButtonElement>(
+      '[data-style-option="B6"]',
+    )!
+    expect(b6Card).not.toBeNull()
+    b6Card.click()
+    await flush()
+
+    // Apply single style B6
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="motion-style-apply"]')!
+      .click()
+    await flush()
+    expect(selected.value).toEqual(['B6'])
+    expect(trigger.textContent).toContain('B6')
+
+    // Reopen and add 2 more styles via combo button (cap at MAX_SELECTED_MOTION_STYLES = 3)
+    trigger.click()
+    await flush()
+    const search = document.querySelector<HTMLInputElement>(
+      '[data-testid="motion-style-search"]',
+    )!
+    search.value = ''
+    search.dispatchEvent(new Event('input'))
+    await flush()
+
+    for (const id of ['IH1', 'CN1', 'M1']) {
+      const card = document.querySelector<HTMLButtonElement>(
+        `[data-style-option="${id}"]`,
+      )!
+      card.click()
+      await flush()
+      const comboBtn = document.querySelector<HTMLButtonElement>(
+        '[data-testid="motion-style-toggle-combo"]',
+      )!
+      if (!comboBtn.disabled) comboBtn.click()
+      await flush()
+    }
+    expect(selected.value).toHaveLength(MAX_SELECTED_MOTION_STYLES)
+    expect(selected.value).toEqual(['B6', 'IH1', 'CN1'])
+
+    // Confirming a combination must not replace it with the last previewed style.
+    const apply = document.querySelector<HTMLButtonElement>(
+      '[data-testid="motion-style-apply"]',
+    )!
+    expect(apply.textContent).toContain('应用组合')
+    apply.click()
+    await flush()
+    expect(document.querySelector('dialog.cr-catalog')).toBeNull()
+    expect(selected.value).toEqual(['B6', 'IH1', 'CN1'])
+    trigger.click()
+    await flush()
+
+    // Reset via 自动匹配
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="motion-style-reset"]')!
+      .click()
+    await flush()
+    expect(selected.value).toEqual([])
+  })
+
+  it('formats and prepends motion style directives idempotently', () => {
+    const directive = formatMotionStyleDirective(['B6', 'CN1'])
+    expect(directive).toContain('B6')
+    expect(directive).toContain('references/catalog/series-ag.md#B6')
+    expect(directive).toContain('CN1')
+    const once = prependMotionStyleDirective('做一段 10 秒开场动画', ['B6'])
+    expect(once).toMatch(/^\[指定动效风格：B6 .+\]\n做一段 10 秒开场动画$/)
+    expect(prependMotionStyleDirective(once, ['B6'])).toBe(once)
+  })
+})

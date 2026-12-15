@@ -48,10 +48,29 @@ async function tryLaunchDesktop() {
 function runBootstrapResponder(root, ready) {
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
   const SETUP_TEXT =
-    '未检测到正在运行的 Cutroom 桌面端。请先安装并打开 Cutroom 应用（macOS / Windows），打开后无需重启当前 Agent 即可自动连接并解锁全部 35 个剪辑、动效、配音、封面与导出工具。'
+    '未检测到正在运行的 Cutroom 桌面端。请先安装并打开 Cutroom 应用（macOS / Windows），启动后自动通知客户端刷新 34 个工具。若仍只显示工程工具，请重新连接 Cutroom MCP。'
   let child = null
   let savedInit = null
   let initReplayed = false
+  let initialized = false,
+    advertised = false,
+    checking = false
+  const notifyReady = () => {
+    if (!advertised && initialized) {
+      advertised = true
+      send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+    }
+  }
+  const check = setInterval(async () => {
+    if (!initialized || checking || advertised) return
+    checking = true
+    try {
+      if (await ready()) notifyReady()
+    } finally {
+      checking = false
+    }
+  }, 1500)
+  check.unref()
 
   function promoteToLiveChild() {
     if (child) return child
@@ -73,6 +92,7 @@ function runBootstrapResponder(root, ready) {
     child.on('exit', () => {
       child = null
       initReplayed = false
+      advertised = false
     })
     if (savedInit && !initReplayed) {
       initReplayed = true
@@ -110,12 +130,16 @@ function runBootstrapResponder(root, ready) {
         child.stdin.write(line + '\n')
         return
       }
+      if (msg.method === 'notifications/initialized') {
+        initialized = true
+        return
+      }
       if (msg.method !== 'initialize' && (await ready())) {
+        notifyReady()
         const live = promoteToLiveChild()
         live.stdin.write(line + '\n')
         return
       }
-      if (msg.method === 'notifications/initialized') return
       if (msg.method === 'initialize') {
         send({
           jsonrpc: '2.0',

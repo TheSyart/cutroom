@@ -253,6 +253,7 @@ function handleZoomGroupSelect(value: string): void {
   else fitCanvasView()
 }
 defineExpose({
+  allScenes,
   focusAssetUse,
   showMediaFile,
   covers: computed(() => tree.value?.covers ?? []),

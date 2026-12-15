@@ -5,7 +5,11 @@ description: Design, segment, normalize, highlight, style, and export broadcast-
 
 # Cutroom Subtitle Craft
 
+Compare the actual speech, subtitle timing and timed visual reveal. In sceneReview cite what becomes visible for each new idea, any masking and reading time. Declare intentional holds before making them and verify readable text independently. A moving subtitle alone cannot establish a change in the subject.
+
 Own every caption decision after the spoken audio track is audited clean: ASR transcription & homophone normalization, semantic line breaking, word-level emphasis (`highlight.words`), project-wide caption presets, single-cue style overrides, multi-aspect safe-zone clearance, and companion `.srt` delivery.
+
+Read wording locks, protected facts and reading windows before correcting a cue. Preserve exact approved words and numbers across captions, motion and speech. Recheck composition at each target ratio.
 
 ## 1. Scope & Triggers
 

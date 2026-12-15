@@ -50,8 +50,15 @@ export function assertCameraTrack(
     ids.add(c.id)
     if (c.end <= c.start || c.enter + c.exit > c.end - c.start + epsilon)
       fail('镜头结束时间必须晚于开始时间，进场和退场时长之和不能超过镜头时长。')
-    if (c.target.kind === 'main' && (c.from.window || c.to.window))
+    if (c.via?.length && (c.enter || c.exit))
+      fail('多段路径用重复取景表达停留，进退场时长请设为零。')
+    if (
+      c.target.kind === 'main' &&
+      (c.from.window || c.to.window || c.via?.some((p) => p.state.window))
+    )
       fail('主画面镜头不能移动窗口，请绑定独立画面片段或人像小窗。')
+    if (c.via?.some((p) => p.state.window) && !c.from.window && !c.to.window)
+      fail('路径包含小窗位移时，请在起点或终点明确窗口。')
     const key = targetKey(c.target)
     const entries = ranges.get(key) ?? []
     entries.push(c)
@@ -131,6 +138,7 @@ export function editCamera(
   if (command.type === 'updateCameraClip') {
     Object.assign(next, command.patch)
     if (
+      command.patch.via !== undefined ||
       command.patch.enter !== undefined ||
       command.patch.exit !== undefined ||
       Math.abs(next.end - next.start - (previous.end - previous.start)) >

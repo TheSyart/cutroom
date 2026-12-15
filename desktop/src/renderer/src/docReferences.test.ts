@@ -67,6 +67,7 @@ describe('settings paths in the docs (test 2)', () => {
       '媒体引擎',
       '联网搜索',
       'Skills',
+      '外部 Agent 插件',
       '工作区与缓存',
       '语音输入',
       '开放平台',

@@ -6,7 +6,7 @@ export type ExportResolutionPreset = 'canvas' | '720p' | '1080p' | '2k' | '4k'
 export type ExportContainerFormat = 'mp4' | 'mov'
 export type ExportAudioFormat = 'mp3' | 'wav' | 'm4a'
 export type ExportQualityPreset = 'standard' | 'recommended' | 'high'
-export type ExportFps = 24 | 25 | 30 | 50 | 60
+export type { ExportFps } from './timebase'
 export const BRAND_OUTRO_SECONDS = 2
 
 export function finalVideoDuration(
@@ -58,7 +58,7 @@ export function resolveVideoBitrateBps(
   quality: ExportQualityPreset,
 ): number {
   const pixelRatio = (width * height) / (1920 * 1080)
-  const fpsFactor = fps >= 50 ? 1.38 : fps <= 25 ? 0.9 : 1.0
+  const fpsFactor = fps >= 48 ? 1.38 : fps <= 25 ? 0.9 : 1.0
   const codecFactor = codec === 'hevc' ? 0.72 : 1.0
   const qualityFactor =
     quality === 'high' ? 1.5 : quality === 'standard' ? 0.65 : 1.0

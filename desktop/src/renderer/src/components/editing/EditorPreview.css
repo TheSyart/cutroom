@@ -600,7 +600,7 @@
   border-radius: var(--r-md);
   box-shadow: var(--monitor-fs-canvas-edge);
 }
-.program-monitor[data-cinema] .transport-deck {
+.program-monitor:is([data-cinema], [data-fullscreen]) .transport-deck {
   --editor-panel: var(--monitor-fs-panel);
   --editor-panel-raised: var(--monitor-fs-panel-raised);
   --editor-text: var(--monitor-fs-text);
@@ -628,7 +628,6 @@
   border-radius: var(--r-lg);
   background: var(--monitor-fs-dock-bg);
   box-shadow: var(--monitor-fs-dock-shadow);
-  backdrop-filter: blur(var(--backdrop-blur)) saturate(140%);
   transform: translate(-50%, 0);
 }
 .ratio-menu-divider {
@@ -751,34 +750,7 @@
   box-shadow: var(--monitor-fs-canvas-edge);
 }
 .program-monitor[data-fullscreen] .transport-deck {
-  --editor-panel: var(--monitor-fs-panel);
-  --editor-panel-raised: var(--monitor-fs-panel-raised);
-  --editor-text: var(--monitor-fs-text);
-  --editor-muted: var(--monitor-fs-muted);
-  --text-3: var(--monitor-fs-text-3);
-  --text-4: var(--monitor-fs-text-4);
-  --surface-sunken: var(--monitor-fs-sunken);
-  --surface-selected: var(--monitor-fs-selected);
-  --stroke-2: var(--monitor-fs-stroke);
-  --editor-accent: var(--monitor-fs-accent);
-  --monitor-accent-hover: var(--monitor-fs-accent-hover);
-  --editor-accent-soft: var(--monitor-fs-accent-soft);
-  --text-on-accent: var(--monitor-fs-on-accent);
-  --monitor-scrubber-track: var(--monitor-fs-scrubber-track);
-  --monitor-scrubber-hover: var(--monitor-fs-scrubber-hover);
-  --monitor-thumb-shadow: var(--monitor-fs-thumb-shadow);
-  --monitor-thumb-shadow-active: var(--monitor-fs-thumb-shadow-active);
-  position: absolute;
-  bottom: var(--space-5);
-  left: 50%;
-  z-index: var(--z-raised);
   width: min(820px, calc(100vw - var(--space-8)));
-  padding: var(--space-2-5) var(--space-4) var(--space-3);
-  border: 0.5px solid var(--monitor-fs-stroke);
-  border-radius: var(--r-lg);
-  background: var(--monitor-fs-dock-bg);
-  box-shadow: var(--monitor-fs-dock-shadow);
-  backdrop-filter: blur(var(--backdrop-blur)) saturate(140%);
   opacity: 1;
   transform: translate(-50%, 0);
   transition:

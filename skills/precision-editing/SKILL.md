@@ -5,7 +5,13 @@ description: Execute broadcast-clean talking-head and narrative video editing in
 
 # Cutroom Precision Editing
 
+For an unattended managed draft, keep the same run and use video_review_draft. Read the required cut and caption evidence. For its full candidate call video_handoff_note with requestAssessment {autoDirector:true,versionId,sha256} alone. This performs the production self-check followed by an independent host review. Both read the actual media and evaluate each scene. Repeat the identical request while running. Read the verdict, resolve blocking issues, and verify delivery on the exact reviewed bytes. Missing authority or media evidence permits preview only.
+
+Use the active draft generation for sceneReview. Verify changed scene boundaries, speech cuts, reused models, overlapping sound and adjacent transitions on the actual render. Obtain per-scene director and independent results before video_finish_draft. Recover from task, reviews and feedback without spending a repair round on a technical retry.
+
 Deterministic spoken-word editing workflow for talking-head, review, interview, and narrative footage. Two core principles govern every cut: **(1) Narrative continuity beats mechanical chopping** — preserve chronological causal arcs and never stitch `< 0.8s` stolen words; **(2) Deterministic speech tools locate defects and exact boundaries** — clean the real audio track first, audit to zero high-confidence residuals, and hand caption styling/highlighting off to `subtitle-craft`.
+
+Read task, version and feedback before staging. Preserve locked wording, required examples, facts and duration bounds. A shorter cut grants no permission to rewrite or redub. Preserve intentional pauses and confirm changes outside scope through the current conversation once.
 
 ## 1. Scope & Triggers
 
@@ -63,7 +69,7 @@ Deterministic spoken-word editing workflow for talking-head, review, interview, 
 
 - **Built-in Agent**: For an autonomous whole-film precision pass, call `video_start_precision_edit` as the **sole tool** on that turn (do NOT call `todo_write` alongside or before it); once inside an active run, track steps with `todo_write` and carry `runId` / `generation` through `video_stage_edit` and `video_review_draft`. For direct multi-step spoken cleanup (outside a precision run), call `todo_write` upfront. Use `ask_user_question` (`selection_mode: "decision"` per target; `"independent_checklist"` only for disjoint `target_ids`) only when editorial tradeoffs are genuinely ambiguous.
 - **Managed CLI (`cli-bridge` turn)**: Has the same precision run tools (`video_start_precision_edit`, `video_analyze_workspace`, `video_stage_edit`, `video_review_draft`) plus `todo_write` and `ask_user_question`; follow the exact same sole-tool launch discipline.
-- **Standalone External MCP (`cutroom-mcp`)**: Does NOT expose `video_start_precision_edit` or draft-run tools. Inspect via `video_project_read` + `video_transcribe({ detectIssues: true })`, preview with `video_edit_preview`, apply with `video_edit_apply`, and audit with `video_speech_audit`. If a structural cut triggers desktop narrative confirmation (`narrative_confirmation_pending`), manage it via `video_edit_preview({ pendingNarrativeAction: "status" | "cancel" })`.
+- **Standalone External MCP (`cutroom-mcp`)**: For autonomous editing on a newly managed project, import sources first and call `cutroom_project({action:"precision_start", brief:"<original user request>"})` from the verified matching Antigravity session. The locally authorized Cutroom worker owns the draft tools. Poll `precision_status` on the same binding. Only report delivery on delivered with exportPath. Do not start another job, use direct edits concurrently or substitute an ordinary export. For ordinary editing use the direct workflow below. Inspect via `video_project_read` + `video_transcribe({ detectIssues: true })`, preview with `video_edit_preview`, apply with `video_edit_apply`, and audit with `video_speech_audit`. For `pending_confirmation`, stop affected writes and present the question in the current conversation (card or text). Wait for an explicit reply, submit `video_edit_apply({decision:{taskId,epoch,questionId,choice,reply}})`, and re-preview. At each completed stage use `video_export` with action `review` and stage `rough`, `fine` or `revision`. Check `video_handoff_read({view:"feedback"})` before proceeding.
 
 ## 6. Pre-Delivery Checklist & Reference Index
 

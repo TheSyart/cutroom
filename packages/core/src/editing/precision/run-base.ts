@@ -179,7 +179,7 @@ export abstract class EditRunBase {
     )
   }
   protected async readyForRun(current: VideoProjectResult, run: Run) {
-    const status = await this.options.ready(current)
+    const status = await this.options.ready(current, run.brief)
     if (
       (status.transcriptionProvider ?? 'whisper') !==
       (run.transcriptionProvider ?? 'whisper')

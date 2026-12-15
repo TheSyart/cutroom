@@ -1188,7 +1188,24 @@ export function auditTimelineSpeech(
     if (next.tlStart - prev.tlEnd > 0.4) continue
     if (!prev.keptTokens.length || !next.keptTokens.length) continue
     const tail = prev.keptTokens.slice(-8)
-    const head = next.keptTokens.slice(0, 8)
+    // The per-clip audit intentionally keeps words overlapping either edge.
+    // At a forward cut in the same recording, count a shared ASR token on
+    // the left only. Replaying an earlier source interval is a real repeat.
+    const shared =
+      prev.assetId === next.assetId && next.sourceIn >= prev.sourceOut - 1e-6
+    const head = next.keptTokens
+      .slice(0, 8)
+      .filter(
+        (token) =>
+          !shared ||
+          !tail.some(
+            (left) =>
+              left.start === token.start &&
+              left.end === token.end &&
+              left.norm === token.norm,
+          ),
+      )
+    if (!head.length) continue
     const headJoined = head.map((t) => t.norm).join('')
     const headCore = stripLeadingConnector(headJoined).stripped
     for (let k = tail.length - 1; k >= 0; k--) {

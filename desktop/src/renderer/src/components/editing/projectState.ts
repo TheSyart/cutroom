@@ -1,4 +1,3 @@
-import type { MotionIntensity } from '@emperor/core/api'
 import { computed, reactive } from 'vue'
 import {
   type MotionScene,
@@ -66,7 +65,6 @@ export function createProjectState(storage: WorkspaceStorage | undefined) {
     projectPath: '',
     missingAssetIds: [] as string[],
     offlineRelink: null as { assetIds: string[]; selectedId: string } | null,
-    motionIntensity: 'none' as MotionIntensity,
     motionEnabled: false,
     motionSettingsBusy: false,
     motionWork: null as MotionWork | null,

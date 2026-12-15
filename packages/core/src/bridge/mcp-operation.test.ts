@@ -412,7 +412,11 @@ it('aligns tool allowlists, vision capabilities, and actual image frame returns 
     try {
       const listed = await restricted.request(1, 'tools/list')
       const names = listed.tools.map((t: { name: string }) => t.name).sort()
-      expect(names).toEqual(['video_project_read', 'video_tree_read'])
+      expect(names).toEqual([
+        'cutroom_skill',
+        'video_project_read',
+        'video_tree_read',
+      ])
       const read = await restricted.call(2, 'video_project_read', {})
       expect(JSON.parse(read.content[0].text).capabilities.vision).toBe(false)
       const frames = await restricted.call(3, 'video_inspect_frames', {
@@ -438,6 +442,24 @@ it('aligns tool allowlists, vision capabilities, and actual image frame returns 
       expect(names).toContain('cutroom_project')
       expect(names).toContain('video_project_read')
       expect(names).toContain('video_inspect_frames')
+      // A packaged host can start outside the repository. Use its actual runtime root.
+      const skillDir = join(
+        host.kept.skillLoaders.runtimeRoot,
+        'skills',
+        'fixture-editor',
+      )
+      mkdirSync(skillDir, { recursive: true })
+      writeFileSync(
+        join(skillDir, 'SKILL.md'),
+        '---\nname: fixture-editor\ndescription: Test skill for the host.\n---\nRuntime fixture',
+      )
+      const readSkill = await formal.call(101, 'cutroom_skill', {
+        action: 'read',
+        name: 'fixture-editor',
+      })
+      expect(JSON.parse(readSkill.content[0].text).content).toContain(
+        'Runtime fixture',
+      )
       const projectsList = await formal.call(2, 'cutroom_project', {
         action: 'list',
       })

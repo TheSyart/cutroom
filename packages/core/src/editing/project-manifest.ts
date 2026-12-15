@@ -2,14 +2,14 @@ import { lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import { relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { writeJsonAtomic } from '../store/atomic-json'
-import {
-  motionIntensitySchema,
-  motionSettingFields,
-  resolveMotionIntensity,
-  type MotionIntensity,
-} from './motion-intensity'
 import { PROJECT_PRIVATE_DIR } from './project-layout'
-import { DEFAULT_PROJECT_FPS, type ExportFps } from './timebase'
+import {
+  DEFAULT_PROJECT_FPS,
+  SUPPORTED_EXPORT_FPS,
+  type ExportFps,
+} from './timebase'
+
+const legacyMotionIntensitySchema = z.enum(['none', 'low', 'medium', 'high'])
 
 export const PROJECT_MANIFEST_FILE = `${PROJECT_PRIVATE_DIR}/project.json`
 export const PROJECT_COVER_FILE = `${PROJECT_PRIVATE_DIR}/cover.jpg`
@@ -35,13 +35,7 @@ export const projectBaseSettingsSchema = z
         height: positiveInt,
       })
       .strict(),
-    fps: z.union([
-      z.literal(24),
-      z.literal(25),
-      z.literal(30),
-      z.literal(50),
-      z.literal(60),
-    ]),
+    fps: z.literal(SUPPORTED_EXPORT_FPS),
     audioSampleRate: z.union([z.literal(44_100), z.literal(48_000)]),
     defaultExport: z
       .object({
@@ -59,12 +53,14 @@ export const projectBaseSettingsSchema = z
       })
       .strict(),
     motionEnabled: z.boolean().optional(),
-    motionIntensity: motionIntensitySchema.optional(),
+    motionIntensity: legacyMotionIntensitySchema.optional(),
   })
   .strict()
-  .transform((settings) => ({
+  .transform(({ motionIntensity, motionEnabled, ...settings }) => ({
     ...settings,
-    ...motionSettingFields(resolveMotionIntensity(settings)),
+    motionEnabled:
+      motionEnabled ??
+      (motionIntensity !== undefined ? motionIntensity !== 'none' : false),
   }))
 
 export const projectCoverMetaSchema = z
@@ -135,7 +131,6 @@ export interface ProjectBaseSettingsPatch {
   audioSampleRate?: ProjectBaseSettings['audioSampleRate']
   defaultExport?: Partial<ProjectBaseSettings['defaultExport']>
   motionEnabled?: boolean
-  motionIntensity?: MotionIntensity
 }
 
 export interface ProjectDirectoryStamps {
@@ -165,7 +160,7 @@ export function defaultProjectSettings(
       exportAudio: patch?.defaultExport?.exportAudio ?? false,
       audioFormat: patch?.defaultExport?.audioFormat ?? 'mp3',
     },
-    ...motionSettingFields(resolveMotionIntensity(patch)),
+    motionEnabled: patch?.motionEnabled ?? false,
   }
 }
 
@@ -184,9 +179,7 @@ export function mergeProjectSettings(
       ...current.defaultExport,
       ...(patch.defaultExport ?? {}),
     },
-    ...motionSettingFields(
-      resolveMotionIntensity(patch, resolveMotionIntensity(current)),
-    ),
+    motionEnabled: patch.motionEnabled ?? current.motionEnabled,
   })
 }
 

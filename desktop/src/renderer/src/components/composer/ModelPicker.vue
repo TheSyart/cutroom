@@ -5,18 +5,18 @@ import CliModelReceipt from '../editing/CliModelReceipt.vue'
  *
  * Trigger: unified single-surface chip with generous whitespace gaps and
  * uniform primary text color (`--text-1`), showing:
- *   [Logo] [Model Name]   [Brain] 强度   [SparkleMotion] 强度
- * Hides thinking when off/unsupported; hides motion when 'none'.
+ *   [Logo] [Model Name]   [Brain] 强度
+ * Hides thinking when off/unsupported.
  *
  * Popover: fixed 316px height, 3-column layout (44px vendor rail | 268px
  * search + scrollable models + pinned 34px single-row quota/balance footer |
- * 172px 50/50 split fixed-header 思考强度 & 动效强度 panes). Search collapses
+ * 172px dedicated full-height 思考强度 pane, collapsing cleanly to 2 columns
+ * when the active model has no reasoning options). Search collapses
  * the left rail cleanly across all providers. Zero stars, zero shortcut badges,
  * zero double-stacked Antigravity pools.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { Brain, Check, Plug } from 'lucide-vue-next'
-import type { MotionIntensity } from '@emperor/core/api'
 import type {
   CliBridgeStatus,
   ModelEntry,
@@ -43,25 +43,6 @@ import Popover from '../ui/Popover.vue'
 import SearchField from '../ui/SearchField.vue'
 import { elementOf } from '../ui/elementOf'
 
-const motionOptions: ReadonlyArray<{
-  value: MotionIntensity
-  label: string
-  description: string
-}> = [
-  { value: 'none', label: '无', description: '沿用已有画面，本次不新增动效。' },
-  {
-    value: 'low',
-    label: '低',
-    description: '强调，用克制的局部动作指出重点。',
-  },
-  {
-    value: 'medium',
-    label: '中',
-    description: '解释，用前后状态讲清过程或关系。',
-  },
-  { value: 'high', label: '高', description: '编排，主次动作配合铺垫与交接。' },
-]
-
 const props = defineProps<{
   entries: ModelEntry[]
   activeId: string
@@ -76,8 +57,6 @@ const props = defineProps<{
   providerOptions: readonly ProviderOption[]
   cliBridges?: readonly CliBridgeStatus[]
   providerQuotas?: Readonly<Record<string, ProviderAccountQuota>>
-  motionIntensity?: MotionIntensity
-  motionIntensityDisabled?: boolean
   disabled?: boolean
   title?: string
   brandOverride?: { iconId: string; label: string } | null
@@ -86,7 +65,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   'select-model': [entryId: string]
   'select-reasoning': [value: string | null]
-  'select-motion-intensity': [value: MotionIntensity]
   'add-model': []
 }>()
 
@@ -119,9 +97,7 @@ const hasEffort = computed(
   () => entries.value.length > 0 && effectiveReasoningOptions.value.length > 0,
 )
 
-const hasMotion = computed(() => props.motionIntensity !== undefined)
-
-const showRightColumn = computed(() => hasEffort.value || hasMotion.value)
+const showRightColumn = computed(() => hasEffort.value)
 
 const showTriggerEffort = computed(
   () =>
@@ -130,19 +106,7 @@ const showTriggerEffort = computed(
     props.reasoningValue !== 'none',
 )
 
-const showTriggerMotion = computed(
-  () => hasMotion.value && props.motionIntensity !== 'none',
-)
-
-const motionLabel = computed(
-  () =>
-    motionOptions.find((option) => option.value === props.motionIntensity)
-      ?.label ?? '',
-)
-
-const triggerDisabled = computed(
-  () => props.disabled && (!hasMotion.value || props.motionIntensityDisabled),
-)
+const triggerDisabled = computed(() => Boolean(props.disabled))
 
 const allGroups = computed<ProviderGroup[]>(() => {
   const grouped = groupEntriesByProvider(entries.value, props.providerOptions)
@@ -312,10 +276,6 @@ function selectModel(entryId: string): void {
 function selectReasoning(value: string | null): void {
   emit('select-reasoning', value)
 }
-
-function selectMotion(value: MotionIntensity): void {
-  emit('select-motion-intensity', value)
-}
 </script>
 
 <template>
@@ -357,34 +317,6 @@ function selectMotion(value: MotionIntensity): void {
       >
         <Brain :size="12" class="trigger-icon" aria-hidden="true" />
         <span>{{ reasoningLabel }}</span>
-      </span>
-      <span
-        v-if="showTriggerMotion"
-        class="trigger-metric"
-        data-testid="trigger-motion"
-      >
-        <svg
-          class="trigger-icon"
-          width="12"
-          height="12"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M10.5 2L11.6 5.4L15 6.5L11.6 7.6L10.5 11L9.4 7.6L6 6.5L9.4 5.4L10.5 2Z"
-            stroke="currentColor"
-            stroke-width="1.35"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M2.2 10.5L5.2 7.5M2 13.8L6.2 9.6M5.5 14L7.8 11.7"
-            stroke="currentColor"
-            stroke-width="1.35"
-            stroke-linecap="round"
-          />
-        </svg>
-        <span>{{ motionLabel }}</span>
       </span>
     </Chip>
   </span>
@@ -581,7 +513,7 @@ function selectMotion(value: MotionIntensity): void {
         </div>
       </div>
 
-      <!-- Column 3: 50/50 Split Fixed-Header Panes (思考强度 & 动效强度) -->
+      <!-- Column 3: Dedicated Full-Height 思考强度 Pane -->
       <div v-if="showRightColumn" class="right-col">
         <div v-if="hasEffort" class="right-pane" data-testid="effort-pane">
           <div class="pane-header">
@@ -606,39 +538,6 @@ function selectMotion(value: MotionIntensity): void {
               <span class="opt-label">{{ opt.label }}</span>
               <Check
                 v-if="effortSelected(opt.value)"
-                :size="14"
-                class="opt-check"
-                aria-hidden="true"
-              />
-            </Button>
-          </div>
-        </div>
-
-        <div
-          v-if="hasMotion"
-          class="right-pane"
-          :class="{ 'has-divider': hasEffort }"
-          data-testid="motion-pane"
-        >
-          <div class="pane-header">
-            <span class="pane-title">动效强度</span>
-          </div>
-          <div class="pane-scroll">
-            <Button
-              v-for="opt in motionOptions"
-              :key="opt.value"
-              variant="ghost"
-              size="sm"
-              class="opt-row"
-              :class="{ 'is-active': motionIntensity === opt.value }"
-              :disabled="motionIntensityDisabled"
-              :title="opt.description"
-              :data-motion-option="opt.value"
-              @click="selectMotion(opt.value)"
-            >
-              <span class="opt-label">{{ opt.label }}</span>
-              <Check
-                v-if="motionIntensity === opt.value"
                 :size="14"
                 class="opt-check"
                 aria-hidden="true"
@@ -917,7 +816,7 @@ function selectMotion(value: MotionIntensity): void {
   font-variant-numeric: tabular-nums;
 }
 
-/* Column 3: 50/50 Split Fixed-Header Panes */
+/* Column 3: Dedicated Full-Height 思考强度 Pane */
 .right-col {
   display: flex;
   flex-direction: column;
@@ -931,10 +830,6 @@ function selectMotion(value: MotionIntensity): void {
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.right-pane.has-divider {
-  border-top: 0.5px solid var(--stroke-1);
 }
 
 .pane-header {

@@ -164,6 +164,15 @@ export function registerVideoExportIpc(
           targetFilePath = target.filePath
         }
 
+        // The file chooser can outlive an edit, a handoff or a review batch.
+        // Validate the current task at submission, including exports opened outside the studio.
+        if (exportVideo) {
+          const delivery = await api.director({ kind: 'status', sessionId })
+          if (!matches(delivery))
+            return { kind: 'failed', message: '工程已发生变化，请重新导出。' }
+          if (delivery.deliveryBlock)
+            return { kind: 'failed', message: delivery.deliveryBlock }
+        }
         const snapshot = await api.videoProject.inspect(sessionId)
         if (!matches(snapshot.project))
           return { kind: 'failed', message: '工程已发生变化，请重新导出。' }

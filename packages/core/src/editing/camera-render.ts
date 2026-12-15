@@ -1,5 +1,4 @@
 import { CAMERA_IDENTITY, evaluateCameraClip, type CameraClip } from './camera'
-import { MOTION_FPS } from './motion-constants'
 import { motionFrameAt } from './motion-time'
 import { resolveMotionPipFrame, resolvePipSourceCropBox } from './motion-pip'
 import type {
@@ -15,7 +14,9 @@ export interface PictureSize {
 }
 
 export function cameraTime(seconds: number): number {
-  return Math.floor(seconds * MOTION_FPS + 1e-7) / MOTION_FPS
+  // The caller already supplies the presentation timestamp. Cameras have
+  // second-based keys and must never inherit the legacy animation cadence.
+  return seconds
 }
 
 /** Visible fitted picture in project coordinates, before a clip or main camera. */

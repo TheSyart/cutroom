@@ -619,8 +619,9 @@ describe('CodexAppServerHost', () => {
       })
       await expect.poll(() => replyAccountRead !== null).toBe(true)
       controller.abort()
-      replyAccountRead!()
       const res = await pending
+      // Stop must complete without waiting for the provider's reply.
+      replyAccountRead!()
       expect(res.aborted).toBe(true)
       expect(res.providerAcceptance).toBe('rejected')
       expect(methodsAbort).toContain('account/read')
@@ -1078,4 +1079,17 @@ describe('CodexAppServerHost', () => {
       host3.close()
     }
   })
+})
+
+it('does not restart the CLI from a late status probe after shutdown', async () => {
+  const spawnProcess = vi.fn()
+  const host = new CodexAppServerHost({
+    resolveExecutable: () => '/bin/codex',
+    spawnProcess,
+  })
+  const pending = host.ensureStarted()
+  host.dispose()
+  await expect(pending).rejects.toThrow('已经关闭')
+  await expect(host.ensureStarted()).rejects.toThrow('已经关闭')
+  expect(spawnProcess).not.toHaveBeenCalled()
 })

@@ -1,3 +1,4 @@
+import { projectOperation } from './mcp-operation'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, realpath, rm, lstat } from 'node:fs/promises'
@@ -7,7 +8,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { GeneratedResourceLibrary } from '../media/resource-library'
 import { ResourceLibraryScan } from '../media/resource-library-scan'
 import { ResourceCandidates } from '../media/resource-candidates'
-import { createResourceTools } from './resource-tools'
+import { readReceiptMedia } from './review/receipts-read'
+import { childDelivery } from './review/receipts'
+import { active, loadTasks } from './review/tasks'
+import { checkObjects } from './review/objects'
+import { createResourceTools, reviewOriginalPath } from './resource-tools'
 import { VideoProjectService, type VideoProjectSession } from './index'
 import type { VideoProjectToolDeps } from './project-tool-types'
 import type { ToolRunContext } from '../harness/tools/definition'
@@ -93,7 +98,94 @@ async function setup() {
       name: tool.name,
       signal: new AbortController().signal,
     } as ToolRunContext
-    const result = await tool.execute(args, ctx)
+    const execute = (params: Record<string, unknown>, externalScope: string) =>
+      projectOperation.run(
+        { source: 'external_mcp', externalScope, sessionId } as never,
+        () => tool.execute(params, ctx),
+      )
+    let result = await execute(args, 'host/main')
+    if (
+      typeof result === 'string' &&
+      JSON.parse(result).status === 'awaiting_independent'
+    ) {
+      const { checkId, sha256 } = JSON.parse(result)
+      const review = {
+        sha256,
+        verdict: 'passed',
+        evidence: '子会话独立检查原件',
+        reusable: true,
+      }
+      const input = { independentCheck: { checkId, review } }
+      await expect(execute(input, 'host/main')).rejects.toThrow()
+      await expect(execute(input, 'host/review/main')).rejects.toThrow()
+      await expect(execute(input, 'other/review/child')).rejects.toThrow()
+      await expect(
+        execute(
+          {
+            independentCheck: {
+              checkId,
+              review: { ...review, sha256: 'f'.repeat(64) },
+            },
+          },
+          'host/review/child',
+        ),
+      ).rejects.toThrow()
+      await expect(execute(input, 'host/review/child')).rejects.toThrow(/凭据/)
+      const snapshot = await service.inspect(sessionId)
+      const task = active(await loadTasks(snapshot))!
+      const grant = {
+        taskId: task.taskId,
+        epoch: task.epoch,
+        projectId: snapshot.project.projectId,
+        subjectId: checkId,
+        sha256,
+        childSession: 'child',
+        current: () => true,
+      }
+      await projectOperation.run(
+        {
+          source: 'external_mcp',
+          externalScope: 'host/review/child',
+          externalCurrent: () => true,
+          sessionId,
+        } as never,
+        async () => {
+          const blocks: import('./review/receipts').ReviewBlock[] = []
+          await childDelivery.run({ grant, blocks }, async () => {
+            const read = async (
+              action: 'claim' | 'read' | 'confirm',
+              received?: string[],
+            ) => {
+              const result = await readReceiptMedia(
+                snapshot,
+                { subjectId: checkId, sha256, action, window: 0, received },
+                ctx.signal,
+                (a) => reviewOriginalPath(deps, snapshot.project.projectId, a),
+              )
+              return JSON.parse((result.content[0] as { text: string }).text)
+            }
+            await read('claim')
+            const { challenge } = await read('read')
+            expect(blocks.length).toBeGreaterThan(0)
+            await read(
+              'confirm',
+              blocks.map((b) =>
+                createHash('sha256')
+                  .update(challenge)
+                  .update(Buffer.from(b.data, 'base64'))
+                  .digest('hex'),
+              ),
+            )
+          })
+        },
+      )
+      const receipt = JSON.parse(
+        String(await execute(input, 'host/review/child')),
+      )
+      expect(receipt).toEqual({ status: 'passed', checkId, archived: true })
+      expect(lib.search().some((item) => item.id === sha256)).toBe(true)
+      result = await execute(args, 'host/main')
+    }
     if (typeof result !== 'string') throw new Error('expected JSON')
     return JSON.parse(result)
   }
@@ -131,6 +223,18 @@ it.skipIf(!findExecutable('ffmpeg'))(
     expect(lib.search()).toHaveLength(0)
     const selected = await run('use', a, { candidateId: one.candidateId })
     expect(lib.search()).toHaveLength(1)
+    expect(
+      (await run('generate', b, { ...args, candidateOnly: false })).status,
+    ).toBe('review_matches')
+    await run('collect', a, {
+      resourceId: selected.resourceId,
+      review: {
+        sha256: selected.resourceId,
+        verdict: 'passed',
+        reusable: true,
+        evidence: '两声敲门清楚，尾音完整，无人声',
+      },
+    })
     const hit = await run('generate', b, { ...args, candidateOnly: false })
     expect(hit.reused).toBe(true)
     expect(hit.resourceId).toBe(selected.resourceId)
@@ -386,3 +490,87 @@ it.skipIf(!findExecutable('ffmpeg'))(
     expect(lib.get(fresh.resourceId).listed).toBe(true)
   },
 )
+
+it('archives reviewed unused alternatives once and rejects stale review evidence', async () => {
+  const { candidates, projects, run, lib, service } = await setup()
+  const { sessionId, project } = projects[0]!
+  const { candidateId, resourceId } = await candidates.generate(
+    {
+      kind: 'image',
+      name: '云',
+      purpose: '背景',
+      source: {
+        projectId: project.projectId,
+        projectName: project.name,
+        assetId: 'initial',
+      },
+    },
+    'cloud',
+    async () => ({
+      bytes: execFileSync(findExecutable('ffmpeg')!, [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=blue:s=32x32',
+        '-frames:v',
+        '1',
+        '-c:v',
+        'png',
+        '-f',
+        'image2pipe',
+        'pipe:1',
+      ]),
+      extension: '.png',
+      provider: 'test',
+    }),
+  )
+  const review = {
+    sha256: resourceId,
+    verdict: 'passed',
+    reusable: true,
+    evidence: '已核对云层边缘，无文字，无专属内容',
+  }
+  await expect(
+    run('collect', sessionId, {
+      candidateId,
+      review: { ...review, sha256: '0'.repeat(64) },
+    }),
+  ).rejects.toThrow()
+  expect(lib.search()).toHaveLength(0)
+  await run('collect', sessionId, {
+    candidateId,
+    review: { ...review, verdict: 'rejected' },
+  })
+  expect(lib.search()).toHaveLength(0)
+  expect(
+    await readFile(
+      await candidates.originalPath(project.projectId, candidateId),
+    ).then((bytes) => createHash('sha256').update(bytes).digest('hex')),
+  ).toBe(resourceId)
+  await run('collect', sessionId, { candidateId, review })
+  await run('collect', sessionId, { candidateId, review })
+  expect(
+    (await run('search', projects[1]!.sessionId, {})).resources,
+  ).toMatchObject([{ resourceId, reviewStatus: 'passed' }])
+  expect((await service.inspect(sessionId)).project.assets).toHaveLength(0)
+  expect(lib.uses(resourceId)).toHaveLength(0)
+  const target = projects[1]!.sessionId
+  const hit = await run('use', target, { resourceId })
+  const edited = await service.mutate({
+    sessionId: target,
+    expectedRevision: hit.revision,
+    command: {
+      type: 'addClip',
+      assetId: hit.assetId,
+      sourceIn: 0,
+      sourceOut: 1,
+    },
+  })
+  const owner = active(await loadTasks(await service.inspect(sessionId)))!
+  const empty = { ...owner, assetChecks: [], receipts: [] }
+  await checkObjects(edited, empty)
+  await rm((await lib.originalPath(resourceId)) + '.review.json')
+  await expect(checkObjects(edited, empty)).rejects.toThrow(/双审/)
+})

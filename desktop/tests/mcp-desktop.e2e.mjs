@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { _electron } from 'playwright-core'
 import process from 'node:process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
@@ -169,6 +169,8 @@ try {
     unavailable: publishBoundary.unavailable,
   })
 
+  const skip = page.getByTestId('workspace-tour-skip')
+  if (await skip.isVisible()) await skip.click()
   // 2c. The real settings page renders the same registry and reads it back.
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const settingsDialog = page.locator('[data-testid="settings-modal"]')
@@ -476,6 +478,65 @@ try {
     spreadMB: spread,
   })
 
+  const direction = parse(
+    await call('video_handoff_note', {
+      taskAction: {
+        kind: 'create',
+        requestId: randomUUID(),
+        policy: { direction: '保留原画，复核合成效果' },
+      },
+    }),
+  )
+  const waiting = parse(
+    await call('video_edit_preview', { pendingNarrativeAction: 'status' }),
+  )
+  if (
+    waiting.status !== 'pending_confirmation' ||
+    waiting.questionId !== direction.pending.questionId
+  )
+    throw new Error('Missing external question')
+  if (await page.getByText(/采用这个剪法|允许本次|允许此客户端/).count())
+    throw new Error('External question leaked into desktop')
+  const answered = parse(
+    await call('video_edit_apply', {
+      decision: {
+        taskId: waiting.taskId,
+        epoch: waiting.epoch,
+        questionId: waiting.questionId,
+        choice: 'approve',
+        reply: '采用原方案',
+      },
+    }),
+  )
+  if (!answered.approved) throw new Error('Missing direction approval')
+  const sample = parse(
+    await call('video_export', { action: 'review', stage: 'fine' }),
+  )
+  const reviewURL = new URL(sample.reviewUrl)
+  if (!(await fetch(reviewURL)).ok)
+    throw new Error('Local review page unavailable')
+  const stream = await fetch(new URL(sample.versionId + '.mp4', reviewURL), {
+    headers: { Range: 'bytes=0-127' },
+  })
+  if (stream.status !== 206 || (await stream.arrayBuffer()).byteLength !== 128)
+    throw new Error('Review seek failed')
+  const feedback = await fetch(new URL('batches', reviewURL), {
+    method: 'POST',
+    headers: { Origin: reviewURL.origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      batchId: randomUUID(),
+      items: [{ versionId: sample.versionId, at: 0, text: '复看开场动画' }],
+    }),
+  })
+  if (
+    !feedback.ok ||
+    parse(await call('video_handoff_read', { view: 'feedback' })).feedback
+      .length !== 1
+  )
+    throw new Error('Feedback not visible to external client')
+  ok(
+    'External question, real local MP4 and queued feedback with no desktop prompt',
+  )
   const dialogsAfter = await page
     .getByText(/允许本次|允许此客户端|授权卡/)
     .count()

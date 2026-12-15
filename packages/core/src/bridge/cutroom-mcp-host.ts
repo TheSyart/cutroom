@@ -1,3 +1,5 @@
+import { reviewReply } from './review-reply'
+export { reviewReply } from './review-reply'
 /**
  * Loopback-only MCP bridge host (`CutroomMcpHost`) + self-contained stdio
  * launcher (`<stateRoot>/bin/cutroom-mcp`).
@@ -14,7 +16,8 @@ import type { CutroomMcpHostDelegate, McpTurn } from './cutroom-mcp-contract'
 import type { ExternalMcpHttp } from './external-mcp-http'
 import { externalStdioSource } from './external-mcp-stdio'
 import { resolveCliExecutable } from './cli-executable'
-import type { ToolExecutionResult } from '../harness/tools/definition'
+import { mcpContentFromResult } from './mcp-content'
+export { mcpContentFromResult } from './mcp-content'
 
 export type {
   CutroomMcpHostDelegate,
@@ -69,7 +72,6 @@ export const CUTROOM_CLI_TURN_TOOLS: ReadonlySet<string> = new Set([
   'video_generate_image',
   'video_cover',
   // Motion director suite (all craft + 390px inspect gates enforced)
-  'video_motion_set_intensity',
   'video_motion_read',
   'video_scene3d_read',
   'video_scene3d_edit',
@@ -126,41 +128,6 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
     })
     req.on('error', reject)
   })
-}
-
-const MAX_MCP_INLINE_IMAGE_BYTES = 4 * 1024 * 1024
-
-export function mcpContentFromResult(
-  result: ToolExecutionResult,
-  readImageAttachment?: CutroomMcpHostDelegate['readImageAttachment'],
-): Array<Record<string, unknown>> {
-  const blocks: Array<Record<string, unknown>> = []
-  for (const block of result.content) {
-    if (block.type === 'text') {
-      blocks.push({ type: 'text', text: block.text })
-    } else if (block.type === 'image') {
-      const loaded = readImageAttachment?.(block.attachment.attachmentId)
-      if (loaded && loaded.bytes.length <= MAX_MCP_INLINE_IMAGE_BYTES) {
-        blocks.push({
-          type: 'image',
-          data: loaded.bytes.toString('base64'),
-          mimeType: loaded.mime,
-        })
-      } else {
-        blocks.push({
-          type: 'text',
-          text: `[Image attachment: ${block.attachment.attachmentId} (${block.attachment.mediaType})]`,
-        })
-      }
-    }
-  }
-  if (blocks.length === 0) {
-    blocks.push({
-      type: 'text',
-      text: result.isError ? 'Tool call failed.' : 'OK',
-    })
-  }
-  return blocks
 }
 
 function stdioBridgeScriptSource(runtimeInfoPath: string): string {
@@ -263,6 +230,7 @@ rl.on('line', (line) => {
 }
 
 export class CutroomMcpHost {
+  private readonly sceneRelayKey = randomBytes(32).toString('hex')
   readonly binDir: string
   readonly launcherPath: string
   readonly scriptPath: string
@@ -279,6 +247,7 @@ export class CutroomMcpHost {
     {
       turn: McpTurn
       signal: AbortSignal
+      reviews: Map<string, Promise<Record<string, unknown>>>
       calls: Map<
         string,
         { signature: string; result: Promise<Record<string, unknown>> }
@@ -310,6 +279,7 @@ export class CutroomMcpHost {
     const binding = {
       turn,
       signal,
+      reviews: new Map(),
       calls: new Map(),
       active: new Set<Promise<unknown>>(),
     }
@@ -362,7 +332,7 @@ export class CutroomMcpHost {
     )
     writeFileSync(
       join(this.binDir, 'cutroom-mcp-stdio.mjs'),
-      externalStdioSource(this.runtimeInfoPath),
+      externalStdioSource(this.runtimeInfoPath, this.sceneRelayKey),
       { mode: 0o700 },
     )
     this.writeLauncher(this.launcherPath)
@@ -410,11 +380,15 @@ export class CutroomMcpHost {
     const launcherPath = this.ensureLauncherFiles()
     const token = randomBytes(24).toString('hex')
     const { ExternalMcpHttp } = await import('./external-mcp-http')
-    this.external = new ExternalMcpHttp({
-      ...this.delegate,
-      resolveSessionId: () =>
-        this.boundSessionId ?? this.delegate.resolveSessionId(),
-    })
+    this.external = new ExternalMcpHttp(
+      {
+        ...this.delegate,
+        resolveSessionId: () =>
+          this.boundSessionId ?? this.delegate.resolveSessionId(),
+      },
+      dirname(this.runtimeInfoPath),
+      this.sceneRelayKey,
+    )
     const server = createServer((req, res) => {
       void this.handleRequest(req, res, token).catch((error: unknown) => {
         if (res.destroyed || res.writableEnded) return
@@ -611,11 +585,20 @@ export class CutroomMcpHost {
           .digest('hex')
           .slice(0, 32)
       const calls = scope.calls
+      // Keep the original operation attached to this turn while the CLI polls.
+      const review =
+        name === 'video_handoff_note' &&
+        args &&
+        typeof args === 'object' &&
+        'requestAssessment' in args &&
+        Object.keys(args).length === 1
+      const reply = (result: Promise<Record<string, unknown>>) =>
+        review ? reviewReply(result) : result
       const prior = calls.get(callId)
       if (prior) {
         const result =
           prior.signature === signature
-            ? await prior.result
+            ? await reply(prior.result)
             : {
                 isError: true,
                 content: [
@@ -623,6 +606,12 @@ export class CutroomMcpHost {
                 ],
               }
         sendJson(200, { result })
+        return
+      }
+      const running = review && scope.reviews.get(signature)
+      if (running) {
+        calls.set(callId, { signature, result: running })
+        sendJson(200, { result: await reply(running) })
         return
       }
       const controller = new AbortController()
@@ -647,6 +636,25 @@ export class CutroomMcpHost {
             signal,
             { ...scope.turn, callId, ...retry },
           )
+          // A failed prerequisite is not an in-flight review. A new call
+          // after self-check must re-evaluate it, even with identical args.
+          // The original callId still replays its exact result.
+          if (review) {
+            const first = result.content[0]
+            if (first?.type === 'text') {
+              try {
+                const status = JSON.parse(first.text)
+                if (
+                  status?.pendingReview === true &&
+                  Array.isArray(status.attempts) &&
+                  status.attempts.length === 0
+                )
+                  scope.reviews.delete(signature)
+              } catch {
+                // Plain text is not a structured preflight rejection.
+              }
+            }
+          }
           return {
             isError: result.isError,
             content: mcpContentFromResult(
@@ -678,11 +686,10 @@ export class CutroomMcpHost {
       const pending = execute()
       calls.set(callId, { signature, result: pending })
       scope.active.add(pending)
-      try {
-        sendJson(200, { result: await pending })
-      } finally {
-        scope.active.delete(pending)
-      }
+      if (review) scope.reviews.set(signature, pending)
+      const cleanup = () => scope.active.delete(pending)
+      void pending.then(cleanup, cleanup)
+      sendJson(200, { result: await reply(pending) })
       return
     }
 

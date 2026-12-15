@@ -1,5 +1,5 @@
 import type { TimelineChip } from '@emperor/core/editing'
-import type { CommandCompletion, MotionIntensity } from '@emperor/core/api'
+import type { CommandCompletion } from '@emperor/core/api'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CapabilityPickerItem } from '../../capabilities/capabilityPicker'
 import type { SlashPaletteItem } from '../../commands'
@@ -94,7 +94,6 @@ export interface ComposerEmit {
   (event: 'set-permission', mode: ControlModeValue): void
   (event: 'switch-model', entryId: string): void
   (event: 'set-reasoning-effort', level: string | null): void
-  (event: 'set-motion-intensity', level: MotionIntensity): void
   (event: 'activate-plan'): void
   (event: 'dismiss-lifecycle'): void
   (event: 'compact'): void

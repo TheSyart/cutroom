@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { motionIntensitySchema } from '../motion-intensity'
 import { PROJECT_PRIVATE_DIR } from '../project-layout'
+
+const legacyMotionIntensitySchema = z.enum(['none', 'low', 'medium', 'high'])
 
 export const TIMELINE_FILE = 'timeline.json'
 
@@ -23,9 +24,20 @@ export const workspaceMetadataSchema = z
     chatSessionId: z.string().min(1).max(256),
     editingPermission: z.enum(['full', 'managed']).optional(),
     motionEnabled: z.boolean().optional(),
-    motionIntensity: motionIntensitySchema.optional(),
+    motionIntensity: legacyMotionIntensitySchema.optional(),
     manifest: z.enum(VIDEO_PROJECT_MANIFEST_FILES).optional(),
   })
   .strict()
+  .transform(({ motionIntensity, motionEnabled, ...rest }) => {
+    const resolvedMotionEnabled =
+      motionEnabled ??
+      (motionIntensity !== undefined ? motionIntensity !== 'none' : undefined)
+    return {
+      ...rest,
+      ...(resolvedMotionEnabled !== undefined
+        ? { motionEnabled: resolvedMotionEnabled }
+        : {}),
+    }
+  })
 
 export type WorkspaceMetadata = z.infer<typeof workspaceMetadataSchema>

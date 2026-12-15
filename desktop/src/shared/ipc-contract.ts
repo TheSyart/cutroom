@@ -1,4 +1,5 @@
 import type { WireSessionEvent } from '@emperor/core/runtime-contract'
+import type { ExportFps } from '@emperor/core/editing'
 import type { CoreOperationKey } from '@emperor/core/api'
 
 export const CORE_IPC_PREFIX = 'emperor:core:'
@@ -288,7 +289,7 @@ export interface VideoExportOptions {
   format?: 'mp4' | 'mov'
   codec?: 'h264' | 'hevc'
   quality?: 'standard' | 'recommended' | 'high'
-  fps?: 24 | 25 | 30 | 50 | 60
+  fps?: ExportFps
   exportAudio?: boolean
   audioFormat?: 'mp3' | 'wav' | 'm4a'
   coverPath?: string

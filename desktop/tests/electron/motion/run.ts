@@ -341,7 +341,7 @@ async function verifySpokenClipMove(page: Page) {
   }
 }
 
-async function mediumMotionLevel(page: Page) {
+async function motionStyleTrigger(page: Page) {
   if (
     !(await page.getByTestId('editor-agent-composer').isVisible()) &&
     (await page
@@ -350,9 +350,7 @@ async function mediumMotionLevel(page: Page) {
   ) {
     await page.getByTestId('editor-agent-toggle').click()
   }
-  return page
-    .getByTestId('motion-intensity')
-    .getByRole('radio', { name: '中', exact: true })
+  return page.getByTestId('topbar-utility-group')
 }
 
 async function main() {
@@ -382,10 +380,8 @@ async function main() {
       size: page.viewportSize()!,
     })
     recording = true
-    const toggle = await mediumMotionLevel(page)
-    assert.equal(await toggle.getAttribute('aria-checked'), 'false')
-    await toggle.click()
-    await toggle.press('Escape')
+    const styleTrigger = await motionStyleTrigger(page)
+    await styleTrigger.waitFor()
     const tool = (name: string, args: Record<string, unknown>) => ({
       tools: [{ name, args }],
     })
@@ -663,12 +659,8 @@ async function main() {
     await pick(app, project)
     await page.getByTestId('open-folder').click()
     await page.locator('.editor-workspace').waitFor()
-    const reopenedToggle = await mediumMotionLevel(page)
-    await wait(
-      async () =>
-        (await reopenedToggle.getAttribute('aria-checked')) === 'true',
-    )
-    await reopenedToggle.press('Escape')
+    const reopenedStyleTrigger = await motionStyleTrigger(page)
+    await reopenedStyleTrigger.waitFor()
     assert.deepEqual(timeline().motionScenes, stored)
     await pick(app, outMovie, true)
     await page.getByTestId('editor-export').click()

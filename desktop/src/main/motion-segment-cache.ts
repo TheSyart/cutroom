@@ -9,8 +9,9 @@ import {
 } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { MOTION_FPS } from '@emperor/core/editing'
 
-/** Thirty consecutive local frames form an eviction unit. Names are derived by the trusted painter. */
+/** One authored second, including its fractional samples, forms an eviction unit. Names are derived by the trusted painter. */
 export class MotionSegmentCache {
   private loaded?: Promise<void>
   private pending: Promise<unknown> = Promise.resolve()
@@ -59,11 +60,12 @@ export class MotionSegmentCache {
   private key(scope: string, frame: number) {
     if (
       !/^[a-f\d]{64}$/.test(scope) ||
-      !Number.isSafeInteger(frame) ||
+      !Number.isFinite(frame) ||
+      frame > Number.MAX_SAFE_INTEGER ||
       frame < 0
     )
       throw new Error('无效的动效缓存坐标。')
-    return scope + '-' + Math.floor(frame / 30)
+    return scope + '-' + Math.floor(frame / MOTION_FPS)
   }
   async get(scope: string, frame: number): Promise<Buffer | null> {
     const key = this.key(scope, frame)

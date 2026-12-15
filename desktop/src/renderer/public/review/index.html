@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Cutroom 审片</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <img src="mark.svg" alt="" />Cutroom<span>审片</span>
+      </div>
+      <div id="state" role="status">正在连接本机…</div>
+      <div class="tools">
+        <span class="local"><i data-icon="lock"></i>本机审片</span>
+        <button
+          id="theme"
+          class="icon"
+          aria-label="切换明暗主题"
+          title="切换明暗主题"
+        >
+          <i data-icon="sun"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="heading">
+        <div class="titles">
+          <h1>载入审片…</h1>
+          <span aria-hidden="true">›</span><strong id="kind"></strong>
+        </div>
+        <button
+          id="productionToggle"
+          aria-expanded="false"
+          aria-controls="production"
+          hidden
+        >
+          制作进度
+        </button>
+        <button id="compare" aria-pressed="false" disabled>
+          <i data-icon="compare"></i><span>并排对照</span>
+        </button>
+      </section>
+      <section id="production" hidden aria-label="制作进度">
+        <div class="row">
+          <h2 id="productionTitle">制作进度</h2>
+          <small id="productionCount"></small>
+        </div>
+        <p id="direction"></p>
+        <div id="sceneList"></div>
+        <div id="assetFilters" role="group" aria-label="筛选素材"></div>
+        <div id="assetList"></div>
+      </section>
+      <div class="grid" id="screening">
+        <div class="primary">
+          <section id="deck" aria-label="播放器">
+            <div class="images">
+              <div id="reference" class="frame" hidden>
+                <span class="tag" id="referenceName"></span>
+              </div>
+              <div class="frame">
+                <video
+                  id="video"
+                  playsinline
+                  preload="metadata"
+                  aria-label="当前样片"
+                ></video
+                ><span class="tag" id="primaryName" hidden></span>
+              </div>
+            </div>
+            <div class="controls">
+              <div id="duo" hidden>
+                <select id="second" aria-label="选择对照版本"></select>
+                <button id="pair" aria-pressed="true">同步定位</button>
+                <button
+                  id="otherPlay"
+                  class="icon"
+                  aria-label="播放对照版"
+                  hidden
+                >
+                  <i data-icon="play"></i>
+                </button>
+                <input
+                  id="otherScrub"
+                  type="range"
+                  min="0"
+                  step="0.001"
+                  value="0"
+                  aria-label="对照版播放位置"
+                  hidden
+                />
+                <span id="otherTime"></span>
+              </div>
+              <div class="track">
+                <div class="rail">
+                  <div id="progress"></div>
+                  <div id="ticks"></div>
+                </div>
+                <input
+                  id="scrub"
+                  aria-label="播放位置"
+                  type="range"
+                  min="0"
+                  max="1"
+                  value="0"
+                  step="0.001"
+                />
+              </div>
+              <div class="row">
+                <button
+                  class="icon"
+                  id="play"
+                  aria-label="播放"
+                  title="播放或暂停（空格）"
+                >
+                  <i data-icon="play"></i>
+                </button>
+                <button
+                  class="icon"
+                  id="reset"
+                  aria-label="回到片段开始"
+                  title="回到片段开始（Home）"
+                >
+                  <i data-icon="reset"></i>
+                </button>
+                <button
+                  class="icon"
+                  id="rewind"
+                  aria-label="后退 5 秒"
+                  title="后退 5 秒（←）"
+                >
+                  <i data-icon="back"></i>
+                </button>
+                <button
+                  class="icon"
+                  id="forward"
+                  aria-label="前进 5 秒"
+                  title="前进 5 秒（→）"
+                >
+                  <i data-icon="next"></i>
+                </button>
+                <span class="clock"
+                  ><span id="elapsed">00:00.00</span
+                  ><span class="slash"> / </span
+                  ><span id="duration">00:00.00</span></span
+                >
+                <button id="event" title="跳到关键事件" hidden></button
+                ><span class="grow"></span>
+                <button
+                  id="speed"
+                  aria-label="切换播放速度"
+                  title="切换播放速度"
+                >
+                  1×
+                </button>
+                <button
+                  class="icon"
+                  id="volume"
+                  aria-label="静音"
+                  title="静音（M）"
+                >
+                  <i data-icon="sound"></i>
+                </button>
+                <button
+                  class="icon"
+                  id="full"
+                  aria-label="全屏"
+                  title="切换全屏（F）"
+                >
+                  <i data-icon="full"></i>
+                </button>
+              </div>
+            </div>
+          </section>
+          <div id="notice" role="status" hidden></div>
+          <div class="takeHead">
+            <h2>版本对比</h2>
+            <small id="alignment"></small>
+          </div>
+          <div class="segments" id="versions" aria-label="对照版本"></div>
+        </div>
+        <aside id="queue">
+          <div class="asideHead">
+            <h2>审片意见 <span id="count"></span></h2>
+            <small id="mode"></small>
+          </div>
+          <div class="notes">
+            <div class="noteHead">
+              <button id="stamp" title="使用当前版本与时间">
+                <i data-icon="time"></i><span id="markTime">00:00.00</span>
+              </button>
+              <select id="subject" aria-label="批注对象" disabled></select>
+            </div>
+            <small id="copyHint" role="status"></small>
+            <textarea
+              rows="3"
+              id="words"
+              maxlength="1600"
+              aria-label="修改意见"
+              placeholder="这里希望怎么改？"
+              disabled
+            ></textarea>
+            <div class="noteActions">
+              <button id="copy" disabled>
+                <i data-icon="plus"></i>加入草稿
+              </button>
+              <button id="submit" disabled>提交返修</button>
+            </div>
+            <div id="receipt" role="status"></div>
+            <div id="rows"></div>
+          </div>
+          <div id="quality" aria-label="版本与未核验项"></div>
+        </aside>
+        <section id="chapters">
+          <div class="listHead">
+            <h2>段落定位</h2>
+            <span></span>
+          </div>
+          <div id="moments"></div>
+        </section>
+      </div>
+      <footer>
+        仅本机可见 · 批注提交后进入返修队列，采用与交付请回到 Cutroom。
+      </footer>
+    </main>
+  </body>
+</html>

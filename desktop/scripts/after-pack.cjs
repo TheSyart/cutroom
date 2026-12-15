@@ -57,6 +57,37 @@ function bareImportPackage(specifier) {
   return name
 }
 
+// Parse the emitted modules so comments and embedded renderer programs
+// cannot masquerade as Electron dependencies. Include multiline and lazy
+// imports and re-exports, including imports inside template expressions.
+function runtimeSpecifiers(source) {
+  const ts = require('typescript')
+  const tree = ts.createSourceFile(
+    'main.js',
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  )
+  if (tree.parseDiagnostics.length)
+    throw Error('Cannot audit an invalid main bundle')
+  const result = []
+  function visit(node) {
+    const specifier =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        ? node.moduleSpecifier
+        : ts.isCallExpression(node) &&
+            node.expression.kind === ts.SyntaxKind.ImportKeyword
+          ? node.arguments[0]
+          : undefined
+    if (specifier && ts.isStringLiteralLike(specifier))
+      result.push(specifier.text)
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return result
+}
+
 /**
  * Every package the main bundle loads at run time (its static imports and
  * literal dynamic imports) ships in app.asar, and so does every dependency
@@ -74,15 +105,7 @@ function runtimeImportProblems(asarPath, entries) {
     .filter((item) => /^\/out\/main\/[^/]+\.js$/.test(item))
     .sort()) {
     const source = extractFile(asarPath, entry.slice(1)).toString('utf8')
-    const specifiers = [
-      ...source.matchAll(
-        /^(?:import|export)\b[^\n;]*?\bfrom\s*["']([^"'\n]+)["'];?[ \t]*$/gm,
-      ),
-      ...source.matchAll(/^import\s*["']([^"'\n]+)["'];?[ \t]*$/gm),
-      // A dynamic import, not a method named import (JXA's ObjC.import).
-      ...source.matchAll(/(?<![.\w$])import\(\s*["']([^"'\n]+)["']\s*\)/g),
-    ].map((match) => match[1])
-    for (const specifier of specifiers) {
+    for (const specifier of runtimeSpecifiers(source)) {
       const name = bareImportPackage(specifier)
       if (name && !imported.has(name)) imported.set(name, entry)
     }
@@ -330,3 +353,4 @@ module.exports.validatePackagedAppResources = validatePackagedAppResources
 module.exports.isAllowedNodeModuleEntry = isAllowedNodeModuleEntry
 module.exports.runtimeImportProblems = runtimeImportProblems
 module.exports.PREVIEW_ENTITLEMENTS = PREVIEW_ENTITLEMENTS
+module.exports.runtimeSpecifiers = runtimeSpecifiers

@@ -1,3 +1,4 @@
+import { portableDigest } from '../editing/project-layout'
 import { createHash } from 'node:crypto'
 import {
   lstat,
@@ -20,17 +21,24 @@ import type {
   ResourceOriginal,
 } from './resource-library'
 
+import {
+  reviewStatus,
+  verifyReview,
+  type ResourceReview,
+} from './resource-review'
 const digest = (bytes: Buffer | string) =>
   createHash('sha256').update(bytes).digest('hex')
 const idSchema = z.string().regex(/^[a-f0-9]{64}$/)
 type Candidate = Omit<ResourceOriginal, 'originalPath'> & {
   id: string
   file: string
+  review?: ResourceReview
   collected?: boolean
   imageGeneration?: GeneratedImageMetadata
 }
 type Labels = { name?: string; purpose?: string }
 export interface CandidateOutput {
+  cleanup?: () => Promise<void>
   bytes: Buffer
   imageGeneration?: GeneratedImageMetadata
   extension: string
@@ -99,10 +107,10 @@ export class ResourceCandidates {
         throw error
       },
     )
-    const collected = new Set(
+    const collected = new Map(
       this.library
         .search({ availability: 'all' })
-        .map((resource) => resource.id),
+        .map((resource) => [resource.id, resource.review] as const),
     )
     const records = await Promise.all(
       entries
@@ -121,6 +129,11 @@ export class ResourceCandidates {
               kind,
               source,
               collected: collected.has(expectedSha256),
+              reviewStatus: reviewStatus(
+                collected.has(expectedSha256)
+                  ? collected.get(expectedSha256)
+                  : candidate.review,
+              ),
             },
           ]
         }),
@@ -143,24 +156,75 @@ export class ResourceCandidates {
       )
     return path
   }
+  async review(
+    projectId: string,
+    candidateId: string,
+    review: ResourceReview,
+    labels: Labels = {},
+  ) {
+    const manifest = this.manifest(projectId, candidateId)
+    return withPersistenceLock(manifest, async () => {
+      const candidate = await this.candidate(projectId, candidateId)
+      verifyReview(review, candidate.expectedSha256)
+      if (candidate.collected) {
+        if (
+          (await portableDigest(
+            await this.originalPath(projectId, candidateId),
+          )) !== review.sha256
+        )
+          throw new EmperorError(
+            '库内原件已变化。',
+            'resource_original_mismatch',
+          )
+        return this.library.recordReview(candidate.expectedSha256, review)
+      }
+      if (reviewStatus(review) !== 'passed') {
+        await writeJsonAtomic(manifest, { ...candidate, review })
+        return { candidateId, reviewStatus: reviewStatus(review) }
+      }
+      return this.archive(
+        projectId,
+        candidateId,
+        { ...candidate, review },
+        labels,
+      )
+    })
+  }
   async collect(projectId: string, candidateId: string, labels: Labels = {}) {
     const manifest = this.manifest(projectId, candidateId)
     return withPersistenceLock(manifest, async () => {
       const candidate = await this.candidate(projectId, candidateId)
       if (candidate.collected) return this.library.get(candidate.expectedSha256)
-      const originalPath = await this.originalPath(projectId, candidateId)
-      const resource = await this.library.importOriginal({
-        name: labels.name ?? candidate.name,
-        purpose: labels.purpose ?? candidate.purpose,
-        kind: candidate.kind,
-        source: candidate.source,
-        expectedSha256: candidate.expectedSha256,
-        originalPath,
-      })
-      await writeJsonAtomic(manifest, { ...candidate, collected: true })
-      await rm(originalPath, { force: true })
-      return resource
+      if (candidate.review && reviewStatus(candidate.review) !== 'passed')
+        throw new EmperorError(
+          '该候选尚未通过可复用性复核。',
+          'resource_review_required',
+        )
+      return this.archive(projectId, candidateId, candidate, labels)
     })
+  }
+  private async archive(
+    projectId: string,
+    candidateId: string,
+    candidate: Candidate,
+    labels: Labels,
+  ) {
+    const manifest = this.manifest(projectId, candidateId)
+    const originalPath = await this.originalPath(projectId, candidateId)
+    const resource = await this.library.importOriginal({
+      name: labels.name ?? candidate.name,
+      purpose: labels.purpose ?? candidate.purpose,
+      kind: candidate.kind,
+      source: candidate.source,
+      expectedSha256: candidate.expectedSha256,
+      originalPath,
+    })
+    const saved = candidate.review
+      ? this.library.recordReview(resource.id, candidate.review)
+      : resource
+    await writeJsonAtomic(manifest, { ...candidate, collected: true })
+    await rm(originalPath, { force: true })
+    return saved
   }
   async generate(
     request: Omit<ResourceOriginal, 'expectedSha256' | 'originalPath'>,
@@ -236,6 +300,7 @@ export class ResourceCandidates {
           },
         }
         await writeJsonAtomic(path, record)
+        await generated.cleanup?.().catch(() => undefined)
         await rm(taskPath, { force: true }).catch(() => undefined)
         return { candidateId, resourceId: expectedSha256 }
       },

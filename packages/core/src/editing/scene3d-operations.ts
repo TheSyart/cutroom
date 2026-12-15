@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MOTION_FPS } from './motion-constants'
 import { EmperorError } from '../errors'
 import {
   motionAssetRefSchema,
@@ -67,6 +68,7 @@ export function applyScene3dEdit(
       id: sceneId,
       version: 1,
       sourceInFrame: 0,
+      sampling: 'project',
       mode: 'stage',
       objects: [],
       story: '',
@@ -131,7 +133,8 @@ export function readScene3d(
     generation: target.generation,
     startFrame: scene.startFrame,
     durationFrames: scene.durationFrames,
-    fps: 30,
+    fps: MOTION_FPS,
+    sampling: scene.sampling ?? 'integer',
     ...(part ? { part } : { scene3d: scene.scene3d }),
     sample:
       part && sample

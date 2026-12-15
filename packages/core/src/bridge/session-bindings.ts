@@ -19,7 +19,7 @@ import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Session } from '../session-log/session'
 import type { SessionEvent } from '../session-log/types'
-import type { CliBridgeId } from './types'
+import type { CliBridgeProviderId as CliBridgeId } from '../config/model-config'
 
 export type ProviderSessionDriver = CliBridgeId
 

@@ -1,3 +1,4 @@
+import { frozenSpeech, type Cue } from './review/coverage'
 import {
   checkMediaCancelled,
   noSelectedPackets,
@@ -23,6 +24,7 @@ export interface DraftReview {
   /** Duration reported by ffprobe, in seconds. */
   duration: number
   expectedDuration: number
+  runtimeModels?: import('./review/runtime-models').RuntimeModels
   completeDecode: boolean
   peakDb: number | null
   masterAudio?: MasterAudioCalibration
@@ -43,15 +45,40 @@ export async function reviewEditDraft(
       scene: import('./motion').MotionScene,
       signal?: AbortSignal,
     ) => Promise<Record<string, string>>
+    motionCues?: Cue[]
+    inspectCaptions?: boolean
+  },
+): Promise<DraftReview> {
+  const { onProgress } = options
+  const capture = (await import('./review/runtime-models')).captureModels(
+    options.renderMotionFrame,
+  )
+  const rendered = await renderVideoProject(snapshot, {
+    ...options,
+    renderMotionFrame: capture.render,
+    brandOutro: false,
+    onProgress: (percent) => onProgress?.(Math.floor(percent * 0.72)),
+  })
+  return {
+    ...(await inspectRenderedVideo(snapshot, rendered, options)),
+    runtimeModels: capture.read(),
+  }
+}
+export async function inspectRenderedVideo(
+  snapshot: VideoProjectResult,
+  rendered: Pick<
+    import('./export').VideoExportResult,
+    'path' | 'duration' | 'masterAudio'
+  >,
+  options: {
+    ffmpegPath: string
+    signal?: AbortSignal
+    onProgress?: (percent: number) => void
+    motionCues?: Cue[]
     inspectCaptions?: boolean
   },
 ): Promise<DraftReview> {
   const { ffmpegPath, signal, onProgress } = options
-  const rendered = await renderVideoProject(snapshot, {
-    ...options,
-    brandOutro: false,
-    onProgress: (percent) => onProgress?.(Math.floor(percent * 0.72)),
-  })
   const media = await probeMedia(ffmpegPath, rendered.path, signal)
   const duration = media.duration ?? 0
   const issues: DraftReviewIssue[] = []
@@ -103,6 +130,7 @@ export async function reviewEditDraft(
         )
     }
   }
+  const holds = signalIntervals('freeze', duration)
   const black = signalIntervals('black', duration)
   const silence = signalIntervals('silence', duration)
   const peaks: Array<{ start: number; end: number }> = []
@@ -135,7 +163,10 @@ export async function reviewEditDraft(
                 '-map',
                 '0:V:0',
                 '-vf',
-                'blackdetect=d=0.35:pix_th=0.1:pic_th=0.98',
+                'blackdetect=d=0.35:pix_th=0.1:pic_th=0.98' +
+                  (options.motionCues?.length
+                    ? ',crop=iw:trunc(ih*0.78/2)*2:0:0,scale=270:-2,freezedetect=n=-45dB:d=1.5'
+                    : ''),
               ]
             : []),
           ...(media.audio
@@ -156,6 +187,7 @@ export async function reviewEditDraft(
           onLine(line, stream) {
             if (stream === 'stdout') collect(line)
             else {
+              holds.push(line)
               black.push(line)
               silence.push(line)
               const time = printedNumber(line, '^out_time_us=')
@@ -185,6 +217,10 @@ export async function reviewEditDraft(
         'FFmpeg 未能完整解码渲染文件。',
       )
     }
+  }
+  for (const h of holds.values(completeDecode)) {
+    for (const message of frozenSpeech([h], options.motionCues ?? []))
+      add('motion_still', h.start, h.end, 'error', message)
   }
   for (const { start, end } of black.values(completeDecode))
     if (end > start) add('black', start, end, 'warning', '画面接近全黑。')

@@ -31,9 +31,12 @@ export async function runMedia(
   options: {
     signal?: AbortSignal
     timeoutMs: number
+    maxOutputBytes?: number
     cwd?: string
     onChunk?: (chunk: Buffer, stream: 'stdout' | 'stderr') => void
     onLine?: (line: string, stream: 'stdout' | 'stderr') => void
+    /** Leave binary stdout intact when reading timestamp diagnostics. */
+    onDiagnosticLine?: (line: string) => void
   },
 ): Promise<Buffer> {
   checkMediaCancelled(options.signal)
@@ -65,7 +68,7 @@ export async function runMedia(
         diagnostic = (diagnostic + chunk.toString('utf8')).slice(-4000)
       if (stream === 'stdout' && !options.onLine && !options.onChunk) {
         bytes += chunk.length
-        if (bytes > 8_000_000) {
+        if (bytes > (options.maxOutputBytes ?? 8_000_000)) {
           stop(new EmperorError('媒体检查输出超出限制。', 'media_check_failed'))
           return
         }
@@ -77,11 +80,15 @@ export async function runMedia(
         stop(cause instanceof Error ? cause : new Error(String(cause)))
         return
       }
-      if (!options.onLine) return
+      if (!options.onLine && !(stream === 'stderr' && options.onDiagnosticLine))
+        return
       const lines = (pending[stream] + chunk.toString('utf8')).split(/[\r\n]+/)
       pending[stream] = (lines.pop() ?? '').slice(-8192)
       try {
-        for (const line of lines) options.onLine(line, stream)
+        for (const line of lines) {
+          options.onLine?.(line, stream)
+          if (stream === 'stderr') options.onDiagnosticLine?.(line)
+        }
       } catch (cause) {
         stop(cause instanceof Error ? cause : new Error(String(cause)))
       }
@@ -205,7 +212,7 @@ export interface SignalWindow {
 }
 
 export function signalIntervals(
-  name: 'black' | 'silence',
+  name: 'black' | 'silence' | 'freeze',
   duration: number,
 ): { push(line: string): void; values(includeOpen?: boolean): SignalWindow[] } {
   const result: SignalWindow[] = []

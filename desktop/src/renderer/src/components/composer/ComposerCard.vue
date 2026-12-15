@@ -20,7 +20,6 @@
  * chat (插入 / 丢弃).
  */
 import { Camera } from 'lucide-vue-next'
-import type { MotionIntensity } from '@emperor/core/api'
 import {
   computed,
   nextTick,
@@ -72,8 +71,7 @@ const props = defineProps<
     hero?: boolean
     dictationChat?: string | null
     captureFrame?: () => Promise<File>
-    motionIntensity?: MotionIntensity
-    motionIntensityDisabled?: boolean
+    hasContextChips?: boolean
     cliBridges?: readonly import('../../types').CliBridgeStatus[]
     providerQuotas?: Readonly<
       Record<string, import('../../types').ProviderAccountQuota>
@@ -301,10 +299,16 @@ function addModel(): void {
       />
 
       <div
-        v-if="timelineAttachments.length || drafts.length || uploading.size"
+        v-if="
+          props.hasContextChips ||
+          timelineAttachments.length ||
+          drafts.length ||
+          uploading.size
+        "
         class="accessory composer-attachments-tray"
         aria-label="待发送附件"
       >
+        <slot name="context-chips" />
         <TimelineReferenceChip
           v-for="reference in timelineAttachments"
           :key="reference.id"
@@ -461,8 +465,8 @@ function addModel(): void {
           <span v-else>{{ props.externalAgentLabel }}</span>
         </Chip>
         <ModelPicker
-          v-else-if="showModelSwitcher || props.motionIntensity !== undefined"
-          :entries="showModelSwitcher ? props.modelEntries : []"
+          v-else-if="showModelSwitcher"
+          :entries="props.modelEntries"
           :active-id="activeModelId"
           :label="currentModelLabel"
           :brand-override="props.acpBrandOverride"
@@ -472,15 +476,10 @@ function addModel(): void {
           :provider-options="props.providerOptions"
           :cli-bridges="props.cliBridges"
           :provider-quotas="props.providerQuotas"
-          :motion-intensity="props.motionIntensity"
-          :motion-intensity-disabled="
-            unavailable || props.motionIntensityDisabled
-          "
           :disabled="unavailable || props.busy"
           :title="modelTitle"
           @select-model="selectModel"
           @select-reasoning="selectReasoning"
-          @select-motion-intensity="emit('set-motion-intensity', $event)"
           @add-model="addModel"
         />
         <ContextMeter

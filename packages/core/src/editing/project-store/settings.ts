@@ -1,7 +1,4 @@
-import {
-  motionSettingFields,
-  resolveMotionIntensity,
-} from '../motion-intensity'
+import { publishChecked } from '../review/tasks'
 import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -42,18 +39,17 @@ export class ProjectSettings {
         this.services.repository.manifestPath(project),
       ) as ProjectManifestFile
       const existing = await readProjectManifest(root)
-      const motionIntensity =
-        this.services.motion.intensity(sessionId) ?? 'none'
+      const motionEnabled = this.services.motion.motionEnabled(sessionId)
       if (
         existing?.projectId === project.projectId &&
-        existing.settings.motionIntensity === motionIntensity
+        existing.settings.motionEnabled === motionEnabled
       ) {
         const stamps = await readProjectStamps(root, manifestFile)
         if (isProjectStatsFresh(existing, stamps)) return existing
       }
       return this.services.manifests.syncProjectManifest(root, project, {
         manifestFile,
-        motionIntensity,
+        motionEnabled,
       })
     })
   }
@@ -71,11 +67,16 @@ export class ProjectSettings {
         root,
         input.sessionId,
       )
-      const { previous, manifest } = await this.applySettingsPatch(
-        root,
-        input.sessionId,
+      const { previous, manifest } = await publishChecked(
+        { projectPath: root, project, sessionId: input.sessionId },
         project,
-        input.settings,
+        () =>
+          this.applySettingsPatch(
+            root,
+            input.sessionId,
+            project,
+            input.settings,
+          ),
       )
       const changed = !isDeepStrictEqual(previous, manifest.settings)
       if (changed) {
@@ -103,25 +104,21 @@ export class ProjectSettings {
       existing?.projectId === project.projectId
         ? {
             ...existing.settings,
-            ...motionSettingFields(
-              resolveMotionIntensity(
-                metadata,
-                existing.settings.motionIntensity,
-              ),
-            ),
+            motionEnabled:
+              metadata?.motionEnabled ?? existing.settings.motionEnabled,
           }
         : defaultProjectSettings({
-            motionIntensity: resolveMotionIntensity(metadata),
+            motionEnabled: metadata?.motionEnabled ?? false,
           })
     if (expected && !isDeepStrictEqual(expected, previous))
       error('工程设置已在其他位置更改，请先重新读取。', 'revision_conflict')
     const next = mergeProjectSettings(previous, patch)
     const updateMetadata =
-      metadata && resolveMotionIntensity(metadata) !== next.motionIntensity
+      metadata && Boolean(metadata.motionEnabled) !== next.motionEnabled
     if (updateMetadata) {
       await this.services.files.writeWorkspaceMetadata(root, {
         ...metadata,
-        ...motionSettingFields(next.motionIntensity),
+        motionEnabled: next.motionEnabled,
       })
     }
     const manifestFile = basename(
@@ -150,14 +147,12 @@ export class ProjectSettings {
         throw cause
       }
     }
-    const explicitlyDisabled =
-      patch.motionIntensity === 'none' ||
-      (patch.motionIntensity === undefined && patch.motionEnabled === false)
+    const explicitlyDisabled = patch.motionEnabled === false
     this.services.motion.rememberMotionSetting(
       sessionId,
-      next.motionIntensity,
+      next.motionEnabled,
       expected
-        ? previous.motionIntensity !== 'none' && next.motionIntensity === 'none'
+        ? previous.motionEnabled && !next.motionEnabled
         : explicitlyDisabled,
     )
     const operation = projectOperation.getStore()

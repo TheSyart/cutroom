@@ -33,13 +33,21 @@ export function motionFrameAt(
     scene.anchor?.status === 'lost'
   )
     return null
-  const frame = Math.floor(projectTimeSeconds * MOTION_FPS + EPS)
+  const position = projectTimeSeconds * MOTION_FPS
+  const integerFrame = Math.floor(position + EPS)
+  const frame =
+    scene.sampling === 'project' && Math.abs(position - integerFrame) > EPS
+      ? position
+      : integerFrame
   if (
     frame < scene.startFrame ||
     frame >= scene.startFrame + scene.durationFrames
   )
     return null
-  return sampledMotionFrame(scene, frame)
+  if (scene.sampling !== 'project') return sampledMotionFrame(scene, frame)
+  // Preserve the continuous clock through trims and retimes. A final partial
+  // author frame holds the endpoint instead of running beyond the source.
+  return Math.min(localMotionPosition(scene, frame), localEnd(scene) - EPS)
 }
 
 /** Project frame at which the playhead first reaches a marker, including skipped frames at high speeds. */
@@ -115,7 +123,7 @@ export interface MotionClipFragment {
 export type MotionLineage = Map<string, MotionClipFragment[]>
 
 /** An author may resize a scene while reusing its playback clock. Keep the subframe tail only for its matching interval. */
-function localEnd(scene: MotionScene): number {
+export function localEnd(scene: MotionScene): number {
   const start = localMotionPosition(scene, scene.startFrame)
   const rate = scene.playback?.rate ?? 1
   const saved = scene.playback?.endFrame

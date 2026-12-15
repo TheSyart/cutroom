@@ -1,3 +1,5 @@
+import { shotReviewHints } from './shot-review'
+import { type ShotDirection } from './shot-direction'
 import { EmperorError } from '../errors'
 import { visiblePictureSpans } from './picture-spans'
 import { MOTION_FPS } from './motion-constants'
@@ -102,6 +104,7 @@ export interface ResolvedStructureScene {
   planStatus: 'thinking' | 'planned' | 'executed'
   rationale?: string
   rationaleRevision?: number
+  shot?: ShotDirection
   rationaleStale: boolean
   thumbnailTime: number
   thumbnailAssetId: string | null
@@ -145,6 +148,7 @@ export interface ResolvedFilmStructureTree {
   }>
   covers: FilmStructureCoverSummary[]
   chapters: ResolvedStructureChapter[]
+  reviewHints?: ReturnType<typeof shotReviewHints>
 }
 
 function invalidStructure(message: string): never {
@@ -924,6 +928,7 @@ export function resolveFilmStructureTree(
           ...(scene.plan ? { plan: scene.plan } : {}),
           planStatus,
           ...(scene.rationale ? { rationale: scene.rationale } : {}),
+          ...(scene.shot ? { shot: scene.shot } : {}),
           ...(scene.rationaleRevision !== undefined
             ? { rationaleRevision: scene.rationaleRevision }
             : {}),
@@ -1009,6 +1014,10 @@ export function resolveFilmStructureTree(
     },
   )
 
+  const reviewHints = shotReviewHints(
+    chapters.flatMap((ch) => ch.scenes),
+    project.cameraClips ?? [],
+  )
   // Extract inline covers from project generated cover assets if caller did not pass cover summaries
   const resolvedCovers: FilmStructureCoverSummary[] =
     covers.length > 0
@@ -1045,6 +1054,7 @@ export function resolveFilmStructureTree(
         duration: a.duration,
       })),
     covers: resolvedCovers,
+    ...(reviewHints.length ? { reviewHints } : {}),
     chapters,
   }
 }

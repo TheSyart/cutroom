@@ -20,6 +20,8 @@ export interface MotionContinuitySample {
   subject?: string
   frames?: number[]
   plannedFrames?: number[]
+  cue?: string
+  action?: string
   detail?: string
   status: Status
   reason?: string
@@ -55,11 +57,8 @@ export function filmProbes(scene: MotionScene, from: number, to: number) {
   const beats = [...(scene.designBrief?.beats ?? [])].sort(
     (a, b) => a.frame - b.frame,
   )
-  let previous = scene.designBrief?.subject
+  // A second action can convey a new idea without changing subject.
   for (const beat of beats) {
-    const subject = beat.subject ?? scene.designBrief?.subject
-    if (subject === previous) continue
-    previous = subject
     const project = motionTimelineFrame(scene, beat.frame)
     if (project !== null && project > from && project < to)
       boundaries.add(project)
@@ -259,6 +258,8 @@ export async function inspectMotionContinuity(
           endFrame,
           sceneId: scene.id,
           subject: probe.subject,
+          cue: probe.cue,
+          action: probe.action,
           ...(check
             ? { frames: check.frames }
             : { plannedFrames: probe.frames }),
@@ -310,7 +311,9 @@ export async function inspectMotionContinuity(
     result.changed ||= sample.status === 'subject_changed'
     result.allHeld &&= sample.status === 'reading_hold'
     result.missing ||=
-      sample.status === 'uncovered' || sample.status === 'unverified'
+      sample.status === 'uncovered' ||
+      sample.status === 'unverified' ||
+      (sample.status === 'no_subject_change' && !!sample.action)
     perSecond.set(sec, result)
   }
   const exemptSeconds = [...perSecond]

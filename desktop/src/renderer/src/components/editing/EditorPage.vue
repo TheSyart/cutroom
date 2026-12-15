@@ -35,6 +35,7 @@ import {
   matchesActiveEditorEvent,
 } from './editorEventFilter'
 import EditorTopBar from './EditorTopBar.vue'
+import type { DirectorContext } from './director/directorModel'
 import AgentActivityIsland, {
   type ActivityFeedEntry,
 } from './AgentActivityIsland.vue'
@@ -70,6 +71,26 @@ import {
   requestEditorAgentFocus,
 } from './editorAgentFocus'
 
+const DirectorStudio = defineAsyncComponent(
+  () => import('./director/DirectorStudio.vue'),
+)
+const directorOpen = ref(false)
+const directorActivity = ref('')
+const directorContext = ref<DirectorContext>()
+const director = ref<InstanceType<typeof DirectorStudio>>()
+const topbar = ref<InstanceType<typeof EditorTopBar>>()
+function setStudio(open: boolean) {
+  workspace.state.playing = false
+  activePlayerNodeId.value = null
+  directorContext.value = undefined
+  directorActivity.value = ''
+  directorOpen.value = open
+  if (open) chatOpen.value = true
+}
+function studioAction(action: 'pack' | 'delivery' | 'review') {
+  if (action === 'review') void director.value?.launchReview()
+  else director.value?.reveal(action)
+}
 const EditorAgentDock = defineAsyncComponent(
   () => import('./EditorAgentDock.vue'),
 )
@@ -146,6 +167,10 @@ async function locateLibraryPlacement(row: ResourcePlacement) {
 }
 const preview = ref<InstanceType<typeof EditorPreview> | null>(null)
 function captureFrame() {
+  if (directorOpen.value) {
+    if (!director.value) throw Error('请等待试拍加载。')
+    return director.value.capture()
+  }
   if (!preview.value) throw new Error('播放器尚未就绪。')
   return preview.value.captureFrame()
 }
@@ -255,6 +280,7 @@ const fullscreenSpec = computed(() => {
 watch(
   [() => workspace.state.sessionId, () => workspace.state.project?.projectId],
   () => {
+    if (directorOpen.value) setStudio(false)
     fullscreenOpen.value = false
     fullscreenTarget.value = null
     activePlayerNodeId.value = null
@@ -276,6 +302,7 @@ watch(
 )
 
 const saveLabel = computed(() => {
+  if (workspace.state.readOnlySnapshot) return '只读查看'
   const job = workspace.state.importJob
   if (job) {
     if (job.phase === 'copying' || job.phase === 'finalizing') {
@@ -929,6 +956,8 @@ async function reloadProject(): Promise<void> {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || !project.value) return
+  if (directorOpen.value && (event.code === 'Space' || director.value?.busy))
+    return
   if (event.key === 'Escape') {
     if (fullscreenOpen.value) {
       event.preventDefault()
@@ -1006,6 +1035,11 @@ watch(
 <template>
   <main ref="page" class="editor-page" aria-label="剪辑工作区">
     <EditorTopBar
+      ref="topbar"
+      :director-open="directorOpen"
+      :director-busy="!!director?.busy"
+      @open-director="setStudio(true)"
+      @studio-action="studioAction"
       :has-project="Boolean(project)"
       :project-name="project?.name ?? ''"
       :project-path="workspace.state.projectPath"
@@ -1027,7 +1061,7 @@ watch(
           :feed="activityFeed"
           :todo-board="taskBoard"
           :continuity="bridgeContinuity"
-          :save-label="saveLabel"
+          :save-label="directorActivity || saveLabel"
           :can-undo="
             Boolean(project) &&
             workspace.state.canUndo &&
@@ -1053,7 +1087,11 @@ watch(
         {{ workspace.state.readOnlySnapshot.project.clips.length }} 个片段 ·
         {{ workspace.state.readOnlySnapshot.project.subtitles.length }} 条字幕
       </p>
-      <DisclosureRow v-model:open="readonlyAssetsOpen" title="工程素材">
+      <DisclosureRow
+        :glass="false"
+        v-model:open="readonlyAssetsOpen"
+        title="工程素材"
+      >
         <ul>
           <li
             v-for="asset in workspace.state.readOnlySnapshot.project.assets"
@@ -1063,7 +1101,7 @@ watch(
           </li>
         </ul>
       </DisclosureRow>
-      <DisclosureRow title="时间线片段">
+      <DisclosureRow :glass="false" title="时间线片段">
         <ol>
           <li
             v-for="clip in workspace.state.readOnlySnapshot.project.clips"
@@ -1075,7 +1113,7 @@ watch(
           </li>
         </ol>
       </DisclosureRow>
-      <DisclosureRow title="工程字幕">
+      <DisclosureRow :glass="false" title="工程字幕">
         <ol>
           <li
             v-for="cue in workspace.state.readOnlySnapshot.project.subtitles"
@@ -1151,7 +1189,18 @@ watch(
 
       <div ref="body" class="editor-body">
         <div class="editor-stage" data-testid="editor-stage">
-          <div class="workbench-panel tree-panel">
+          <DirectorStudio
+            v-if="directorOpen && project"
+            ref="director"
+            :key="workspace.state.sessionId"
+            :project="project"
+            :scenes="filmTree?.allScenes ?? []"
+            @context="directorContext = $event"
+            @activity="directorActivity = $event"
+            @close="setStudio(false)"
+            @export="topbar?.openExportModal()"
+          />
+          <div v-show="!directorOpen" class="workbench-panel tree-panel">
             <WorkspaceReadinessCard
               v-if="!project"
               :readiness="readiness"
@@ -1236,6 +1285,8 @@ watch(
           <EditorAgentDock
             v-if="project"
             ref="agentDock"
+            :director-context="directorOpen ? directorContext : undefined"
+            @remove-context="director?.detach()"
             :capture-frame="captureFrame"
             :session-id="workspace.state.sessionId"
             :selected-target="selectedTarget"
@@ -1258,6 +1309,7 @@ watch(
             <LiquidGlassLayer preset="card" />
             <TextField
               v-model="blankPrompt"
+              embedded
               class="blank-composer-field"
               placeholder="告诉 Cutroom Agent 你想剪什么，发送后自动新建项目…"
               aria-label="剪辑指令"
@@ -1348,8 +1400,13 @@ watch(
 
 <style scoped>
 .readonly-inspection {
+  margin-top: calc(var(--editor-topbar-h) + var(--space-3));
   padding: var(--space-6);
   overflow: auto;
+}
+.readonly-inspection h2 {
+  font: var(--weight-semibold) var(--type-title) var(--font-sans);
+  margin-bottom: var(--space-2);
 }
 .readonly-inspection :deep(.ds-disclosure) {
   margin: var(--space-3) 0;
@@ -1489,6 +1546,9 @@ watch(
   border-radius: var(--r-xl);
   background: rgb(var(--composer-fill));
   box-shadow: var(--composer-edge);
+}
+.blank-composer:focus-within {
+  outline: 2px solid rgb(var(--focus-ring) / 0.6);
 }
 .blank-composer-field {
   flex: 1;

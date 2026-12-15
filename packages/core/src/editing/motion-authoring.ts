@@ -1,10 +1,5 @@
 import { scene3dSchema } from './motion-3d-schema'
 import { inspectMotionContinuity } from './motion-continuity'
-import {
-  motionIntensitySchema,
-  motionIntensityLabels,
-  type MotionIntensity,
-} from './motion-intensity'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { EmperorError } from '../errors'
@@ -50,7 +45,6 @@ const version = z.number().int().nonnegative()
 export const motionProposeSchema = z
   .object({
     summary: z.string().trim().min(1).max(1000),
-    motionIntensity: motionIntensitySchema.exclude(['none']).optional(),
     motionCoverage: z.enum(['highlights', 'full']).optional(),
     canvasChange: z
       .object({
@@ -341,7 +335,6 @@ export interface MotionWork {
   status: MotionWorkStatus
   /** Identifies the candidate even before its first validated frame. */
   sceneId?: string
-  motionIntensity?: MotionIntensity
   scene: MotionScene | null
   objectId?: string
   frame?: number
@@ -357,7 +350,6 @@ export interface MotionWork {
 
 export interface MotionTarget {
   motionAuthorized?: boolean
-  motionIntensity?: MotionIntensity
   liveRevision?: number
   lastMutation?: VideoProject['lastMutation']
   project: VideoProject
@@ -542,7 +534,6 @@ function receipt(work: MotionWork) {
     workId: work.id,
     seq: work.seq,
     status: work.status,
-    motionIntensity: work.motionIntensity,
     target: work.target,
     runId: work.runId,
     generation: work.generation,
@@ -571,8 +562,6 @@ export function formatMotionProposalMarkdown(
     custom: '自定义人像窗',
   }
   const lines = [`动效建议：${proposal.summary}`]
-  if (proposal.motionIntensity)
-    lines.push('动效强度：' + motionIntensityLabels[proposal.motionIntensity])
   if (proposal.motionCoverage)
     lines.push(
       '覆盖范围：' +
@@ -789,7 +778,6 @@ export class MotionAuthoring {
           : args.pip
       const candidate: MotionScene = {
         id: args.sceneId,
-        motionIntensity: target.motionIntensity ?? 'medium',
         name: args.name,
         story: args.story,
         mode: args.mode,
@@ -809,6 +797,9 @@ export class MotionAuthoring {
         objects: prior?.objects ?? [],
         ...((args.scene3d ?? prior?.scene3d)
           ? { scene3d: args.scene3d ?? prior?.scene3d }
+          : {}),
+        ...(!prior || prior.sampling === 'project'
+          ? { sampling: 'project' as const }
           : {}),
         ...(prior?.playback ? { playback: prior.playback } : {}),
         ...(args.anchor === null
@@ -855,7 +846,6 @@ export class MotionAuthoring {
         id: randomUUID(),
         seq: this.latest(ctx.sessionId)?.seq ?? 0,
         sceneId: candidate.id,
-        motionIntensity: candidate.motionIntensity,
         scene: null,
         status: 'preparing',
         target: target.runId ? 'draft' : 'live',
@@ -1092,7 +1082,11 @@ export class MotionAuthoring {
                 : undefined,
         }
       }
-      if (scene.motionIntensity === 'high') {
+      if (
+        scene.designBrief?.subject ||
+        scene.designBrief?.beats?.length ||
+        scene.designBrief?.holds?.length
+      ) {
         const painter = this.options.inspectScene
         const continuity = await inspectMotionContinuity(
           [scene],

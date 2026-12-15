@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   AudioLines,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Clapperboard,
   Film,
@@ -16,7 +15,6 @@ import {
   Search,
   Sun,
   Trash2,
-  X,
 } from 'lucide-vue-next'
 import type {
   GeneratedResource,
@@ -33,9 +31,8 @@ import { formatTimecode } from './editingViewModel'
 import ResourceMediaPreview from './ResourceMediaPreview.vue'
 import Button from '../ui/Button.vue'
 import Badge from '../ui/Badge.vue'
-import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import CatalogDialog from './CatalogDialog.vue'
 import { triggerLiquidGlassSweep } from '../ui/liquidGlassKit'
-import SearchField from '../ui/SearchField.vue'
 import TextArea from '../ui/TextArea.vue'
 import TextField from '../ui/TextField.vue'
 
@@ -46,15 +43,13 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const workspace = useEditingWorkspace()
 const { theme, toggle } = useTheme()
-const dialog = ref<HTMLDialogElement>()
-const searchInput = ref<InstanceType<typeof SearchField>>()
+const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const rows = ref<GeneratedResource[]>([])
 const selectedId = ref('')
 const loading = ref(true)
 const error = ref('')
 const query = ref('')
 const kind = ref<'all' | GeneratedResource['kind']>('all')
-const view = ref<'list' | 'detail'>('list')
 const sourceOpen = ref(false)
 const placements = ref<ResourcePlacement[]>([])
 const locationError = ref('')
@@ -270,46 +265,17 @@ watch(selectedId, () => {
 })
 watch([query, kind], () => {
   activeSoundAudition.value = null
-  view.value = 'list'
-  if (dialog.value) dialog.value.querySelector('.cr-results')?.scrollTo?.(0, 0)
+  catalog.value?.resetList()
 })
 function select(id: string, audition = false) {
   if (!audition && selectedId.value !== id) activeSoundAudition.value = null
   selectedId.value = id
-  if (audition) return
-  view.value = 'detail'
-  if (window.matchMedia('(max-width:820px)').matches)
-    void nextTick(() =>
-      dialog.value?.querySelector<HTMLButtonElement>('.cr-back')?.focus(),
-    )
+  if (!audition) void catalog.value?.showDetail()
 }
 function resetSearch() {
   kind.value = 'all'
   query.value = ''
-  searchInput.value?.focus()
-}
-function back() {
-  activeSoundAudition.value = null
-  view.value = 'list'
-  void nextTick(() =>
-    dialog.value
-      ?.querySelector<HTMLButtonElement>('.cr-select[aria-pressed="true"]')
-      ?.focus(),
-  )
-}
-function keyboard(e: KeyboardEvent) {
-  if (
-    e.key !== '/' ||
-    e.metaKey ||
-    e.altKey ||
-    e.ctrlKey ||
-    !(e.target instanceof HTMLElement) ||
-    e.target.closest('input,textarea,[contenteditable],dialog.original-dialog')
-  )
-    return
-  e.preventDefault()
-  view.value = 'list'
-  void nextTick(() => searchInput.value?.focus())
+  void catalog.value?.focusSearch()
 }
 async function importVoiceFromFile() {
   if (importingVoice.value) return
@@ -336,7 +302,8 @@ async function importVoiceFromFile() {
     await refresh()
     kind.value = 'voice'
     selectedId.value = saved.id
-    view.value = 'detail'
+    await nextTick()
+    void catalog.value?.showDetail()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -366,7 +333,8 @@ async function bindConsoleVolcVoice() {
     await refresh()
     kind.value = 'voice'
     selectedId.value = saved.id
-    view.value = 'detail'
+    await nextTick()
+    void catalog.value?.showDetail()
     feedback.value = `已添加并绑定火山音色 ${speakerId}。`
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
@@ -524,7 +492,7 @@ async function openPlacement(row: ResourcePlacement) {
   activeSoundAudition.value = null
   try {
     await props.locate(row)
-    dialog.value?.close()
+    catalog.value?.close()
   } catch (cause) {
     locationError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -543,7 +511,6 @@ onMounted(() => {
   workspace.stopAudition()
   workspace.state.playing = false
   activeSoundAudition.value = null
-  dialog.value?.showModal()
   void refresh()
   unsubscribe = onCoreEvent((data) => {
     if (
@@ -567,18 +534,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <dialog
-      ref="dialog"
-      class="cr-catalog"
-      data-glass-host=""
-      :class="{ 'cr-page': standalone }"
-      :data-view="view"
-      aria-labelledby="resource-library-heading"
-      @close="emit('close')"
-      @keydown="keyboard"
-    >
-      <LiquidGlassLayer preset="modal" />
+  <CatalogDialog
+    ref="catalog"
+    v-model="query"
+    :standalone="standalone"
+    title="全局资源库"
+    placeholder="搜索名称、用途或来源"
+    detail-label="素材详情"
+    @close="emit('close')"
+    @back="activeSoundAudition = null"
+  >
+    <template #appbar>
       <div v-if="standalone" class="cr-appbar">
         <div class="cr-brand">
           <BrandMark :size="24" /><strong>Cutroom</strong><span>资源库</span>
@@ -598,58 +564,37 @@ onBeforeUnmount(() => {
           <Sun v-if="theme === 'dark'" /><Moon v-else />
         </Button>
       </div>
-      <header class="cr-head">
-        <div class="cr-title-group">
-          <h1 id="resource-library-heading">全局资源库</h1>
-          <span v-if="!loading" class="cr-total">{{ rows.length }} 项素材</span>
-        </div>
-        <div class="cr-head-actions">
-          <SearchField
-            ref="searchInput"
-            v-model="query"
-            class="cr-search"
-            maxlength="1000"
-            placeholder="搜索名称、用途或来源"
-            aria-label="搜索名称、用途或来源"
-          >
-            <template #trailing><kbd v-if="!query">/</kbd></template>
-          </SearchField>
-          <Button
-            type="button"
-            size="sm"
-            :variant="batchMode ? 'primary' : 'ghost'"
-            data-testid="batch-cleanup-btn"
-            @click="toggleBatchMode"
-          >
-            <Trash2 :size="14" aria-hidden="true" />
-            {{ batchMode ? '退出清理' : '批量清理' }}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            data-testid="import-voice-btn"
-            :disabled="importingVoice"
-            @click="addVoiceDrawerOpen = !addVoiceDrawerOpen"
-          >
-            <Plus :size="14" aria-hidden="true" />
-            {{ importingVoice ? '导入中…' : '新增角色音色' }}
-          </Button>
-          <Button
-            type="button"
-            class="cr-icon cr-close"
-            aria-label="关闭资源库"
-            @click="dialog?.close()"
-          >
-            <X />
-          </Button>
-        </div>
-      </header>
+    </template>
+    <template #count
+      ><template v-if="!loading">{{ rows.length }} 项素材</template></template
+    >
+    <template #actions>
+      <Button
+        type="button"
+        :variant="batchMode ? 'primary' : 'ghost'"
+        data-testid="batch-cleanup-btn"
+        @click="toggleBatchMode"
+      >
+        <Trash2 :size="14" aria-hidden="true" />
+        {{ batchMode ? '退出清理' : '批量清理' }}
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        class="cr-action"
+        data-testid="import-voice-btn"
+        :disabled="importingVoice"
+        @click="addVoiceDrawerOpen = !addVoiceDrawerOpen"
+      >
+        <Plus :size="14" aria-hidden="true" />
+        {{ importingVoice ? '导入中…' : '新增角色音色' }}
+      </Button>
+    </template>
+    <template #drawer>
       <div v-if="addVoiceDrawerOpen" class="cr-voice-drawer">
         <div class="cr-voice-drawer-row">
           <Button
             type="button"
-            size="sm"
             variant="primary"
             :disabled="importingVoice"
             @click="
@@ -674,7 +619,6 @@ onBeforeUnmount(() => {
           />
           <Button
             type="button"
-            size="sm"
             variant="secondary"
             :loading="importingVoice"
             @click="bindConsoleVolcVoice"
@@ -683,7 +627,6 @@ onBeforeUnmount(() => {
           </Button>
           <Button
             type="button"
-            size="sm"
             variant="ghost"
             @click="addVoiceDrawerOpen = false"
           >
@@ -691,499 +634,476 @@ onBeforeUnmount(() => {
           </Button>
         </div>
       </div>
-      <div class="cr-body">
-        <section class="cr-browser" aria-label="素材浏览">
-          <div class="cr-types" role="group" aria-label="按素材类型筛选">
-            <Button
-              v-for="f in filters"
-              :key="f.key"
-              type="button"
-              class="cr-filter"
-              :data-kind="f.key"
-              :aria-pressed="kind === f.key"
-              @click="kind = f.key"
+    </template>
+    <template #default>
+      <div class="cr-types" role="group" aria-label="按素材类型筛选">
+        <Button
+          v-for="f in filters"
+          :key="f.key"
+          type="button"
+          class="cr-filter"
+          :data-kind="f.key"
+          :aria-pressed="kind === f.key"
+          @click="kind = f.key"
+        >
+          <component :is="f.icon" />{{ f.label
+          }}<span class="cr-count">{{
+            f.key === 'all'
+              ? matching.length
+              : matching.filter((r) => r.kind === f.key).length
+          }}</span>
+        </Button>
+      </div>
+      <div class="cr-results" :aria-busy="loading">
+        <p v-if="error" role="alert" class="cr-notice">
+          {{ error }}
+          <Button type="button" class="cr-reset" @click="refresh">
+            重试
+          </Button>
+        </p>
+        <p v-else-if="loading" class="cr-notice" role="status">
+          正在读取资源库…
+        </p>
+        <p v-if="feedback" role="status" class="cr-feedback">
+          {{ feedback }}
+        </p>
+        <div v-if="kind === 'audio'" class="cr-subchips">
+          <Button
+            v-for="[subKey, subLabel] in [
+              ['all', '全部声音'],
+              ['sfx', '音效 SFX'],
+              ['bgm', '背景音乐 BGM'],
+            ] as const"
+            :key="subKey"
+            type="button"
+            :variant="audioSubFilter === subKey ? 'primary' : 'ghost'"
+            @click="audioSubFilter = subKey"
+          >
+            {{ subLabel }}
+          </Button>
+        </div>
+        <section v-if="visuals.length" class="cr-block">
+          <header class="cr-section-heading">
+            <h2>画面素材</h2>
+            <span class="cr-section-count">{{ visuals.length }}</span>
+          </header>
+          <div class="cr-visual-grid">
+            <article
+              v-for="r in visuals"
+              :key="r.id"
+              class="cr-visual-card"
+              :data-resource="r.id"
+              :data-selected="selectedId === r.id"
             >
-              <component :is="f.icon" />{{ f.label
-              }}<span class="cr-count">{{
-                f.key === 'all'
-                  ? matching.length
-                  : matching.filter((r) => r.kind === f.key).length
-              }}</span>
-            </Button>
+              <Button
+                v-if="batchMode"
+                type="button"
+                :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
+                class="cr-batch-toggle"
+                size="sm"
+                @click.stop="toggleBatchItem(r.id)"
+              >
+                {{ batchSelected.has(r.id) ? '已选' : '选择' }}
+              </Button>
+              <Button
+                type="button"
+                class="cr-select"
+                :aria-label="r.name"
+                :aria-pressed="selectedId === r.id"
+                @click="select(r.id)"
+              >
+                <ResourceMediaPreview
+                  mode="catalog-visual"
+                  :resource="r"
+                  @dimensions="sizes[r.id] = $event"
+                />
+                <span class="cr-card-title"
+                  ><component :is="icons[r.kind]" /><strong>{{
+                    r.name
+                  }}</strong></span
+                >
+                <span class="cr-card-meta"
+                  ><span :title="providerModelBadge(r)">{{
+                    providerModelBadge(r)
+                  }}</span
+                  ><span v-if="sizes[r.id]" class="cr-tech"
+                    >{{ sizes[r.id]?.width }} × {{ sizes[r.id]?.height }}</span
+                  ></span
+                >
+              </Button>
+            </article>
           </div>
-          <div class="cr-results" :aria-busy="loading">
-            <p v-if="error" role="alert" class="cr-notice">
-              {{ error }}
-              <Button type="button" class="cr-reset" @click="refresh">
-                重试
-              </Button>
-            </p>
-            <p v-else-if="loading" class="cr-notice" role="status">
-              正在读取资源库…
-            </p>
-            <p v-if="feedback" role="status" class="cr-feedback">
-              {{ feedback }}
-            </p>
-            <div v-if="kind === 'audio'" class="cr-subchips">
+        </section>
+        <section v-if="voices.length" class="cr-block">
+          <header class="cr-section-heading">
+            <h2>角色音色</h2>
+            <span class="cr-section-count">{{ voices.length }}</span>
+          </header>
+          <div class="cr-sound-list">
+            <article
+              v-for="r in voices"
+              :key="r.id"
+              class="cr-sound-row"
+              :data-resource="r.id"
+              :data-selected="selectedId === r.id"
+            >
               <Button
-                v-for="[subKey, subLabel] in [
-                  ['all', '全部声音'],
-                  ['sfx', '音效 SFX'],
-                  ['bgm', '背景音乐 BGM'],
-                ] as const"
-                :key="subKey"
+                v-if="batchMode"
                 type="button"
-                size="sm"
-                :variant="audioSubFilter === subKey ? 'primary' : 'ghost'"
-                @click="audioSubFilter = subKey"
+                :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
+                @click.stop="toggleBatchItem(r.id)"
               >
-                {{ subLabel }}
+                {{ batchSelected.has(r.id) ? '✓' : '选' }}
+              </Button>
+              <ResourceMediaPreview
+                mode="catalog-audio"
+                :resource="r"
+                @audition="select(r.id, true)"
+                @metadata="durations[r.id] = $event"
+              />
+              <Button
+                type="button"
+                class="cr-select"
+                :aria-label="r.name"
+                :aria-pressed="selectedId === r.id"
+                @click="select(r.id)"
+              >
+                <span class="cr-row-copy"
+                  ><strong>{{ r.name }}</strong
+                  ><span class="cr-voice-badges"
+                    ><Badge v-if="defaultVoiceId === r.id" tone="ok"
+                      >默认口播</Badge
+                    ><Badge
+                      :tone="
+                        voiceHasProvider(r, 'volcengine') ? 'ok' : 'neutral'
+                      "
+                      >火山复刻 2.0</Badge
+                    ><Badge
+                      :tone="voiceHasProvider(r, 'aliyun') ? 'ok' : 'neutral'"
+                      >阿里 3.1 Plus</Badge
+                    ></span
+                  ></span
+                >
+                <span class="cr-duration">{{
+                  durations[r.id] ? durations[r.id]!.toFixed(2) + ' s' : ''
+                }}</span
+                ><ChevronRight />
+              </Button>
+            </article>
+          </div>
+        </section>
+        <section v-if="sounds.length" class="cr-block">
+          <header class="cr-section-heading">
+            <h2>声音素材</h2>
+            <span class="cr-section-count">{{ sounds.length }}</span>
+          </header>
+          <div class="cr-sound-list">
+            <article
+              v-for="r in sounds"
+              :key="r.id"
+              class="cr-sound-row"
+              :data-resource="r.id"
+              :data-selected="selectedId === r.id"
+            >
+              <Button
+                v-if="batchMode"
+                type="button"
+                :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
+                @click.stop="toggleBatchItem(r.id)"
+              >
+                {{ batchSelected.has(r.id) ? '✓' : '选' }}
+              </Button>
+              <ResourceMediaPreview
+                mode="catalog-audio"
+                :resource="r"
+                @audition="select(r.id, true)"
+                @metadata="durations[r.id] = $event"
+              />
+              <Button
+                type="button"
+                class="cr-select"
+                :aria-label="r.name"
+                :aria-pressed="selectedId === r.id"
+                @click="select(r.id)"
+              >
+                <span class="cr-row-copy"
+                  ><strong>{{ r.name }}</strong
+                  ><span
+                    >{{ providerModelBadge(r) }} · {{ r.purpose }}</span
+                  ></span
+                >
+                <span class="cr-duration">{{
+                  durations[r.id] ? durations[r.id]!.toFixed(2) + ' s' : ''
+                }}</span
+                ><ChevronRight />
+              </Button>
+            </article>
+          </div>
+        </section>
+        <div v-if="!loading && !visible.length && !error" class="cr-empty">
+          <Search />
+          <h2>{{ rows.length ? '没有匹配的素材' : '资源库暂无素材' }}</h2>
+          <p>
+            {{
+              rows.length
+                ? '试试素材名称、用途或生成平台。'
+                : 'Agent 采用的 AI 原文件会出现在这里。'
+            }}
+          </p>
+          <Button
+            v-if="query || kind !== 'all'"
+            type="button"
+            class="cr-reset"
+            @click="resetSearch"
+          >
+            重置筛选
+          </Button>
+        </div>
+        <div v-if="batchMode" class="cr-batch-bar">
+          <span
+            >已选
+            {{ batchSelected.size }} 项（被引用的素材将自动跳过保护）</span
+          >
+          <Button
+            type="button"
+            variant="danger"
+            :disabled="batchSelected.size === 0"
+            :loading="batchBusy"
+            @click="deleteResources([...batchSelected])"
+          >
+            清理所选并释放空间
+          </Button>
+        </div>
+      </div>
+    </template>
+    <template v-if="selected" #detail>
+      <div :key="selected.id" class="cr-detail-scroll">
+        <div class="cr-category">
+          <component :is="icons[selected.kind]" />{{
+            categories[selected.kind]
+          }}
+        </div>
+        <h2 class="cr-resource-name">{{ selected.name }}</h2>
+        <p class="cr-purpose">{{ selected.purpose }}</p>
+        <ResourceMediaPreview mode="detail" :resource="selected" />
+        <div
+          v-if="selected.kind !== 'voice' && hasActiveProject"
+          class="cr-detail-actions"
+        >
+          <Button
+            type="button"
+            class="cr-action"
+            variant="primary"
+            :loading="importingToProject"
+            @click="importSelectedToProject"
+          >
+            <Plus :size="14" aria-hidden="true" />
+            加入当前工程
+          </Button>
+        </div>
+        <section v-if="placements.length" class="cr-placements">
+          <header class="cr-section-heading">
+            <h2>工程使用位置</h2>
+            <span class="cr-section-count">{{ placements.length }}</span>
+          </header>
+          <Button
+            v-for="row in placements"
+            :key="
+              JSON.stringify([
+                row.projectPath,
+                row.assetId,
+                row.use?.id,
+                row.sceneId,
+              ])
+            "
+            type="button"
+            class="cr-use"
+            :title="row.projectPath"
+            :disabled="locating"
+            @click="openPlacement(row)"
+          >
+            <img
+              v-if="
+                covers.get(row.projectPath) &&
+                !failedCovers.has(covers.get(row.projectPath)!)
+              "
+              :src="covers.get(row.projectPath)"
+              alt=""
+              @error="failedCovers.add(covers.get(row.projectPath)!)"
+            />
+            <span v-else class="cr-project-icon"><Clapperboard /></span>
+            <span class="cr-use-lines"
+              ><strong>{{ row.projectName }}</strong
+              ><small>{{ placementDetail(row) }}</small></span
+            ><ArrowUpRight />
+          </Button>
+        </section>
+        <p v-if="locationError" class="cr-notice" role="alert">
+          {{ locationError }}
+        </p>
+        <section v-if="selected.kind === 'voice'" class="cr-provenance">
+          <header class="cr-section-heading">
+            <h2>双云音色绑定（仅火山 + 阿里）</h2>
+          </header>
+          <div class="cr-voice-mgmt">
+            <div class="cr-voice-mgmt-row">
+              <Badge v-if="defaultVoiceId === selected.id" tone="ok">
+                当前默认口播音色
+              </Badge>
+              <Button
+                v-else
+                type="button"
+                variant="primary"
+                :loading="voiceActionBusy === 'default'"
+                @click="setDefaultVoice(selected.id)"
+              >
+                设为默认口播音色
               </Button>
             </div>
-            <section v-if="visuals.length" class="cr-block">
-              <header class="cr-section-heading">
-                <h2>画面素材</h2>
-                <span class="cr-section-count">{{ visuals.length }}</span>
-              </header>
-              <div class="cr-visual-grid">
-                <article
-                  v-for="r in visuals"
-                  :key="r.id"
-                  class="cr-visual-card"
-                  :data-resource="r.id"
-                  :data-selected="selectedId === r.id"
-                >
-                  <Button
-                    v-if="batchMode"
-                    type="button"
-                    size="sm"
-                    :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
-                    class="cr-batch-toggle"
-                    @click.stop="toggleBatchItem(r.id)"
-                  >
-                    {{ batchSelected.has(r.id) ? '已选' : '选择' }}
-                  </Button>
-                  <Button
-                    type="button"
-                    class="cr-select"
-                    :aria-label="r.name"
-                    :aria-pressed="selectedId === r.id"
-                    @click="select(r.id)"
-                  >
-                    <ResourceMediaPreview
-                      mode="catalog-visual"
-                      :resource="r"
-                      @dimensions="sizes[r.id] = $event"
-                    />
-                    <span class="cr-card-title"
-                      ><component :is="icons[r.kind]" /><strong>{{
-                        r.name
-                      }}</strong></span
-                    >
-                    <span class="cr-card-meta"
-                      ><span :title="providerModelBadge(r)">{{
-                        providerModelBadge(r)
-                      }}</span
-                      ><span v-if="sizes[r.id]" class="cr-tech"
-                        >{{ sizes[r.id]?.width }} ×
-                        {{ sizes[r.id]?.height }}</span
-                      ></span
-                    >
-                  </Button>
-                </article>
+
+            <div class="cr-cloud-bind-card">
+              <div class="cr-cloud-bind-head">
+                <strong>火山 · 豆包声音复刻 2.0</strong>
+                <Badge :tone="selectedVolcBinding ? 'ok' : 'neutral'">
+                  {{ selectedVolcBinding ? '已绑定' : '未绑定' }}
+                </Badge>
               </div>
-            </section>
-            <section v-if="voices.length" class="cr-block">
-              <header class="cr-section-heading">
-                <h2>角色音色</h2>
-                <span class="cr-section-count">{{ voices.length }}</span>
-              </header>
-              <div class="cr-sound-list">
-                <article
-                  v-for="r in voices"
-                  :key="r.id"
-                  class="cr-sound-row"
-                  :data-resource="r.id"
-                  :data-selected="selectedId === r.id"
+              <div class="cr-cloud-bind-inputs">
+                <TextField
+                  v-model="bindVolcIdInput"
+                  placeholder="填入控制台 S_xxxx ID"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  :loading="voiceActionBusy === 'bind_volc'"
+                  @click="saveVolcBindingForSelected"
                 >
-                  <Button
-                    v-if="batchMode"
-                    type="button"
-                    size="sm"
-                    :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
-                    @click.stop="toggleBatchItem(r.id)"
-                  >
-                    {{ batchSelected.has(r.id) ? '✓' : '选' }}
-                  </Button>
-                  <ResourceMediaPreview
-                    mode="catalog-audio"
-                    :resource="r"
-                    @audition="select(r.id, true)"
-                    @metadata="durations[r.id] = $event"
-                  />
-                  <Button
-                    type="button"
-                    class="cr-select"
-                    :aria-label="r.name"
-                    :aria-pressed="selectedId === r.id"
-                    @click="select(r.id)"
-                  >
-                    <span class="cr-row-copy"
-                      ><strong>{{ r.name }}</strong
-                      ><span class="cr-voice-badges"
-                        ><Badge v-if="defaultVoiceId === r.id" tone="ok"
-                          >默认口播</Badge
-                        ><Badge
-                          :tone="
-                            voiceHasProvider(r, 'volcengine') ? 'ok' : 'neutral'
-                          "
-                          >火山复刻 2.0</Badge
-                        ><Badge
-                          :tone="
-                            voiceHasProvider(r, 'aliyun') ? 'ok' : 'neutral'
-                          "
-                          >阿里 3.1 Plus</Badge
-                        ></span
-                      ></span
-                    >
-                    <span class="cr-duration">{{
-                      durations[r.id] ? durations[r.id]!.toFixed(2) + ' s' : ''
-                    }}</span
-                    ><ChevronRight />
-                  </Button>
-                </article>
+                  {{ selectedVolcBinding ? '更新' : '绑定 ID' }}
+                </Button>
               </div>
-            </section>
-            <section v-if="sounds.length" class="cr-block">
-              <header class="cr-section-heading">
-                <h2>声音素材</h2>
-                <span class="cr-section-count">{{ sounds.length }}</span>
-              </header>
-              <div class="cr-sound-list">
-                <article
-                  v-for="r in sounds"
-                  :key="r.id"
-                  class="cr-sound-row"
-                  :data-resource="r.id"
-                  :data-selected="selectedId === r.id"
+              <div class="cr-cloud-bind-actions">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  :loading="voiceActionBusy === 'clone_volcengine'"
+                  @click="cloneVoiceOnCloud('volcengine')"
                 >
-                  <Button
-                    v-if="batchMode"
-                    type="button"
-                    size="sm"
-                    :variant="batchSelected.has(r.id) ? 'primary' : 'secondary'"
-                    @click.stop="toggleBatchItem(r.id)"
-                  >
-                    {{ batchSelected.has(r.id) ? '✓' : '选' }}
-                  </Button>
-                  <ResourceMediaPreview
-                    mode="catalog-audio"
-                    :resource="r"
-                    @audition="select(r.id, true)"
-                    @metadata="durations[r.id] = $event"
-                  />
-                  <Button
-                    type="button"
-                    class="cr-select"
-                    :aria-label="r.name"
-                    :aria-pressed="selectedId === r.id"
-                    @click="select(r.id)"
-                  >
-                    <span class="cr-row-copy"
-                      ><strong>{{ r.name }}</strong
-                      ><span
-                        >{{ providerModelBadge(r) }} · {{ r.purpose }}</span
-                      ></span
-                    >
-                    <span class="cr-duration">{{
-                      durations[r.id] ? durations[r.id]!.toFixed(2) + ' s' : ''
-                    }}</span
-                    ><ChevronRight />
-                  </Button>
-                </article>
+                  API 一键复刻
+                </Button>
+                <Button
+                  v-if="selectedVolcBinding"
+                  type="button"
+                  variant="secondary"
+                  :loading="voiceActionBusy === 'audition_volcengine'"
+                  @click="auditionVoiceOnCloud('volcengine')"
+                >
+                  试听火山版
+                </Button>
               </div>
-            </section>
-            <div v-if="!loading && !visible.length && !error" class="cr-empty">
-              <Search />
-              <h2>{{ rows.length ? '没有匹配的素材' : '资源库暂无素材' }}</h2>
-              <p>
-                {{
-                  rows.length
-                    ? '试试素材名称、用途或生成平台。'
-                    : 'Agent 采用的 AI 原文件会出现在这里。'
-                }}
+            </div>
+
+            <div class="cr-cloud-bind-card">
+              <div class="cr-cloud-bind-head">
+                <strong>阿里云 · Qwen-Audio 3.1 TTS Plus</strong>
+                <Badge :tone="selectedAliyunBinding ? 'ok' : 'neutral'">
+                  {{ selectedAliyunBinding ? '已复刻就绪' : '未复刻' }}
+                </Badge>
+              </div>
+              <p v-if="selectedAliyunBinding" class="cr-bind-id">
+                {{ selectedAliyunBinding.externalVoiceId }}
               </p>
-              <Button
-                v-if="query || kind !== 'all'"
-                type="button"
-                class="cr-reset"
-                @click="resetSearch"
-              >
-                重置筛选
-              </Button>
+              <div class="cr-cloud-bind-actions">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  :loading="voiceActionBusy === 'clone_aliyun'"
+                  @click="cloneVoiceOnCloud('aliyun')"
+                >
+                  {{
+                    selectedAliyunBinding
+                      ? '重新上传复刻'
+                      : '一键上传复刻到阿里云'
+                  }}
+                </Button>
+                <Button
+                  v-if="selectedAliyunBinding"
+                  type="button"
+                  variant="secondary"
+                  :loading="voiceActionBusy === 'audition_aliyun'"
+                  @click="auditionVoiceOnCloud('aliyun')"
+                >
+                  试听阿里版
+                </Button>
+              </div>
             </div>
-            <div v-if="batchMode" class="cr-batch-bar">
-              <span
-                >已选
-                {{ batchSelected.size }} 项（被引用的素材将自动跳过保护）</span
-              >
-              <Button
-                type="button"
-                size="sm"
-                variant="danger"
-                :disabled="batchSelected.size === 0"
-                :loading="batchBusy"
-                @click="deleteResources([...batchSelected])"
-              >
-                清理所选并释放空间
-              </Button>
+
+            <div class="cr-cloud-bind-card">
+              <div class="cr-cloud-bind-head">
+                <strong>在线试听台词</strong>
+              </div>
+              <TextArea v-model="auditionText" :rows="2" />
+              <TextField
+                v-model="auditionStyle"
+                placeholder="可选：语速/情绪指令"
+              />
+              <audio
+                v-if="auditionAudioUrl"
+                :src="auditionAudioUrl"
+                controls
+                autoplay
+                class="cr-audition-player"
+              />
             </div>
           </div>
         </section>
-        <aside v-if="selected" class="cr-inspector" aria-label="素材详情">
-          <div class="cr-inspector-top">
-            <Button type="button" class="cr-back" @click="back">
-              <ChevronLeft />素材列表</Button
-            ><span class="cr-detail-label">素材详情</span>
-          </div>
-          <div :key="selected.id" class="cr-detail-scroll">
-            <div class="cr-category">
-              <component :is="icons[selected.kind]" />{{
-                categories[selected.kind]
-              }}
-            </div>
-            <h2 class="cr-resource-name">{{ selected.name }}</h2>
-            <p class="cr-purpose">{{ selected.purpose }}</p>
-            <ResourceMediaPreview mode="detail" :resource="selected" />
-            <div
-              v-if="selected.kind !== 'voice' && hasActiveProject"
-              class="cr-detail-actions"
+        <div v-if="!placements.length" class="cr-unused-box">
+          <span>尚未被任何工程引用，可安全清理。</span>
+          <Button
+            type="button"
+            variant="danger"
+            :loading="batchBusy"
+            @click="deleteResources([selected.id])"
+          >
+            移出资源库并释放文件
+          </Button>
+        </div>
+        <section class="cr-provenance">
+          <header class="cr-section-heading"><h2>来源</h2></header>
+          <template v-if="firstSource">
+            <dl class="cr-facts">
+              <dt>生成厂商</dt>
+              <dd>{{ providerName(firstSource.provider) }}</dd>
+              <dt>模型名</dt>
+              <dd>{{ firstSource.model || '未记录' }}</dd>
+            </dl>
+            <Button
+              type="button"
+              class="cr-disclosure"
+              :aria-expanded="sourceOpen"
+              @click="sourceOpen = !sourceOpen"
             >
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                :loading="importingToProject"
-                @click="importSelectedToProject"
+              来源详情<ChevronDown />
+            </Button>
+            <template v-if="sourceOpen"
+              ><dl
+                v-for="(source, i) in selected.sources"
+                :key="i"
+                class="cr-extra"
               >
-                <Plus :size="14" aria-hidden="true" />
-                加入当前工程
-              </Button>
-            </div>
-            <section v-if="placements.length" class="cr-placements">
-              <header class="cr-section-heading">
-                <h2>工程使用位置</h2>
-                <span class="cr-section-count">{{ placements.length }}</span>
-              </header>
-              <Button
-                v-for="row in placements"
-                :key="
-                  JSON.stringify([
-                    row.projectPath,
-                    row.assetId,
-                    row.use?.id,
-                    row.sceneId,
-                  ])
-                "
-                type="button"
-                class="cr-use"
-                :title="row.projectPath"
-                :disabled="locating"
-                @click="openPlacement(row)"
-              >
-                <img
-                  v-if="
-                    covers.get(row.projectPath) &&
-                    !failedCovers.has(covers.get(row.projectPath)!)
-                  "
-                  :src="covers.get(row.projectPath)"
-                  alt=""
-                  @error="failedCovers.add(covers.get(row.projectPath)!)"
-                />
-                <span v-else class="cr-project-icon"><Clapperboard /></span>
-                <span class="cr-use-lines"
-                  ><strong>{{ row.projectName }}</strong
-                  ><small>{{ placementDetail(row) }}</small></span
-                ><ArrowUpRight />
-              </Button>
-            </section>
-            <p v-if="locationError" class="cr-notice" role="alert">
-              {{ locationError }}
-            </p>
-            <section v-if="selected.kind === 'voice'" class="cr-provenance">
-              <header class="cr-section-heading">
-                <h2>双云音色绑定（仅火山 + 阿里）</h2>
-              </header>
-              <div class="cr-voice-mgmt">
-                <div class="cr-voice-mgmt-row">
-                  <Badge v-if="defaultVoiceId === selected.id" tone="ok">
-                    当前默认口播音色
-                  </Badge>
-                  <Button
-                    v-else
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    :loading="voiceActionBusy === 'default'"
-                    @click="setDefaultVoice(selected.id)"
-                  >
-                    设为默认口播音色
-                  </Button>
-                </div>
-
-                <div class="cr-cloud-bind-card">
-                  <div class="cr-cloud-bind-head">
-                    <strong>火山 · 豆包声音复刻 2.0</strong>
-                    <Badge :tone="selectedVolcBinding ? 'ok' : 'neutral'">
-                      {{ selectedVolcBinding ? '已绑定' : '未绑定' }}
-                    </Badge>
-                  </div>
-                  <div class="cr-cloud-bind-inputs">
-                    <TextField
-                      v-model="bindVolcIdInput"
-                      placeholder="填入控制台 S_xxxx ID"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      :loading="voiceActionBusy === 'bind_volc'"
-                      @click="saveVolcBindingForSelected"
-                    >
-                      {{ selectedVolcBinding ? '更新' : '绑定 ID' }}
-                    </Button>
-                  </div>
-                  <div class="cr-cloud-bind-actions">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      :loading="voiceActionBusy === 'clone_volcengine'"
-                      @click="cloneVoiceOnCloud('volcengine')"
-                    >
-                      API 一键复刻
-                    </Button>
-                    <Button
-                      v-if="selectedVolcBinding"
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      :loading="voiceActionBusy === 'audition_volcengine'"
-                      @click="auditionVoiceOnCloud('volcengine')"
-                    >
-                      试听火山版
-                    </Button>
-                  </div>
-                </div>
-
-                <div class="cr-cloud-bind-card">
-                  <div class="cr-cloud-bind-head">
-                    <strong>阿里云 · Qwen-Audio 3.1 TTS Plus</strong>
-                    <Badge :tone="selectedAliyunBinding ? 'ok' : 'neutral'">
-                      {{ selectedAliyunBinding ? '已复刻就绪' : '未复刻' }}
-                    </Badge>
-                  </div>
-                  <p v-if="selectedAliyunBinding" class="cr-bind-id">
-                    {{ selectedAliyunBinding.externalVoiceId }}
-                  </p>
-                  <div class="cr-cloud-bind-actions">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      :loading="voiceActionBusy === 'clone_aliyun'"
-                      @click="cloneVoiceOnCloud('aliyun')"
-                    >
-                      {{
-                        selectedAliyunBinding
-                          ? '重新上传复刻'
-                          : '一键上传复刻到阿里云'
-                      }}
-                    </Button>
-                    <Button
-                      v-if="selectedAliyunBinding"
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      :loading="voiceActionBusy === 'audition_aliyun'"
-                      @click="auditionVoiceOnCloud('aliyun')"
-                    >
-                      试听阿里版
-                    </Button>
-                  </div>
-                </div>
-
-                <div class="cr-cloud-bind-card">
-                  <div class="cr-cloud-bind-head">
-                    <strong>在线试听台词</strong>
-                  </div>
-                  <TextArea v-model="auditionText" :rows="2" />
-                  <TextField
-                    v-model="auditionStyle"
-                    placeholder="可选：语速/情绪指令"
-                  />
-                  <audio
-                    v-if="auditionAudioUrl"
-                    :src="auditionAudioUrl"
-                    controls
-                    autoplay
-                    class="cr-audition-player"
-                  />
-                </div>
-              </div>
-            </section>
-            <div v-if="!placements.length" class="cr-unused-box">
-              <span>尚未被任何工程引用，可安全清理。</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="danger"
-                :loading="batchBusy"
-                @click="deleteResources([selected.id])"
-              >
-                移出资源库并释放文件
-              </Button>
-            </div>
-            <section class="cr-provenance">
-              <header class="cr-section-heading"><h2>来源</h2></header>
-              <template v-if="firstSource">
-                <dl class="cr-facts">
-                  <dt>生成厂商</dt>
-                  <dd>{{ providerName(firstSource.provider) }}</dd>
-                  <dt>模型名</dt>
-                  <dd>{{ firstSource.model || '未记录' }}</dd>
-                </dl>
-                <Button
-                  type="button"
-                  class="cr-disclosure"
-                  :aria-expanded="sourceOpen"
-                  @click="sourceOpen = !sourceOpen"
+                <template v-for="[key, label] in sourceFields" :key="key"
+                  ><template
+                    v-if="i > 0 || (key !== 'provider' && key !== 'model')"
+                    ><dt>{{ label }}</dt>
+                    <dd>{{ displaySource(source, key) }}</dd></template
+                  ></template
                 >
-                  来源详情<ChevronDown />
-                </Button>
-                <template v-if="sourceOpen"
-                  ><dl
-                    v-for="(source, i) in selected.sources"
-                    :key="i"
-                    class="cr-extra"
-                  >
-                    <template v-for="[key, label] in sourceFields" :key="key"
-                      ><template
-                        v-if="i > 0 || (key !== 'provider' && key !== 'model')"
-                        ><dt>{{ label }}</dt>
-                        <dd>{{ displaySource(source, key) }}</dd></template
-                      ></template
-                    >
-                  </dl></template
-                >
-              </template>
-              <p v-else class="cr-purpose">来源未记录</p>
-            </section>
-          </div>
-        </aside>
+              </dl></template
+            >
+          </template>
+          <p v-else class="cr-purpose">来源未记录</p>
+        </section>
       </div>
-    </dialog>
-  </Teleport>
+    </template>
+  </CatalogDialog>
 </template>
-
-<style src="./resourceCatalog.css"></style>

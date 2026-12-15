@@ -264,7 +264,6 @@ it('publishes validated named objects at project frames, commits once and preser
   await reopened.open({ sessionId })
   expect(await reopened.motionSettings({ sessionId })).toEqual({
     enabled: true,
-    motionIntensity: 'medium',
   })
   expect(await reopened.motionWork({ sessionId })).toBeNull()
 })
@@ -1019,7 +1018,9 @@ it('selects captions using half-open project times with source offsets and hides
       expectedSeq: step.seq,
       frames: [32, 33, 41, 42],
     })
-    const options = inspect.mock.lastCall![1]
+    const options = [...inspect.mock.calls]
+      .reverse()
+      .find((call) => call[1].frames.length === 4)![1]
     expect(options.frames).toEqual([5, 6, 14, 15])
     expect(options.readingCaptions?.[10]?.layout.lines.join('') ?? null).toBe(
       hideProjectCaptions ? null : '实际工程字幕',
@@ -1135,17 +1136,15 @@ it.each([
   },
 )
 
-it('persists four levels, preserves historical scenes, and snapshots the level on each explicit authoring transaction', async () => {
+it('persists boolean motion consent, preserves historical scenes, and migrates legacy disk intensity cleanly', async () => {
   const { root, ctx, service, sessionId, input, options } = await fixture()
   const timeline = join(root, 'timeline.json')
   const initial = await readFile(timeline, 'utf8')
   expect(await service.motionSettings({ sessionId })).toEqual({
     enabled: false,
-    motionIntensity: 'none',
   })
-  await service.setMotionIntensity({ sessionId, motionIntensity: 'low' })
+  await service.setMotionEnabled({ sessionId, enabled: true })
   const begin = await service.motion.begin(ctx, input)
-  await service.setMotionIntensity({ sessionId, motionIntensity: 'high' })
   expect(await readFile(timeline, 'utf8')).toBe(initial)
   const drawn = await service.motion.object(ctx, {
     workId: begin.workId,
@@ -1157,75 +1156,56 @@ it('persists four levels, preserves historical scenes, and snapshots the level o
     expectedSeq: drawn.seq,
   })
   const first = await service.inspect(sessionId)
-  expect(first.project.motionScenes?.[0]?.motionIntensity).toBe('low')
+  expect(first.project.motionScenes).toHaveLength(1)
   const stored = await readFile(timeline, 'utf8')
   await service.setMotionEnabled({ sessionId, enabled: true })
   expect(await readFile(timeline, 'utf8')).toBe(stored)
   const reopened = new VideoProjectService(options)
   await reopened.open({ sessionId })
   expect((await reopened.getProjectManifest(sessionId)).settings).toMatchObject(
-    { motionEnabled: true, motionIntensity: 'high' },
+    { motionEnabled: true },
   )
-  const revision = await reopened.motion.begin(ctx, {
-    ...input,
-    expectedVersion: 1,
-    expectedRevision: first.project.revision,
-  })
-  expect(revision.motionIntensity).toBe('high')
-  const updated = await reopened.motion.object(ctx, {
-    workId: revision.workId,
-    expectedSeq: revision.seq,
-    object,
-  })
-  await reopened.motion.finish(ctx, {
-    workId: updated.workId,
-    expectedSeq: updated.seq,
-  })
-  expect(
-    (await reopened.inspect(sessionId)).project.motionScenes?.[0]
-      ?.motionIntensity,
-  ).toBe('high')
-  await reopened.setMotionIntensity({ sessionId, motionIntensity: 'none' })
+  await reopened.setMotionEnabled({ sessionId, enabled: false })
   await reopened.grantMotionConsent(sessionId, {
     persistent: false,
-    motionIntensity: 'low',
   })
-  expect((await reopened.motionTarget(ctx)).motionIntensity).toBe('low')
-  expect((await reopened.motionSettings({ sessionId })).motionIntensity).toBe(
-    'none',
-  )
-  await reopened.setMotionIntensity({ sessionId, motionIntensity: 'none' })
+  expect((await reopened.motionTarget(ctx)).motionAuthorized).toBe(true)
+  expect((await reopened.motionSettings({ sessionId })).enabled).toBe(false)
+  await reopened.setMotionEnabled({ sessionId, enabled: false })
   expect((await reopened.motionTarget(ctx, true)).motionAuthorized).toBe(false)
 })
 
-it.each([true, false])(
-  'migrates legacy workspace and manifest enabled=%s and retains timeline bytes',
-  async (enabled) => {
+it.each([
+  ['high', true],
+  ['medium', true],
+  ['low', true],
+  ['none', false],
+] as const)(
+  'migrates legacy workspace and manifest motionIntensity=%s to motionEnabled=%s without touching timeline bytes',
+  async (legacyIntensity, expectedEnabled) => {
     const { root, sessionId, options } = await fixture()
     const timeline = await readFile(join(root, 'timeline.json'), 'utf8')
     for (const file of ['workspace.json', 'project.json']) {
       const path = join(root, '.cutroom', file)
       const data = JSON.parse(await readFile(path, 'utf8'))
       const settings = file === 'workspace.json' ? data : data.settings
-      delete settings.motionIntensity
-      settings.motionEnabled = enabled
+      delete settings.motionEnabled
+      settings.motionIntensity = legacyIntensity
       await writeFile(path, JSON.stringify(data))
     }
     const reopened = new VideoProjectService(options)
     await reopened.open({ sessionId })
-    const expected = enabled ? 'medium' : 'none'
     expect(await reopened.motionSettings({ sessionId })).toEqual({
-      enabled,
-      motionIntensity: expected,
+      enabled: expectedEnabled,
     })
-    expect(
-      (await reopened.getProjectManifest(sessionId)).settings.motionIntensity,
-    ).toBe(expected)
+    const manifest = await reopened.getProjectManifest(sessionId)
+    expect(manifest.settings.motionEnabled).toBe(expectedEnabled)
+    expect('motionIntensity' in manifest.settings).toBe(false)
     expect(await readFile(join(root, 'timeline.json'), 'utf8')).toBe(timeline)
   },
 )
 
-it('changes each level without editing existing subtitle text, style, timing, clips or raw sound', async () => {
+it('toggles motionEnabled without editing existing subtitle text, style, timing, clips or raw sound', async () => {
   const { root, sessionId, project, service } = await fixture()
   const original = {
     ...project,
@@ -1275,8 +1255,8 @@ it('changes each level without editing existing subtitle text, style, timing, cl
   const path = join(root, 'timeline.json')
   const disk = JSON.stringify(original)
   await writeFile(path, disk)
-  for (const motionIntensity of ['low', 'medium', 'high', 'none'] as const) {
-    await service.setMotionIntensity({ sessionId, motionIntensity })
+  for (const enabled of [true, false] as const) {
+    await service.setMotionEnabled({ sessionId, enabled })
     const { project: saved } = await service.inspect(sessionId)
     expect({
       subtitles: saved.subtitles,
@@ -1291,7 +1271,7 @@ it('changes each level without editing existing subtitle text, style, timing, cl
   }
 })
 
-it('reads and sets the same project level through ordinary and precision tools without bypassing treatment approval', async () => {
+it('reads boolean motion consent through ordinary and precision tools without exposing video_motion_set_intensity', async () => {
   const { service, sessionId, runs, ctx, root } = await fixture()
   await writeFile(join(root, 'card.png'), 'fixture')
   await service.importAssets({
@@ -1300,6 +1280,7 @@ it('reads and sets the same project level through ordinary and precision tools w
   })
   const { createMotionTools } = await import('./motion-tools')
   const tools = createMotionTools(service, () => ctx.scope)
+  expect(tools.some((t) => t.name === 'video_motion_set_intensity')).toBe(false)
   async function call(
     source: string,
     name: string,
@@ -1320,7 +1301,7 @@ it('reads and sets the same project level through ordinary and precision tools w
     return JSON.parse(
       (await tool.execute(tool.parse(args) as never, {
         agent,
-        callId: 'intensity',
+        callId: 'consent',
         name,
         arguments: args,
         signal: ctx.signal,
@@ -1331,25 +1312,15 @@ it('reads and sets the same project level through ordinary and precision tools w
   }
   const initial = await call('user', 'video_motion_read', {})
   expect(initial).toMatchObject({
-    motionIntensity: 'none',
+    motionEnabled: false,
     motionAuthorized: false,
   })
-  expect(
-    await call('user', 'video_motion_set_intensity', {
-      motionIntensity: 'low',
-    }),
-  ).toMatchObject({ motionIntensity: 'low' })
+  await service.setMotionEnabled({ sessionId, enabled: true })
   const { runId } = await runs.create(sessionId, '按口播做路径动效')
   expect(
     await call('video-precision-edit', 'video_motion_read', {}),
-  ).toMatchObject({ runId, motionIntensity: 'low', motionAuthorized: false })
-  await call('video-precision-edit', 'video_motion_set_intensity', {
-    motionIntensity: 'high',
-  })
-  expect(
-    await call('video-precision-edit', 'video_motion_read', {}),
-  ).toMatchObject({ motionIntensity: 'high', motionAuthorized: false })
-  const proposed = await runs.propose(sessionId, ctx.scope, {
+  ).toMatchObject({ runId, motionEnabled: true, motionAuthorized: false })
+  await runs.propose(sessionId, ctx.scope, {
     summary: '演示路由',
     picture: '图示',
     pacing: '跟随原声',
@@ -1357,14 +1328,12 @@ it('reads and sets the same project level through ordinary and precision tools w
     motionPlan: ['从入口分流到执行器'],
     motionCoverage: 'full',
   })
-  expect(proposed.treatment?.motionIntensity).toBe('high')
   await runs.decide(sessionId, runId, 'allowed-once')
   expect(
     await call('video-precision-edit', 'video_motion_read', {}),
   ).toMatchObject({
     runId,
-    motionIntensity: 'high',
-    authoringIntensity: 'high',
+    motionEnabled: true,
     motionAuthorized: true,
   })
 })
@@ -1667,7 +1636,8 @@ it('Phase D: inspectTimelineFrames passes project timelineFrame (not scene-local
   expect(result.frames).toHaveLength(1)
   expect(result.frames[0]?.captionText).toBe('Act 2 caption')
   expect(capturedCaptions).toHaveLength(1)
-  expect(capturedCaptions[0]?.frames).toEqual([45])
+  // 45 elapsed author frames plus the source trim. Captions stay at 4.5 project seconds.
+  expect(capturedCaptions[0]?.frames).toEqual([45 + input.sourceInFrame])
   const afterProj = await service.inspect(sessionId)
   const act2CueId = afterProj.project.subtitles.find(
     (s) => s.text === 'Act 2 caption',

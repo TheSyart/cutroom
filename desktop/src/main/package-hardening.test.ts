@@ -382,3 +382,27 @@ describe('ad-hoc hardened-runtime seal (SEC-04)', () => {
     }
   })
 })
+
+it('audits actual runtime imports without counting embedded render program text', () => {
+  const { runtimeSpecifiers } = require(
+    path.join(desktopRoot, 'scripts', 'after-pack.cjs'),
+  )
+  expect(
+    runtimeSpecifiers(
+      [
+        'import "one"',
+        'export {',
+        '  data',
+        '} from "two"',
+        'const template = `',
+        'import React from "react"',
+        'import { Composition } from "remotion"',
+        '`',
+        'const load = () => import("three")',
+        'const a = `data ${import("four")}`',
+        'ObjC.import("Foundation")',
+      ].join('\n'),
+    ),
+  ).toEqual(['one', 'two', 'three', 'four'])
+  expect(() => runtimeSpecifiers('import {')).toThrow(/invalid main bundle/)
+})

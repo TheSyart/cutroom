@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { z } from 'zod'
+import { SUPPORTED_EXPORT_FPS } from '../../editing/timebase'
 import { analysisConfigSchema } from '../../editing/analysis/config'
-import { motionIntensitySchema } from '../../editing/motion-intensity'
 import { projectResolutionPresetSchema } from '../../editing/project-manifest'
 import {
   soundClipCommandSchema,
@@ -21,6 +21,7 @@ import {
   playbackHeightSchema,
   previewQualitySchema,
 } from '../../editing/preview-quality'
+import { directorInput } from '../director-input'
 import { idSchema, libraryId, operation } from './definition'
 
 const projectSettingsPatchSchema = z
@@ -33,15 +34,7 @@ const projectSettingsPatchSchema = z
       })
       .strict()
       .optional(),
-    fps: z
-      .union([
-        z.literal(24),
-        z.literal(25),
-        z.literal(30),
-        z.literal(50),
-        z.literal(60),
-      ])
-      .optional(),
+    fps: z.literal(SUPPORTED_EXPORT_FPS).optional(),
     audioSampleRate: z.union([z.literal(44_100), z.literal(48_000)]).optional(),
     defaultExport: z
       .object({
@@ -60,7 +53,6 @@ const projectSettingsPatchSchema = z
       .strict()
       .optional(),
     motionEnabled: z.boolean().optional(),
-    motionIntensity: motionIntensitySchema.optional(),
   })
   .strict()
 
@@ -208,20 +200,12 @@ export const projectOperations = {
       return opened
     },
   ),
+  'videoProject.director': operation(z.tuple([directorInput]), (api, [input]) =>
+    api.director(input),
+  ),
   'videoProject.motionSettings': operation(
     z.tuple([z.object({ sessionId: z.string().min(1).max(256) }).strict()]),
     (api, [input]) => api.videoProject.motionSettings(input),
-  ),
-  'videoProject.setMotionIntensity': operation(
-    z.tuple([
-      z
-        .object({
-          sessionId: z.string().min(1).max(256),
-          motionIntensity: motionIntensitySchema,
-        })
-        .strict(),
-    ]),
-    (api, [input]) => api.videoProject.setMotionIntensity(input),
   ),
   'videoProject.setMotionEnabled': operation(
     z.tuple([

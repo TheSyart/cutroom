@@ -1,3 +1,4 @@
+import { skipTranscription } from './speech-policy'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, link, lstat, unlink } from 'node:fs/promises'
@@ -29,6 +30,16 @@ import type {
   Run,
   Saved,
 } from './run-record'
+
+// Keep rendering, cache reuse and delivery on the same decision. Detected
+// speech and protected anchors override a speech-free brief.
+function auditSpeech(run: Run) {
+  return !!(
+    run.sourceSpeechSeen ||
+    run.treatment?.speechAnchors?.length ||
+    !skipTranscription(run.brief)
+  )
+}
 
 export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
   async pauseForTranscription(
@@ -87,6 +98,7 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
       if (
         sameGeneration &&
         (!this.options.reviewSpeech ||
+          !auditSpeech(run) ||
           (run.review?.audio && run.review.audio.status !== 'unavailable')) &&
         (!run.treatment?.captionPolicy ||
           !run.draft.subtitles.length ||
@@ -102,6 +114,12 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
       return { saved, render: true, recount: !sameGeneration }
     })
     const { run, root, current } = initial.saved
+    const began =
+      this.options.attachReview && initial.render
+        ? await import('../review/tasks').then(async ({ active, loadTasks }) =>
+            active(await loadTasks(current)),
+          )
+        : undefined
     if (initial.render) {
       const { ffmpegPath } = await this.readyForRun(current, run)
       const destination = join(root, previewPath(run.runId, run.generation))
@@ -117,29 +135,30 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
           signal,
           inspectCaptions: Boolean(run.treatment?.captionPolicy),
         })
-        const speech = review.completeDecode
-          ? await this.options.reviewSpeech?.({
-              snapshot,
-              relativePath: previewPath(run.runId, run.generation),
-              runId: run.runId,
-              generation: run.generation,
-              provider: run.transcriptionProvider ?? 'whisper',
-              duration: review.duration,
-              anchors: (run.treatment?.speechAnchors ?? []).filter(
-                (a) =>
-                  !run.waivedAnchors?.includes(
-                    JSON.stringify([a.assetId, a.start, a.end]),
-                  ) ||
-                  run.draft.clips.some(
-                    (c) =>
-                      c.assetId === a.assetId &&
-                      c.sourceIn < a.end &&
-                      c.sourceOut > a.start,
-                  ),
-              ),
-              signal,
-            })
-          : undefined
+        const speech =
+          review.completeDecode && auditSpeech(run)
+            ? await this.options.reviewSpeech?.({
+                snapshot,
+                relativePath: previewPath(run.runId, run.generation),
+                runId: run.runId,
+                generation: run.generation,
+                provider: run.transcriptionProvider ?? 'whisper',
+                duration: review.duration,
+                anchors: (run.treatment?.speechAnchors ?? []).filter(
+                  (a) =>
+                    !run.waivedAnchors?.includes(
+                      JSON.stringify([a.assetId, a.start, a.end]),
+                    ) ||
+                    run.draft.clips.some(
+                      (c) =>
+                        c.assetId === a.assetId &&
+                        c.sourceIn < a.end &&
+                        c.sourceOut > a.start,
+                    ),
+                ),
+                signal,
+              })
+            : undefined
         const narrative = auditTimelineNarrative(snapshot.project, {
           allowNonLinear: run.treatment?.allowNonLinear,
           coldOpenHook: run.treatment?.coldOpenHook,
@@ -152,19 +171,11 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
           severity: item.severity,
           message: item.message,
         }))
-        const revisedHighScene = snapshot.project.motionScenes?.some(
-          (scene) =>
-            scene.motionIntensity === 'high' &&
-            run.base.motionScenes?.find((before) => before.id === scene.id)
-              ?.version !== scene.version,
-        )
         // Highlight scenes already receive subject sampling during their own inspection.
         // Only a full-film treatment warrants feedback about uncovered footage elsewhere.
-        const needsHighMotionReview =
-          run.treatment?.motionCoverage === 'full' &&
-          (run.treatment.motionIntensity === 'high' || revisedHighScene)
+        const needsFullMotionReview = run.treatment?.motionCoverage === 'full'
         const continuity =
-          needsHighMotionReview && this.options.projects.inspectMotionFilm
+          needsFullMotionReview && this.options.projects.inspectMotionFilm
             ? await this.options.projects.inspectMotionFilm(
                 sessionId,
                 snapshot.project,
@@ -239,6 +250,7 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
           const saved = {
             generation: run.generation,
             duration: review.duration,
+            runtimeModels: review.runtimeModels,
             issues,
             audio,
             masterAudio: review.masterAudio,
@@ -273,7 +285,27 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
         throw cause
       }
     }
+    let reviewVersionId: string | undefined
+    if (run.review && this.options.attachReview) {
+      reviewVersionId = await this.options.attachReview(
+        { ...current, project: run.draft },
+        join(root, previewPath(run.runId, run.generation)),
+        run.review.duration,
+        run.review.issues
+          .filter((i) => i.severity === 'error' && i.code !== 'motion_still')
+          .map((i) => i.message),
+        run.runId + '-' + run.generation,
+        began,
+        run.review.issues
+          .filter((i) => i.code === 'motion_still')
+          .map(({ start, end, message }) => ({ start, end, message })),
+        run.review.runtimeModels,
+      )
+    }
     return {
+      ...(reviewVersionId
+        ? { reviewVersionId, reviewTool: 'video_export(action=review_link)' }
+        : {}),
       ...run.review!,
       attempts: (await this.require(sessionId, scope)).run.reviewCount,
       maxAttempts: reviewLimit(run),
@@ -350,9 +382,17 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
         !(await this.validPreview(root, run))
       )
         fail('当前草稿尚未试渲染和回看。', 'draft_not_reviewed')
-      if (run.review.issues.some((issue) => issue.severity === 'error'))
+      if (
+        run.review.issues.some(
+          (issue) =>
+            issue.severity === 'error' &&
+            (issue.code !== 'motion_still' ||
+              !this.options.guardDelivery ||
+              !this.options.attachReview),
+        )
+      )
         fail('试渲染还有阻塞问题，请修复并复检。', 'draft_review_failed')
-      if (this.options.reviewSpeech && !run.review.audio)
+      if (this.options.reviewSpeech && auditSpeech(run) && !run.review.audio)
         fail('当前试渲染尚未完成原声复检。', 'draft_audio_review_required')
       if (
         run.visual &&
@@ -433,10 +473,20 @@ export abstract class DeliveryAdoptMixin extends DraftLifecycleMixin {
       }
       await this.assertSources(saved)
       signal?.throwIfAborted()
-      if (run.permission === 'managed') {
-        run.exportPath = await this.publishReviewedFilm(root, run)
-        signal?.throwIfAborted()
-      }
+      const publish = () =>
+        run.permission === 'managed'
+          ? this.publishReviewedFilm(root, run)
+          : Promise.resolve('')
+      const path = this.options.guardDelivery
+        ? await this.options.guardDelivery(
+            { ...saved.current, project: run.draft },
+            publish,
+            run.review.fingerprint?.replace(/^sha256:/, ''),
+            run.runId + '-' + run.generation,
+          )
+        : await publish()
+      if (path) run.exportPath = path
+      signal?.throwIfAborted()
       run.delivery = delivery
       return this.merge.commit(saved, 'deliver', undefined, signal)
     })

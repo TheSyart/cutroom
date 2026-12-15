@@ -19,6 +19,7 @@ import {
   validateGenerationLocation,
 } from './generation-location'
 import type { VideoProjectToolDeps } from './project-tool-types'
+import { reviewStatus as resourceReviewStatus } from '../media/resource-review'
 import { generateResource, libraryGenerationFields } from './resource-tools'
 import { timelineLayout } from './timeline-layout'
 
@@ -93,7 +94,7 @@ export function createGenerateSoundTool(
     name: 'video_generate_sound',
     category: 'editing',
     description:
-      'All-in-one Volcengine Seed Audio 1.5 audio studio tool (requires Seed Audio 1.5 enabled in Settings › Media Engine). Supports 4 modes via optional `mode`: (1) `text_to_audio` (default): precise short SFX, ambient, music or expressive speech with laughs/emotions (¥1/min); (2) `reference_to_audio`: pass up to 6 `referenceVoiceIds` from Global Resource Library (`@音频1..6`, 2–30s / <=15MB WAV or MP3, ¥1/min, 0 slot fee) and/or `referenceVideo` synced foley (¥6/min, high-cost approval); (3) `dubbing_video`: 30-language cross-language video dubbing (`dubbingVideo` + `targetLanguage`, ¥4/min, returns audio + optional SRT); (4) `separate_audio`: semantic stem separation up to 6 tracks (`separateAudio` + `prompt`, ¥0.35/min/stem). Note: `estimatedDurationSec` (max 360s) is for local CNY cost estimation only and does not cap output duration; control pacing with `speechRate` (-50..100) and prompt text, and set `includeSubtitles: true` to receive official sentence-level SRT & word-level JSONL subtitles. All outputs enter Global Resource Library with full provider/model provenance.',
+      'All-in-one Volcengine Seed Audio 1.5 audio studio tool (requires Seed Audio 1.5 enabled in Settings › Media Engine). Supports 4 modes via optional `mode`: (1) `text_to_audio` (default): precise short SFX, ambient, music or expressive speech with laughs/emotions (¥1/min); (2) `reference_to_audio`: pass up to 6 `referenceVoiceIds` from Global Resource Library (`@音频1..6`, 2–30s / <=15MB WAV or MP3, ¥1/min, 0 slot fee) and/or `referenceVideo` synced foley (¥6/min, high-cost approval); (3) `dubbing_video`: 30-language cross-language video dubbing (`dubbingVideo` + `targetLanguage`, ¥4/min, returns audio + optional SRT); (4) `separate_audio`: semantic stem separation up to 6 tracks (`separateAudio` + `prompt`, ¥0.35/min/stem). Note: `estimatedDurationSec` (max 360s) is for local CNY cost estimation only and does not cap output duration; control pacing with `speechRate` (-50..100) and prompt text, and set `includeSubtitles: true` to receive official sentence-level SRT & word-level JSONL subtitles. Reusable SFX, music and stems are archived pending review. Use video_resource_collect with resourceId and review. Narration and dubbing remain project-only.',
     input: z
       .object({
         mode: z
@@ -364,6 +365,7 @@ export function createGenerateSoundTool(
           const importedAssets: Array<{
             assetId: string
             resourceId?: string
+            reviewStatus?: string
             displayName: string
             duration: number
             label?: string
@@ -377,84 +379,84 @@ export function createGenerateSoundTool(
                 ? `${args.displayName} · ${track.label || `分轨 ${idx + 1}`}`
                 : args.displayName
             let resourceId: string | undefined
-            try {
-              // Spoken narration / reference-cloned voiceovers and video-specific dubbing stay in the
-              // project only; only reusable SFX / BGM / stems enter the Global Resource Library.
-              const shouldArchiveInLibrary =
-                mode !== 'reference_to_audio' &&
-                mode !== 'dubbing_video' &&
-                !args.includeSubtitles
-              if (deps.resourceLibrary && shouldArchiveInLibrary) {
-                const buf = await readFile(track.savedPath)
-                const sha = createHash('sha256').update(buf).digest('hex')
-                const subtype = mode === 'separate_audio' ? 'stem' : 'sfx'
-                const resRecord = await deps.resourceLibrary.importOriginal({
-                  kind: 'audio',
-                  name: trackName,
-                  purpose: args.purpose ?? trackName,
-                  originalPath: track.savedPath,
-                  expectedSha256: sha,
-                  source: {
-                    projectId: project.projectId,
-                    projectName: current.project.name,
-                    assetId: 'generated',
-                    usage: args.usage ?? trackName,
-                    provider: outcome.provider,
-                    model: outcome.model,
-                    subtype,
-                    mode,
-                    duration: track.duration,
-                    generatedAt: new Date().toISOString(),
-                    ...(args.prompt ? { prompt: args.prompt } : {}),
-                    ...(outcome.requestId
-                      ? { receiptId: outcome.requestId }
-                      : {}),
-                  },
-                })
-                resourceId = resRecord.id
-              }
-              const id = randomUUID()
-              const sound = {
-                id,
-                ...project,
-                displayName: trackName,
-                duration: track.duration,
-                origin: {
-                  kind: 'generated' as const,
+            const id = randomUUID()
+            let reviewStatus = 'project_only'
+            // Spoken narration / reference-cloned voiceovers and video-specific dubbing stay in the
+            // project only; only reusable SFX / BGM / stems enter the Global Resource Library.
+            const shouldArchiveInLibrary =
+              mode !== 'reference_to_audio' &&
+              mode !== 'dubbing_video' &&
+              !args.includeSubtitles
+            if (deps.resourceLibrary && shouldArchiveInLibrary) {
+              const buf = await readFile(track.savedPath)
+              const sha = createHash('sha256').update(buf).digest('hex')
+              const subtype = mode === 'separate_audio' ? 'stem' : 'sfx'
+              const resRecord = await deps.resourceLibrary.importOriginal({
+                kind: 'audio',
+                name: trackName,
+                purpose: args.purpose ?? trackName,
+                originalPath: track.savedPath,
+                expectedSha256: sha,
+                source: {
+                  projectId: project.projectId,
+                  projectName: current.project.name,
+                  assetId: id,
+                  usage: args.usage ?? trackName,
                   provider: outcome.provider,
-                  operation: `seedAudio:${mode}`,
                   model: outcome.model,
-                  taskId: outcome.generationId,
-                  receiptId: outcome.requestId,
+                  subtype,
+                  mode,
+                  duration: track.duration,
+                  generatedAt: new Date().toISOString(),
+                  ...(args.prompt ? { prompt: args.prompt } : {}),
+                  ...(outcome.requestId
+                    ? { receiptId: outcome.requestId }
+                    : {}),
                 },
-              }
-              const write = (revision?: number) =>
-                importAssets({
-                  sessionId,
-                  source: 'agent-edit',
-                  signal: context.signal,
-                  expectedRevision: revision ?? latestRevision,
-                  sourcePaths: [track.savedPath],
-                  generatedSound: sound,
-                })
-              const saved = await (deps.commitGeneratedAsset?.(
-                sessionId,
-                target ?? undefined,
-                write,
-              ) ?? write())
-              latestRevision = saved.project.revision
-              latestDuration = timelineLayout(saved.project).totalDuration
-              const asset = saved.project.assets.find((item) => item.id === id)
-              importedAssets.push({
-                assetId: id,
-                resourceId,
-                displayName: asset?.displayName ?? trackName,
-                duration: asset?.duration ?? track.duration,
-                label: track.label,
               })
-            } finally {
-              await rm(track.savedPath, { force: true }).catch(() => {})
+              resourceId = resRecord.id
+              reviewStatus = resourceReviewStatus(resRecord.review)
             }
+            const sound = {
+              id,
+              ...project,
+              displayName: trackName,
+              duration: track.duration,
+              origin: {
+                kind: 'generated' as const,
+                provider: outcome.provider,
+                operation: `seedAudio:${mode}`,
+                model: outcome.model,
+                taskId: outcome.generationId,
+                receiptId: outcome.requestId,
+              },
+            }
+            const write = (revision?: number) =>
+              importAssets({
+                sessionId,
+                source: 'agent-edit',
+                signal: context.signal,
+                expectedRevision: revision ?? latestRevision,
+                sourcePaths: [track.savedPath],
+                generatedSound: sound,
+              })
+            const saved = await (deps.commitGeneratedAsset?.(
+              sessionId,
+              target ?? undefined,
+              write,
+            ) ?? write())
+            latestRevision = saved.project.revision
+            latestDuration = timelineLayout(saved.project).totalDuration
+            const asset = saved.project.assets.find((item) => item.id === id)
+            importedAssets.push({
+              assetId: id,
+              resourceId,
+              reviewStatus,
+              displayName: asset?.displayName ?? trackName,
+              duration: asset?.duration ?? track.duration,
+              label: track.label,
+            })
+            await rm(track.savedPath, { force: true }).catch(() => {})
           }
 
           deps.emit({

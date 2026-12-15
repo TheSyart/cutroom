@@ -13,7 +13,7 @@ export interface ApplyProjectResultContext {
   livePosition: ReturnType<typeof initialPosition>
   activeMotion: ComputedRef<MotionWork | null>
   resetMotion: () => void
-  applyMotionIntensity: (value: 'none' | 'low' | 'medium' | 'high') => void
+  applyMotionEnabled: (enabled: boolean) => void
   clearPendingFocus: () => void
   closeOfflineRelink: () => void
   openOfflineRelink: () => void
@@ -35,8 +35,8 @@ export function createApplyProjectResult(ctx: ApplyProjectResultContext) {
     }
     ctx.state.missingAssetIds = result.missingAssetIds ?? []
     ctx.state.project = result.project
-    if (result.motionIntensity !== undefined)
-      ctx.applyMotionIntensity(result.motionIntensity)
+    if (result.motionEnabled !== undefined)
+      ctx.applyMotionEnabled(result.motionEnabled)
     ctx.state.sessionId = result.sessionId
     ctx.state.projectPath = result.projectPath
     ctx.state.canUndo = result.canUndo

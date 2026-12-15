@@ -1,5 +1,6 @@
 import { extname } from 'node:path'
 import type { VideoAsset, VideoClip } from './types'
+import { firstOutputFrame, MOTION_AUTHOR_FPS } from './timebase'
 
 interface ClipInput {
   clip: VideoClip
@@ -71,11 +72,31 @@ function collectGroups(sources: ClipInput[]): number[][] {
   return groups
 }
 
+// A common integer clock for 24/25/30/48/50/60 and 90 kHz sources. Rounding
+// 24 fps to microseconds first can move an exact 60 fps boundary by a frame.
+const ticks = 720_000
+export function videoRetimeFilter(
+  clip: VideoClip,
+  fps: number,
+  offset?: number,
+) {
+  if (offset === undefined)
+    return `settb=AVTB,setpts=(PTS-STARTPTS)/${clip.speed},fps=${fps}:eof_action=pass`
+  const phase =
+    firstOutputFrame(clip.timelineStart, fps) / fps - clip.timelineStart
+  // Keep the last source picture whose PTS is at or before each sample.
+  return `settb=1/${ticks},setpts=round((PTS-${Math.round(offset * ticks)})/${clip.speed}-${Math.round(phase * ticks)}),fps=${fps}:start_time=0:round=up:eof_action=pass`
+}
+
 /** Logical clip labels stay in track order, independent of demuxer/input order. */
 export function buildClipInputs(sources: ClipInput[], fps: number) {
   const args: string[] = []
   const filters: string[] = []
-  const streams = sources.map(() => ({ video: '', audio: '' }))
+  const streams = sources.map(() => ({
+    video: '',
+    audio: '',
+    offset: undefined as number | undefined,
+  }))
   const groups = collectGroups(sources)
   const concurrentVideos = groups.filter(
     (indices) => sources[indices[0]!]!.kind === 'video',
@@ -85,7 +106,11 @@ export function buildClipInputs(sources: ClipInput[], fps: number) {
     // FFmpeg otherwise allocates a frame-thread pool per independent decoder.
     if (source.kind === 'video' && concurrentVideos >= 8)
       args.push('-threads:v', '1')
-    if (indices.length === 1) {
+    // Preserve the original seek/rounding convention on legacy exports.
+    // Otherwise pre-roll video from a whole second and keep the in-point's
+    // phase. Audio is still trimmed at the exact requested source position.
+    const native = source.kind === 'video' && fps > MOTION_AUTHOR_FPS
+    if (indices.length === 1 && !native) {
       if (source.kind === 'image') {
         if (extname(source.path).toLowerCase() === '.gif')
           args.push('-stream_loop', '-1')
@@ -110,7 +135,11 @@ export function buildClipInputs(sources: ClipInput[], fps: number) {
         )
       }
       args.push(...fileInput(source.path))
-      streams[indices[0]!] = { video: `[${input}:v]`, audio: `[${input}:a:0]` }
+      streams[indices[0]!] = {
+        video: `[${input}:v]`,
+        audio: `[${input}:a:0]`,
+        offset: undefined,
+      }
       continue
     }
 
@@ -131,6 +160,14 @@ export function buildClipInputs(sources: ClipInput[], fps: number) {
       for (const [branch, index] of used.entries()) {
         const { sourceIn, sourceOut } = sources[index]!.clip
         const result = `[src${medium}${index}]`
+        if (native && video) {
+          streams[index]!.offset = sourceIn - anchor
+          filters.push(
+            `${used.length > 1 ? branches[branch] : inputStream}trim=start=${time(Math.max(0, sourceIn - anchor - 1))}:end=${time(sourceOut - anchor)}${result}`,
+          )
+          streams[index]!.video = result
+          continue
+        }
         // Accurate input seeking discards frames before the start and measures
         // -t from the first retained frame. A single trim(start,end) loses the
         // final sampled frame if a VFR gap straddles the requested in point.

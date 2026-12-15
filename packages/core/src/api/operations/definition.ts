@@ -2,15 +2,8 @@ import { z } from 'zod'
 import type { CoreApi } from '../core-api'
 import { SessionRequiredError, type ViewScope } from '../../harness/host/scope'
 
-export const idSchema = z.string().trim().min(1)
-
-export const sessionLogIdSchema = idSchema
-  .max(256)
-  .refine(
-    (value) =>
-      /^[A-Za-z0-9_-][A-Za-z0-9_.:-]*$/.test(value) && !value.includes('..'),
-    'invalid session id',
-  )
+import { sessionLogIdSchema } from './ids'
+export { idSchema, sessionLogIdSchema } from './ids'
 
 export const sessionRefSchema = z
   .object({ sessionId: sessionLogIdSchema })

@@ -332,12 +332,22 @@ describe('camera timeline', () => {
       cameraTime: 2.009,
     }).cameraClips[0]!.frame
     expect(sample).toMatchObject({
-      time: 2,
+      time: 2.009,
       state: {
-        zoom: 1.375,
-        window: { x: 0.25, y: 0.125, width: 0.75, height: 0.75 },
+        zoom: 1.378375,
+        window: {
+          x: expect.closeTo(0.24775, 12),
+          y: expect.closeTo(0.123875, 12),
+          width: 0.75225,
+          height: 0.75225,
+        },
       },
-      windowPixels: { x: 480, y: 135, width: 1440, height: 810 },
+      windowPixels: {
+        x: expect.closeTo(475.68, 8),
+        y: expect.closeTo(133.785, 8),
+        width: 1444.32,
+        height: 812.43,
+      },
     })
     expect(
       queryTimeline(fitted, { cameraIds: [c.id] }).cameraClips[0]!.frame,
@@ -554,5 +564,106 @@ describe('camera timeline', () => {
       sceneId: cut.motionScenes![1]!.id,
     })
     expectSameFrame(c, 4.5, cut, 2.5)
+  })
+})
+
+it('keeps a multi-stage focus path and an intentional hold across a source trim', () => {
+  const near = { ...CAMERA_IDENTITY, zoom: 3, focusX: 0.3, tiltY: 8 }
+  const c = camera({
+    via: [
+      { at: 0.25, state: near, subject: 'lead' },
+      { at: 0.5, state: near, subject: 'lead' },
+    ],
+    enter: 0,
+    exit: 0,
+  })
+  const p = run(project(), { type: 'addCameraClip', clip: c })
+  expect(frame(p, 3.1)).toMatchObject(near)
+  expect(frame(p, 4.9)).toMatchObject(near)
+  expect(frame(p, 6)!.focusX).toBeGreaterThan(0.3)
+  expect(
+    evaluateCameraClip(
+      { ...c, start: 3, phase: { start: 0.25, end: 1, enter: 0, exit: 0 } },
+      6,
+    ),
+  ).toEqual(frame(p, 6))
+  expect(
+    agentEditCommandSchema.safeParse({
+      type: 'addCameraClip',
+      clip: { ...c, via: [...c.via!].reverse() },
+    }).success,
+  ).toBe(false)
+})
+
+describe('time-aware camera path', () => {
+  const path = camera({
+    start: 0,
+    end: 10,
+    enter: 0,
+    exit: 0,
+    from: { ...CAMERA_IDENTITY, focusX: 0.1 },
+    to: { ...CAMERA_IDENTITY, focusX: 0.9 },
+    via: [
+      {
+        at: 0.2,
+        state: { ...CAMERA_IDENTITY, focusX: 0.3 },
+        passage: 'through',
+      },
+      {
+        at: 0.75,
+        state: { ...CAMERA_IDENTITY, focusX: 0.78 },
+        passage: 'stop',
+      },
+    ],
+  })
+  const x = (t: number, c = path) => evaluateCameraClip(c, t)!.focusX
+  it('carries velocity through unequally spaced points, and settles only at a stop', () => {
+    const d = 0.0001
+    const v = (t: number) => (x(t) - x(t - d)) / d
+    expect(v(2)).toBeGreaterThan(0.07)
+    expect(v(2)).toBeCloseTo(v(2 + d), 4)
+    expect(v(7.5)).toBeCloseTo(0, 4)
+    expect(x(2)).toBeCloseTo(0.3)
+    const old = camera({
+      ...path,
+      via: path.via!.map(({ at, state }) => ({ at, state })),
+    })
+    expect((x(2, old) - x(2 - d, old)) / d).toBeCloseTo(0, 4)
+  })
+  it('preserves source phase on a trimmed path and supports held cuts', () => {
+    const trimmed = camera({
+      ...path,
+      start: 1,
+      end: 5,
+      phase: { start: 0.1, end: 0.5, enter: 0, exit: 0 },
+    })
+    for (const t of [1, 1.8, 2, 3, 4.99])
+      expect(x(t, trimmed)).toBeCloseTo(x(t), 10)
+    const cut = camera({ ...path, via: [{ ...path.via![0]!, passage: 'cut' }] })
+    expect(x(1.99, cut)).toBe(0.1)
+    expect(x(2, cut)).toBe(0.3)
+  })
+  it('respects limits even when motion reverses, with sub-frame turns', () => {
+    const c = camera({
+      ...path,
+      via: [
+        ...path.via!,
+        {
+          at: 0.7501,
+          passage: 'through',
+          state: {
+            ...CAMERA_IDENTITY,
+            focusX: 0,
+            window: { x: 0.9, y: 0, width: 0.1, height: 0.7 },
+          },
+        },
+      ],
+    })
+    for (let j = 0; j < 1000; j++) {
+      const s = evaluateCameraClip(c, j / 100)!
+      expect(s.focusX).toBeGreaterThanOrEqual(0)
+      expect(s.focusX).toBeLessThanOrEqual(0.9)
+      expect(s.window!.x + s.window!.width).toBeLessThanOrEqual(1.000001)
+    }
   })
 })

@@ -48,6 +48,59 @@ function makeProject(
 }
 
 describe('speech-cleanup 5-class deterministic detection', () => {
+  it('counts a word straddling a continuous cut once, but detects a second utterance or replay', () => {
+    const clip = {
+      trackId: 'v1',
+      assetId: 'a1',
+      speed: 1,
+      volume: 1,
+      muted: false,
+      transform: { scale: 1, x: 0, y: 0 },
+    }
+    const audit = (
+      cut: number,
+      start: number,
+      end: number,
+      tokens: ReturnType<typeof makeTokens>,
+    ) =>
+      auditTimelineSpeech(
+        makeProject([
+          {
+            ...clip,
+            id: 'left',
+            timelineStart: 0,
+            sourceIn: 168.94,
+            sourceOut: cut,
+          },
+          {
+            ...clip,
+            id: 'right',
+            timelineStart: cut - 168.94,
+            sourceIn: start,
+            sourceOut: end,
+          },
+        ]),
+        new Map([['a1', { segments: [], tokens }]]),
+      )
+    const once = makeTokens([
+      [168.94, 169.62, '天花板'],
+      [169.62, 170, '重度创作者'],
+    ])
+    expect(audit(169.52, 169.52, 170, once).issues).toEqual([])
+    const twice = makeTokens([
+      [168.94, 169.62, '天花板'],
+      [169.62, 170.18, '天花板'],
+    ])
+    for (const report of [
+      audit(169.62, 169.62, 170.18, twice),
+      audit(169.62, 168.94, 170, once),
+    ]) {
+      expect(report.issues).toContainEqual(
+        expect.objectContaining({ kind: 'stutter', removedText: '天花板' }),
+      )
+    }
+  })
+
   it('detects intra-clause 4x stutter and 4.08s dead-air pause with surgical boundaries', () => {
     const tokens = makeTokens([
       [549.85, 550.01, '那'],

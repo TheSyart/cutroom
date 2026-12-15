@@ -1,3 +1,6 @@
+import { readSpeechCues } from './review/speech-cues'
+import { positions } from './review/positions'
+import { needsSpeechAudit } from './precision/speech-policy'
 import { dirname, join } from 'node:path'
 import { EmperorError } from '../errors'
 import type { HarnessHost } from '../harness/host/host'
@@ -21,7 +24,7 @@ const PRECISION_EDITING_PROMPT = [
   'Source inspection & notes: Reuse `video_read_source_notes`. For normal projects, skim each source clip with `video_read_video(mode="skim")` until `nextStart` is null; for large projects (`notesSummary.largeProject === true`), sample representative footage, list unused/rotated clips in `excludedAssetIds`, and inspect every candidate interval before staging. Save observed scenes, actions, raw speech, and take comparisons via `video_record_source_notes` using returned `sourceEvidence` IDs; inspect candidate cuts at 2–4 fps (8 fps for fast action) and stills at time 0 with `video_read_evidence`.',
   'Treatment & decisions: Apply the confirmed `editingBrief`; propose `projectBrief` only for lasting project rules and keep one-off choices in the treatment. Whenever editorial direction, pacing, style, target duration, exclusions, or motion form/coverage needs confirmation, ALWAYS use `ask_user_question` with stable IDs. Default to source chronological order, preserve complete takes and meaningful pauses, use `speechAnchors` (one short clean phrase per measured interval), and propose once via `video_propose_treatment` when approval is required.',
   'Staging, loudness & subtitles: After treatment approval, preview with `video_preview_edit` and stage versioned batches with `video_stage_edit` (carrying `generation` and real IDs). Use atomic `cutSourceRanges` (source seconds with automatic breath guard and micro-fades) for fillers, stutters, self-corrections, repeats, and dead-air silences (>=0.55s); use `rippleDeleteRange` only when multiple tracks must shift together. NEVER clean subtitle wording to hide uncut dirty audio. For scoped timeline or loudness updates, use the same project commands (`addClip`, `updateClip`, `setCaptionStyle`, `updateSubtitle.style`, `setMasterLoudness({ targetLufs, truePeakDbtp })`) and read back `effectiveStyle` or `measureMasterAudio: true` (`encoded.integratedLufs`, `encoded.truePeakDbtp`).',
-  'Draft audit & delivery: Run `video_review_draft` (and `video_speech_audit` on retained clips). Repair every flagged sound defect, repeat, long pause, or `subtitle_audio_mismatch` on the actual audio track first, then update captions and re-render. Verify reported picture targets with `video_read_evidence`, watch the final rendered timeline in detail mode with `video_read_video`, and complete via `video_finish_draft` with checked times and bookmarks.',
+  'Draft audit & delivery: Run `video_review_draft` (and `video_speech_audit` on retained clips). Repair every flagged sound defect, repeat, long pause, or `subtitle_audio_mismatch` on the actual audio track first, then update captions and re-render. Verify reported picture targets with `video_read_evidence`, watch the final rendered timeline in detail mode with `video_read_video`, then submit a director self-check via video_handoff_note and require a fresh host subagent review on the exact reviewVersionId and SHA-256. Both must listen when audio exists. Without both checks leave a pending preview. Complete via `video_finish_draft` with checked times and bookmarks.',
 ].join('\n')
 
 export function installPrecisionEditing({
@@ -69,7 +72,7 @@ export function installPrecisionEditing({
         )
       }),
     recipient: (sessionId) => host.precisionRecipient(sessionId),
-    ready: async ({ project, missingAssetIds }) => {
+    ready: async ({ project, missingAssetIds }, brief) => {
       const status = await analysis.status()
       if (
         !status.ffmpegPath ||
@@ -79,7 +82,7 @@ export function installPrecisionEditing({
           '自主精剪需要本机 FFmpeg 和 ffprobe。',
           'edit_run_ffmpeg_required',
         )
-      const needsSpeech = project.assets.some((asset) => asset.kind !== 'image')
+      const needsSpeech = needsSpeechAudit(project, brief)
       if (
         needsSpeech &&
         status.transcriptionProvider === 'fun-asr' &&
@@ -118,8 +121,91 @@ export function installPrecisionEditing({
         transcriptionProvider: status.transcriptionProvider,
       }
     },
-    review: (snapshot, options) =>
+    attachReview: async (
+      snapshot,
+      path,
+      duration,
+      errors,
+      scope,
+      began,
+      holds,
+      runtimeModels,
+    ) => {
+      const { ffmpegPath } = await analysis.status()
+      const media =
+        ffmpegPath &&
+        (await (
+          await import('./analysis/media-process')
+        ).probeMedia(ffmpegPath, path))
+      return (await import('./review/render')).attachDraft(
+        snapshot,
+        path,
+        duration,
+        errors,
+        scope,
+        began,
+        media ? !!media.audio : undefined,
+        holds,
+        await readSpeechCues(projects, snapshot),
+        runtimeModels,
+      )
+    },
+    guardDelivery: async (snapshot, publish, sha256, scope) => {
+      const { update, active, own, fail, digest } =
+        await import('./review/tasks')
+      return update(snapshot, async (db) => {
+        if (!active(db))
+          fail(
+            '请先生成待审预览并完成自检和宿主复审。',
+            'creative_review_required',
+          )
+        const t = own(snapshot, db)
+        if (
+          !t.previewOnly &&
+          (t.mode !== 'managed' || !t.approved || t.pending)
+        )
+          fail('当前任务需先完成方向和交付确认。', 'confirmation_required')
+        if (
+          t.feedback.some(
+            (f) => f.status === 'working' || f.status === 'queued',
+          )
+        )
+          fail('还有未处理的返修意见。', 'feedback_pending')
+        const v = [...t.versions]
+          .reverse()
+          .find(
+            (item) =>
+              item.sha256 === sha256 &&
+              item.key === digest(['draft-v3', scope, sha256]) &&
+              !item.reviewRange,
+          )
+        if (
+          !v ||
+          v.qc.length ||
+          (v.directionVersion !== undefined &&
+            v.directionVersion !== t.directionVersion) ||
+          t.feedback.some(
+            (f) => !f.claimId || v.claims?.[f.feedbackId] !== f.claimId,
+          )
+        )
+          fail('请重新生成并检查当前精剪版。', 'delivery_unverified')
+        const { checkCompletion } = await import('./review/completion')
+        const { requireSelection } = await import('./review/creative')
+        requireSelection(t, snapshot)
+        await checkCompletion(snapshot, t, v!)
+        return publish()
+      })
+    },
+    review: async (snapshot, options) =>
       reviewEditDraft(snapshot, {
+        motionCues: positions(
+          snapshot.project,
+          timelineLayout(snapshot.project).totalDuration,
+          new Map(),
+          undefined,
+          undefined,
+          await readSpeechCues(projects, snapshot),
+        ).motionReview,
         ...options,
         renderMotionFrame,
         renderPipAssets,
@@ -146,7 +232,11 @@ export function installPrecisionEditing({
       const issues: DraftReviewIssue[] = []
       const spokenAssets = new Set(
         snapshot.project.assets
-          .filter((asset) => asset.kind !== 'image')
+          .filter(
+            (asset) =>
+              asset.kind === 'audio' ||
+              (asset.kind === 'video' && asset.hasAudio !== false),
+          )
           .map((asset) => asset.id),
       )
       const hasSound = snapshot.project.clips.some(

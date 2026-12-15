@@ -240,3 +240,33 @@ it('leaves an ambiguous foreground or missing refinement unverified', async () =
   expect(missing.failedSeconds).toEqual([0])
   expect(missing.samples[0]?.status).toBe('unverified')
 })
+
+it('checks distinct information beats on the same subject even inside one second', async () => {
+  const shot = {
+    ...scene,
+    startFrame: 0,
+    sourceInFrame: 0,
+    durationFrames: 30,
+    designBrief: {
+      ...scene.designBrief!,
+      holds: [],
+      beats: [
+        { frame: 0, cue: '下单', action: '订单出现' },
+        { frame: 15, cue: '分发', action: '连线展开' },
+      ],
+    },
+  }
+  const report = await inspectMotionContinuity([shot], 1, async (_, probes) =>
+    probes.map((p) => ({
+      ...p,
+      status: p.projectFrame === 0 ? 'changed' : 'review',
+    })),
+  )
+  expect(report.samples.map((s) => s.startFrame)).toEqual([0, 15])
+  expect(report.failedSeconds).toEqual([0])
+  expect(report.samples[1]).toMatchObject({
+    cue: '分发',
+    action: '连线展开',
+    status: 'no_subject_change',
+  })
+})

@@ -1,4 +1,4 @@
-import { MOTION_FPS } from './motion-constants'
+import { outputFrameForMotion } from './timebase'
 import type { PictureBoundary } from './picture-boundaries'
 
 /** Stretch each shot's actual edge frames across the same bounded interval.
@@ -11,8 +11,7 @@ export function appendPictureDissolves(
 ) {
   for (const [index, boundary] of boundaries.entries()) {
     if (boundary.transition.kind !== 'dissolve') continue
-    const sample = (frame: number) =>
-      Math.ceil((frame * fps) / MOTION_FPS - 1e-7)
+    const sample = (frame: number) => outputFrameForMotion(frame, fps)
     const start = sample(boundary.transition.startFrame)
     const cut = sample(boundary.frame)
     const end = sample(boundary.transition.endFrame)

@@ -420,6 +420,32 @@ export function skillMiddleware(
         }
       }
     }
+    // Rehydrate only skills whose effective instructions changed, including
+    // after a project override or compaction. Preserve user-installed copies.
+    if (isToolVisible(agent)) {
+      for (const [name, previous] of loadedSkills(agent.session)) {
+        const skill = lookup(name)
+        if (
+          !skill ||
+          skill.source !== 'builtin' ||
+          !isModelInvocable(skill) ||
+          injections.some(
+            (entry) =>
+              entry.source.kind === 'context' &&
+              entry.source.summary === 'skill:' + name,
+          )
+        )
+          continue
+        const current = renderSkillContent(skill)
+        if (current !== previous)
+          injections.push(
+            contextMessage(SKILL_INVOCATION_PRODUCER, current, {
+              form: 'instructions',
+              summary: 'skill:' + name,
+            }),
+          )
+      }
+    }
     let next = injections.length === 0 ? messages : [...messages, ...injections]
     if (isToolVisible(agent)) {
       const entries = catalogEntries(loader)

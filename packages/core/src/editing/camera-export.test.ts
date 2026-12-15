@@ -128,7 +128,7 @@ it.skipIf(!installed)(
       const render = async (
         s: VideoProjectResult,
         name: string,
-        fps: 24 | 30 | 60 = 30,
+        fps: 24 | 30 | 48 | 60 = 30,
       ) => {
         const path = join(directory, name + '.mp4')
         const blue = ff(
@@ -154,12 +154,35 @@ it.skipIf(!installed)(
         })
         return ff('-i', path, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-')
       }
-      for (const [target, fps] of [
+      for (const [target, fps, path] of [
         [{ kind: 'main' }, 30],
         [{ kind: 'clip', clipId: 'clip' }, 24],
+        [{ kind: 'main' }, 48],
+        [{ kind: 'main' }, 48, true],
         [{ kind: 'main' }, 60],
       ] as const) {
-        const clip = { ...move, target }
+        const clip: CameraClip = path
+          ? {
+              ...move,
+              target,
+              enter: 0,
+              exit: 0,
+              via: [
+                {
+                  at: 0.25,
+                  state: { ...CAMERA_IDENTITY, zoom: 1.32, focusX: 0.44 },
+                },
+                {
+                  at: 0.5,
+                  state: { ...CAMERA_IDENTITY, zoom: 1.32, focusX: 0.44 },
+                },
+                {
+                  at: 0.75,
+                  state: { ...CAMERA_IDENTITY, zoom: 1.1, focusY: 0.47 },
+                },
+              ],
+            }
+          : { ...move, target }
         const bytes = await render(
           snapshot(directory, [clip]),
           target.kind,
@@ -169,18 +192,16 @@ it.skipIf(!installed)(
           0,
           3,
           6,
+          9,
           10,
+          11,
           15,
           18,
           20,
           23,
           Math.ceil(fps * 0.8),
         ]) {
-          const state =
-            evaluateCameraClip(
-              clip,
-              Math.floor((frame / fps) * 30 + 1e-7) / 30,
-            ) ?? CAMERA_IDENTITY
+          const state = evaluateCameraClip(clip, frame / fps) ?? CAMERA_IDENTITY
           const m = cameraMatrix3d(state, size, size)
           const x = 119.5,
             y = 139.5,

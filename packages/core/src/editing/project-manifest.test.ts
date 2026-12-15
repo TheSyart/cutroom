@@ -53,7 +53,6 @@ describe('project-manifest', () => {
         audioFormat: 'mp3',
       },
       motionEnabled: false,
-      motionIntensity: 'none',
     })
 
     const updated = mergeProjectSettings(base, {
@@ -84,7 +83,6 @@ describe('project-manifest', () => {
         audioFormat: 'wav',
       },
       motionEnabled: true,
-      motionIntensity: 'medium',
     })
   })
 

@@ -54,7 +54,7 @@ describe('one-time editing plan signatures', () => {
       { projectPath: '/copied' },
       { revision: 4 },
       { recipient: 'other' },
-      { motionIntensity: 'high' as const },
+      { motionEnabled: true },
       { canvas: { ...scope.canvas, width: 720 } },
     ]) {
       store.record(session, 2, scope, plan, motion)

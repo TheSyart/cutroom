@@ -1,6 +1,17 @@
-import { buildClipInputs } from './export-clip-inputs'
+import { buildClipInputs, videoRetimeFilter } from './export-clip-inputs'
 import { resolvePictureBoundaries } from './picture-boundaries'
-import { DEFAULT_PROJECT_FPS, firstOutputFrame } from './timebase'
+import {
+  DEFAULT_PROJECT_FPS,
+  firstOutputFrame,
+  outputFrameForMotion,
+  outputFrameRange,
+} from './timebase'
+import {
+  resolveReviewRange,
+  trimReviewAudio,
+  type ReviewFrameRange,
+  type ReviewRange,
+} from './export-range'
 import { appendPictureDissolves } from './picture-transition-render'
 import { duckingRanges } from './audio-gain'
 import {
@@ -94,7 +105,11 @@ export interface RenderVideoOptions {
     startFrame: number
     endFrame: number
     maxDimension: number
+    /** Coordinate units. Earlier callers supply 30 author frames per second. */
+    frameFps?: ExportFps
   }
+  /** Short review with full mix, on the same clock as final delivery. */
+  reviewRange?: ReviewRange
 
   destination: string
   ffmpegPath: string
@@ -132,6 +147,7 @@ export interface VideoExportResult {
   path: string
   duration: number
   bodyDuration: number
+  reviewRange?: ReviewFrameRange
   brandOutro: boolean
   revision: number
   audioPath?: string
@@ -325,8 +341,17 @@ async function encodeOriginalAudio(
   output: string,
   format: ExportAudioFormat,
   ceiling?: number,
+  range?: ReviewFrameRange,
 ) {
-  const graph = [...mix.filters, ...mixFilters(mix.channels, duration, ceiling)]
+  const graph = [
+    ...mix.filters,
+    ...mixFilters(
+      mix.channels,
+      range ? range.endFrame / range.fps : duration,
+      ceiling,
+    ),
+    ...(range ? [trimReviewAudio('[audio]', range)] : []),
+  ]
   const graphPath = join(dirname(output), 'audio-filters.txt')
   await writeFile(graphPath, graph.join(';\n'))
   await withFilterGraphFile((option) =>
@@ -342,7 +367,7 @@ async function encodeOriginalAudio(
         option,
         graphPath,
         '-map',
-        '[audio]',
+        range ? '[reviewaudio]' : '[audio]',
         '-t',
         time(duration),
         '-vn',
@@ -557,6 +582,18 @@ export async function renderVideoProject(
   options: RenderVideoOptions,
 ): Promise<VideoExportResult> {
   checkCancelled(options.signal)
+  if (
+    options.reviewRange &&
+    (options.picturePreview ||
+      options.deliveryFolder ||
+      options.exportVideo === false ||
+      options.audioExport?.enabled ||
+      options.exportSrt)
+  )
+    throw new EmperorError(
+      '区间审片仅输出带混音的视频，不能与其他交付选项合用。',
+      'invalid_export_range',
+    )
   return options.deliveryFolder && options.exportVideo !== false
     ? renderVideoDelivery(snapshot, options)
     : renderVideoFiles(snapshot, options)
@@ -571,33 +608,54 @@ async function renderVideoFiles(
   checkCancelled(signal)
   const { project } = snapshot
   const layout = timelineLayout(project)
-  const previewWindow = options.picturePreview
+  const manifest = await readProjectManifest(snapshot.projectPath)
+  const settings =
+    manifest?.projectId === project.projectId ? manifest.settings : undefined
+  const FPS = options.fps ?? settings?.fps ?? DEFAULT_PROJECT_FPS
+  const preview = options.picturePreview
+  const reviewRange = options.reviewRange
+    ? resolveReviewRange(options.reviewRange, layout.totalDuration, FPS)
+    : undefined
+  const frameFps = preview?.frameFps ?? MOTION_FPS
+  const window = preview
+    ? outputFrameRange(
+        preview.startFrame / frameFps,
+        preview.endFrame / frameFps,
+        FPS,
+      )
+    : reviewRange
+  const projectFrame = (frame: number) => outputFrameForMotion(frame, FPS)
   const boundaries = project.pictureTransitions?.length
     ? resolvePictureBoundaries(project).filter(
         ({ transition }) =>
           transition.kind === 'dissolve' &&
-          (!previewWindow ||
-            (transition.startFrame < previewWindow.endFrame &&
-              transition.endFrame > previewWindow.startFrame)),
+          (!window ||
+            (projectFrame(transition.startFrame) < window.endFrame &&
+              projectFrame(transition.endFrame) > window.startFrame)),
       )
     : []
-  // Neighbouring transitions can enter the card's lead-in or tail. Paint both operands of their entire overlap.
-  const paintWindow = previewWindow && {
-    startFrame: Math.min(
-      previewWindow.startFrame,
-      ...boundaries.map((b) => b.transition.startFrame),
-    ),
-    endFrame: Math.max(
-      previewWindow.endFrame,
-      ...boundaries.map((b) => b.transition.endFrame),
-    ),
-  }
-  const scenes = (project.motionScenes ?? []).filter(
-    (scene) =>
-      !paintWindow ||
-      (scene.startFrame < paintWindow.endFrame &&
-        scene.startFrame + scene.durationFrames > paintWindow.startFrame),
+  // Include both operands of every dissolve straddling the selection.
+  const paintStart = Math.min(
+    window?.startFrame ?? 0,
+    ...boundaries.map((b) => projectFrame(b.transition.startFrame)),
   )
+  const paintEnd = Math.max(
+    window?.endFrame ?? firstOutputFrame(layout.totalDuration, FPS),
+    ...boundaries.map((b) => projectFrame(b.transition.endFrame)),
+  )
+  const layers = (project.motionScenes ?? [])
+    .map((scene) => ({
+      scene,
+      frameRange: {
+        startFrame: Math.max(paintStart, projectFrame(scene.startFrame)),
+        endFrame: Math.min(
+          paintEnd,
+          projectFrame(scene.startFrame + scene.durationFrames),
+        ),
+      },
+    }))
+    .filter(({ frameRange }) => frameRange.startFrame < frameRange.endFrame)
+  const scenes = layers.map(({ scene }) => scene)
   const exportVideo = options.exportVideo !== false
   const audioOpt = options.audioExport
 
@@ -668,16 +726,10 @@ async function renderVideoFiles(
     )
   if (layout.totalDuration <= 0)
     throw new EmperorError('请先添加需要导出的片段。', 'empty_video_project')
-  const manifest = await readProjectManifest(snapshot.projectPath)
-  const settings =
-    manifest?.projectId === project.projectId ? manifest.settings : undefined
-  // Preview bounds are authored in motion frames and must remain scrubbable for legacy repairs.
-  const FPS = previewWindow
-    ? MOTION_FPS
-    : (options.fps ?? settings?.fps ?? DEFAULT_PROJECT_FPS)
-  if (!previewWindow) assertVideoFrameDurations(project, FPS)
+  if (!preview) assertVideoFrameDurations(project, FPS)
   const brandOutro =
-    options.brandOutro ?? settings?.defaultExport.brandOutro ?? true
+    !window &&
+    (options.brandOutro ?? settings?.defaultExport.brandOutro ?? true)
   const containerExt =
     options.format === 'mov' ||
     extname(options.destination).toLowerCase() === '.mov'
@@ -694,8 +746,8 @@ async function renderVideoFiles(
   const staging = await createEditingStaging(dirname(destination))
   const temporary = staging.path
   const canvasSize = resolveCanvasSize(project.canvas)
-  const outputDuration = previewWindow
-    ? (previewWindow.endFrame - previewWindow.startFrame) / MOTION_FPS
+  const outputDuration = window
+    ? (window.endFrame - window.startFrame) / FPS
     : finalVideoDuration(layout.totalDuration, FPS, brandOutro)
   const resolutionPreset: ExportResolutionPreset =
     options.resolutionPreset ?? 'canvas'
@@ -703,10 +755,12 @@ async function renderVideoFiles(
     project.canvas,
     resolutionPreset,
   )
-  const previewScale = previewWindow
+  const maxDimension =
+    preview?.maxDimension ?? options.reviewRange?.maxDimension
+  const previewScale = maxDimension
     ? Math.min(
         1,
-        previewWindow.maxDimension /
+        maxDimension /
           Math.max(targetDimensions.width, targetDimensions.height),
       )
     : 1
@@ -750,7 +804,7 @@ async function renderVideoFiles(
         path: file.path,
         duration: entry.duration,
         audible:
-          !previewWindow &&
+          !preview &&
           !project.masterLoudness &&
           file.audio &&
           !clip.muted &&
@@ -770,7 +824,7 @@ async function renderVideoFiles(
         const firstFrame = firstOutputFrame(entry.start, FPS)
         const pastLastFrame = firstOutputFrame(entry.end, FPS)
         const gate = `gte(n,${firstFrame})*lt(n,${pastLastFrame})`
-        const retime = `settb=AVTB,setpts=(PTS-STARTPTS)/${clip.speed},fps=${FPS}:eof_action=pass`
+        const retime = videoRetimeFilter(clip, FPS, streams.offset)
         const position = `settb=1/${FPS},setpts=PTS+${firstFrame}`
         const width = Math.round((WIDTH * clip.transform.scale) / 2) * 2
         const height = Math.round((HEIGHT * clip.transform.scale) / 2) * 2
@@ -829,7 +883,7 @@ async function renderVideoFiles(
               .filter((c) => c.from.window || c.to.window)
               .map(
                 (c) =>
-                  `*not(between(n,${Math.ceil((Math.ceil(c.start * MOTION_FPS - 1e-7) * FPS) / MOTION_FPS - 1e-7)},${Math.ceil((Math.ceil(c.end * MOTION_FPS - 1e-7) * FPS) / MOTION_FPS - 1e-7) - 1}))`,
+                  `*not(between(n,${firstOutputFrame(c.start, FPS)},${firstOutputFrame(c.end, FPS) - 1}))`,
               )
               .join('')
             filters.push(
@@ -912,17 +966,18 @@ async function renderVideoFiles(
     const annotations = project.annotations ?? []
     const overlays = [
       ...annotations.filter((a) => a.kind === 'zoom'),
-      ...scenes.map((scene, index) => ({
+      ...layers.map(({ scene, frameRange }, index) => ({
         kind: 'motion' as const,
         scene,
+        frameRange,
         index,
       })),
       ...annotations.filter((a) => a.kind === 'box'),
     ]
-    const motionFrames = scenes.reduce(
-      (total, scene) =>
+    const motionFrames = layers.reduce(
+      (total, { scene, frameRange }) =>
         total +
-        scene.durationFrames *
+        (frameRange.endFrame - frameRange.startFrame) *
           (normalizeMotionMode(scene.mode) === 'stage_pip' &&
           scene.objects.some((object) => object.layer === 'foreground')
             ? 2
@@ -932,20 +987,17 @@ async function renderVideoFiles(
     let finishedFrames = 0
     for (const [i, a] of overlays.entries()) {
       if (a.kind === 'motion') {
-        const { scene, index } = a
+        const { scene, frameRange, index } = a
         const mode = normalizeMotionMode(scene.mode)
         const sceneAssets = scene.assets?.length
           ? await options.resolveMotionAssets?.(scene, signal)
           : undefined
         const start = scene.startFrame
         const end = start + scene.durationFrames
-        const paintFrom = Math.max(start, paintWindow?.startFrame ?? start)
-        const paintTo = Math.min(end, paintWindow?.endFrame ?? end)
-        const frameRange = { startFrame: paintFrom, endFrame: paintTo }
+        const paintFrom = frameRange.startFrame
+        const paintCount = frameRange.endFrame - paintFrom
         const frameGate = (from: number, to: number) =>
-          FPS === MOTION_FPS
-            ? `enable='gte(n,${from})*lt(n,${to})'`
-            : `enable='gte(t,${time(Math.max(0, from / MOTION_FPS - 0.0005))})*lt(t,${time(Math.max(0, to / MOTION_FPS - 0.0005))})'`
+          `enable='gte(n,${projectFrame(from)})*lt(n,${projectFrame(to)})'`
         const gate = frameGate(start, end)
 
         if (mode === 'stage_pip' && scene.pip) {
@@ -964,11 +1016,12 @@ async function renderVideoFiles(
             {
               canvas: { width: WIDTH, height: HEIGHT },
               layerFilter: 'under-pip',
+              outputFps: FPS,
               frameRange,
               ...(sceneAssets ? { assets: sceneAssets } : {}),
             },
           )
-          finishedFrames += scene.durationFrames
+          finishedFrames += paintCount
           const underInput = nextInput++
           inputs.push('-protocol_whitelist', 'file,pipe', '-i', underPath)
 
@@ -1083,7 +1136,7 @@ async function renderVideoFiles(
 
           filters.push(
             `${lastPicture}split[pipbase${i}][pipraw${i}]`,
-            `[${underInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${paintFrom}[motionu${index}]`,
+            `[${underInput}:v]format=rgba,settb=1/${FPS},setpts=PTS+${paintFrom}[motionu${index}]`,
             `[pipbase${i}][motionu${index}]overlay=eof_action=pass:${gate}[pipstage${i}]`,
           )
 
@@ -1300,15 +1353,16 @@ async function renderVideoFiles(
               {
                 canvas: { width: WIDTH, height: HEIGHT },
                 layerFilter: 'over-pip',
+                outputFps: FPS,
                 frameRange,
                 ...(sceneAssets ? { assets: sceneAssets } : {}),
               },
             )
-            finishedFrames += scene.durationFrames
+            finishedFrames += paintCount
             const overInput = nextInput++
             inputs.push('-protocol_whitelist', 'file,pipe', '-i', overPath)
             filters.push(
-              `[${overInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${paintFrom}[motiono${index}]`,
+              `[${overInput}:v]format=rgba,settb=1/${FPS},setpts=PTS+${paintFrom}[motiono${index}]`,
               `${composed}[motiono${index}]overlay=eof_action=pass:${gate}[anno${i}]`,
             )
           } else {
@@ -1333,16 +1387,17 @@ async function renderVideoFiles(
           {
             canvas: { width: WIDTH, height: HEIGHT },
             layerFilter: 'all',
+            outputFps: FPS,
             frameRange,
             ...(sceneAssets ? { assets: sceneAssets } : {}),
           },
         )
-        finishedFrames += scene.durationFrames
+        finishedFrames += paintCount
         const motionInput = nextInput++
         inputs.push('-protocol_whitelist', 'file,pipe', '-i', path)
         // Align both the alpha stream and the overlay gate to project seconds.
         filters.push(
-          `[${motionInput}:v]format=rgba,settb=1/${MOTION_FPS},setpts=PTS+${paintFrom}[motion${index}]`,
+          `[${motionInput}:v]format=rgba,settb=1/${FPS},setpts=PTS+${paintFrom}[motion${index}]`,
           `${lastPicture}[motion${index}]overlay=eof_action=pass:${gate}[anno${i}]`,
         )
         lastPicture = `[anno${i}]`
@@ -1423,12 +1478,13 @@ async function renderVideoFiles(
       videoMap = '[finalvideo]'
     }
     let audioMap = '[audio]'
-    if (previewWindow) {
+    if (window) {
       filters.push(
-        `[video]trim=start_frame=${previewWindow.startFrame}:end_frame=${previewWindow.endFrame},setpts=PTS-STARTPTS[previewvideo]`,
+        `[video]trim=start_frame=${window.startFrame}:end_frame=${window.endFrame},setpts=PTS-STARTPTS[previewvideo]`,
       )
       videoMap = '[previewvideo]'
-    } else if (project.masterLoudness) {
+    }
+    if (!preview && project.masterLoudness) {
       const mixPath = join(temporary, 'master.m4a')
       masterAudio = await analyzeMix(
         snapshot,
@@ -1442,7 +1498,10 @@ async function renderVideoFiles(
       // body, so the remaining video plays silently without a lossy re-encode.
       audioMap = `${nextInput}:a:0`
       inputs.push('-i', mixPath)
+      if (reviewRange)
+        filters.push(trimReviewAudio(`[${audioMap}]`, reviewRange))
     }
+    if (reviewRange) audioMap = '[reviewaudio]'
     const output = join(temporary, `output.${containerExt}`)
     const bitrateBps = resolveVideoBitrateBps(
       WIDTH,
@@ -1472,13 +1531,13 @@ async function renderVideoFiles(
             'filters.txt',
             '-map',
             videoMap,
-            ...(previewWindow
+            ...(preview && window
               ? [
                   '-an',
                   '-r',
                   String(FPS),
                   '-frames:v',
-                  String(previewWindow.endFrame - previewWindow.startFrame),
+                  String(window.endFrame - window.startFrame),
                 ]
               : ['-map', audioMap, '-t', time(outputDuration)]),
             ...videoEncoderArgs(codec, quality, bitrateBps, hardware),
@@ -1487,7 +1546,9 @@ async function renderVideoFiles(
             '-threads',
             '4',
             '-c:a',
-            ...(masterAudio ? ['copy'] : ['aac', '-b:a', '192k']),
+            ...(masterAudio && !reviewRange
+              ? ['copy']
+              : ['aac', '-b:a', '192k']),
             '-movflags',
             '+faststart',
             '-progress',
@@ -1523,7 +1584,7 @@ async function renderVideoFiles(
         ),
       )
     }
-    const mixOriginal = !previewWindow && !project.masterLoudness
+    const mixOriginal = !preview && !project.masterLoudness
     await encodeMixAtSafePeak(
       options.ffmpegPath,
       output,
@@ -1541,6 +1602,7 @@ async function renderVideoFiles(
             audio,
             'm4a',
             ceiling,
+            reviewRange,
           )
           await run(
             options.ffmpegPath,
@@ -1571,7 +1633,11 @@ async function renderVideoFiles(
           return
         }
         const graph = mixOriginal
-          ? [...filters, ...mixFilters(audioChannels, undefined, ceiling)]
+          ? [
+              ...filters,
+              ...mixFilters(audioChannels, undefined, ceiling),
+              ...(reviewRange ? [trimReviewAudio('[audio]', reviewRange)] : []),
+            ]
           : filters
         await writeFile(join(temporary, 'filters.txt'), graph.join(';\n'))
         if (tryHw) {
@@ -1644,7 +1710,8 @@ async function renderVideoFiles(
   return {
     path: destination,
     duration: outputDuration,
-    bodyDuration: layout.totalDuration,
+    bodyDuration: window ? outputDuration : layout.totalDuration,
+    ...(reviewRange && { reviewRange }),
     brandOutro,
     revision: project.revision,
     sizeBytes: videoSizeBytes,

@@ -139,7 +139,7 @@ describe('VideoProjectService persistence and workspace ownership', () => {
     const revision = { sessionId, expectedRevision: opened.project.revision }
     const timeline = () => readFileSync(join(root, 'timeline.json'))
     const original = timeline()
-    await service.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+    await service.setMotionEnabled({ sessionId, enabled: true })
     await service.updateProjectSettings({
       sessionId,
       settings: { defaultExport: { brandOutro: false, format: 'mov' } },
@@ -152,19 +152,17 @@ describe('VideoProjectService persistence and workspace ownership', () => {
     expect(
       (await service.getProjectManifest(sessionId)).settings,
     ).toMatchObject({
-      motionIntensity: 'high',
+      motionEnabled: true,
       defaultExport: { brandOutro: true, format: 'mp4' },
     })
     expect((await service.undo(revision)).canUndo).toBe(false)
-    expect((await service.motionSettings({ sessionId })).motionIntensity).toBe(
-      'none',
-    )
+    expect((await service.motionSettings({ sessionId })).enabled).toBe(false)
     await service.redo(revision)
     await service.redo(revision)
     expect(
       (await service.getProjectManifest(sessionId)).settings,
     ).toMatchObject({
-      motionIntensity: 'high',
+      motionEnabled: true,
       defaultExport: { brandOutro: false, format: 'mov' },
     })
     expect(timeline()).toEqual(original)
@@ -172,16 +170,14 @@ describe('VideoProjectService persistence and workspace ownership', () => {
       ...revision,
       command: { type: 'addSubtitle', start: 0, end: 1, text: '原字幕' },
     })
-    await service.setMotionIntensity({ sessionId, motionIntensity: 'low' })
+    await service.setMotionEnabled({ sessionId, enabled: false })
     await service.undo({ sessionId, expectedRevision: added.project.revision })
     const removed = await service.undo({
       sessionId,
       expectedRevision: added.project.revision,
     })
     expect(removed.project.subtitles).toHaveLength(0)
-    expect((await service.motionSettings({ sessionId })).motionIntensity).toBe(
-      'high',
-    )
+    expect((await service.motionSettings({ sessionId })).enabled).toBe(true)
   })
 
   it('opens a folder containing only a timeline manifest', async () => {
@@ -1406,6 +1402,33 @@ describe('default workspace creation, unified project.json manifest and rename',
     ).toBe(0)
   })
 
+  it('discovers MCP bindings without probing linked media, rendering covers or computing library stats', async () => {
+    const { root, service, sessionId, opened } = await initialized()
+    const ports = service['services']
+    const media = vi.spyOn(ports.files, 'resolveAssetFile')
+    const stats = vi.spyOn(ports.manifests, 'computeProjectStats')
+    const poster = vi.spyOn(ports.playback, 'resolveFfmpegPath')
+    const timeline = vi.spyOn(ports.repository, 'loadProject')
+    const expected = { name: opened.project.name, sessionId, missing: false }
+    expect((await service.listSummaries([root], 'binding'))[0]).toMatchObject(
+      expected,
+    )
+    expect(timeline).not.toHaveBeenCalled()
+    rmSync(join(root, PROJECT_MANIFEST_FILE))
+    expect((await service.listSummaries([root], 'binding'))[0]).toMatchObject(
+      expected,
+    )
+    expect(timeline).toHaveBeenCalledWith(
+      expect.any(String),
+      'timeline.json',
+      true,
+    )
+    expect(media).not.toHaveBeenCalled()
+    expect(stats).not.toHaveBeenCalled()
+    expect(poster).not.toHaveBeenCalled()
+    expect(existsSync(join(root, PROJECT_MANIFEST_FILE))).toBe(false)
+  })
+
   it('persists self-contained cover.jpg, serves fast-path summaries, and falls back when assets change externally', async () => {
     const workspaceRoot = mkdtempSync(join(tmpdir(), 'cutroom-summary-ws-'))
     roots.push(workspaceRoot)
@@ -1734,4 +1757,34 @@ it('allows exactly one durable revision across independent store instances, then
       at: disk.updatedAt,
     },
   })
+})
+
+it.each([
+  { schemaVersion: 3, future: 'untouched' },
+  { production: { schemaVersion: 2, newObjects: [1, 2] } },
+])('only previews future data and refuses stale writes (%j)', async (patch) => {
+  const { root, opened, service } = await initialized()
+  const file = join(root, 'timeline.json')
+  const original = readFileSync(file)
+  const updated = JSON.stringify({
+    ...JSON.parse(original.toString()),
+    ...patch,
+  })
+  writeFileSync(file, updated)
+  const view = await service.open({ projectPath: root })
+  expect(view.readOnlyReason).toContain('更新版本')
+  expect(view.project.projectId).toBe(opened.project.projectId)
+  expect(view.canUndo).toBe(false)
+  await expect(
+    service.mutate({
+      sessionId: opened.sessionId,
+      expectedRevision: opened.project.revision,
+      command: { type: 'updateCanvas', width: 720, height: 720 },
+    }),
+  ).rejects.toThrow()
+  expect(readFileSync(file, 'utf8')).toBe(updated)
+  writeFileSync(file, original)
+  expect(
+    (await service.open({ projectPath: root })).readOnlyReason,
+  ).toBeUndefined()
 })

@@ -175,6 +175,7 @@ export abstract class AnalysisLedgerMixin extends EditRunBase {
       transcriptionProvider: TranscriptionProvider
       generation: number
       runId: string
+      treatmentApproved: boolean
       editingBrief?: SavedEditingBrief
       inventory?: Run['inventory']
       sourceAssetIds?: string[]
@@ -215,6 +216,7 @@ export abstract class AnalysisLedgerMixin extends EditRunBase {
       project: run.draft,
       generation: run.generation,
       runId: run.runId,
+      treatmentApproved: run.approved,
       editingBrief: run.editingBrief,
       proposedReferencePlan: !run.approved
         ? run.treatment?.referencePlan
@@ -899,6 +901,21 @@ export abstract class AnalysisLedgerMixin extends EditRunBase {
         !baseIds.has(asset.id) &&
         !excluded.has(asset.id) &&
         run.fingerprint[asset.id] === 'sha256:' + asset.libraryResourceId
+      )
+        allowed.add(asset.id)
+    }
+    for (const asset of candidate.assets) {
+      const sha =
+        asset.origin?.kind === 'generated' &&
+        asset.origin.provider === 'Cutroom'
+          ? asset.origin.sha256
+          : undefined
+      if (
+        sha &&
+        !baseIds.has(asset.id) &&
+        !excluded.has(asset.id) &&
+        run.fingerprint[asset.id] === 'sha256:' + sha &&
+        candidate.production?.pilots.some((p) => p.sha256 === sha && p.clipId)
       )
         allowed.add(asset.id)
     }

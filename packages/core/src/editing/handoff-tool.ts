@@ -1,3 +1,22 @@
+import { readReceiptMedia } from './review/receipts-read'
+import { sceneReviewSchema, sceneDecisionSchema } from './review/scenes-schema'
+import { sceneReview } from './review/scenes'
+import { confirmScene } from './review/scene-consent'
+import { registerObjectsSchema, registerObjects } from './review/objects'
+import { intentInput } from './review/intent-schema'
+import { declareIntent } from './review/intent'
+import { receiptReadSchema } from './review/receipts'
+import { reviewerRequestSchema } from './production/reviewer-request'
+import { transferAction, transfer } from './production/transfer'
+import { productionAction } from './production/schema'
+import { assessmentInput } from './review/assessment'
+import {
+  actionSchema,
+  decide,
+  decisionSchema,
+  taskAction,
+  view,
+} from './review/tasks'
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import { extname, isAbsolute } from 'node:path'
@@ -12,7 +31,7 @@ import {
   inferArtifactFormat,
   productionArtifactRoleSchema,
   productionArtifactStatusSchema,
-  upsertProductionArtifacts,
+  prepareProductionArtifacts,
 } from './production-artifacts'
 import {
   readProjectManifest,
@@ -30,14 +49,25 @@ import {
 
 const input = z
   .object({
+    media: receiptReadSchema.optional(),
     view: z.enum([
+      'media',
+      'task',
+      'production',
+      'reviews',
+      'feedback',
       'history',
       'receipts',
       'documents',
       'document',
       'notes',
       'artifacts',
+      'references',
     ]),
+    taskId: z.uuid().optional(),
+    groupId: z.string().min(1).max(128).optional(),
+    sourceId: z.string().min(1).max(128).optional(),
+    version: z.string().min(1).max(128).optional(),
     role: productionArtifactRoleSchema.optional(),
     operationId: z.string().trim().min(1).max(256).optional(),
     query: z.string().trim().min(1).max(200).optional(),
@@ -70,7 +100,17 @@ const lineagePatchSchema = z
 
 const noteInput = z
   .object({
-    summary: z.string().trim().min(1).max(600),
+    intent: intentInput.optional(),
+    registerObjects: registerObjectsSchema.optional(),
+    sceneReview: sceneReviewSchema.optional(),
+    sceneDecision: sceneDecisionSchema.optional(),
+    archive: transferAction.optional(),
+    production: productionAction.optional(),
+    requestAssessment: reviewerRequestSchema.optional(),
+    assessment: assessmentInput.optional(),
+    taskAction: actionSchema.optional(),
+    decision: decisionSchema.optional(),
+    summary: z.string().trim().min(1).max(600).optional(),
     nextFocus: z.string().trim().min(1).max(400).optional(),
     goal: z.string().trim().max(400).optional(),
     styleDirective: z.string().trim().max(400).optional(),
@@ -82,6 +122,21 @@ const noteInput = z
       .optional(),
   })
   .strict()
+  .refine((v) =>
+    v.intent ||
+    v.registerObjects ||
+    v.sceneReview ||
+    v.sceneDecision ||
+    v.requestAssessment ||
+    v.archive ||
+    v.production ||
+    v.assessment ||
+    v.taskAction ||
+    v.decision
+      ? Object.keys(v).length === 1
+      : Boolean(v.summary) ||
+        (Boolean(v.registerLegacyExportReceipt) && Object.keys(v).length === 1),
+  )
 const pageSize = 12_000
 const acceptsDocument = (ext: string) =>
   ext === '.md' ||
@@ -138,11 +193,16 @@ async function readDocument(
   }
 }
 
-export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
+export function createHandoffTool(
+  deps: Pick<
+    VideoProjectToolDeps,
+    'service' | 'focusDraft' | 'resourceLibrary' | 'resourceCandidates'
+  >,
+) {
   return defineTool({
     name: 'video_handoff_read',
     description:
-      'Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. artifacts lists structured production files by logical role (script, shotbook, brief, review, delivery, reference) plus verified workspace output receipts; pass optional role to filter. documents lists project Markdown/JSON/text/caption documents alongside discovered productionArtifacts. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
+      'Use references to find candidate project videos by query, inspect their duration and hash before viewing. Use production to read subjects, events, pilot base and versions. Pass sourceId and optionally version to verify and page files/parameters. Use task for frozen creative standards, resource reservations, comparison history, authorized direction, epoch and outstanding question, reviews for versions and feedback for the repair queue. Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. artifacts lists structured production files by logical role (script, shotbook, brief, review, delivery, reference) plus verified workspace output receipts; pass optional role to filter. documents lists project Markdown/JSON/text/caption documents alongside discovered productionArtifacts. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
     input,
     category: 'editing',
     isConcurrencySafe: () => true,
@@ -151,6 +211,62 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
         throw new ToolError('需要一个已绑定的工程会话。', 'agent_required')
       const session = context.agent.session
       const snapshot = await deps.service.inspect(session.id)
+      if (args.view === 'media') {
+        if (!args.media)
+          throw new ToolError('请指明受派的媒体任务。', 'review_unavailable')
+        return readReceiptMedia(
+          snapshot,
+          args.media,
+          context.signal,
+          async (archive) =>
+            (await import('./resource-tools')).reviewOriginalPath(
+              deps,
+              snapshot.project.projectId,
+              archive,
+            ),
+        )
+      }
+      if (args.view === 'references') {
+        const { findReferences } = await import('./review/references')
+        return JSON.stringify(
+          await findReferences(snapshot, args.query, args.offset),
+        )
+      }
+      if (args.view === 'production') {
+        const target = await deps.focusDraft?.(context.agent)
+        const result = await (
+          await import('./production/service')
+        ).readProduction(
+          target ? { ...snapshot, project: target.project } : snapshot,
+          args.sourceId,
+          args.version,
+          args.offset,
+          args.groupId,
+        )
+        return JSON.stringify({
+          ...result,
+          runId: target?.runId,
+          generation: target?.generation,
+        })
+      }
+      if (args.view === 'task' && !args.taskId) {
+        const activeDraft = await deps.focusDraft?.(context.agent)
+        if (activeDraft)
+          return JSON.stringify({
+            ...(await view(snapshot, args.view, undefined, args.offset)),
+            precision: {
+              runId: activeDraft.runId,
+              generation: activeDraft.generation,
+              treatmentApproved: activeDraft.treatmentApproved,
+              guidance:
+                '当前精剪由 treatment 控制。已有授权内的剪辑直接走精剪草稿，无需再为本次剪辑 create 同方向任务。新方向仍需按现有流程确认。',
+            },
+          })
+      }
+      if (['task', 'reviews', 'feedback'].includes(args.view))
+        return JSON.stringify(
+          await view(snapshot, args.view, args.taskId, args.offset),
+        )
       const identity = {
         projectId: snapshot.project.projectId,
         revision: snapshot.project.revision,
@@ -339,12 +455,21 @@ export function createHandoffTool(deps: Pick<VideoProjectToolDeps, 'service'>) {
 }
 
 export function createDirectorNoteTool(
-  deps: Pick<VideoProjectToolDeps, 'service'>,
+  deps: Pick<
+    VideoProjectToolDeps,
+    | 'agentExport'
+    | 'service'
+    | 'emit'
+    | 'focusDraft'
+    | 'stageProduction'
+    | 'requestAssessment'
+    | 'authorizeReview'
+  >,
 ) {
   return defineTool({
     name: 'video_handoff_note',
     description:
-      'Record a concise shared director note (.cutroom/director-notes.json), optionally register/confirm structured production artifacts (.cutroom/production-index.json, e.g. script JSON or SHOTBOOK.md by role), or verify and formally register a whitelisted legacy export receipt (production/导出回执.json) so both the in-app Cutroom Agent and external MCP Agents stay aligned.',
+      'Explicit 无人值守 on an authorized project requires taskAction.unattended=true at creation with policy.input=footage. Use archive alone to pack, verify, copy or migrate the project via new sibling directory names. Use migrate only on explicit transfer of ownership, never for backup. Use production alone, with expectedRevision (and runId + generation for a draft) from video_handoff_read(view=production). Bind scene/object/part IDs with group, animate and override; events attach motion, camera and sound to dialogue. Register files relative to production/, inspect versioned Remotion/Blender objects by offset, create an isolated variant then render or checkout and render externally. Use cueVariant to apply {time} from a named event to a source binding. Verify each pilot, then adopt just the selected take. On creative tasks use requestAssessment phase blind then informed for each version and submit taskAction kind direct (taskId,epoch,requestId,decision) to compare candidates or revise. Use requestAssessment alone with versionId and sha256 to request a separate authorized viewer. Before authoring an intentional hold use intent alone (project seconds and cue). Register complete subjects using registerObjects (preview first). Read task for scene fingerprints. Submit sceneReview separately per role with versionId and per-scene items, observations and issues. Only after three failed repairs use sceneDecision and obtain explicit host user confirmation. An invited reviewOnly child must use video_handoff_read(view=media,media={subjectId,sha256,action:claim/read/confirm/status}) for the required windows; a report alone is insufficient. Use assessment alone with the exact version ID and SHA-256, report actual visual and audio coverage. The maker submits role=director after self-check. Only a fresh host subagent on a separate MCP connection under the same host credential may submit role=independent with hostReview {freshContext:true,subagent:true,observations:[{at,kind,detail}]}. Supply video observations for full viewing and audio observations for listening. For each reviewWindows entry in order supply hostReview.changes [{at,before,after}] describing a distinct visible transition at that cue, plus a video observation. For audio films over 8s require hostReview.playback [{start,end,rate:1,sync}] covering the exact duration continuously from 0, each <=8s with a distinct sound-picture observation, only after actual synchronized viewing. Never infer playback from samples. No fallback. Missing evidence permits preview only. Use decision alone for a pending task question during a draft, quoting the latest actual user reply verbatim. Re-read task and preview again. Use taskAction alone to create (requestId UUID, policy.direction, explicit protectedSections), propose a changed policy (explain the change, wait for the user to approve before applying it), takeover only on explicit continuation, claim or record result. Use registerLegacyExportReceipt alone to verify an existing production/导出回执.json without appending a note. Artifacts accept project-relative documents only, never an MP4 path. Otherwise record a concise shared director note (.cutroom/director-notes.json), optionally register/confirm structured production artifacts (.cutroom/production-index.json, e.g. script JSON or SHOTBOOK.md by role), or verify and formally register a whitelisted legacy export receipt (production/导出回执.json) so both the in-app Cutroom Agent and external MCP Agents stay aligned.',
     input: noteInput,
     category: 'editing',
     isConcurrencySafe: () => false,
@@ -353,80 +478,412 @@ export function createDirectorNoteTool(
         throw new ToolError('需要一个已绑定的工程会话。', 'agent_required')
       const session = context.agent.session
       const snapshot = await deps.service.inspect(session.id)
+      if (
+        args.intent ||
+        args.registerObjects ||
+        args.sceneReview ||
+        args.sceneDecision
+      ) {
+        const draft = await deps.focusDraft?.(context.agent)
+        const target = draft
+          ? { ...snapshot, project: draft.project }
+          : snapshot
+        if (args.intent)
+          return JSON.stringify(await declareIntent(target, args.intent))
+        if (args.registerObjects)
+          return JSON.stringify(
+            await registerObjects(target, args.registerObjects),
+          )
+        if (args.sceneReview)
+          return JSON.stringify(await sceneReview(target, args.sceneReview))
+        return JSON.stringify(
+          await confirmScene(target, args.sceneDecision!, session.events),
+        )
+      }
+      if (args.archive) {
+        if (
+          args.archive.kind === 'migrate' &&
+          (await deps.focusDraft?.(context.agent))
+        )
+          throw new ToolError('请先结束精剪再迁移工程。', 'draft_active')
+        return JSON.stringify(
+          await transfer(snapshot, args.archive, context.signal),
+        )
+      }
+      if (args.production) {
+        const agent = context.agent
+        const target = await deps.focusDraft?.(agent)
+        if (
+          args.production.runId !== target?.runId ||
+          args.production.generation !== target?.generation ||
+          (target && !deps.stageProduction)
+        )
+          throw new ToolError(
+            '制作目标已切换，请重新读取工程与草稿代次。',
+            'draft_generation_conflict',
+          )
+        const result = await (
+          await import('./production/service')
+        ).runProduction(
+          deps.service,
+          target ? { ...snapshot, project: target.project } : snapshot,
+          args.production,
+          context.signal,
+          target
+            ? (project) =>
+                deps.stageProduction!(
+                  agent,
+                  target.runId,
+                  target.generation,
+                  project,
+                  context.signal,
+                )
+            : undefined,
+        )
+        if (
+          'status' in result &&
+          result.status === 'committed' &&
+          'revision' in result &&
+          result.revision !== undefined
+        ) {
+          const { timelineLayout } = await import('./timeline')
+          const fresh = await deps.service.inspect(session.id)
+          deps.emit({
+            event: 'video_project_changed',
+            session_id: session.id,
+            revision: fresh.project.revision,
+            totalDuration: timelineLayout(fresh.project).totalDuration,
+          })
+        }
+        return JSON.stringify(result)
+      }
+      if (args.requestAssessment) {
+        if (!deps.requestAssessment)
+          return JSON.stringify({
+            unavailable: true,
+            reason: '宿主未提供独立审片资源',
+          })
+        const request = args.requestAssessment
+        if (request.autoDirector) {
+          const { own, loadTasks } = await import('./review/tasks')
+          const { selfReviewed } = await import('./review/receipts')
+          const task = own(snapshot, await loadTasks(snapshot))
+          const edition = task.versions.at(-1)
+          if (
+            !edition ||
+            edition.versionId !== request.versionId ||
+            edition.sha256 !== request.sha256 ||
+            edition.pilotId ||
+            edition.reviewRange ||
+            task.creative ||
+            task.pending ||
+            request.start !== undefined ||
+            request.end !== undefined ||
+            request.phase === 'informed' ||
+            (await deps.service.editingPermission?.({ sessionId: session.id }))
+              ?.mode !== 'managed'
+          )
+            throw new ToolError(
+              '自动双审仅支持已授权托管工程的当前完整候选。',
+              'review_unavailable',
+            )
+          if (!selfReviewed(task, edition)) {
+            const checked = await deps.requestAssessment(
+              snapshot,
+              { ...request, maxCostUsd: 0 },
+              context.signal,
+              () => deps.authorizeReview?.(snapshot, context),
+              true,
+            )
+            if ('unavailable' in checked) return JSON.stringify(checked)
+            const { hostReview: _, ...report } = checked.report
+            if (
+              !('sceneReview' in checked) ||
+              !checked.sceneReview ||
+              report.visual !== 'full' ||
+              (edition.hasAudio !== false && report.audio !== 'listened')
+            )
+              throw new ToolError(
+                '制作端缺少完整音画或逐幕意见。',
+                'review_unavailable',
+              )
+            const draft = await deps.focusDraft?.(context.agent)
+            const items = checked.sceneReview.items.filter(
+              (item) =>
+                !task.sceneState?.reports.some(
+                  (r) =>
+                    r.role === 'director' &&
+                    r.reviewer === task.owner &&
+                    r.epoch === task.epoch &&
+                    r.versionId === edition.versionId &&
+                    r.sha256 === edition.sha256 &&
+                    r.sceneId === item.sceneId &&
+                    r.fingerprint === item.fingerprint,
+                ),
+            )
+            const perScene = items.length
+              ? await sceneReview(
+                  draft ? { ...snapshot, project: draft.project } : snapshot,
+                  { ...checked.sceneReview, items, role: 'director' },
+                )
+              : { results: [] }
+            const self = await (
+              await import('./review/render')
+            ).recordAssessment(
+              snapshot,
+              { ...report, role: 'director' },
+              undefined,
+              checked.evidence,
+            )
+            if (
+              perScene.results.some((r) => !r.ok) ||
+              report.issues.some((i) => i.severity === 'required')
+            )
+              return JSON.stringify({ state: 'repair', self, perScene, report })
+          }
+        }
+        const result = await deps.requestAssessment(
+          snapshot,
+          args.requestAssessment,
+          context.signal,
+          () => deps.authorizeReview?.(snapshot, context),
+        )
+        if ('unavailable' in result) return JSON.stringify(result)
+        const review = await (
+          await import('./review/render')
+        ).recordAssessment(
+          snapshot,
+          result.report,
+          result.reviewer,
+          result.evidence,
+        )
+        let perScene
+        if ('sceneReview' in result && result.sceneReview) {
+          const draft = await deps.focusDraft?.(context.agent)
+          try {
+            perScene = await sceneReview(
+              draft ? { ...snapshot, project: draft.project } : snapshot,
+              sceneReviewSchema.parse(result.sceneReview),
+              result.reviewer,
+            )
+          } catch (error) {
+            // Full AV evidence has already been committed. Preserve the
+            // review and its defects even when no scene can be signed off.
+            if (!(
+              error instanceof Error &&
+              'code' in error &&
+              error.code === 'review_unavailable'
+            ))
+              throw error
+            return JSON.stringify({
+              ...result,
+              review,
+              state: 'blocked',
+              reason: error.message,
+            })
+          }
+          if (perScene.results.some((r) => !r.ok))
+            return JSON.stringify({
+              ...result,
+              review,
+              perScene,
+              state: 'blocked',
+            })
+        }
+        return JSON.stringify({ ...result, review, perScene })
+      }
+      if (
+        args.assessment?.role === 'independent' &&
+        !args.assessment.hostReview
+      )
+        throw new ToolError(
+          '请由宿主另开全新上下文的子 Agent，使用 reviewOnly 连接提交 hostReview。',
+          'reviewer_conflict',
+        )
+      if (args.assessment) {
+        const assessment = args.assessment
+        const result = await (
+          await import('./review/render')
+        ).recordAssessment(snapshot, assessment)
+        if (
+          assessment.role === 'director' &&
+          result.selfChecked &&
+          deps.agentExport?.getReviewServer
+        ) {
+          try {
+            const server = await deps.agentExport.getReviewServer()
+            const reviewMediaUrl = await server.mediaLink(
+              snapshot,
+              assessment.versionId,
+              assessment.sha256,
+            )
+            return JSON.stringify({ ...result, reviewMediaUrl })
+          } catch {
+            return JSON.stringify({ ...result, reviewMediaUnavailable: true })
+          }
+        }
+        return JSON.stringify(result)
+      }
+      if (args.decision)
+        return JSON.stringify(
+          await decide(snapshot, args.decision, session.events),
+        )
+      if (args.taskAction) {
+        const target =
+          args.taskAction.kind === 'direct'
+            ? await deps.focusDraft?.(context.agent)
+            : undefined
+        const result = await taskAction(
+          target ? { ...snapshot, project: target.project } : snapshot,
+          args.taskAction,
+          args.taskAction.kind === 'create' &&
+            args.taskAction.unattended === true &&
+            (await deps.service.editingPermission?.({ sessionId: session.id }))
+              ?.mode === 'managed',
+        )
+        const site = deps.agentExport
+        if (
+          args.taskAction.kind === 'create' &&
+          site?.getReviewServer &&
+          site.reviewSiteDirectory &&
+          'owned' in result &&
+          result.owned
+        ) {
+          // Creation is durable even when the local listener temporarily fails.
+          try {
+            const reviewUrl = await (
+              await site.getReviewServer()
+            ).link(
+              snapshot,
+              site.reviewSiteDirectory,
+              args.taskAction.requestId,
+            )
+            return JSON.stringify({
+              ...result,
+              reviewUrl,
+              ...(result.pending
+                ? {
+                    next: '请立即在当前对话发出 reviewUrl 和待确认方向，等待用户回复。不要先执行剪辑或发起第二个动效审批。',
+                  }
+                : {}),
+            })
+          } catch {
+            return JSON.stringify({
+              ...result,
+              reviewUnavailable: true,
+              retryAction: 'review_link',
+            })
+          }
+        }
+        return JSON.stringify(result)
+      }
       const op = projectOperation.getStore()
       const isExternal = op?.source === 'external_mcp'
       const defaultAuthor = isExternal ? 'External MCP Agent' : 'Cutroom Agent'
-      const { document, entry } = await appendDirectorNote(
-        snapshot.projectPath,
-        {
-          author: args.author ?? defaultAuthor,
-          source: isExternal ? 'external_mcp' : 'in_app',
-          summary: args.summary,
-          nextFocus: args.nextFocus,
-          revision: snapshot.project.revision,
-          goal: args.goal,
-          styleDirective: args.styleDirective,
-        },
-      )
-      let registeredArtifacts:
-        | Awaited<ReturnType<typeof upsertProductionArtifacts>>['entries']
-        | undefined
-      if (args.artifacts?.length) {
-        const updatedIndex = await upsertProductionArtifacts(
-          snapshot.projectPath,
-          snapshot.project.projectId,
-          args.artifacts.map((item) => ({
-            ...item,
-            revision: snapshot.project.revision,
-          })),
-        )
-        registeredArtifacts = updatedIndex.entries
-      }
-      let registeredLegacyReceipt:
-        | Awaited<ReturnType<typeof registerVerifiedLegacyExportReceipt>>
-        | undefined
-      if (args.registerLegacyExportReceipt) {
-        const receiptPath =
-          typeof args.registerLegacyExportReceipt === 'string'
-            ? args.registerLegacyExportReceipt
-            : 'production/导出回执.json'
-        registeredLegacyReceipt = await registerVerifiedLegacyExportReceipt(
-          snapshot,
-          receiptPath,
-        )
-        if (!registeredLegacyReceipt) {
-          throw new ToolError(
-            `无法校验并登记旧导出回执「${receiptPath}」：文件不在白名单、工程 ID 不匹配、格式无效或目标媒体字节校验未通过。`,
-            'invalid_legacy_export_receipt',
+      const root = snapshot.projectPath
+      const { projectId, revision } = snapshot.project
+      // Validate the entire request before writing any of its independent files.
+      const commitArtifacts = args.artifacts?.length
+        ? await prepareProductionArtifacts(
+            root,
+            projectId,
+            args.artifacts.map((item) => ({ ...item, revision })),
           )
+        : undefined
+      if (
+        args.lineage &&
+        (await readProjectManifest(root))?.projectId !== projectId
+      )
+        throw new ToolError(
+          '无法验证当前工程的谱系。',
+          'invalid_project_lineage',
+        )
+      const written: string[] = []
+      try {
+        let registeredLegacyReceipt:
+          | Awaited<ReturnType<typeof registerVerifiedLegacyExportReceipt>>
+          | undefined
+        if (args.registerLegacyExportReceipt) {
+          const receiptPath =
+            typeof args.registerLegacyExportReceipt === 'string'
+              ? args.registerLegacyExportReceipt
+              : 'production/导出回执.json'
+          registeredLegacyReceipt = await registerVerifiedLegacyExportReceipt(
+            snapshot,
+            receiptPath,
+          )
+          if (!registeredLegacyReceipt) {
+            throw new ToolError(
+              `无法校验并登记旧导出回执「${receiptPath}」：文件不在白名单、工程 ID 不匹配、格式无效或目标媒体字节校验未通过。`,
+              'invalid_legacy_export_receipt',
+            )
+          }
+
+          written.push('交付回执')
+          if (!args.summary)
+            return JSON.stringify({
+              projectId,
+              revision,
+              registeredExportOutput: registeredLegacyReceipt,
+            })
         }
-      }
-      let updatedLineage: ProjectLineage | null | undefined
-      if (args.lineage) {
-        updatedLineage = await updateProjectLineage(
+        const registeredArtifacts = commitArtifacts
+          ? (await commitArtifacts()).entries
+          : undefined
+        if (registeredArtifacts) written.push('制作资料')
+        let updatedLineage: ProjectLineage | null | undefined
+        if (args.lineage) {
+          updatedLineage = await updateProjectLineage(
+            snapshot.projectPath,
+            snapshot.project.projectId,
+            {
+              ...args.lineage,
+              evidence: args.lineage.evidence ?? 'explicit',
+            },
+          )
+
+          if (!updatedLineage)
+            throw new ToolError('工程谱系写入失败。', 'invalid_project_lineage')
+          written.push('工程谱系')
+        }
+        const { document, entry } = await appendDirectorNote(
           snapshot.projectPath,
-          snapshot.project.projectId,
           {
-            ...args.lineage,
-            evidence: args.lineage.evidence ?? 'explicit',
+            author: args.author ?? defaultAuthor,
+            source: isExternal ? 'external_mcp' : 'in_app',
+            summary: args.summary!,
+            nextFocus: args.nextFocus,
+            revision: snapshot.project.revision,
+            goal: args.goal,
+            styleDirective: args.styleDirective,
           },
         )
+        return JSON.stringify({
+          projectId: snapshot.project.projectId,
+          revision: snapshot.project.revision,
+          entry,
+          totalNotes: document.notes.length,
+          goal: document.goal ?? null,
+          styleDirective: document.styleDirective ?? null,
+          ...(registeredArtifacts
+            ? { productionArtifacts: registeredArtifacts }
+            : {}),
+          ...(updatedLineage !== undefined ? { lineage: updatedLineage } : {}),
+          ...(registeredLegacyReceipt
+            ? { registeredExportOutput: registeredLegacyReceipt }
+            : {}),
+        })
+      } catch (cause) {
+        if (!written.length) throw cause
+        throw new ToolError(
+          '备注未写入。已写入' +
+            written.join('、') +
+            '。' +
+            (cause instanceof Error ? cause.message : String(cause)),
+          'handoff_partial_write',
+          { cause },
+        )
       }
-      return JSON.stringify({
-        projectId: snapshot.project.projectId,
-        revision: snapshot.project.revision,
-        entry,
-        totalNotes: document.notes.length,
-        goal: document.goal ?? null,
-        styleDirective: document.styleDirective ?? null,
-        ...(registeredArtifacts
-          ? { productionArtifacts: registeredArtifacts }
-          : {}),
-        ...(updatedLineage !== undefined ? { lineage: updatedLineage } : {}),
-        ...(registeredLegacyReceipt
-          ? { registeredExportOutput: registeredLegacyReceipt }
-          : {}),
-      })
     },
   })
 }

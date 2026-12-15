@@ -1,3 +1,17 @@
+import {
+  decisionSchema,
+  decide,
+  checkDirection,
+  active,
+  loadTasks,
+  pending,
+  covered,
+  currentDirection,
+  own,
+  update,
+} from './review/tasks'
+import { mergeDirectionReview } from './review/direction'
+import { requireReviewedSplices } from './narrative-review'
 import { assertReferenceEdit, referenceForBatch } from './reference-plan-edits'
 import { requireReferenceVideo } from './reference-plan-files'
 import { mediaPlacements } from './media-placements'
@@ -15,6 +29,7 @@ import { createCoverTool } from './cover-tool'
 import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { z } from 'zod'
+import { SUPPORTED_EXPORT_FPS } from './timebase'
 import { createResourceTools } from './resource-tools'
 import { createGenerateSoundTool } from './sound-generation-tool'
 import { createGenerateImageTool } from './image-generation-tool'
@@ -147,6 +162,7 @@ const readInput = z
 const previewInput = z
   .object({
     ...narrativePreviewFields,
+    questionId: z.uuid().optional(),
     pendingNarrativeAction: z.enum(['status', 'cancel']).optional(),
     command: agentEditCommandSchema.optional(),
     commands: z.array(agentEditCommandSchema).min(1).max(100).optional(),
@@ -154,8 +170,8 @@ const previewInput = z
   .strict()
   .refine(
     (v) =>
-      Boolean(v.pendingNarrativeAction) ||
-      Boolean(v.command) !== Boolean(v.commands),
+      [v.pendingNarrativeAction, v.command, v.commands].filter(Boolean)
+        .length === 1,
     {
       message:
         '请传入 command / commands 数组，或使用 pendingNarrativeAction 查询/取消待确认状态。',
@@ -165,28 +181,27 @@ const previewInput = z
 const applyInput = z
   .object({
     expectedRevision: z.number().int().nonnegative().optional(),
+    decision: decisionSchema.optional(),
     approvalTimeoutMs: z.number().int().min(1000).max(300_000).optional(),
     ...narrativeWriteFields,
     command: agentEditCommandSchema.optional(),
     commands: z.array(agentEditCommandSchema).min(1).max(100).optional(),
   })
   .strict()
-  .refine((v) => Boolean(v.command) !== Boolean(v.commands), {
-    message: '请传入 command 或 commands 数组。',
-  })
+  .refine(
+    (v) =>
+      v.decision
+        ? Object.keys(v).length === 1
+        : Boolean(v.command) !== Boolean(v.commands),
+    {
+      message: '请传入 command 或 commands 数组。',
+    },
+  )
 
 const exportSettingsInput = z
   .object({
     action: z.enum(['get', 'update']).optional(),
-    fps: z
-      .union([
-        z.literal(24),
-        z.literal(25),
-        z.literal(30),
-        z.literal(50),
-        z.literal(60),
-      ])
-      .optional(),
+    fps: z.literal(SUPPORTED_EXPORT_FPS).optional(),
     format: z.enum(['mp4', 'mov']).optional(),
     codec: z.enum(['h264', 'hevc']).optional(),
     quality: z.enum(['standard', 'recommended', 'high']).optional(),
@@ -336,7 +351,6 @@ interface ProjectAssetView {
 }
 
 interface ProjectCapabilities {
-  motionIntensity: import('./motion-intensity').MotionIntensity
   motionEnabled: boolean
   vision: boolean
   transcription: {
@@ -716,7 +730,19 @@ export function createVideoProjectTools(
 ): ToolDefinition[] {
   const narrative = new NarrativeReviewGate()
   const approvedSeams = new Map<string, string[]>()
-  async function narrativeFor(
+  async function narrativeFor(...args: Parameters<typeof compareCandidate>) {
+    const review = await compareCandidate(...args)
+    const [, ctx, after, commands] = args
+    const task = await currentDirection(ctx)
+    return task
+      ? mergeDirectionReview(review, task.policy, ctx.project, after, [
+          ctx.project.projectId,
+          ctx.project.revision,
+          commands,
+        ])
+      : review
+  }
+  async function compareCandidate(
     sessionId: string,
     current: VideoProjectResult,
     after: VideoProject,
@@ -866,7 +892,6 @@ export function createVideoProjectTools(
         ...projectView(result, timeline, {
           capabilities: {
             motionEnabled: motion.enabled,
-            motionIntensity: motion.motionIntensity,
             vision: deps.visionRecipient(agentOf(context)) !== null,
             transcription: {
               available: Boolean(status?.ready),
@@ -896,12 +921,31 @@ export function createVideoProjectTools(
   const preview = defineTool({
     name: 'video_edit_preview',
     description:
-      'Validate one editing command (`command`) or a batch (`commands`) against the current project and return the before/after summary without writing anything. Use addCameraClip, updateCameraClip or deleteCameraClip for camera motion. Target main picture, a clipId (screen recording or imported presenter), or a stage_pip presenter sceneId. start/end/enter/exit are timeline seconds. from/to give source framing. Use their window {x,y,width,height} for normalized on-canvas placement of a clip or presenter, including full screen {x:0,y:0,width:1,height:1}. On first edit updateCameraClip converts an old zoom with the same ID. Use video_motion_read and the motion authoring tools for an animated scene. deleteClip leaves a gap and keeps subsequent clips at their authored times. For rippleDeleteRange, start and end are absolute timeline seconds across all tracks. The preview reports intersecting subtitles that will be removed and surviving intervals where new subtitles can be generated.',
+      'Validate one editing command (`command`) or a batch (`commands`) against the current project and return the before/after summary without writing anything. Use addCameraClip, updateCameraClip or deleteCameraClip for camera motion. Set enter=exit=0 for via points with increasing normalized at between 0 and 1, state and optional subject and easing. Repeat a state at a later point for a hold. Clear via with []. Target main picture, a clipId (screen recording or imported presenter), or a stage_pip presenter sceneId. start/end/enter/exit are timeline seconds. from/to give source framing. Use their window {x,y,width,height} for normalized on-canvas placement of a clip or presenter, including full screen {x:0,y:0,width:1,height:1}. On first edit updateCameraClip converts an old zoom with the same ID. Use video_motion_read and the motion authoring tools for an animated scene. deleteClip leaves a gap and keeps subsequent clips at their authored times. For rippleDeleteRange, start and end are absolute timeline seconds across all tracks. The preview reports intersecting subtitles that will be removed and surviving intervals where new subtitles can be generated.',
     category: 'editing',
     input: previewInput,
-    isConcurrencySafe: () => true,
+    isConcurrencySafe: () => false,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
+      if (
+        args.pendingNarrativeAction &&
+        projectOperation.getStore()?.source === 'external_mcp'
+      ) {
+        const current = await deps.service.inspect(sessionId)
+        if (args.pendingNarrativeAction === 'cancel')
+          return JSON.stringify(
+            await update(current, (db) => {
+              const t = own(current, db)
+              if (!t.pending || t.pending.questionId !== args.questionId)
+                throw new ToolError('请指定当前问题编号。', 'stale_question')
+              delete t.pending
+              if (!t.approved) t.previewOnly = true
+              return pending(t)
+            }),
+          )
+        const t = active(await loadTasks(current))
+        return JSON.stringify(t ? pending(t) : { status: 'none' })
+      }
       if (args.pendingNarrativeAction === 'status') {
         return JSON.stringify(narrative.pendingStatus(sessionId))
       }
@@ -940,6 +984,14 @@ export function createVideoProjectTools(
           )
           assertReferenceEdit(plan, current.project, working.project)
         }
+        const review = await narrativeFor(
+          sessionId,
+          current,
+          working.project,
+          list,
+          args.protectedSections,
+        )
+        const currentTask = await currentDirection(current)
         const firstCmd = list[0]!
         const single = list.length === 1
         return JSON.stringify({
@@ -947,16 +999,13 @@ export function createVideoProjectTools(
           ...(list.some((c) => c.type === 'setPictureTransition') && {
             pictureBoundaries: resolvePictureBoundaries(working.project),
           }),
-          narrativeReview: narrative.preview(
-            sessionId,
-            await narrativeFor(
-              sessionId,
-              current,
-              working.project,
-              list,
-              args.protectedSections,
-            ),
-          ),
+          narrativeReview: narrative.preview(sessionId, review),
+          ...(currentTask && {
+            directionCovered: review
+              ? covered(currentTask, review, current.project.revision)
+              : currentTask.approved,
+            taskId: currentTask.taskId,
+          }),
           ...(single &&
             firstCmd.type === 'setMasterLoudness' &&
             lastApplied && {
@@ -997,13 +1046,17 @@ export function createVideoProjectTools(
   const apply = defineTool({
     name: 'video_edit_apply',
     description:
-      'Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. For a new image use addClip with assetId, timelineStart (seconds), duration (seconds), and placement:available. Example: command {type:"updateClip",clipId:"…",audioUsage:{role:"narration",speaker:"小单"}}. Roles: narration, dialogue, music, soundEffect, ambience. Set a field or audioUsage to null to clear it. Read clip IDs, uses and current settings with video_tree_read(includeBranchItems:true) before and after. Use setPictureTransition with boundaryId and cutFrame from video_tree_read (includeBranchItems:true). Pass kind=dissolve and durationFrames at 30 fps (0.6 s = 18 frames), or kind=cut to restore a hard cut. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls. In updateSubtitle.highlight use color and words [{from,to,start,end}]. Offsets are UTF-16 indexes into the corrected cue text, times are measured seconds relative to the cue start. Set highlight to null to clear. updateClip.gainKeyframes use sourceTime and gain (0–1), and ducking uses roles (narration or dialogue), gain (0–1), attack and release in seconds. Read back from video_project_read. For synthetic narration use setNarrationBinding followed by retimeNarrationSegment to retime explicit linked captions, silent picture and motion.',
+      'Use decision alone for a pending question, only after the actual user reply. Then preview again before applying. Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. For a new image use addClip with assetId, timelineStart (seconds), duration (seconds), and placement:available. Example: command {type:"updateClip",clipId:"…",audioUsage:{role:"narration",speaker:"小单"}}. Roles: narration, dialogue, music, soundEffect, ambience. Set a field or audioUsage to null to clear it. Read clip IDs, uses and current settings with video_tree_read(includeBranchItems:true) before and after. Use setPictureTransition with boundaryId and cutFrame from video_tree_read (includeBranchItems:true). Pass kind=dissolve and durationFrames on the reported transition timebase, or kind=cut to restore a hard cut. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls. In updateSubtitle.highlight use color and words [{from,to,start,end}]. Offsets are UTF-16 indexes into the corrected cue text, times are measured seconds relative to the cue start. Set highlight to null to clear. updateClip.gainKeyframes use sourceTime and gain (0–1), and ducking uses roles (narration or dialogue), gain (0–1), attack and release in seconds. Read back from video_project_read. For synthetic narration use setNarrationBinding followed by retimeNarrationSegment to retime explicit linked captions, silent picture and motion.',
     category: 'editing',
     input: applyInput,
     isConcurrencySafe: () => false,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const current = await deps.service.inspect(sessionId)
+      if (args.decision)
+        return JSON.stringify(
+          await decide(current, args.decision, context.agent?.session.events),
+        )
       if (
         args.expectedRevision !== undefined &&
         args.expectedRevision !== current.project.revision
@@ -1070,15 +1123,31 @@ export function createVideoProjectTools(
         args.protectedSections,
       )
       const activeOp = projectOperation.getStore()
-      const approvalTimeoutMs =
-        args.approvalTimeoutMs ??
-        (activeOp?.source === 'external_mcp' ? 60_000 : undefined)
+      const external = activeOp?.source === 'external_mcp'
+      const sharedDirection =
+        external || Boolean(await currentDirection(current))
+      if (sharedDirection) {
+        if (review) requireReviewedSplices(review)
+        if (review && review.proposalId !== args.narrativeReviewId)
+          throw new ToolError(
+            '请先预演当前结构并传 narrativeReviewId。',
+            'narrative_preview_required',
+          )
+        const waiting = await checkDirection(current, review, working.project)
+        // Retain the preview for text-only hosts resuming with its ID. Each
+        // apply recomputes and compares the candidate again before publishing.
+        if (waiting) return JSON.stringify(waiting)
+      }
       await narrative.confirm(
         sessionId,
         review,
         args.narrativeReviewId,
-        narrativeAnswerer(deps.narrativeQuestions, context),
-        approvalTimeoutMs ? { timeoutMs: approvalTimeoutMs } : undefined,
+        sharedDirection
+          ? async () => {}
+          : narrativeAnswerer(deps.narrativeQuestions, context),
+        args.approvalTimeoutMs
+          ? { timeoutMs: args.approvalTimeoutMs }
+          : undefined,
       )
       if (review) {
         context.signal.throwIfAborted()
@@ -1546,7 +1615,9 @@ export function createVideoProjectTools(
               ...(f.captionText ? { captionText: f.captionText } : {}),
             })),
             skippedTimes,
-            note: '关键帧按工程时间线合成抽取（含动效层与字幕）；图片只用于本次分析。',
+            note: frames.some((f) => f.source !== 'timeline_composited')
+              ? '包含不完整预览。clip_source 仅为源素材，缺少工程字幕、动效与画面处理。motion_only 仅为动效检查图，可能缺少底片和其他图层。请直接复看成片。'
+              : '已通过导出合成器抽取时间线画面，包含该帧可见的工程字幕及动效。',
           }
           content.push({ type: 'text', text: JSON.stringify(meta) })
           return { content, meta: { videoFrames: meta } }

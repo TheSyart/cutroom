@@ -16,6 +16,10 @@ import {
   restoreTakeover,
 } from '../conversation/takeover/takeoverModel'
 import EditorAgentDock from './EditorAgentDock.vue'
+import {
+  resetSelectedMotionStylesForTests,
+  setSelectedMotionStyleIds,
+} from './motionStyleSelection'
 import { composerView } from '../composer/editor/editorTesting'
 import { TextSelection } from 'prosemirror-state'
 import { answerConfirmsForTest } from '../ui/confirm'
@@ -135,7 +139,7 @@ beforeEach(() => {
         clips: [{ id: 'c1', assetId: 'a1' }],
       },
       selectedClipId: 'c1',
-      motionIntensity: 'none',
+      motionEnabled: false,
       sessionId: 'session-1',
     }),
     referenceUnavailable: () => '',
@@ -144,7 +148,6 @@ beforeEach(() => {
     applyAgentFocus: vi.fn(),
     interruptMotion: vi.fn(),
     setMotionEnabled: vi.fn(),
-    setMotionIntensity: vi.fn(),
   }
   mock.invokeCore.mockImplementation(async (key: string) =>
     key === 'videoProject.editRunStatus' ? null : {},
@@ -158,6 +161,7 @@ beforeEach(() => {
   takeTimelineReferences('session-2')
   const focus = editorAgentFocus.value
   if (focus) clearEditorAgentFocus(focus.id)
+  resetSelectedMotionStylesForTests()
   root = document.body
   mountPoint = document.createElement('div')
   root.append(mountPoint)
@@ -197,12 +201,16 @@ async function openProgress(): Promise<void> {
   await nextTick()
 }
 
-async function mount(onViewCover?: (id: string) => void) {
+async function mount(
+  onViewCover?: (id: string) => void,
+  directorContext?: import('./director/directorModel').DirectorContext,
+) {
   app = createApp({
     render: () =>
       h(EditorAgentDock, {
         sessionId: sessionId.value,
         onViewCover,
+        directorContext,
       }),
   })
   app.mount(mountPoint)
@@ -296,45 +304,63 @@ function submittedClientMessageId(): string {
 }
 
 describe('editing agent dock', () => {
-  it('keeps the four project motion grades available in the composer during a precision run without a model', async () => {
-    mock.workspace.state.motionIntensity = 'low'
-    mock.ctx.boot.value.modelConfig = {
-      current: null,
-      models: [],
-      availability: { usable: false },
-    }
-    mock.invokeCore.mockResolvedValue({
-      runId: 'run-1',
-      state: 'rough_cut',
-      message: '剪辑中',
-    })
+  it.each([
+    ['session-1', '把火花绕行的幅度缩小，保留原声。', true],
+    ['session-2', '不要修改别的工程。', false],
+    ['session-1', '/help', false],
+  ] as const)(
+    'keeps pilot references local to ordinary messages in %s %s',
+    async (owner, content, referenced) => {
+      await mount(undefined, {
+        sessionId: owner,
+        label: '试拍 B · 火花',
+        target: {
+          pilotId: 'pilot-b',
+          revision: 7,
+          at: 29.25,
+          object: { id: 'spark' },
+        },
+      })
+      await writeDraft(content)
+      agentButton('send').click()
+      await nextTick()
+      await Promise.resolve()
+      const submitted = mock.invokeCore.mock.calls.find(
+        ([key]) => key === 'chat.submit',
+      )?.[1]
+      if (referenced) {
+        expect(submitted?.content).toContain('"pilotId":"pilot-b"')
+        expect(submitted?.content).toContain('"id":"spark"')
+        expect(submitted?.content).toContain('video_handoff_read')
+        expect(submitted?.content.endsWith(content)).toBe(true)
+      } else if (content.startsWith('/')) {
+        expect(submitted?.content ?? '').not.toContain('pilot-b')
+      } else expect(submitted?.content).toEqual(content)
+    },
+  )
+  it('keeps the bottom bar free of the motion trigger, pins styles selected from the topbar, and prepends the directive on submit', async () => {
     await mount()
-    const trigger = root.querySelector<HTMLButtonElement>(
-      '[aria-label="模型与思考"]',
-    )!
-    expect(trigger).not.toBeNull()
-    expect(trigger.disabled).toBe(false)
-    trigger.click()
+    expect(
+      root.querySelector('[data-testid="motion-style-trigger"]'),
+    ).toBeNull()
+
+    setSelectedMotionStyleIds('session-1', ['B6'])
     await nextTick()
-    const pane = document.querySelector('[data-testid="motion-pane"]')!
-    const choices = () => [
-      ...pane.querySelectorAll<HTMLButtonElement>('[data-motion-option]'),
-    ]
-    expect(choices().map((button) => button.textContent?.trim())).toEqual([
-      '无',
-      '低',
-      '中',
-      '高',
-    ])
-    expect(choices()[1]?.classList.contains('is-active')).toBe(true)
-    choices()[3]!.click()
-    expect(mock.workspace.setMotionIntensity).toHaveBeenCalledWith('high')
-    mock.workspace.state.motionIntensity = 'high'
+
+    expect(
+      root.querySelector('[data-testid="pinned-motion-style-B6"]'),
+    ).not.toBeNull()
+
+    await writeDraft('做一段开场动效')
+    agentButton('send').click()
     await nextTick()
-    expect(choices()[3]?.classList.contains('is-active')).toBe(true)
-    mock.workspace.state.motionSettingsBusy = true
-    await nextTick()
-    expect(choices().every((choice) => choice.disabled)).toBe(true)
+    await Promise.resolve()
+    const submitted = mock.invokeCore.mock.calls.find(
+      ([key]) => key === 'chat.submit',
+    )?.[1]
+    expect(submitted?.content).toContain('[指定动效风格：B6 ')
+    expect(submitted?.content).toContain('references/catalog/series-ag.md#B6')
+    expect(submitted?.content).toContain('做一段开场动效')
   })
 
   it('binds the original timeline and composer to the workspace session', async () => {

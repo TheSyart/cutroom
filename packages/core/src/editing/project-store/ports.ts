@@ -16,7 +16,6 @@ import type {
   VideoProjectCommitDraftInput,
   VideoProjectMutateInput,
 } from '../types'
-import type { MotionIntensity } from '../motion-intensity'
 import type { ProjectManifestFile, WorkspaceMetadata } from './manifest-format'
 import type { EditingMediaCache } from '../media-cache'
 import type { PreviewMediaCache } from '../preview-media'
@@ -63,7 +62,12 @@ export interface ProjectStorePorts {
       root: string,
       manifest: ProjectManifestFile,
       manifestOnly?: boolean,
-    ): Promise<{ project: VideoProject; migrated: boolean }>
+      allowReadOnlyPreview?: boolean,
+    ): Promise<{
+      project: VideoProject
+      migrated: boolean
+      readOnlyReason?: string
+    }>
     saveNext(
       root: string,
       current: VideoProject,
@@ -111,7 +115,7 @@ export interface ProjectStorePorts {
         touchOpenedAt?: boolean
         initialSettings?: ProjectBaseSettingsPatch
         settingsOverride?: ProjectBaseSettings
-        motionIntensity?: MotionIntensity
+        motionEnabled?: boolean
       },
     ): Promise<ProjectManifest>
   }
@@ -158,10 +162,10 @@ export interface ProjectStorePorts {
     readonly motion: MotionAuthoring
     rememberMotionSetting(
       sessionId: string,
-      intensity: MotionIntensity,
+      enabled: boolean,
       explicitDisable?: boolean,
     ): void
-    intensity(sessionId: string): MotionIntensity | undefined
+    motionEnabled(sessionId: string): boolean
     hasMotionConsent(sessionId: string): boolean
     resolveMotionAssets(
       sessionId: string,

@@ -131,7 +131,9 @@ export async function previewMotionFrame(
   const scope = createHash('sha256')
     .update(
       JSON.stringify([
-        'painter-20261125-v1',
+        'painter-continuous-v3',
+        options?.outputFps,
+        process.versions.chrome,
         options?.previewScope,
         options?.cacheScope,
         valid,

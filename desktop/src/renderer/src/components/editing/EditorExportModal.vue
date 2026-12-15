@@ -1133,7 +1133,7 @@ function resetFinishedExport(): void {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-s);
   font-weight: var(--weight-semibold);
   color: rgb(var(--text-1));
 }
@@ -1154,9 +1154,8 @@ function resetFinishedExport(): void {
 }
 
 .tier-hint {
-  font-size: var(--fs-xxxs);
-  color: rgb(var(--text-3));
-  line-height: 1.4;
+  font: var(--font-xs);
+  color: rgb(var(--text-2));
   white-space: normal;
 }
 

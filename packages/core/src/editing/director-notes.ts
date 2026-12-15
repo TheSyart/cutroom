@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath } from 'node:fs/promises'
 import { relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
+import { withPersistenceLock } from '../store/persistence/io'
 import { writeJsonAtomic } from '../store/atomic-json'
 import { PROJECT_PRIVATE_DIR } from './project-layout'
 
@@ -82,44 +83,62 @@ export async function appendDirectorNote(
     styleDirective?: string
   },
 ): Promise<{ document: DirectorNotesDocument; entry: DirectorNoteEntry }> {
-  const current = await readDirectorNotes(projectPath)
-  const now = new Date().toISOString()
-  const entry: DirectorNoteEntry = directorNoteEntrySchema.parse({
-    id: randomUUID(),
-    author: input.author.trim() || 'Cutroom Agent',
-    source: input.source,
-    summary: input.summary.trim(),
-    ...(input.nextFocus?.trim() ? { nextFocus: input.nextFocus.trim() } : {}),
-    ...(input.revision !== undefined ? { revision: input.revision } : {}),
-    createdAt: now,
-  })
-  const notes = [...current.notes, entry].slice(-MAX_NOTES)
-  const document: DirectorNotesDocument = directorNotesDocumentSchema.parse({
-    schemaVersion: 1,
-    updatedAt: now,
-    ...(input.goal !== undefined
-      ? input.goal.trim()
-        ? { goal: input.goal.trim() }
-        : {}
-      : current.goal
-        ? { goal: current.goal }
-        : {}),
-    ...(input.styleDirective !== undefined
-      ? input.styleDirective.trim()
-        ? { styleDirective: input.styleDirective.trim() }
-        : {}
-      : current.styleDirective
-        ? { styleDirective: current.styleDirective }
-        : {}),
-    notes,
-  })
   const canonicalRoot = await realpath(projectPath)
   const privateDir = resolve(canonicalRoot, PROJECT_PRIVATE_DIR)
   await mkdir(privateDir, { recursive: true, mode: 0o700 })
-  await writeJsonAtomic(resolve(canonicalRoot, DIRECTOR_NOTES_FILE), document, {
-    mode: 0o600,
+  if ((await realpath(privateDir)) !== privateDir)
+    throw new Error('工程备注目录无效。')
+  const file = resolve(canonicalRoot, DIRECTOR_NOTES_FILE)
+  return withPersistenceLock(file, async () => {
+    const current = await readDirectorNotes(canonicalRoot)
+    const now = new Date().toISOString()
+    const entry: DirectorNoteEntry = directorNoteEntrySchema.parse({
+      id: randomUUID(),
+      author: input.author.trim() || 'Cutroom Agent',
+      source: input.source,
+      summary: input.summary.trim(),
+      ...(input.nextFocus?.trim() ? { nextFocus: input.nextFocus.trim() } : {}),
+      ...(input.revision !== undefined ? { revision: input.revision } : {}),
+      createdAt: now,
+    })
+    const notes = [...current.notes, entry].slice(-MAX_NOTES)
+    const document: DirectorNotesDocument = directorNotesDocumentSchema.parse({
+      schemaVersion: 1,
+      updatedAt: now,
+      ...(input.goal !== undefined
+        ? input.goal.trim()
+          ? { goal: input.goal.trim() }
+          : {}
+        : current.goal
+          ? { goal: current.goal }
+          : {}),
+      ...(input.styleDirective !== undefined
+        ? input.styleDirective.trim()
+          ? { styleDirective: input.styleDirective.trim() }
+          : {}
+        : current.styleDirective
+          ? { styleDirective: current.styleDirective }
+          : {}),
+      notes,
+    })
+    // Serialize the read/compare/write so concurrent retries return the same receipt.
+    const last = current.notes.at(-1)
+    if (
+      last &&
+      last.author === entry.author &&
+      last.source === entry.source &&
+      last.revision === entry.revision &&
+      last.summary === entry.summary &&
+      last.nextFocus === entry.nextFocus &&
+      current.goal === document.goal &&
+      current.styleDirective === document.styleDirective
+    )
+      return { document: current, entry: last }
+    await writeJsonAtomic(file, document, {
+      mode: 0o600,
+    })
+    return { document, entry }
   })
-  return { document, entry }
 }
 
 export function formatDirectorNotesSummary(

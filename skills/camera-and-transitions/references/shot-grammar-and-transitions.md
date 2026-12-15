@@ -10,6 +10,10 @@ Load `#T1` for shot sizes and B-roll cutaway placement, `#T2` for J/L-cut bridge
 
 ### T1 · Shot Sizes, Jump-Cut Punch-Ins & B-Roll Cutaways
 
+Plan a path in the subject's space first. Use shot.blocking.beats with increasing at in 0..1, action, focus and marks. Each mark carries subjectId, depth (front, middle, back) and normalized pre-camera x, y, width, height. Name the next subject in transferTo. Tie the actual cameraId to the shot. Check reviewHints for likely occlusion, lost framing and attention mismatches, then inspect actual motion. State an occlusionReason only for a deliberate reveal.
+
+On a new addCameraClip or updateCameraClip use via with enter and exit zero. Each interior point has at, state and optionally passage. Use through to carry velocity across a waypoint, stop to settle, the same state twice to hold, or cut to hold the last state until an instantaneous change. Once any passage is set the path uses time-aware monotone interpolation. Unmarked interior points then flow through. Clip easing sets boundary slopes. Omit passage everywhere to preserve legacy easing. Read actual positions either side of joins with video_project_read cameraIds and cameraTime, then watch playback.
+
 - **Beat-driven punch-ins**: On single-camera talking-head edits, apply a deliberate `1.08–1.18` zoom jump (never subtle `1.03` jitter) across hard editorial cuts or key thesis lines to hide jump cuts and reset viewer attention every 5–10 seconds.
 - **B-roll placement**: Place visual proof, UI screenshots, charts, or cutaway footage on a free upper track using `addClip({ placement: "available", timelineStart })` so the underlying speech track stays continuous and unbroken.
 - **B-roll duration**: Hold each cutaway `2.0–4.5s` (long enough to absorb, short enough to maintain momentum); cut in right as the speaker names the concept and exit cleanly at a clause boundary.
@@ -21,7 +25,7 @@ Load `#T1` for shot sizes and B-roll cutaway placement, `#T2` for J/L-cut bridge
 - **L-Cut (Audio trails over next shot by `0.30–0.80s`)**: Hold the previous speaker's final phrase over a reaction shot, B-roll reveal, or environment shot to soften abrupt visual cuts.
 - **Transition restraint (`setPictureTransition`: `cut` and `dissolve` only)**:
   - Within the same topic/scene: **hard cut** (`kind: "cut"`, 0ms) + `0.02s` audio micro-fades.
-  - Across distinct time/location/chapter shifts: clean short cross-dissolve (`kind: "dissolve"`, baseline `0.25–0.60s`, i.e., `8–18` frames at 30fps).
+  - Across distinct time/location/chapter shifts: clean short cross-dissolve (`kind: "dissolve"`, baseline `0.25–0.60s`, converted on the reported transition timebase).
   - Never promise unsupported wipes or novelty 3D spin transitions.
 
 ### T3 · `stage_pip` Presenter Choreography

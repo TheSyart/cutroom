@@ -64,3 +64,5 @@ Inspect `audioUsage`, clip source ranges, and active audio tracks via `video_pro
   2. Verify via `video_project_read` that `timelineStart`, subtitle `start`/`end`, and motion scene starts returned exactly to pre-edit values with no double shift.
   3. Confirm `narrationBindings` contain no dangling IDs, `pictureClipIds` remain silent, and `motionSceneIds` remain valid.
   4. Run `redo` once, read back identical fields, audition the affected range, and re-check loudness.
+
+For full-film review, map each audible cue to an event, the intended anticipation or reaction, and the time the viewer should notice it. Listen across joins and through the final decay. Compare with the recorded intent only after the first viewing. Changing the soundtrack invalidates prior audio and timing judgments even if every picture is identical. Preserve deliberate silence and distinguish missing audio authorization from heard silence.

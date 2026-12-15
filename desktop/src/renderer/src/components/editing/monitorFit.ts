@@ -105,3 +105,18 @@ export function pipOutlineCss(
   const cqw = ((borderWidth / canvasWidth) * 100).toFixed(4)
   return `max(1px, ${cqw}cqw) solid ${borderColor}`
 }
+
+// The paint IPC accepts integer pixel widths only. Keep CSS sizing independent.
+export function motionRenderWidth(
+  height: number,
+  ratio: number,
+  visibleWidth: number,
+) {
+  const tierWidth = Math.round(height * ratio)
+  if (!Number.isFinite(tierWidth) || !Number.isFinite(visibleWidth))
+    throw new RangeError('Invalid motion preview dimensions')
+  return Math.max(
+    128,
+    Math.min(1920, tierWidth, Math.ceil((visibleWidth || 640) / 64) * 64),
+  )
+}

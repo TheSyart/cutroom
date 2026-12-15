@@ -1,6 +1,34 @@
 // Compiled into a local, self-contained program for the network-isolated painter.
 import * as THREE from 'three'
 
+window.THREE = THREE
+const customDisposers = new Set()
+let activeScene3dDisposer = null
+
+window.registerCutroom3dCleanup = function (fn) {
+  if (typeof fn === 'function') customDisposers.add(fn)
+  return () => customDisposers.delete(fn)
+}
+
+window.disposeCutroom3d = function () {
+  if (activeScene3dDisposer) {
+    try {
+      activeScene3dDisposer()
+    } catch {
+      // Ignore partial teardown errors on lost WebGL contexts.
+    }
+    activeScene3dDisposer = null
+  }
+  for (const fn of [...customDisposers]) {
+    try {
+      fn()
+    } catch {
+      // Ignore partial teardown errors on lost WebGL contexts.
+    }
+  }
+  customDisposers.clear()
+}
+
 function geometry(g) {
   switch (g.kind) {
     case 'box':
@@ -176,9 +204,8 @@ window.installCutroom3d = async function (
     renderer.forceContextLoss()
     layer.remove()
     window.drawCutroom3d = undefined
-    window.disposeCutroom3d = undefined
   }
-  window.disposeCutroom3d = dispose
+  activeScene3dDisposer = dispose
   window.drawCutroom3d = async (sample, show) => {
     if (window.__cutroom3dContextLost || renderer.getContext().isContextLost())
       throw new Error('webgl_context_lost')

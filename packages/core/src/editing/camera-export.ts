@@ -11,6 +11,7 @@ import {
   type PictureSize,
 } from './camera-render'
 import type { MotionScene } from './motion'
+import { firstOutputFrame, outputFrameForMotion } from './timebase'
 import type { PixelRect } from './motion-pip'
 
 type Point = { x: number; y: number }
@@ -163,50 +164,49 @@ export function appendCameraFilters(
 ): string {
   let last = input
   for (const [i, c] of cameras.entries()) {
-    const first = Math.ceil((Math.ceil(c.start * 30 - 1e-7) / 30) * fps - 1e-7)
-    const end = Math.min(
-      Math.ceil((Math.ceil(c.end * 30 - 1e-7) / 30) * fps - 1e-7),
-      Math.ceil(duration * fps),
-    )
+    const first = firstOutputFrame(c.start, fps)
+    const end = firstOutputFrame(Math.min(c.end, duration), fps)
     if (end <= first) continue
     const program = new ProjectionProgram()
     const window =
-      sourceBox && (c.from.window || c.to.window) ? windowProgram() : null
-    const firstAuthor = Math.floor((first / fps) * 30 + 1e-7)
-    const lastAuthor = Math.floor(((end - 1) / fps) * 30 + 1e-7)
+      sourceBox &&
+      (c.from.window || c.to.window || c.via?.some((p) => p.state.window))
+        ? windowProgram()
+        : null
     const phase = cameraPhase(c)
     const secondsAt = (phasePosition: number) =>
       c.start +
       ((phasePosition - phase.start) / (phase.end - phase.start)) *
         (c.end - c.start)
-    const holdStart = Math.ceil(secondsAt(phase.enter) * 30)
-    const holdEnd = Math.floor(secondsAt(1 - phase.exit) * 30)
-    for (let f = firstAuthor; f <= lastAuthor; f++) {
+    const holdStart = firstOutputFrame(secondsAt(phase.enter), fps)
+    const holdEnd = Math.min(
+      end - 1,
+      Math.floor(secondsAt(1 - phase.exit) * fps),
+    )
+    for (let f = first; f < end; f++) {
       if (window && sourceBox)
         sampleWindow(
           window,
           f,
           canvas,
-          clipWindowFrame(c, f / 30, canvas, sourceBox),
+          clipWindowFrame(c, f / fps, canvas, sourceBox),
         )
       else {
-        const state = evaluateCameraClip(c, f / 30) ?? CAMERA_IDENTITY
+        const state = evaluateCameraClip(c, f / fps) ?? CAMERA_IDENTITY
         program.sample(f, canvas, plane(state, canvas.width, canvas.height))
       }
-      if (f >= holdStart && f < holdEnd - 1)
-        f = Math.min(lastAuthor, holdEnd) - 1
+      if (!c.via?.length && f >= holdStart && f < holdEnd - 1) f = holdEnd - 1
     }
     const output = `[${id}warp${i}]`
-    const frame = fps === 30 ? '(on-1)' : `floor((on-1)*30/${fps}+0.0000001)`
     if (window) {
       const fit = `[${id}fit${i}]`,
         inside = `[${id}inside${i}]`
       filters.push(
-        window.fit.warp(last, fit, first, end, frame),
-        window.inside.warp(fit, inside, first, end, frame),
-        window.window.warp(inside, output, first, end, frame),
+        window.fit.warp(last, fit, first, end),
+        window.inside.warp(fit, inside, first, end),
+        window.window.warp(inside, output, first, end),
       )
-    } else filters.push(program.warp(last, output, first, end, frame))
+    } else filters.push(program.warp(last, output, first, end))
     last = output
   }
   return last
@@ -227,10 +227,8 @@ export function appendPresenterCamera(
 ) {
   const W = canvas.width,
     H = canvas.height
-  const first = Math.ceil((scene.startFrame / 30) * fps - 1e-7)
-  const end = Math.ceil(
-    ((scene.startFrame + scene.durationFrames) / 30) * fps - 1e-7,
-  )
+  const first = outputFrameForMotion(scene.startFrame, fps)
+  const end = outputFrameForMotion(scene.startFrame + scene.durationFrames, fps)
   if (end <= first) {
     filters.push(
       `${input}nullsink`,

@@ -1243,38 +1243,24 @@ describe('motion work and timeline ownership', () => {
     expect(workspace.state.motionWork).toBeNull()
   })
 
-  it('reads a saved motion level, refreshes it after Agent changes, and reflects undo at an unchanged timeline revision', async () => {
+  it('reads a saved motion consent flag, refreshes it after Agent changes, and reflects undo at an unchanged timeline revision', async () => {
     const { workspace, core } = setup()
-    core.mockResolvedValueOnce(result({ motionIntensity: 'low' }))
+    core.mockResolvedValueOnce(result({ motionEnabled: true }))
     await workspace.openProject({ sessionId: 'session-1' })
-    expect(workspace.state.motionIntensity).toBe('low')
-    core
-      .mockResolvedValueOnce({ enabled: true, motionIntensity: 'high' })
-      .mockResolvedValueOnce(result({ motionIntensity: 'high', canUndo: true }))
-    await workspace.setMotionIntensity('high')
-    expect(core).toHaveBeenCalledWith('videoProject.setMotionIntensity', {
+    expect(workspace.state.motionEnabled).toBe(true)
+    core.mockResolvedValueOnce({ enabled: false })
+    await workspace.setMotionEnabled(false)
+    expect(core).toHaveBeenCalledWith('videoProject.setMotionEnabled', {
       sessionId: 'session-1',
-      motionIntensity: 'high',
+      enabled: false,
     })
-    expect(core).toHaveBeenLastCalledWith('videoProject.open', {
-      sessionId: 'session-1',
-    })
-    expect(workspace.state).toMatchObject({
-      motionIntensity: 'high',
-      motionEnabled: true,
-      canUndo: true,
-    })
-    core.mockResolvedValueOnce(
-      result({ motionIntensity: 'medium', canUndo: true }),
-    )
+    expect(workspace.state.motionEnabled).toBe(false)
+    core.mockResolvedValueOnce(result({ motionEnabled: true, canUndo: true }))
     await workspace.refreshFromDisk()
-    expect(workspace.state.motionIntensity).toBe('medium')
-    core.mockResolvedValueOnce(
-      result({ motionIntensity: 'none', canRedo: true }),
-    )
+    expect(workspace.state.motionEnabled).toBe(true)
+    core.mockResolvedValueOnce(result({ motionEnabled: false, canRedo: true }))
     await workspace.undo()
     expect(workspace.state).toMatchObject({
-      motionIntensity: 'none',
       motionEnabled: false,
       canRedo: true,
     })
@@ -1288,23 +1274,23 @@ describe('motion work and timeline ownership', () => {
         return Promise.resolve(
           result({
             sessionId: input.sessionId,
-            motionIntensity: input.sessionId === 'session-1' ? 'none' : 'low',
+            motionEnabled: input.sessionId !== 'session-1',
           }),
         )
-      if (key === 'videoProject.setMotionIntensity')
+      if (key === 'videoProject.setMotionEnabled')
         return new Promise((resolve) => {
           complete = resolve
         })
       return Promise.resolve(undefined)
     })
     await workspace.openProject({ sessionId: 'session-1' })
-    const pending = workspace.setMotionIntensity('high')
+    const pending = workspace.setMotionEnabled(true)
     await workspace.openProject({ sessionId: 'session-2' })
-    complete({ enabled: true, motionIntensity: 'high' })
+    complete({ enabled: false })
     await pending
     expect(workspace.state).toMatchObject({
       sessionId: 'session-2',
-      motionIntensity: 'low',
+      motionEnabled: true,
       motionSettingsBusy: false,
     })
   })

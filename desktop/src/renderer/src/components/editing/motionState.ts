@@ -1,4 +1,3 @@
-import type { MotionIntensity } from '@emperor/core/api'
 import { computed, toRaw } from 'vue'
 import {
   MOTION_FPS,
@@ -168,7 +167,6 @@ export function createMotionState(
     stopAudition()
     state.motionWork = null
     state.motionFollow = true
-    state.motionIntensity = 'none'
     state.motionEnabled = false
     state.motionSettingsBusy = false
     retiredMotionIds.clear()
@@ -295,9 +293,8 @@ export function createMotionState(
     showLatestMotionStep(false)
   }
 
-  function applyMotionIntensity(level: MotionIntensity) {
-    state.motionIntensity = level
-    state.motionEnabled = level !== 'none'
+  function applyMotionEnabled(enabled: boolean): void {
+    state.motionEnabled = enabled
   }
 
   async function refreshMotion(): Promise<void> {
@@ -311,9 +308,7 @@ export function createMotionState(
         .core('videoProject.motionSettings', input)
         .then((result) => {
           if (isCurrent(origin) && request === motionSettingsRequest)
-            applyMotionIntensity(
-              result.motionIntensity ?? (result.enabled ? 'medium' : 'none'),
-            )
+            applyMotionEnabled(Boolean(result.enabled))
         })
         .finally(() => {
           if (isCurrent(origin) && request === motionSettingsRequest)
@@ -323,36 +318,6 @@ export function createMotionState(
         if (work && isCurrent(origin)) applyMotionWork(work, false)
       }),
     ])
-  }
-
-  async function setMotionIntensity(
-    motionIntensity: MotionIntensity,
-  ): Promise<void> {
-    const origin = captureProject()
-    if (
-      !isCurrent(origin) ||
-      state.motionSettingsBusy ||
-      motionIntensity === state.motionIntensity
-    )
-      return
-    const request = ++motionSettingsRequest
-    state.motionSettingsBusy = true
-    try {
-      const saved = await dependencies.core('videoProject.setMotionIntensity', {
-        sessionId: origin.sessionId,
-        motionIntensity,
-      })
-      if (!isCurrent(origin) || request !== motionSettingsRequest) return
-      applyMotionIntensity(saved.motionIntensity)
-      if (saved.motionIntensity === 'none') interruptMotion()
-      // Project preferences and timeline changes share undo history, even at the same timeline revision.
-      await refreshFromDisk(origin.sessionId)
-    } catch (cause) {
-      if (isCurrent(origin)) state.error = message(cause)
-    } finally {
-      if (isCurrent(origin) && request === motionSettingsRequest)
-        state.motionSettingsBusy = false
-    }
   }
 
   async function setMotionEnabled(enabled: boolean): Promise<void> {
@@ -369,13 +334,7 @@ export function createMotionState(
         },
       )
       if (isCurrent(origin) && request === motionSettingsRequest) {
-        applyMotionIntensity(
-          settings.enabled
-            ? state.motionIntensity === 'none'
-              ? 'medium'
-              : state.motionIntensity
-            : 'none',
-        )
+        applyMotionEnabled(Boolean(settings.enabled))
         if (!settings.enabled) interruptMotion()
       }
     } catch (cause) {
@@ -461,9 +420,8 @@ export function createMotionState(
     applyMotionWork,
     showLatestMotionStep,
     resumeMotionFollow,
-    applyMotionIntensity,
+    applyMotionEnabled,
     refreshMotion,
-    setMotionIntensity,
     setMotionEnabled,
     clearMotionSelection,
     selectMotion,

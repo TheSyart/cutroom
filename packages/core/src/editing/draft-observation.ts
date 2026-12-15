@@ -212,6 +212,15 @@ export function applyDraftCommands(
     }
     retimeSubtitles.push(...(applied.retimeSubtitles ?? []))
   }
+  return describeDraftChange(base, project, selected, retimeSubtitles)
+}
+
+export function describeDraftChange(
+  base: VideoProject,
+  project: VideoProject,
+  selected: string[] = [],
+  retimeSubtitles: VisualRange[] = [],
+) {
   const clips = changes(base.clips, project.clips)
   const subtitles = changes(base.subtitles, project.subtitles)
   const tracks = changes(base.tracks, project.tracks)

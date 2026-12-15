@@ -4,6 +4,7 @@
  * local one-click desktop installation and public Agent Marketplaces
  * (Antigravity, Claude Code, Codex, Cursor).
  */
+import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -49,6 +50,7 @@ export const CUTROOM_PLUGIN_AGENTS_RULE = `# Cutroom External Agent Routing Rule
 
 - Activate Cutroom skills ONLY when the user is working on a Cutroom video project, mentions \`@Cutroom\`, or asks to edit, dub, caption, animate, generate covers for, or export a video with Cutroom. Never interfere with unrelated coding tasks.
 - **Step 0 (Project Binding)**: Call \`cutroom_project({ action: "status" })\` before any \`video_*\` tool. If unbound, call \`cutroom_project({ action: "list" })\` then \`open\` (with \`key\`) or \`create\` (with \`name\`). Check \`projectSkills\` in the response for project-private workflows.
+- ${DIRECTOR_PROTOCOL}
 - **Progressive Skill Recipes**: Load linked \`references/*.md#ID\` recipes on demand via \`cutroom_skill({ action: "read", name, reference })\` (compact ~1.5 KB slices that work across any sandbox).
 - **Key Guardrails**:
   1. Use native \`addCameraClip\` + \`stage_pip\` (\`video_edit_apply\`) for screencast zoom/dwell/exit instead of offline-baked MP4s.
@@ -59,6 +61,7 @@ export const CUTROOM_PLUGIN_AGENTS_RULE = `# Cutroom External Agent Routing Rule
 
 const EXTERNAL_SKILL_CONTRACT_HEADER = [
   '## External MCP Execution Contract',
+  DIRECTOR_PROTOCOL,
   '- **Step 0**: Call `cutroom_project({ action: "status" })` first; if unbound, call `list` then `open` / `create`. Check returned `projectSkills` for project-specific workflows.',
   '- **Standalone MCP Surface**: Use your host UI for user questions/progress instead of internal `ask_user_question` / `todo_write`, and execute edits via direct transactions (`video_edit_preview` -> `video_edit_apply`, `video_motion_begin` -> `object` -> `inspect` -> `finish`).',
   '- **On-Demand `#ID` Recipes**: Prefer `cutroom_skill({ action: "read", name, reference })` to fetch compact `#ID` reference slices (or read the bundled `references/` file next to this `SKILL.md`).',

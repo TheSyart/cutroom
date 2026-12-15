@@ -1,4 +1,5 @@
-import { parseFrameRate } from './timebase'
+import { DEFAULT_PROJECT_FPS, parseFrameRate } from './timebase'
+import { readProjectManifest } from './project-manifest'
 import { createEditingStaging } from './staging'
 import { createHash } from 'node:crypto'
 import {
@@ -28,6 +29,7 @@ function playbackCacheKey(
   fingerprint: string,
   assetPath: string,
   height: PlaybackHeight = 540,
+  fps = DEFAULT_PROJECT_FPS,
 ): string {
   // The original playback proxy already has the 540p profile.
   const dimensions = height === 540 ? [] : [height]
@@ -39,6 +41,7 @@ function playbackCacheKey(
         assetPath,
         'playback',
         ...dimensions,
+        ...(fps === DEFAULT_PROJECT_FPS ? [] : ['fps', fps]),
       ]),
     )
     .digest('hex')
@@ -144,19 +147,23 @@ export class PreviewMediaCache {
         return { path: asset.path, proxy: false }
       throw new EmperorError('需要 FFmpeg 来生成兼容预览。', 'ffmpeg_missing')
     }
-    let capTo30Fps = false
+    const fps = Math.max(
+      DEFAULT_PROJECT_FPS,
+      (await readProjectManifest(root))?.settings.fps ?? DEFAULT_PROJECT_FPS,
+    )
+    let capFps: number | undefined
     if (kind === 'playback') {
       const probed = await probeMedia(ffmpeg, source).catch(() => null)
       const video = probed?.video
       const rate = parseFrameRate(video?.avg_frame_rate)
-      capTo30Fps = Number.isFinite(rate) && rate > 30.5
+      if (Number.isFinite(rate) && rate > fps + 0.5) capFps = fps
       if (
         !force &&
         video?.codec_name === 'h264' &&
         source.toLowerCase().endsWith('.mp4') &&
         Math.max(video.width ?? 0, video.height ?? 0) <=
           (height ? proxyLongEdge(height) : 1920) &&
-        (!Number.isFinite(rate) || rate <= 30.5)
+        (!Number.isFinite(rate) || rate <= fps + 0.5)
       )
         return { path: asset.path, proxy: false }
     }
@@ -176,7 +183,7 @@ export class PreviewMediaCache {
     )
     const key =
       kind === 'playback'
-        ? playbackCacheKey(fingerprint, asset.path, height)
+        ? playbackCacheKey(fingerprint, asset.path, height, fps)
         : createHash('sha256')
             .update(
               JSON.stringify([
@@ -184,6 +191,7 @@ export class PreviewMediaCache {
                 fingerprint,
                 asset.path,
                 kind,
+                ...(fps === DEFAULT_PROJECT_FPS ? [] : ['fps', fps]),
                 ...(seek ? [seek] : []),
                 ...(waveSeconds ? ['wave', waveSeconds] : []),
               ]),
@@ -204,7 +212,7 @@ export class PreviewMediaCache {
               const proxyDir = await this.storage.directory(root, 'proxies')
               const existingProxy = join(
                 proxyDir,
-                playbackCacheKey(fingerprint, asset.path) + '.mp4',
+                playbackCacheKey(fingerprint, asset.path, 540, fps) + '.mp4',
               )
               if (await this.cached(existingProxy)) decodeSource = existingProxy
             }
@@ -219,7 +227,7 @@ export class PreviewMediaCache {
                 kind,
                 seek,
                 waveSeconds,
-                capTo30Fps,
+                capFps,
                 height ?? 540,
               )
             if (kind === 'playback')
@@ -256,7 +264,7 @@ export class PreviewMediaCache {
     kind: PreviewMediaKind,
     seek: number,
     waveSeconds: number,
-    capTo30Fps: boolean,
+    capFps: number | undefined,
     height: PlaybackHeight,
   ) {
     if ((await previewSourceIdentity(source)) !== fingerprint)
@@ -270,8 +278,8 @@ export class PreviewMediaCache {
     const result = join(work, poster ? 'poster.jpg' : 'proxy.mp4')
     const filter = poster
       ? scale(360)
-      : capTo30Fps
-        ? `${scale(proxyLongEdge(height))},fps=30`
+      : capFps
+        ? `${scale(proxyLongEdge(height))},fps=${capFps}`
         : scale(proxyLongEdge(height))
     try {
       const transcode = (hardware: boolean) =>
@@ -297,7 +305,7 @@ export class PreviewMediaCache {
               : [
                   '-map',
                   '0:a:0?',
-                  ...(capTo30Fps ? [] : ['-fps_mode', 'passthrough']),
+                  ...(capFps ? [] : ['-fps_mode', 'passthrough']),
                   ...(hardware
                     ? [
                         '-c:v',

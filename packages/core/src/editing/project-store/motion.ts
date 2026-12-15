@@ -3,14 +3,12 @@ import {
   readScene3d,
   type Scene3dEdit,
 } from '../scene3d-operations'
+import { applyVideoProjectCommand } from '../commands'
+import { checkDirection, currentDirection } from '../review/tasks'
+import { mergeDirectionReview } from '../review/direction'
 import { mediaPlacements } from '../media-placements'
 import { inspectMotionContinuity } from '../motion-continuity'
 import { resolveCanvasSize } from '../canvas-size'
-import {
-  authorizedMotionIntensity,
-  motionIntensitySchema,
-  type MotionIntensity,
-} from '../motion-intensity'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { EmperorError } from '../../errors'
@@ -54,16 +52,16 @@ export class ProjectMotion {
   }
   readonly motion: MotionAuthoring
 
-  private readonly motionSessions = new Map<string, MotionIntensity>()
+  private readonly motionSessions = new Set<string>()
 
-  private readonly motionProposalConsents = new Map<string, MotionIntensity>()
+  private readonly motionProposalConsents = new Set<string>()
 
   rememberMotionSetting(
     sessionId: string,
-    intensity: MotionIntensity,
+    enabled: boolean,
     explicitDisable = false,
   ) {
-    if (intensity !== 'none') this.motionSessions.set(sessionId, intensity)
+    if (enabled) this.motionSessions.add(sessionId)
     else {
       this.motionSessions.delete(sessionId)
       if (explicitDisable) {
@@ -71,10 +69,6 @@ export class ProjectMotion {
         this.motion.end(sessionId, '项目动效制作已关闭。')
       }
     }
-  }
-
-  intensity(sessionId: string) {
-    return this.motionSessions.get(sessionId)
   }
 
   motionEnabled(sessionId: string): boolean {
@@ -90,25 +84,13 @@ export class ProjectMotion {
 
   async grantMotionConsent(
     sessionId: string,
-    options?: { persistent?: boolean; motionIntensity?: MotionIntensity },
+    options?: { persistent?: boolean },
   ): Promise<{ enabled: boolean; persistent: boolean }> {
     if (options?.persistent) {
-      if (options.motionIntensity)
-        await this.setMotionIntensity({
-          sessionId,
-          motionIntensity: options.motionIntensity,
-        })
-      else await this.setMotionEnabled({ sessionId, enabled: true })
+      await this.setMotionEnabled({ sessionId, enabled: true })
       return { enabled: true, persistent: true }
     }
-    this.motionProposalConsents.set(
-      sessionId,
-      authorizedMotionIntensity(
-        options?.motionIntensity ??
-          this.motionSessions.get(sessionId) ??
-          'medium',
-      ),
-    )
+    this.motionProposalConsents.add(sessionId)
     return { enabled: true, persistent: false }
   }
 
@@ -235,8 +217,6 @@ export class ProjectMotion {
       await this.services.repository.readBoundProject(root, sessionId)
       return {
         enabled: this.motionEnabled(sessionId),
-        motionIntensity:
-          this.motionSessions.get(sessionId) ?? ('none' as const),
       }
     })
   }
@@ -253,22 +233,6 @@ export class ProjectMotion {
       settings: { motionEnabled: enabled },
     })
     return { enabled: manifest.settings.motionEnabled }
-  }
-
-  async setMotionIntensity(input: {
-    sessionId: string
-    motionIntensity: MotionIntensity
-  }) {
-    const manifest = await this.services.settings.updateProjectSettings({
-      sessionId: input.sessionId,
-      settings: {
-        motionIntensity: motionIntensitySchema.parse(input.motionIntensity),
-      },
-    })
-    return {
-      enabled: manifest.settings.motionEnabled,
-      motionIntensity: manifest.settings.motionIntensity,
-    }
   }
 
   leaveMotionWorkspace({ sessionId }: { sessionId: string }): Promise<void> {
@@ -299,15 +263,10 @@ export class ProjectMotion {
     if (ctx.precisionTurn && !draft)
       error('当前精剪回合已结束。', 'edit_run_inactive')
     if (draft) {
-      const preferred = this.motionSessions.get(ctx.sessionId)
-      const once = this.motionProposalConsents.get(ctx.sessionId)
+      const preferred = this.motionSessions.has(ctx.sessionId)
+      const once = this.motionProposalConsents.has(ctx.sessionId)
       const disabledSinceApproval =
-        draft.motionSettingAtProposal !== undefined &&
-        draft.motionSettingAtProposal !== 'none' &&
-        !preferred
-      // A legacy approved precision run has no level. Retain its historical one-time scope.
-      const approved =
-        draft.motionIntensity === undefined ? 'medium' : draft.motionIntensity
+        draft.motionEnabledAtProposal === true && !preferred
       const external = ctx.external === true
       const motionAuthorized =
         external ||
@@ -315,19 +274,16 @@ export class ProjectMotion {
           Boolean(
             preferred ||
             once ||
-            (approved !== 'none' && !disabledSinceApproval),
+            (draft.motionEnabled && !disabledSinceApproval),
           ))
       if (!readOnly && !motionAuthorized)
         error(
-          '当前工程动效为无，请先提交动效分镜并取得本次授权。',
+          '当前工程尚未开启本次动效授权，请先提交动效分镜并取得授权。',
           'motion_disabled',
         )
       return {
         ...draft,
         motionAuthorized,
-        motionIntensity: motionAuthorized
-          ? (preferred ?? once ?? (approved === 'none' ? 'medium' : approved))
-          : undefined,
         liveRevision: current.project.revision,
         lastMutation: current.project.lastMutation,
       }
@@ -342,10 +298,6 @@ export class ProjectMotion {
     return {
       project: current.project,
       motionAuthorized: consented,
-      motionIntensity:
-        this.motionSessions.get(ctx.sessionId) ??
-        this.motionProposalConsents.get(ctx.sessionId) ??
-        (external ? 'medium' : undefined),
     }
   }
 
@@ -517,6 +469,28 @@ export class ProjectMotion {
         ctx.signal,
       )
       return { generation: result.generation, placements: result.placements }
+    }
+    const snapshot = await this.services.workspace.inspect(ctx.sessionId)
+    const task = await currentDirection(snapshot)
+    if (task) {
+      if (
+        snapshot.project.revision !== target.project.revision ||
+        snapshot.project.projectId !== target.project.projectId
+      )
+        error('工程已变化，请重新预演动效。', 'revision_conflict')
+      const after = applyVideoProjectCommand(snapshot.project, {
+        type: 'upsertMotionScene',
+        scene,
+      }).project
+      const review = mergeDirectionReview(
+        undefined,
+        task.policy,
+        snapshot.project,
+        after,
+        [snapshot.project.projectId, snapshot.project.revision, scene],
+      )
+      const waiting = await checkDirection(snapshot, review, after)
+      if (waiting) error(JSON.stringify(waiting), 'direction_required')
     }
     const write = () =>
       this.services.mutations.applyMutation(

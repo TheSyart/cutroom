@@ -202,7 +202,10 @@ export class LlmClient {
   }
 
   /** Resolve one call and bind its dispatch to the current route. */
-  prepareCall(config: LlmCallConfig): PreparedLlmCall {
+  prepareCall(
+    config: LlmCallConfig,
+    transientImages?: ImageResolver,
+  ): PreparedLlmCall {
     const route = this.route(config.provider)
     const { config: resolved, adapterDefaults } = this.resolveCallConfig(config)
     const frozen = deepFreeze(structuredClone(resolved))
@@ -234,7 +237,7 @@ export class LlmClient {
           )
         }
         dispatched = true
-        return this.adapterStream(route, options)
+        return this.adapterStream(route, options, transientImages)
       },
     })
   }
@@ -259,6 +262,7 @@ export class LlmClient {
   private async *adapterStream(
     route: RouteSpec,
     options: GenerateOptions,
+    transientImages?: ImageResolver,
   ): AsyncGenerator<StreamChunk> {
     this.options.onRequest?.(options)
     for (const observe of this.observers) observe(options)
@@ -267,16 +271,22 @@ export class LlmClient {
       const hasImages = options.messages.some((message) =>
         contentHasImage(message.content),
       )
-      const available = this.options.imageAvailable
+      // A one-shot auxiliary review has a private, memory-only attachment
+      // namespace. Its resolver must never fall through to the session store.
+      const isolated =
+        options.purpose === 'auxiliary' && transientImages !== undefined
+      const available = isolated ? undefined : this.options.imageAvailable
+      const images = isolated ? transientImages : this.options.images
       let projected = options
       if (hasImages) {
         const scoped = projectRecipientImages(
           options.messages,
           route.vision &&
             route.modelId === options.model &&
-            options.purpose === undefined
+            (options.purpose === undefined || isolated)
             ? routeRecipientScope(route)
             : undefined,
+          isolated,
         )
         const messages = !route.vision
           ? projectImagesForTextModel(scoped)
@@ -287,9 +297,7 @@ export class LlmClient {
       }
       const adapter = this.options.adapterFor(route)
       const stream = adapter.stream(route, projected, {
-        ...(this.options.images === undefined
-          ? {}
-          : { images: this.options.images }),
+        ...(images === undefined ? {} : { images }),
       })
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {

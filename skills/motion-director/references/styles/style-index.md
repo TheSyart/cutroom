@@ -1,41 +1,28 @@
-# Cutroom Motion Style Master Index (8 Native Families)
+# Cutroom Motion Style Master Index (10 Native Families · 3-Axis Routing)
 
-Pick **one** primary style family per film (light/dark alternation inside the same family is encouraged). Load `#INDEX` to route by topic/mood or locate any distilled legacy visual archetype, then load the exact family `#ID` anchor on demand.
+Pick **one** primary Materiality Family (Axis A), pair it with 1–2 Motion/Camera Grammars (Axis B, `references/motion-patterns-1080p.md`), and lock a strict 2–3 color Editorial Palette (Axis C, `references/styles/kinetic-typography.md#KT1`). Light/dark alternation inside the same family is encouraged. Load `#INDEX` to route, then load only the exact family `#ID` anchor on demand.
 
 ## Index
 
-- `#INDEX` Topic/Mood Routing Matrix & Distilled 14-Archetype Map
+- `#INDEX` 3-Axis Topic/Mood Routing Matrix (10 Families × Motion Grammar × Palette)
 
-### INDEX · Topic/Mood Routing Matrix & Distilled 14-Archetype Map
+### INDEX · 3-Axis Topic/Mood Routing Matrix (10 Families × Motion Grammar × Palette)
 
-#### Route by Video Topic & Visual Mood
+| Video Topic / Narrative Role                         | Axis A · Primary Materiality Family | Exact Anchors             | Axis B · Default Motion Grammar                                                          | Axis C · Signature Ground & Accent                                                    |
+| ---------------------------------------------------- | ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| AI tools, flagship launches, hardware teardowns      | `industrial-hardware.md`            | `#IH1`, `#IH2`, `#IH3`    | Empty-slot cartridge drop + titanium occlusion wipe                                      | Warm ceramic `#f4f1ea` / obsidian `#131418` + vermilion `#e84c1e` / emerald `#149a58` |
+| Chinese heritage, festive openers, poetic stories    | `chinese-traditional-craft.md`      | `#CN1`, `#CN2`, `#CN3`    | Polar `destination-out` unfold, ink bleed, hinged puppet                                 | Window paper `#f1e8d4` + crimson `#c8102e` or xuan ink `#1c1b18`                      |
+| Deep essays, conceptual teaching, comparisons        | `editorial-ink-paper.md`            | `#EI1`, `#EI2`, `#EI3`    | Pen-tip stroke-order growth (`M1`), enamel briefing wall pan (`L10`)                     | Archival ivory `#fbfaf7` + black marker `#1b1b1b` + 1 signal accent                   |
+| High-energy turnarounds, comics, noir cityscapes     | `comic-cel-and-cinematic.md`        | `#CC1`, `#CC2`, `#CC3`    | Slanted comic page-flip (`X7`), 12fps cel line boil (`V1`), 1-pt depth flythrough (`R1`) | Newsprint `#f4ecd6` + ink `#141414` + comic red/yellow, or rain-cyan + amber          |
+| Software walkthroughs, coding/MCP, screen recordings | `live-ui-product.md`                | `#UI1`, `#UI2`, `#UI3`    | 2.5D cursor click, terminal-to-canvas `growPath`, clean `sampleCam` recording zoom       | Matte studio slate `#14161b` / clean light `#fafafa` + emerald `#149a58`              |
+| Benchmarks, pricing, math, maps, audio cleanup       | `data-telemetry.md`                 | `#DT1`, `#DT2`, `#DT3`    | Tabular bar growth, 3Blue1Brown continuous morph (`M18`), 31-bar 3D acoustic pluck       | Architectural slate `#111316` or cool paper `#f2f4f7` + 1 hero series color           |
+| Bold thesis openers, magazine titles, countdowns     | `kinetic-typography.md`             | `#KT1`, `#KT2`, `#KT3`    | Editorial magazine grid (`H1–H12`), beat-locked flash cuts, split-flap counters          | Parchment `#f2e9d2` + sun `#f6c23e` + indigo `#1d2a68`, or Swiss B&W                  |
+| Investigative dossiers, history, print storytelling  | `tactile-collage-material.md`       | `#TC1`, `#TC2`, `#TC3`    | Offscreen cached grain + risograph plate shift, Z-plane pop-up lightbox                  | Warm archival stock + sharp 2–4px offset shadows + restrained optical lens            |
+| Multi-part mechanisms, 3D sculpture galleries, QA    | `mechanical-3d-objects.md`          | `#M3D1`, `#M3D2`, `#M3D3` | CSS `preserve-3d` living machines, `cm.webgl` `THREE` PBR continuous flight + HUD pins   | Machined ceramic/aluminum/titanium PBR + emerald/vermilion status LEDs                |
+| Talking-head overlays, faceless long-form explainers | `presenter-and-narrative.md`        | `#PN1`, `#PN2`, `#PN3`    | Face-safe `stage_pip`, multi-pose parametric banter mascot rig, depth-ring crowd         | Clean neutral stage matching family + high-contrast banter bubbles                    |
 
-| Topic / Narrative Role                                     | Primary Family                | Recommended Anchors       | Signature Look                                                                           |
-| ---------------------------------------------------------- | ----------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
-| AI tools, hardware teardowns, flagship launches            | `industrial-hardware.md`      | `#IH1`, `#IH2`, `#IH3`    | Braun ceramic `#f4f1ea` + obsidian `#131418`, machined shadows, signal red/green accents |
-| Deep essays, satirical intros, step-by-step teaching       | `editorial-ink-paper.md`      | `#EI1`, `#EI2`, `#EI3`    | Warm ivory paper, black ink cross-hatching, stroke-order diagrams, technical blueprints  |
-| Software walkthroughs, coding/MCP agents, SaaS features    | `live-ui-product.md`          | `#UI1`, `#UI2`, `#UI3`    | Tilted 2.5D live app windows, precision cursor clicks, terminal-to-canvas signal arcs    |
-| Benchmarks, pricing comparisons, maps, system telemetry    | `data-telemetry.md`           | `#DT1`, `#DT2`, `#DT3`    | Tabular numerals, real-growth bars, transit/flow maps, 3D acoustic/circuit diagrams      |
-| Bold thesis openers, chapter titles, rhythmic recaps       | `kinetic-typography.md`       | `#KT1`, `#KT2`, `#KT3`    | Swiss grids, semantic phrase beats, split-flap counters, mobile-safe 1080p type scale    |
-| Investigative essays, history, tactile print storytelling  | `tactile-collage-material.md` | `#TC1`, `#TC2`, `#TC3`    | Risograph layers, halftone dossiers, pop-up parallax lightboxes, dither/radar optics     |
-| Architecture layers, hardware internals, mobile QA proof   | `mechanical-3d-objects.md`    | `#M3D1`, `#M3D2`, `#M3D3` | Isometric exploded cutaways, low-poly dioramas, 10-layer 3D phones + optical loupes      |
-| Talking-head overlays, documentaries, expressive vignettes | `presenter-and-narrative.md`  | `#PN1`, `#PN2`, `#PN3`    | Face-safe `stage_pip` callouts, archival newsreel framing, crisp silhouette/panel beats  |
+#### Role Separation Rules (Never Mix Conflicting Constraints)
 
-#### Complete Mapping from 14 Legacy Style Archetypes -> 8 Cutroom-Native Families
-
-| Legacy Archetype Category                                                                 | Distilled Into                                             | Exact Anchors          |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------- |
-| 1. Material & Lighting Effects (`L11, L26, L27, L65, L66, L72, L74, L77, L82, L92, L93`)  | `industrial-hardware.md` + `tactile-collage-material.md`   | `#IH2`, `#TC3`         |
-| 2. UI Focus & Screencast (`L07, L67, L68, L69, L71, L91`)                                 | `live-ui-product.md`                                       | `#UI1`, `#UI2`, `#UI3` |
-| 3. Graphic & Data Animation (`L34, L38–L40, L51, L73, L76, L94, L96, L97, L99`)           | `data-telemetry.md`                                        | `#DT1`, `#DT3`         |
-| 4. Geo & Spatial Visualization (`L75, L83, L84, L86, L88, L95, L98`)                      | `data-telemetry.md` + `mechanical-3d-objects.md`           | `#DT2`, `#M3D2`        |
-| 5. Kinetic Typography (`L01, L08, L36, L37, L42, L62`)                                    | `kinetic-typography.md` + `live-ui-product.md`             | `#KT1`, `#KT2`, `#UI2` |
-| 6. Hand-Drawn & Board Explainers (`L09, L10, L12, L14–L20, L30, L31, L44, L49, L50, L87`) | `editorial-ink-paper.md`                                   | `#EI1`, `#EI2`, `#EI3` |
-| 7. Paper Collage & Stop-Motion (`L06, L22, L24, L28, L29, L35, L56, L78`)                 | `tactile-collage-material.md` + `mechanical-3d-objects.md` | `#TC1`, `#M3D2`        |
-| 8. Layered Cards & Spatial Flythrough (`L05, L25, L70, L79, L90`)                         | `tactile-collage-material.md`                              | `#TC2`                 |
-| 9. 3D Mechanics & Teardown (`L13, L45–L48`)                                               | `mechanical-3d-objects.md`                                 | `#M3D1`, `#M3D3`       |
-| 10. Low-Poly & Diorama (`L81`)                                                            | `mechanical-3d-objects.md`                                 | `#M3D2`                |
-| 11. Camera Movement & Transitions (`L03, L04, L23, L33, L41, L64, L80, L85, L89`)         | `motion-patterns-1080p.md` + `presenter-and-narrative.md`  | `#P1`, `#KT2`, `#PN2`  |
-| 12. Real Presenter Graphic Packaging (`style-presenter`)                                  | `presenter-and-narrative.md`                               | `#PN1`                 |
-| 13. Narrative & Archival Film (`L02, L21, L32, L63`)                                      | `presenter-and-narrative.md` + `editorial-ink-paper.md`    | `#PN2`, `#EI1`         |
-| 14. Character & Pixel Animation (`L43, L52–L61`)                                          | `presenter-and-narrative.md`                               | `#PN3`                 |
+1. **One Materiality World**: Never mix `chinese-traditional-craft` paper-cut aesthetics with `industrial-hardware` titanium panels inside the same act unless executing an explicit narrative contrast transition.
+2. **Continuous Spatial Connection**: Prefer continuous camera motion (`camX` 3D gallery rail, `camZ` one-take tunnel, match cut, or solid titanium occlusion wipe) over abrupt hard-cut static slides.
+3. **Strict Zero-Emoji & 2-Accent Ceiling**: Keep 90%+ of pixels neutral; ban all system emojis; reserve accents strictly for state change, focal callout, or causal signal flow.

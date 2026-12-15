@@ -22,3 +22,19 @@ it('reopens completed frames and evicts whole cold segments to the byte budget',
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('stores fractional samples without colliding with legacy frames', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'motion-subframes-'))
+  try {
+    const cache = new MotionSegmentCache(root)
+    const scope = 'c'.repeat(64)
+    for (const frame of [0, 0.5, 0.625, 1])
+      await cache.put(scope, frame, Buffer.from(String(frame)))
+    const reopened = new MotionSegmentCache(root)
+    for (const frame of [0, 0.5, 0.625, 1])
+      expect((await reopened.get(scope, frame))?.toString()).toBe(String(frame))
+    await expect(reopened.get(scope, NaN)).rejects.toThrow()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

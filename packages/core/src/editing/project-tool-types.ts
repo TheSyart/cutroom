@@ -40,6 +40,17 @@ export type VideoProjectToolEvent =
     }
 
 export interface VideoProjectToolDeps {
+  authorizeReview?: (
+    ctx: import('./review/task-schema').Context,
+    tool: import('../harness/tools/definition').ToolRunContext,
+  ) => Promise<{ model: string; current: () => Promise<boolean> } | undefined>
+  agentExport?: {
+    getReviewServer?: () => Promise<import('./review/server').ReviewServer>
+    reviewSiteDirectory?: string
+  }
+  requestAssessment?: ReturnType<
+    typeof import('./production/reviewer').createReviewer
+  >
   resourceLibrary?: import('../media/resource-library').GeneratedResourceLibrary
   resourceCandidates?: import('../media/resource-candidates').ResourceCandidates
   resourceScan?: Pick<
@@ -86,8 +97,16 @@ export interface VideoProjectToolDeps {
     | null
     | undefined
   >
+  stageProduction?(
+    agent: Agent,
+    runId: string,
+    generation: number,
+    project: import('./types').VideoProject,
+    signal: AbortSignal,
+  ): Promise<{ generation: number; runId: string }>
   focusDraft?(agent: Agent): Promise<
     | {
+        treatmentApproved?: boolean
         project: import('./types').VideoProject
         runId: string
         generation: number
@@ -114,9 +133,11 @@ export interface VideoProjectToolDeps {
     | 'inspectFrames'
     | 'generateVoiceover'
   > & {
+    editingPermission?: VideoProjectService['editingPermission']
     addLibraryAsset?: VideoProjectService['addLibraryAsset']
     removeLibraryAsset?: VideoProjectService['removeLibraryAsset']
     inspectTimelineFrames?: VideoProjectService['inspectTimelineFrames']
+    commitEditDraft?: VideoProjectService['commitEditDraft']
     mutateBatch?: VideoProjectService['mutateBatch']
     importAssets?: VideoProjectService['importAssets']
     reconnectLinkedVideos?: VideoProjectService['reconnectLinkedVideos']

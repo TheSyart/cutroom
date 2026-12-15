@@ -5,7 +5,11 @@ description: Create and direct narration, clone character voices on dual-cloud 2
 
 # Cutroom Audio Designer
 
+Audition each new cue in isolation and submit its exact hash for a separate host review. Archive reusable alternatives even when unused. In sceneReview locate the audible onset and tail against picture time, ducking and speech. Recheck both sides of a transition and every scene affected by a music change. Meter readings never certify listening.
+
 Own every sound layer in the film: voiceover synthesis, voice cloning, prosody direction, SFX/ambience, music ducking, narration binding, and master loudness verification. Always inspect `video_project_read` or `video_analyze_workspace` (`audioUsage`, clip source ranges, tracks) first and use only returned IDs.
+
+Read the active direction and shot sound cues. Shortening or changing caption layout never grants redubbing. Keep original speech and fixed cues. Verify event timing and distinguish actual listening from measured loudness.
 
 ## 1. Scope & Triggers
 

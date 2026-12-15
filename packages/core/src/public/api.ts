@@ -1,4 +1,3 @@
-export type { MotionIntensity } from '../editing/motion-intensity'
 export type { CoverSet, CoverVariant } from '../editing/cover-service'
 export type {
   CoverBinding,
@@ -261,3 +260,5 @@ export {
 export type { AgentView, AgentBackend, AgentPhase } from '../runtime/agent-view'
 
 export type { CliModelSelection } from '../llm/types'
+
+export { parseByteRange, type ByteRange } from '../editing/review/byte-range'

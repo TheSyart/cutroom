@@ -1,7 +1,8 @@
 import { partAnimationSchema, partEventStarts } from './motion-part-animation'
 import { scene3dSchema } from './motion-3d-schema'
-import { motionIntensitySchema } from './motion-intensity'
 import { z } from 'zod'
+
+const legacyMotionIntensitySchema = z.enum(['none', 'low', 'medium', 'high'])
 
 import { MAX_MOTION_FRAME } from './motion-constants'
 
@@ -308,15 +309,17 @@ export const motionSceneSchema = z
     durationFrames: motionFrameSchema.min(1),
     sourceInFrame: motionFrameSchema,
     /** First validated preview sample on the scene's local frame clock. */
-    posterFrame: z.number().int().nonnegative().optional(),
+    posterFrame: finite.nonnegative().optional(),
     version: z.number().int().positive(),
     mode: motionModeSchema,
-    motionIntensity: motionIntensitySchema.optional(),
+    motionIntensity: legacyMotionIntensitySchema.optional(),
     objects: z.array(motionObjectSchema).max(256),
     scene3d: scene3dSchema.optional(),
     story: z.string().max(32_768),
     anchor: anchorSchema.optional(),
     playback: playbackSchema.optional(),
+    /** Absent on legacy scenes, whose scripts expect integer author frames. */
+    sampling: z.literal('project').optional(),
     pip: motionPipSchema.optional(),
     style: z.string().max(64_000).optional(),
     defs: z.string().max(64_000).optional(),
@@ -328,6 +331,16 @@ export const motionSceneSchema = z
   })
   .strict()
   .superRefine((scene, ctx) => {
+    if (
+      scene.sampling !== 'project' &&
+      scene.posterFrame !== undefined &&
+      !Number.isInteger(scene.posterFrame)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['posterFrame'],
+        message: '旧版场景的封面必须使用整数帧。',
+      })
     if (scene.objects.some((o) => o.parts?.some((p) => p.dependsOn))) {
       try {
         partEventStarts(scene.objects)
@@ -385,6 +398,7 @@ export const motionSceneSchema = z
         message: '动效素材引用 key 必须唯一。',
       })
   })
+  .transform(({ motionIntensity: _legacyMotionIntensity, ...scene }) => scene)
 
 export type MotionScene = z.infer<typeof motionSceneSchema>
 export type MotionObject = z.infer<typeof motionObjectSchema>

@@ -1,7 +1,17 @@
 <script setup lang="ts">
 /** Full-width editor top bar: home navigation inside a project, clean chrome on start page. */
 import { computed, ref, watch } from 'vue'
-import { Archive, Download, Moon, Settings, Sun } from 'lucide-vue-next'
+import {
+  Archive,
+  Download,
+  Clapperboard,
+  MonitorPlay,
+  Package,
+  Moon,
+  Palette,
+  Settings,
+  Sun,
+} from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
@@ -14,10 +24,17 @@ import { editorExport, cancelEditorExport } from './exportState'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { useTheme } from '../../composables/useTheme'
 import EditorExportModal from './EditorExportModal.vue'
+import MotionStylePicker from './MotionStylePicker.vue'
 import ProjectSwitcherPopover from './ProjectSwitcherPopover.vue'
 import { useEditingWorkspace, type RecentVideoProject } from './editingStore'
+import {
+  selectedMotionStyleIdsFor,
+  setSelectedMotionStyleIds,
+} from './motionStyleSelection'
 
 const props = defineProps<{
+  directorOpen?: boolean
+  directorBusy?: boolean
   hasProject: boolean
   projectName: string
   projectPath?: string
@@ -33,6 +50,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   'open-library': []
+  'open-director': []
+  'studio-action': [action: 'pack' | 'delivery' | 'review']
   'cover-chat': []
   'create-project': []
   'open-folder': []
@@ -43,15 +62,32 @@ const emit = defineEmits<{
 }>()
 
 const workspace = useEditingWorkspace()
+const snapshot = computed(() => workspace.state.readOnlySnapshot)
 const settings = useSettingsRoute()
 const { theme, toggle } = useTheme()
 const glassEnabled = useLiquidGlassEnabled()
 const themeGroupAnchor = ref<HTMLElement | null>(null)
+const motionLibraryOpen = ref(false)
+const selectedMotionIds = computed(() =>
+  selectedMotionStyleIdsFor(workspace.state.sessionId),
+)
+function updateSelectedMotionIds(ids: string[]): void {
+  setSelectedMotionStyleIds(workspace.state.sessionId, ids)
+}
+const motionRevealLabel = computed(() => {
+  const ids = selectedMotionIds.value
+  if (ids.length === 0) return '动效库'
+  if (ids.length === 1) return `动效库 · ${ids[0]}`
+  return `动效库 · ${ids[0]} +${ids.length - 1}`
+})
 const themeLabel = computed(() =>
   theme.value === 'dark' ? '切换浅色' : '切换深色',
 )
-const topbarUtilityOptions = [
+const topbarLibraryOptions = computed(() => [
+  { value: 'motion', label: '动效风格库', reveal: motionRevealLabel.value },
   { value: 'library', label: '全局资源库', reveal: '资源库' },
+])
+const topbarSettingsOptions = [
   { value: 'settings', label: '设置', reveal: '设置' },
 ]
 const topbarThemeOptions = computed(() => [
@@ -65,6 +101,10 @@ function handleThemeToggle(event: MouseEvent): void {
   triggerLiquidGlassSweep(event.currentTarget as Element | null, () => toggle())
 }
 function handleTopbarToolSelect(value: string): void {
+  if (value === 'motion') {
+    motionLibraryOpen.value = !motionLibraryOpen.value
+    return
+  }
   if (value === 'library') {
     emit('open-library')
     return
@@ -145,6 +185,7 @@ async function cancelExport(): Promise<void> {
         error instanceof Error ? error.message : String(error)
   }
 }
+defineExpose({ openExportModal })
 </script>
 
 <template>
@@ -152,10 +193,12 @@ async function cancelExport(): Promise<void> {
     <div class="topbar-left" data-glass-host="">
       <LiquidGlassLayer preset="pill" :swell="false" />
       <ProjectSwitcherPopover
-        :has-project="hasProject"
-        :project-name="projectName"
-        :project-path="projectPath ?? workspace.state.projectPath"
-        :read-only="workspace.readOnly.value"
+        :has-project="hasProject || Boolean(snapshot)"
+        :project-name="snapshot?.project.name ?? projectName"
+        :project-path="
+          snapshot?.projectPath ?? projectPath ?? workspace.state.projectPath
+        "
+        :read-only="Boolean(snapshot) || workspace.readOnly.value"
         :projects="recentProjects ?? workspace.state.recentProjects"
         :loading="loading"
         @create="emit('create-project')"
@@ -191,111 +234,196 @@ async function cancelExport(): Promise<void> {
     </div>
 
     <div class="topbar-actions">
-      <div class="topbar-tools" data-testid="topbar-tools-group">
-        <template v-if="glassEnabled">
-          <AsyncGlassButtonGroup
+      <template v-if="directorOpen">
+        <div class="topbar-fallback-pill" data-glass-host="">
+          <LiquidGlassLayer preset="pill" />
+          <IconButton
+            :label="themeLabel"
+            data-testid="director-theme"
+            @click="handleThemeToggle"
+          >
+            <Sun v-if="theme === 'dark'" :size="16" /><Moon v-else :size="16" />
+          </IconButton>
+          <IconButton
+            label="工程打包与恢复"
+            data-testid="director-pack"
+            :disabled="directorBusy"
+            @click="emit('studio-action', 'pack')"
+            ><Package :size="16"
+          /></IconButton>
+        </div>
+        <Button
+          size="lg"
+          class="review-button"
+          variant="secondary"
+          data-testid="director-review"
+          :disabled="directorBusy"
+          @click="emit('studio-action', 'review')"
+          ><MonitorPlay :size="16" /><span>审片</span></Button
+        >
+        <Button
+          size="lg"
+          variant="primary"
+          data-testid="director-deliver"
+          :disabled="directorBusy"
+          @click="emit('studio-action', 'delivery')"
+          >交付</Button
+        >
+      </template>
+      <template v-else>
+        <div class="topbar-tools" data-testid="topbar-tools-group">
+          <IconButton
+            v-if="hasProject"
+            label="导演工作台"
             size="lg"
-            material="tinted"
-            label="工作台工具"
-            :options="topbarUtilityOptions"
-            data-testid="topbar-utility-group"
-            @select="handleTopbarToolSelect"
-          >
-            <template #icon="{ option }">
-              <Archive v-if="option.value === 'library'" :size="16" />
-              <Settings v-else :size="16" />
-            </template>
-          </AsyncGlassButtonGroup>
-          <span
-            ref="themeGroupAnchor"
-            class="topbar-theme-anchor"
-            data-testid="editor-theme-toggle"
-          >
-            <AsyncGlassButtonGroup
-              size="lg"
-              material="clear"
-              label="切换主题"
-              :options="topbarThemeOptions"
-              @select="handleTopbarToolSelect"
+            shape="circle"
+            :glass="true"
+            data-testid="editor-director"
+            :disabled="loading"
+            @click="emit('open-director')"
+            ><Clapperboard :size="16"
+          /></IconButton>
+          <template v-if="glassEnabled">
+            <span
+              class="topbar-theme-anchor"
+              data-testid="topbar-utility-group"
             >
-              <template #icon>
+              <AsyncGlassButtonGroup
+                size="lg"
+                material="tinted"
+                label="创作库"
+                :options="topbarLibraryOptions"
+                @select="handleTopbarToolSelect"
+              >
+                <template #icon="{ option }">
+                  <Palette v-if="option.value === 'motion'" :size="16" />
+                  <Archive v-else :size="16" />
+                </template>
+              </AsyncGlassButtonGroup>
+            </span>
+            <span
+              class="topbar-theme-anchor"
+              data-testid="editor-settings-button"
+            >
+              <AsyncGlassButtonGroup
+                size="lg"
+                material="clear"
+                label="设置"
+                :options="topbarSettingsOptions"
+                @select="handleTopbarToolSelect"
+              >
+                <template #icon>
+                  <Settings :size="16" />
+                </template>
+              </AsyncGlassButtonGroup>
+            </span>
+            <span
+              ref="themeGroupAnchor"
+              class="topbar-theme-anchor"
+              data-testid="editor-theme-toggle"
+            >
+              <AsyncGlassButtonGroup
+                size="lg"
+                material="clear"
+                label="切换主题"
+                :options="topbarThemeOptions"
+                @select="handleTopbarToolSelect"
+              >
+                <template #icon>
+                  <Sun v-if="theme === 'dark'" :size="16" />
+                  <Moon v-else :size="16" />
+                </template>
+              </AsyncGlassButtonGroup>
+            </span>
+          </template>
+          <template v-else>
+            <div
+              class="topbar-fallback-pill topbar-fallback-tinted"
+              data-testid="topbar-utility-group"
+            >
+              <IconButton
+                :label="motionRevealLabel"
+                :active="motionLibraryOpen || selectedMotionIds.length > 0"
+                data-testid="motion-style-trigger"
+                @click="motionLibraryOpen = !motionLibraryOpen"
+              >
+                <Palette :size="16" />
+              </IconButton>
+              <IconButton
+                label="全局资源库"
+                data-testid="editor-library-button"
+                @click="emit('open-library')"
+              >
+                <Archive :size="16" />
+              </IconButton>
+            </div>
+            <div class="topbar-fallback-pill">
+              <IconButton
+                label="设置"
+                data-testid="editor-settings-button"
+                @click="settings.openSettings('acp')"
+              >
+                <Settings :size="16" />
+              </IconButton>
+            </div>
+            <div class="topbar-fallback-pill">
+              <IconButton
+                :label="themeLabel"
+                data-testid="editor-theme-toggle"
+                @click="handleThemeToggle"
+              >
                 <Sun v-if="theme === 'dark'" :size="16" />
                 <Moon v-else :size="16" />
-              </template>
-            </AsyncGlassButtonGroup>
-          </span>
-        </template>
-        <template v-else>
-          <div
-            class="topbar-fallback-pill topbar-fallback-tinted"
-            data-testid="topbar-utility-group"
-          >
-            <IconButton
-              label="全局资源库"
-              data-testid="editor-library-button"
-              @click="emit('open-library')"
-            >
-              <Archive :size="16" />
-            </IconButton>
-            <IconButton
-              label="设置"
-              data-testid="editor-settings-button"
-              @click="settings.openSettings('acp')"
-            >
-              <Settings :size="16" />
-            </IconButton>
-          </div>
-          <div class="topbar-fallback-pill">
-            <IconButton
-              :label="themeLabel"
-              data-testid="editor-theme-toggle"
-              @click="handleThemeToggle"
-            >
-              <Sun v-if="theme === 'dark'" :size="16" />
-              <Moon v-else :size="16" />
-            </IconButton>
-          </div>
-        </template>
-      </div>
-      <Button
-        v-if="exporting"
-        type="button"
-        variant="ghost"
-        size="lg"
-        class="export-cancel-pill"
-        data-glass-host=""
-        data-testid="editor-export-cancel"
-        :disabled="currentExport?.cancelling"
-        @click="cancelExport"
-        ><LiquidGlassLayer preset="pill" />取消导出</Button
-      >
-      <Button
-        v-else
-        type="button"
-        class="export-button"
-        size="lg"
-        :glass="false"
-        data-glass-host=""
-        data-testid="editor-export"
-        :aria-label="
-          currentExport?.result?.kind === 'failed' ? '重新导出' : '导出视频'
-        "
-        :title="
-          hasProject ? exportBlock || exportDetail : '导入素材并剪辑后可导出'
-        "
-        :disabled="!hasProject || Boolean(exportBlock)"
-        @click="openExportModal"
-      >
-        <LiquidGlassLayer
-          preset="tinted"
+              </IconButton>
+            </div>
+          </template>
+        </div>
+        <Button
+          v-if="exporting"
+          type="button"
+          variant="ghost"
+          size="lg"
+          class="export-cancel-pill"
+          data-glass-host=""
+          data-testid="editor-export-cancel"
+          :disabled="currentExport?.cancelling"
+          @click="cancelExport"
+          ><LiquidGlassLayer preset="pill" />取消导出</Button
+        >
+        <Button
+          v-else
+          type="button"
+          class="export-button"
+          size="lg"
+          :glass="false"
+          data-glass-host=""
+          data-testid="editor-export"
+          :aria-label="
+            currentExport?.result?.kind === 'failed' ? '重新导出' : '导出视频'
+          "
+          :title="
+            hasProject ? exportBlock || exportDetail : '导入素材并剪辑后可导出'
+          "
           :disabled="!hasProject || Boolean(exportBlock)"
-        />
-        <Download :size="16" /><span>{{
-          currentExport?.result?.kind === 'failed' ? '重新导出' : '导出'
-        }}</span>
-      </Button>
+          @click="openExportModal"
+        >
+          <LiquidGlassLayer
+            preset="tinted"
+            :disabled="!hasProject || Boolean(exportBlock)"
+          />
+          <Download :size="16" /><span>{{
+            currentExport?.result?.kind === 'failed' ? '重新导出' : '导出'
+          }}</span>
+        </Button>
+      </template>
     </div>
   </header>
+  <MotionStylePicker
+    v-model:open="motionLibraryOpen"
+    hide-trigger
+    :selected-ids="selectedMotionIds"
+    @update:selected-ids="updateSelectedMotionIds"
+  />
   <EditorExportModal
     v-model:open="showExport"
     :project-name="projectName"
@@ -488,6 +616,7 @@ async function cancelExport(): Promise<void> {
   .topbar-tools {
     gap: var(--space-1-5);
   }
+  .review-button span,
   .export-button span {
     display: none;
   }

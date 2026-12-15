@@ -26,6 +26,12 @@ import type {
   ResourceSource,
 } from './resource-library'
 
+import {
+  reviewStatus,
+  verifyReview,
+  type LogoInfo,
+  type ResourceReview,
+} from './resource-review'
 const VOICEOVER_OPERATIONS = new Set([
   'synthesizeSpeech',
   'generateVoiceover',
@@ -64,6 +70,7 @@ const scannedAsset = z.object({
     'reference',
   ]),
   resourceId: z.string().optional(),
+  originalSha256: z.string().optional(),
   reason: z.string().optional(),
 })
 const scannedProject = z.object({
@@ -309,7 +316,20 @@ export class ResourceLibraryScan {
   }
   private async run(retry: boolean) {
     const saved = await this.load()
-    if (saved.complete && !retry) return saved
+    const needsFingerprint = (a: Entry) =>
+      a.status === 'unused' && !a.originalSha256
+    if (
+      saved.complete &&
+      !retry &&
+      !saved.projects.some((p) => p.assets.some(needsFingerprint))
+    )
+      return saved
+    const approved = new Set(
+      this.library
+        .search({ availability: 'all' })
+        .filter((x) => reviewStatus(x.review) === 'passed')
+        .map((x) => x.id),
+    )
     if (saved.complete)
       await this.checkpoint((report) => {
         report.complete = false
@@ -325,7 +345,9 @@ export class ResourceLibraryScan {
         old &&
         !retry &&
         !old.error &&
-        !old.assets.some((a) => a.status === 'unverified')
+        !old.assets.some(
+          (a) => a.status === 'unverified' || needsFingerprint(a),
+        )
       )
         continue
       const current: ProjectReport = { projectPath: root, assets: [] }
@@ -371,11 +393,6 @@ export class ResourceLibraryScan {
             continue
           }
           const uses = data.facts.uses.filter((u) => u.assetId === a.id)
-          if (!uses.length) {
-            entry.status = 'unused'
-            entry.reason = '尚未在剪辑或动效中采用，可手动收藏'
-            continue
-          }
           const scenes = new Set(
             data.facts.sceneEntries
               .filter((se) => uses.some((u) => u.id === se.useId))
@@ -402,12 +419,23 @@ export class ResourceLibraryScan {
                 () => (receipts ??= soundReceipts(root)),
                 images,
               )
+              entry.originalSha256 = input.expectedSha256
+              if (!uses.length && !approved.has(input.expectedSha256)) {
+                if (
+                  (await portableDigest(await realpath(input.originalPath))) !==
+                  input.expectedSha256
+                )
+                  throw new Error('待复核原件与生成记录不符。')
+                entry.status = 'unused'
+                entry.reason = '原件已核验，尚缺可复用性复核。'
+                break
+              }
               const record = await this.library.importOriginal(input)
               entry.resourceId = record.id
               // Historical production receipts carry their own actual scene and action.
               if (input.source.sceneId !== sceneId) break
             }
-            entry.status = 'collected'
+            if (entry.resourceId) entry.status = 'collected'
           } catch (e) {
             entry.status = 'unverified'
             entry.reason = reason(e)
@@ -445,11 +473,15 @@ export class ResourceLibraryScan {
     assetId: string
     name?: string
     purpose?: string
+    logo?: LogoInfo
+    review?: ResourceReview
   }) {
     const root = await realpath(input.projectPath)
     const report = await this.ensure()
     const row = report.projects.find((p) => p.projectPath === root)
     if (
+      !input.logo &&
+      !input.review &&
       !row?.assets.some(
         (a) =>
           a.assetId === input.assetId &&
@@ -460,23 +492,58 @@ export class ResourceLibraryScan {
     const snapshot = await this.reader.readForResourceScan(root)
     const project = snapshot?.project,
       asset = project?.assets.find((a) => a.id === input.assetId)
-    if (!asset || !project || row.projectId !== project.projectId)
+    if (
+      !asset ||
+      !project ||
+      (row && row.projectId !== project.projectId) ||
+      asset.libraryResourceId ||
+      isProjectOnlyVoiceoverAsset(asset)
+    )
       throw new Error('工程或素材已发生变化，请刷新扫描。')
     const source = {
       projectId: project.projectId,
       projectName: project.name,
       assetId: asset.id,
     }
-    const original = await this.original(
-      root,
-      project,
-      asset,
-      source,
-      () => soundReceipts(root),
-      new LegacyImageOriginals(this.imageArchive),
-      input,
+    if (
+      input.logo &&
+      (asset.kind !== 'image' ||
+        asset.generation ||
+        asset.origin?.kind === 'generated')
     )
-    const record = await this.library.importOriginal(original)
+      throw new Error('请使用已导入的 Logo 图片原件。')
+    const original: ResourceOriginal = input.logo
+      ? await (async () => {
+          const originalPath = await projectFile(root, asset.path)
+          const expectedSha256 = await portableDigest(originalPath)
+          if (
+            !expectedSha256 ||
+            (asset.linkedSource && asset.linkedSource.sha256 !== expectedSha256)
+          )
+            throw new Error('Logo 原件已变化。')
+          return {
+            originalPath,
+            expectedSha256,
+            kind: 'image' as const,
+            name: input.name ?? asset.displayName,
+            purpose: input.purpose ?? '品牌 Logo',
+            source: { ...source, subtype: 'logo', logo: input.logo },
+          }
+        })()
+      : await this.original(
+          root,
+          project,
+          asset,
+          source,
+          () => soundReceipts(root),
+          new LegacyImageOriginals(this.imageArchive),
+          input,
+        )
+    if (input.review) verifyReview(input.review, original.expectedSha256)
+    const stored = await this.library.importOriginal(original)
+    const record = input.review
+      ? this.library.recordReview(stored.id, input.review)
+      : stored
     await this.checkpoint((current) => {
       const entry = current.projects
         .find(
@@ -486,7 +553,7 @@ export class ResourceLibraryScan {
       if (entry) {
         entry.status = 'collected'
         entry.resourceId = record.id
-        entry.reason = '手动收藏'
+        entry.reason = input.review ? '已记录素材复核' : '手动收藏'
       }
     })
     return record

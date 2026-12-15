@@ -1,10 +1,34 @@
+import { MOTION_FPS } from '@emperor/core/editing'
+
 /** Trusted program installed by the painter in its isolated, network-free 2D document. */
 
 export const motionDrawProgram = `(objects, config) => {
-  const { width, height, authoredWidth = width, authoredHeight = height, scale = 1, offsetX = 0, offsetY = 0, duration, sourceInFrame = 0, mode, background, style, defs, zones, assets, cues: sceneCues = [] } = config
+  const { width, height, pixelWidth = width, pixelHeight = height, authoredWidth = width, authoredHeight = height, scale = 1, offsetX = 0, offsetY = 0, duration, sourceInFrame = 0, mode, background, style, defs, zones, assets, cues: sceneCues = [] } = config
+  const authorFps = ${MOTION_FPS}
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   let currentLocalTime = 0
+  let currentTime = 0
+  let currentFrame = 0
+  let currentObjectId = ''
+  let currentRoot = null
   let currentObjectCues = []
+  const webglSlots = new Map()
+  let modelRoots = null
+  const disposeThreeMaterial = (mat) => {
+    if (!mat) return
+    const texKeys = ['map','alphaMap','aoMap','bumpMap','displacementMap','emissiveMap','envMap','lightMap','metalnessMap','normalMap','roughnessMap']
+    for (const k of texKeys) mat[k]?.dispose?.()
+    mat.dispose?.()
+  }
+  const disposeThreeScene = (scene) => {
+    if (!scene || typeof scene.traverse !== 'function') return
+    scene.traverse((obj) => {
+      obj.geometry?.dispose?.()
+      if (Array.isArray(obj.material)) obj.material.forEach(disposeThreeMaterial)
+      else disposeThreeMaterial(obj.material)
+      if (obj.isLight) obj.dispose?.()
+    })
+  }
   const ease = {
     linear: (x) => clamp(x, 0, 1),
     expoOut: (x) => { const t = clamp(x, 0, 1); return t === 1 ? 1 : 1 - Math.pow(2, -10 * t) },
@@ -35,7 +59,7 @@ export const motionDrawProgram = `(objects, config) => {
   const cameraElements = new WeakMap()
   const cm = {
     get localTime() { return currentLocalTime },
-    stage: Object.freeze({ width: authoredWidth, height: authoredHeight, fps: 30, duration, mode, ...zones }),
+    stage: Object.freeze({ width: authoredWidth, height: authoredHeight, fps: authorFps, duration, mode, ...zones }),
     asset: (key) => (assets && typeof assets[key] === 'string' ? assets[key] : ''),
     clamp,
     ease,
@@ -110,7 +134,7 @@ export const motionDrawProgram = `(objects, config) => {
       el.style.opacity = String(clamp(dt / 0.04, 0, 1))
       el.style.transform = 'rotate(' + rot.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')'
       if (containerEl && dt >= 0.16 && dt < 0.24) {
-        const frameOffset = Math.floor((dt - 0.16) * 30)
+        const frameOffset = Math.floor((dt - 0.16) * authorFps)
         const dx = frameOffset % 2 === 0 ? 4 : -4
         containerEl.style.transform = 'translateX(' + dx + 'px)'
       }
@@ -175,6 +199,118 @@ export const motionDrawProgram = `(objects, config) => {
       }
       if (p >= 1) el.style.visibility = 'hidden'
       return p
+    },
+    webgl: (targetOrSelector, setupFn) => {
+      const targetCanvas =
+        typeof targetOrSelector === 'string'
+          ? currentRoot && currentRoot.querySelector(targetOrSelector)
+          : targetOrSelector
+      if (!targetCanvas || targetCanvas.tagName !== 'CANVAS')
+        throw new Error('cm.webgl 需要一个 <canvas> 元素或匹配它的选择器。')
+      if (!window.THREE)
+        throw new Error('离线 THREE 运行时未加载，请确保在 draw 中调用 cm.webgl。')
+      const logicalW =
+        Number(targetCanvas.getAttribute('width')) ||
+        targetCanvas.clientWidth ||
+        authoredWidth
+      const logicalH =
+        Number(targetCanvas.getAttribute('height')) ||
+        targetCanvas.clientHeight ||
+        authoredHeight
+      const pixelScale = (pixelWidth || width) / Math.max(1, authoredWidth)
+      const pw = Math.max(2, Math.min(3840, Math.round(logicalW * pixelScale)))
+      const ph = Math.max(2, Math.min(3840, Math.round(logicalH * pixelScale)))
+      const slotKey =
+        currentObjectId +
+        ':' +
+        (targetCanvas.id || targetCanvas.getAttribute('data-slot') || '0')
+      let slot = webglSlots.get(slotKey)
+      if (!slot) {
+        const renderer = new window.THREE.WebGLRenderer({
+          alpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true,
+        })
+        renderer.setSize(pw, ph, false)
+        renderer.setClearColor(0x000000, 0)
+        slot = {
+          renderer,
+          lost: false,
+          ctx: Object.freeze({
+            width: logicalW,
+            height: logicalH,
+            pixelWidth: pw,
+            pixelHeight: ph,
+            aspect: logicalW / Math.max(1, logicalH),
+            renderer,
+            asset: cm.asset,
+          }),
+          state: null,
+        }
+        renderer.domElement.addEventListener('webglcontextlost', (event) => {
+          event.preventDefault()
+          slot.lost = true
+        })
+        slot.state = (typeof setupFn === 'function' ? setupFn(window.THREE, slot.ctx) : null) || {}
+        webglSlots.set(slotKey, slot)
+        window.registerCutroom3dCleanup?.(() => {
+          try {
+            slot.state?.dispose?.()
+          } catch {}
+          try {
+            disposeThreeScene(slot.state?.scene)
+          } catch {}
+          try {
+            renderer.dispose()
+            renderer.forceContextLoss?.()
+          } catch {}
+          webglSlots.delete(slotKey)
+        })
+      }
+      if (slot.lost || slot.renderer.getContext().isContextLost())
+        throw new Error('webgl_context_lost')
+      if (typeof slot.state?.update === 'function')
+        slot.state.update(currentTime, currentFrame, slot.ctx)
+      if (slot.state?.scene && slot.state?.camera)
+        slot.renderer.render(slot.state.scene, slot.state.camera)
+      if (modelRoots && slot.state?.scene) {
+        const visit = (node) => {
+          if (!node || node.isCamera || node.isLight || node.visible === false) return
+          const name = node.userData?.cutroomObjectId || node.name
+          if (name || node.geometry || !node.children?.length) {
+            modelRoots.push(typeof name === 'string' && name.length <= 128 ? name : '')
+          } else node.children.forEach(visit)
+        }
+        for (const root of slot.state.scene.children || []) visit(root)
+      }
+      if (slot.renderer.getContext().isContextLost())
+        throw new Error('webgl_context_lost')
+      if (targetCanvas.width !== pw) targetCanvas.width = pw
+      if (targetCanvas.height !== ph) targetCanvas.height = ph
+      const ctx2d = targetCanvas.getContext('2d')
+      if (ctx2d) {
+        ctx2d.clearRect(0, 0, pw, ph)
+        ctx2d.globalAlpha = 1
+        ctx2d.drawImage(slot.renderer.domElement, 0, 0, pw, ph)
+      }
+      const camera = slot.state?.camera
+      return {
+        THREE: window.THREE,
+        renderer: slot.renderer,
+        scene: slot.state?.scene,
+        camera,
+        state: slot.state,
+        project: (x, y, z) => {
+          if (!camera) return { x: 0, y: 0, z: 0, visible: false }
+          const v = new window.THREE.Vector3(x, y, z).project(camera)
+          return {
+            x: (v.x + 1) * 0.5 * logicalW,
+            y: (1 - v.y) * 0.5 * logicalH,
+            z: v.z,
+            visible: v.z >= -1 && v.z <= 1,
+          }
+        },
+      }
     },
   }
   Object.freeze(cm)
@@ -296,11 +432,14 @@ export const motionDrawProgram = `(objects, config) => {
     document.body.append(el)
     inspectionCaption = { el, opaqueBox:style.backgroundOpacity > 0 }
   }
-  window.drawCutroomFrame = async (frame, layerFilter = 'all', backgroundOverride, scope, partStates) => {
+  window.drawCutroomFrame = async (frame, layerFilter = 'all', backgroundOverride, scope, partStates, collectModels = false) => {
+    modelRoots = collectModels ? [] : null
     stage.style.transform = stageTransform
     inspectionCaption?.el.remove()
     inspectionCaption = null
-    currentLocalTime = Math.max(0, (frame - sourceInFrame) / 30)
+    currentTime = frame / authorFps
+    currentFrame = frame
+    currentLocalTime = Math.max(0, (frame - sourceInFrame) / authorFps)
     const activeBg = typeof backgroundOverride === 'string' ? backgroundOverride : background
     document.documentElement.style.background = activeBg
     document.body.style.background = activeBg
@@ -319,19 +458,23 @@ export const motionDrawProgram = `(objects, config) => {
       // text, SVGs and child order; no mutated node survives into the next frame.
       const root = templates[i].cloneNode(true)
       stage.append(root)
+      currentObjectId = o.id
+      currentRoot = root
       currentObjectCues = o.cues || []
       if (o.enter) cm.enter(root, o.enter.kind, o.enter.at, o.enter.duration, o.enter.distance)
       if (o.exit) cm.exit(root, o.exit.kind, o.exit.at, o.exit.duration)
-      if (painters[i]) painters[i](root,frame/30,frame,gsap,cm)
+      if (painters[i]) painters[i](root,frame/authorFps,frame,gsap,cm)
+      currentRoot = null
+      currentObjectId = ''
     }
-    gsap.globalTimeline.totalTime(frame/30, true)
+    gsap.globalTimeline.totalTime(frame/authorFps, true)
     for (const animation of stage.getAnimations({subtree:true})) {
       animation.pause()
-      animation.currentTime = frame*1000/30
+      animation.currentTime = frame*1000/authorFps
     }
     for (const svg of stage.querySelectorAll('svg')) {
       svg.pauseAnimations()
-      svg.setCurrentTime(frame/30)
+      svg.setCurrentTime(frame/authorFps)
     }
     // Apply the saved part animation after authored drawing and GSAP seeking.
     // Preserve the authored local transform and its parent projection.
@@ -419,7 +562,7 @@ export const motionDrawProgram = `(objects, config) => {
     gsap.ticker.sleep()
     await document.fonts.ready
     await Promise.all([...stage.querySelectorAll('img')].map(i => i.decode().catch(() => {})))
-    return stage.getBoundingClientRect().width
+    return modelRoots || stage.getBoundingClientRect().width
   }
   window.auditCutroomFrame = (frame) => {
     const issues = []

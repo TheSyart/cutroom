@@ -85,7 +85,7 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
   const treeRead = defineTool({
     name: 'video_tree_read',
     description:
-      'Read the saved film or current precision draft Structure Tree with thesis, chapters, anchor-resolved scenes, branches and covers. Each returned scene has a sceneNumber (one-based across chapters). To find 第三幕, match the response sceneNumber 3 and its id to facts.sceneEntries[].sceneId. facts counts files, independent uses and scene entries separately. Pass includeBranchItems:true for stable clip/object use IDs, preview intervals, audio roles and source trims, and visible picture boundaries. Each boundary has its before/after pictures, cut frame, transition kind and half-open [startFrame,endFrame). unresolvedPictureTransitions contains stored records whose two adjacent shots no longer match. Each sceneEntry intersects a use with a scene. Pass includeEditorialTree:true to read the same input, act, scene, subtitle, shot, motion and scoped audio nodes displayed on the editor canvas. Missing roles are unmarked. unresolvedMotionBindings lists calls whose keys cannot be resolved from the object source.',
+      'Read scene.shot plans and timecoded reviewHints for editorial checks, then verify by actual playback. Read the saved film or current precision draft Structure Tree with thesis, chapters, anchor-resolved scenes, branches and covers. Each returned scene has a sceneNumber (one-based across chapters). To find 第三幕, match the response sceneNumber 3 and its id to facts.sceneEntries[].sceneId. facts counts files, independent uses and scene entries separately. Pass includeBranchItems:true for stable clip/object use IDs, preview intervals, audio roles and source trims, and visible picture boundaries. Each boundary has its before/after pictures, cut frame, transition kind and half-open [startFrame,endFrame). unresolvedPictureTransitions contains stored records whose two adjacent shots no longer match. Each sceneEntry intersects a use with a scene. Pass includeEditorialTree:true to read the same input, act, scene, subtitle, shot, motion and scoped audio nodes displayed on the editor canvas. Missing roles are unmarked. unresolvedMotionBindings lists calls whose keys cannot be resolved from the object source.',
     category: 'editing',
     input: treeReadInput,
     isConcurrencySafe: () => true,
@@ -170,8 +170,12 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
             : scene.branches.map(({ items: _items, ...summary }) => summary),
         })),
       }))
+      const inspected = await deps.service.inspect(sessionId)
       return JSON.stringify({
         ...tree,
+        registeredObjects: inspected.projectPath
+          ? await (await import('./review/tasks')).objectIndex(inspected)
+          : [],
         ...(args.includeEditorialTree && {
           editorialTree: resolveEditorialTree(project, tree),
         }),
@@ -216,7 +220,7 @@ export function createStructureTools(deps: VideoProjectToolDeps) {
   const structureApply = defineTool({
     name: 'video_structure_apply',
     description:
-      'Create, update, or remove chapters, scenes, thesis, and rationale on the Film Structure Tree in one atomic undoable command. Anchor every scene by source_range (assetId + sourceIn/sourceOut) whenever possible so timeline cuts never cause drift; use clips for multi-asset montage and timeline_range (start/end in timeline seconds) for fixed compositions, including scenes without source footage.',
+      'Create, update, or remove chapters, scenes, thesis, and rationale on the Film Structure Tree in one atomic undoable command. For critical scenes add shot with subject, action, evidence (source, illustration or unverified), question, visibleAnswer, alternatives differing in narrative or staging, camera, transition and sound. Use shot.blocking.beats with increasing relative at (0..1), focus subject id, action and normalized pre-camera marks {subjectId,depth:front|middle|back,x,y,width,height}. Link cameraId, transferTo and occlusionReason when intentional. Inspect reviewHints and the actual render. Anchor every scene by source_range (assetId + sourceIn/sourceOut) whenever possible so timeline cuts never cause drift; use clips for multi-asset montage and timeline_range (start/end in timeline seconds) for fixed compositions, including scenes without source footage.',
     category: 'editing',
     input: structureApplyInput,
     isConcurrencySafe: () => false,

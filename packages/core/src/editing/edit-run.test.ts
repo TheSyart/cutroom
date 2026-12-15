@@ -20,6 +20,8 @@ import { applyDraftCommands, unreadSourceEdits } from './draft-observation'
 import { VideoProjectService } from './project-store'
 import { discoverWorkspaceMedia } from './workspace-inputs'
 import type { VideoProjectSession } from './types'
+import { projectOperation } from './mcp-operation'
+import { active, decide, loadTasks, taskAction } from './review/tasks'
 
 const folders: string[] = []
 afterEach(async () => {
@@ -460,6 +462,108 @@ it('previews batches without saving and publishes exactly one versioned draft up
   expect((await projects.inspect(sessionId)).project.clips).toHaveLength(1)
 })
 
+it('keeps the managed draft bound to one authorized wording change across subsequent edits', async () => {
+  const { service, projects, sessionId, project } = await fixture()
+  const scope = recipient.scope
+  const seed = await projects.mutateBatch({
+    sessionId,
+    expectedRevision: project.revision,
+    commands: [
+      { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+      { type: 'addSubtitle', start: 0, end: 1, text: '14:23' },
+    ],
+  })
+  const { runId } = await service.create(sessionId, '原话不变', 'new', true)
+  await service.propose(sessionId, scope, treatment)
+  await service.decide(sessionId, runId, 'allowed-once')
+  const op = <T>(fn: () => Promise<T>) =>
+    projectOperation.run(
+      {
+        sessionId,
+        source: 'external_mcp',
+        projectPath: seed.projectPath,
+        observedRevision: seed.project.revision,
+        turn: 1,
+        model: 'fixture',
+        callId: randomUUID(),
+        commits: [],
+      },
+      fn,
+    )
+  await op(() =>
+    taskAction(seed, {
+      kind: 'create',
+      requestId: randomUUID(),
+      mode: 'managed',
+      policy: {
+        direction: '锁定时间',
+        input: 'lockedScript',
+        allowSplice: false,
+        allowReorder: false,
+        protectedSections: [],
+      },
+    }),
+  )
+  const approve = () =>
+    op(async () => {
+      const t = active(await loadTasks(seed))!
+      await decide(seed, {
+        taskId: t.taskId,
+        epoch: t.epoch,
+        questionId: t.pending!.questionId,
+        choice: 'approve',
+        reply: '同意',
+      })
+    })
+  await approve()
+  const confirm = vi.fn()
+  const change = (text: string, generation: number) =>
+    op(async () => {
+      const commands = [
+        {
+          type: 'updateSubtitle' as const,
+          subtitleId: seed.project.subtitles[0]!.id,
+          text,
+        },
+      ]
+      const preview = await service.preview(
+        sessionId,
+        scope,
+        commands,
+        generation,
+      )
+      return service.stage(
+        sessionId,
+        scope,
+        'fine_cut',
+        commands,
+        undefined,
+        generation,
+        { id: preview.narrativeReview!.proposalId, confirm },
+      )
+    })
+  await expect(change('14:24', 0)).rejects.toMatchObject({
+    code: 'direction_required',
+  })
+  await approve()
+  await change('14:24', 0)
+  await op(() =>
+    service.stage(sessionId, scope, 'fine_cut', [
+      { type: 'updateCanvas', background: '#123456' },
+    ]),
+  )
+  await expect(change('14:25', 2)).rejects.toMatchObject({
+    code: 'direction_required',
+  })
+  expect(
+    (await service.draftSnapshot(sessionId, runId))!.project.subtitles[0]!.text,
+  ).toBe('14:24')
+  expect((await projects.inspect(sessionId)).project.subtitles[0]!.text).toBe(
+    '14:23',
+  )
+  expect(confirm).not.toHaveBeenCalled()
+})
+
 it('retains fixed caption styles and requires fresh rendered evidence after repairing an occlusion', async () => {
   const { options, sessionId, project } = await fixture()
   const scope = recipient.scope
@@ -839,6 +943,40 @@ it('requires one treatment approval and commits a reviewed batch as one undo ste
   const reopened = new EditRunService(options)
   await reopened.restore(sessionId)
   expect((await projects.inspect(sessionId)).project.clips).toEqual([])
+})
+
+it('reuses and delivers a reviewed speech-free cut without requesting an opted out transcript', async () => {
+  const { options, sessionId, project } = await fixture()
+  let audits = 0
+  const service = new EditRunService({
+    ...options,
+    reviewSpeech: async () => {
+      audits++
+      throw Error('unexpected speech request')
+    },
+  })
+  const proposal = await service.create(
+    sessionId,
+    '无口播，不用转写。保留原有音效。',
+  )
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, proposal.runId, 'allowed-once')
+  await service.stage(sessionId, recipient.scope, 'fine_cut', [
+    { type: 'addClip', assetId: project.assets[0]!.id, duration: 2 },
+  ])
+  const review = await service.review(sessionId, recipient.scope)
+  await service.recordReviewFrames(sessionId, recipient.scope, review.targets)
+  expect(
+    (await service.review(sessionId, recipient.scope)).checkedFrames,
+  ).toEqual(review.targets)
+  expect(
+    await service.finish(sessionId, recipient.scope, {
+      summary: '全片复看',
+      bookmarks: [],
+      checkedTimes: review.targets,
+    }),
+  ).toMatchObject({ state: 'delivered' })
+  expect(audits).toBe(0)
 })
 
 it('blocks delivery when the rendered voice repeats, then accepts a new checked draft without another approval', async () => {
@@ -2590,9 +2728,9 @@ it('requires an actual precision preview and releases its session lock while the
   ])
 })
 
-it('records one-second coverage warnings for native footage in a high motion draft without claiming the film was static', async () => {
+it('records one-second coverage warnings for native footage in a full-coverage motion draft without claiming the film was static', async () => {
   const { projects, service, sessionId, project } = await fixture()
-  await projects.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+  await projects.setMotionEnabled({ sessionId, enabled: true })
   const { runId } = await service.create(sessionId, '解释流程，全片动效')
   await service.propose(sessionId, recipient.scope, {
     ...treatment,
@@ -2620,9 +2758,9 @@ it('records one-second coverage warnings for native footage in a high motion dra
   )
 })
 
-it('uses scoped scene inspection for highlight motion at high intensity', async () => {
+it('uses scoped scene inspection for highlight motion', async () => {
   const { projects, service, sessionId, project } = await fixture()
-  await projects.setMotionIntensity({ sessionId, motionIntensity: 'high' })
+  await projects.setMotionEnabled({ sessionId, enabled: true })
   const { runId } = await service.create(
     sessionId,
     '只在指定位置制作高强度动效',
@@ -2828,5 +2966,66 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
     const live = (await projects.inspect(sessionId)).project
     expect(live.referencePlan).toBeUndefined()
     expect(live.cameraClips ?? []).toEqual([])
+  },
+)
+
+it.each([true, false])(
+  'stages a production source with a guarded draft generation (managed=%s)',
+  async (managed) => {
+    const { service, projects, sessionId } = await fixture('empty')
+    const run = await service.create(
+      sessionId,
+      '把制作源放入草稿，采用前不要改动原片',
+      'new',
+      managed,
+    )
+    await service.propose(sessionId, recipient.scope, treatment)
+    await service.decide(sessionId, run.runId, 'allowed-once')
+    const snapshot = await service.source(sessionId, recipient.scope)
+    await mkdir(join(snapshot.projectPath, 'production'), { recursive: true })
+    await writeFile(
+      join(snapshot.projectPath, 'production', 'scene.html'),
+      '<main>例子</main>',
+    )
+    const { runProduction } = await import('./production/service')
+    const signal = new AbortController().signal
+    const save = () =>
+      runProduction(
+        projects,
+        snapshot,
+        {
+          kind: 'register',
+          sourceId: 'demo',
+          entry: 'scene.html',
+          files: ['scene.html'],
+          bindings: [],
+          expectedRevision: snapshot.project.revision,
+          engine: 'web',
+          fps: 48,
+          note: '演示稿',
+        },
+        signal,
+        (candidate) =>
+          service.stageProduction(
+            sessionId,
+            recipient.scope,
+            run.runId,
+            snapshot.generation,
+            candidate,
+            signal,
+          ),
+      )
+    expect(await save()).toMatchObject({
+      status: 'staged',
+      generation: snapshot.generation + 1,
+    })
+    const next = await service.source(sessionId, recipient.scope)
+    expect(next.project.production?.sources[0]?.entry).toBe('scene.html')
+    expect(
+      Boolean((await projects.inspect(sessionId)).project.production),
+    ).toBe(!managed)
+    await expect(save()).rejects.toMatchObject({
+      code: 'draft_generation_conflict',
+    })
   },
 )

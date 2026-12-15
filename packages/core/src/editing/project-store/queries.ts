@@ -94,6 +94,7 @@ export class ProjectQueries {
   /** Read-only summaries for home project cards (never mutates, migrates, or creates sessions). */
   async listSummaries(
     projectPaths: readonly string[],
+    purpose: 'home' | 'binding' = 'home',
   ): Promise<VideoProjectSummary[]> {
     const unique = [
       ...new Set(
@@ -112,7 +113,9 @@ export class ProjectQueries {
       const batch = await Promise.all(
         unique
           .slice(index, index + 4)
-          .map((projectPath) => this.summarizeProject(projectPath, getFfmpeg)),
+          .map((projectPath) =>
+            this.summarizeProject(projectPath, getFfmpeg, purpose),
+          ),
       )
       results.push(...batch)
     }
@@ -122,6 +125,7 @@ export class ProjectQueries {
   private async summarizeProject(
     projectPath: string,
     getFfmpeg: () => Promise<string | null>,
+    purpose: 'home' | 'binding',
   ): Promise<VideoProjectSummary> {
     let root: string
     try {
@@ -151,6 +155,19 @@ export class ProjectQueries {
       } catch {
         sessionId = undefined
       }
+    }
+    // MCP discovery only needs an address and a display name. Resolving
+    // linked originals or preparing posters here can block unrelated clients.
+    // The selected project is still validated by inspect/open.
+    if (purpose === 'binding') {
+      const saved = await readProjectManifest(root)
+      const summary = { projectPath, sessionId, missing: false }
+      if (saved && (!metadata || saved.projectId === metadata.projectId))
+        return { ...summary, name: saved.name }
+      const legacy = await this.services.repository
+        .loadProject(root, manifestFile, true)
+        .catch(() => null)
+      return { ...summary, name: legacy?.project.name }
     }
     const [projectManifest, stamps] = await Promise.all([
       readProjectManifest(root),

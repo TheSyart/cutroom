@@ -10,6 +10,11 @@ const line = z.string().trim().min(1).max(500)
 export const projectBriefSchema = z
   .object({
     goal: line,
+    audience: line.optional(),
+    question: line.optional(),
+    visibleAnswer: line.optional(),
+    evidence: z.array(line).max(12).optional(),
+    unverified: z.array(line).max(12).optional(),
     mustKeep: z.array(line).max(20),
     cutRules: line,
     pacing: line,
@@ -31,6 +36,11 @@ export type SavedEditingBrief = z.infer<typeof savedEditingBriefSchema>
 export function projectBriefMarkdown(brief: ProjectBrief): string {
   const sections = [
     ['成片目标', brief.goal],
+    ['受众', brief.audience],
+    ['观众问题', brief.question],
+    ['可见答案', brief.visibleAnswer],
+    ['素材依据', brief.evidence?.join('\n')],
+    ['待核实', brief.unverified?.join('\n')],
     ['必留内容', brief.mustKeep.map((item) => `- ${item}`).join('\n')],
     ['剪辑取舍', brief.cutRules],
     ['节奏', brief.pacing],

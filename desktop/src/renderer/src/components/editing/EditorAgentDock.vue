@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  referenceMessage,
+  type DirectorContext,
+} from './director/directorModel'
 import { isEmptyDraft } from '../chat/composerDraft'
 import { writableReferences } from '../composer/editor/referenceText'
 import type { AttachmentRef, MessageReference } from '../../types'
@@ -14,9 +18,15 @@ import {
   watch,
 } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
-import { History, FolderPlus, MessageSquarePlus } from 'lucide-vue-next'
+import {
+  History,
+  FolderPlus,
+  MessageSquarePlus,
+  Palette,
+  X,
+} from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
-import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
+import Chip from '../ui/Chip.vue'
 import MenuItem from '../ui/MenuItem.vue'
 import ChatTimeline from '../conversation/ChatTimeline.vue'
 import {
@@ -44,6 +54,15 @@ import { applyModelConfig } from '../../model/applyModelConfig'
 import EditorPrecisionRun from './EditorPrecisionRun.vue'
 import EditorTurnConversation from './EditorTurnConversation.vue'
 import EditingPermissionPicker from './EditingPermissionPicker.vue'
+import {
+  getMotionStyleById,
+  prependMotionStyleDirective,
+  type MotionStyleItem,
+} from './motionStyleCatalog'
+import {
+  removeSelectedMotionStyle,
+  selectedMotionStyleIdsFor,
+} from './motionStyleSelection'
 import Modal from '../ui/Modal.vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import type { VideoAgentActivityEvent } from '@emperor/core/editing'
@@ -76,10 +95,12 @@ const emit = defineEmits<{
   todo: [sessionId: string, board: TodoBoardPayload | null]
   continuity: [sessionId: string, summary: BridgeContinuitySummary | null]
   askPending: []
+  'remove-context': []
   viewCover: [setId: string]
   importMedia: []
 }>()
 const props = defineProps<{
+  directorContext?: DirectorContext
   selectedTarget?: TimelineReferenceTarget | null
   captureFrame?: () => Promise<File>
   sessionId: string
@@ -91,15 +112,17 @@ const ctx = useAppContext()
 const access = useModelAccess()
 const settingsRoute = useSettingsRoute()
 const workspace = useEditingWorkspace()
-const hasIntensityProject = computed(
-  () =>
-    workspace.state.sessionId === props.sessionId && !workspace.state.loading,
+const selectedMotionStyleIds = computed(() =>
+  selectedMotionStyleIdsFor(props.sessionId),
 )
-const currentIntensity = computed(() =>
-  hasIntensityProject.value
-    ? (workspace.state.motionIntensity ?? 'none')
-    : 'none',
+const selectedMotionStyles = computed<MotionStyleItem[]>(() =>
+  selectedMotionStyleIds.value
+    .map((id) => getMotionStyleById(id))
+    .filter((item): item is MotionStyleItem => item !== undefined),
 )
+function removeMotionStyle(id: string): void {
+  removeSelectedMotionStyle(props.sessionId, id)
+}
 const conversation = useSessionConversation(() => props.sessionId)
 const composer = ref<InstanceType<typeof ComposerCard> | null>(null)
 const timeline = ref<InstanceType<typeof ChatTimeline> | null>(null)
@@ -842,11 +865,30 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
   try {
     awaitingMessage = receipt
     const references = payload.references ?? []
-    const displayContent = payload.displayContent || payload.content
+    const baseDisplay = payload.displayContent || payload.content
+    const hasPinnedStyles =
+      selectedMotionStyleIds.value.length > 0 && !trimmed.startsWith('/')
+    const reference =
+      props.directorContext?.sessionId === sessionId && !trimmed.startsWith('/')
+        ? props.directorContext
+        : undefined
+    const outboundContent = hasPinnedStyles
+      ? prependMotionStyleDirective(
+          payload.content,
+          selectedMotionStyleIds.value,
+        )
+      : payload.content
+    const displayContent = hasPinnedStyles
+      ? `${selectedMotionStyles.value.map((s) => `[动效风格: ${s.id} ${s.name}]`).join(' ')}\n${baseDisplay}`
+      : baseDisplay
     await invokeCore('chat.submit', {
       sessionId,
-      content: payload.content,
-      displayContent,
+      content: reference
+        ? referenceMessage(reference, outboundContent)
+        : outboundContent,
+      displayContent: reference
+        ? '【' + reference.label + '】' + displayContent
+        : displayContent,
       clientMessageId: receipt.clientMessageId,
       ...(attachments.length
         ? { attachments: attachments.map((file) => file.id) }
@@ -1155,12 +1197,7 @@ defineExpose({
             @seek="workspace.applyAgentFocus({ time: $event })"
           />
         </div>
-        <div
-          class="dock-body"
-          data-glass-host=""
-          @click.capture="seekConversationLink"
-        >
-          <LiquidGlassLayer preset="card" />
+        <div class="dock-body" @click.capture="seekConversationLink">
           <ChatTimeline
             v-if="historyOpen"
             :key="sessionId"
@@ -1180,7 +1217,11 @@ defineExpose({
             @retry-images="send"
             @inspect="timeline?.revealCall($event)"
             @edit-message="editMessage"
-          />
+          >
+            <template #empty
+              ><p class="history-empty">暂无剪辑对话</p></template
+            >
+          </ChatTimeline>
         </div>
       </div>
     </Modal>
@@ -1245,9 +1286,8 @@ defineExpose({
         :cli-quota="activeCliBridge?.quota ?? null"
         :cli-title="activeCliBridge?.title ?? null"
         :cli-protocol="activeCliBridge?.protocol ?? null"
-        :motion-intensity="currentIntensity"
-        :motion-intensity-disabled="
-          workspace.state.motionSettingsBusy || !hasIntensityProject
+        :has-context-chips="
+          !!directorContext || selectedMotionStyles.length > 0
         "
         :supports-vision="vision"
         :complete-command="ctx.completeSlashCommand"
@@ -1257,11 +1297,39 @@ defineExpose({
         @error="error = $event"
         @switch-model="switchModel"
         @set-reasoning-effort="changeReasoning"
-        @set-motion-intensity="workspace.setMotionIntensity"
         @compact="triggerCompact()"
         @refresh-context="refreshContextBreakdown()"
         @dismiss-external-agent="dismissUnknownExternalAgent"
       >
+        <template #context-chips>
+          <Chip
+            v-if="directorContext"
+            data-testid="director-target"
+            tone="accent"
+            :disabled="busy || sending"
+            :title="'移除本次引用 · ' + directorContext.label"
+            @click="emit('remove-context')"
+          >
+            <span class="pinned-style-text"
+              >{{ directorContext.label }} <X :size="12" aria-hidden="true"
+            /></span>
+          </Chip>
+          <Chip
+            v-for="style in selectedMotionStyles"
+            :key="style.id"
+            tone="accent"
+            :disabled="busy || sending"
+            :data-testid="`pinned-motion-style-${style.id}`"
+            :title="`点击移除动效风格 ${style.id} ${style.name}`"
+            @click="removeMotionStyle(style.id)"
+          >
+            <template #icon><Palette :size="14" aria-hidden="true" /></template>
+            <span class="pinned-style-text">
+              {{ style.id }} · {{ style.name }}
+              <X :size="12" class="pinned-style-remove" aria-hidden="true" />
+            </span>
+          </Chip>
+        </template>
         <template #editing-permission
           ><EditingPermissionPicker
             :mode="permission"
@@ -1362,12 +1430,11 @@ defineExpose({
 .dock-composer :deep([data-takeover] .strip) {
   flex: none;
 }
-.dock-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
+.history-empty {
+  text-align: center;
+  font: var(--font-s);
+  color: rgb(var(--text-2));
+  margin-top: var(--space-6);
 }
 .dock-body :deep(.scroller) {
   padding-inline: clamp(11px, 4%, var(--space-5));
@@ -1432,12 +1499,14 @@ defineExpose({
 }
 .dock-body {
   position: relative;
-  display: block;
-  flex: 0 1 auto;
-  padding-inline-start: var(--space-6);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   border-radius: var(--r-xl);
-  background: rgb(var(--editor-panel) / 0.85);
+  background: rgb(var(--editor-panel));
 }
 .editing-history .dock-tasks {
   max-height: 55%;
@@ -1467,10 +1536,13 @@ defineExpose({
   height: min(64dvh, 640px);
   min-height: 0;
 }
-.editing-history .dock-body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-  overflow: hidden;
+.pinned-style-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.pinned-style-remove {
+  flex: none;
+  opacity: 0.72;
 }
 </style>

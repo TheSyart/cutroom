@@ -52,7 +52,30 @@ export const cameraStateSchema = z
     crop: cameraCropSchema.optional(),
   })
   .strict()
+const cameraEase = z.enum(['linear', 'ease-in', 'ease-out', 'ease-in-out'])
+// Interior points use normalized source phase so splitting an edit preserves the path.
+const cameraPath = z
+  .array(
+    z.strictObject({
+      at: unit.gt(0).lt(1),
+      state: cameraStateSchema,
+      easing: cameraEase.optional(),
+      subject: id.optional(),
+      passage: z
+        .enum(['through', 'stop', 'cut'])
+        .optional()
+        .describe(
+          'Opt into a continuous path. Through carries velocity, stop settles, cut holds the prior view until this point. Repeat a stopped state to dwell. Omit on all points for legacy segment easing.',
+        ),
+    }),
+  )
+  .max(128)
+  .refine(
+    (points) => points.every((p, i) => !i || p.at > points[i - 1]!.at),
+    '镜头路径时点须严格递增。',
+  )
 const cameraFields = {
+  via: cameraPath.optional(),
   target: cameraTargetSchema,
   start: time,
   end: time.positive(),
@@ -60,7 +83,7 @@ const cameraFields = {
   to: cameraStateSchema,
   enter: time,
   exit: time,
-  easing: z.enum(['linear', 'ease-in', 'ease-out', 'ease-in-out']),
+  easing: cameraEase,
 }
 export const cameraClipSchema = z
   .object({

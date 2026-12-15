@@ -1,3 +1,4 @@
+import { continuousCamera } from './camera-path'
 import type { Annotation, VideoProject } from './types'
 import type {
   CameraClip,
@@ -141,7 +142,12 @@ export function evaluateCameraClip(
     phase.end,
     (time - clip.start) / (clip.end - clip.start),
   )
-  const t = clamp(
+  if (clip.via?.some((point) => point.passage))
+    return continuousCamera(clip, p, baseWindow ?? FULL_WINDOW)
+  let from = clip.from,
+    to = clip.to,
+    easing = clip.easing
+  let t = clamp(
     Math.min(
       phase.enter > 0 ? p / phase.enter : 1,
       phase.exit > 0 ? (1 - p) / phase.exit : 1,
@@ -149,15 +155,29 @@ export function evaluateCameraClip(
     0,
     1,
   )
+  if (clip.via?.length) {
+    let left = 0,
+      right = 1
+    for (const point of clip.via) {
+      if (p < point.at) {
+        right = point.at
+        to = point.state
+        easing = point.easing ?? clip.easing
+        break
+      }
+      left = point.at
+      from = point.state
+    }
+    t = clamp((p - left) / (right - left), 0, 1)
+  }
   const k =
-    clip.easing === 'ease-in'
+    easing === 'ease-in'
       ? t ** 3
-      : clip.easing === 'ease-out'
+      : easing === 'ease-out'
         ? 1 - (1 - t) ** 3
-        : clip.easing === 'ease-in-out'
+        : easing === 'ease-in-out'
           ? t * t * (3 - 2 * t)
           : t
-  const { from, to } = clip
   const state: CameraState = {
     zoom: mix(from.zoom, to.zoom, k),
     focusX: mix(from.focusX, to.focusX, k),
