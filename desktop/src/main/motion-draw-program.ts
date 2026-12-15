@@ -285,6 +285,14 @@ export const motionDrawProgram = `(objects, config) => {
       }
       if (slot.renderer.getContext().isContextLost())
         throw new Error('webgl_context_lost')
+      // Resizing the drawing buffer also changes the intrinsic CSS size.
+      // The stage already applies the preview scale. Preserve its layout box.
+      if (targetCanvas.width !== pw || targetCanvas.height !== ph) {
+        const layoutW = targetCanvas.clientWidth || logicalW
+        const layoutH = targetCanvas.clientHeight || logicalH
+        if (!targetCanvas.style.width) targetCanvas.style.width = layoutW + 'px'
+        if (!targetCanvas.style.height) targetCanvas.style.height = layoutH + 'px'
+      }
       if (targetCanvas.width !== pw) targetCanvas.width = pw
       if (targetCanvas.height !== ph) targetCanvas.height = ph
       const ctx2d = targetCanvas.getContext('2d')

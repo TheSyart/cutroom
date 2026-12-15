@@ -43,8 +43,16 @@ export interface VideoProjectToolDeps {
   authorizeReview?: (
     ctx: import('./review/task-schema').Context,
     tool: import('../harness/tools/definition').ToolRunContext,
-  ) => Promise<{ model: string; current: () => Promise<boolean> } | undefined>
+    kind?: 'asset',
+  ) => Promise<
+    | { model: string; codex?: boolean; current: () => Promise<boolean> }
+    | undefined
+  >
   agentExport?: {
+    renderer?: Pick<
+      import('./export').RenderVideoOptions,
+      'brandOutroDirectory' | 'renderMotionFrame' | 'renderPipAssets'
+    >
     getReviewServer?: () => Promise<import('./review/server').ReviewServer>
     reviewSiteDirectory?: string
   }
@@ -133,6 +141,7 @@ export interface VideoProjectToolDeps {
     | 'inspectFrames'
     | 'generateVoiceover'
   > & {
+    resolveMotionAssets?: VideoProjectService['resolveMotionAssets']
     editingPermission?: VideoProjectService['editingPermission']
     addLibraryAsset?: VideoProjectService['addLibraryAsset']
     removeLibraryAsset?: VideoProjectService['removeLibraryAsset']

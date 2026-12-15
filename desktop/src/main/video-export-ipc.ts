@@ -9,6 +9,7 @@ import * as fsPromises from 'node:fs/promises'
 import * as path from 'node:path'
 import { type TrustedRendererPolicy } from './trusted-renderer'
 import {
+  SAVE_DRAW_SOURCE_CHANNEL,
   VIDEO_EXPORT_CANCEL_CHANNEL,
   VIDEO_EXPORT_CHANNEL,
   VIDEO_EXPORT_PROGRESS_CHANNEL,
@@ -30,6 +31,32 @@ export function registerVideoExportIpc(
   trustedRendererPolicy: TrustedRendererPolicy,
   mainDir: string,
 ) {
+  // Only a catalog ID crosses IPC. The main process owns the bundled
+  // contents, and the user chooses the destination in the native dialog.
+  ipcMain.handle(SAVE_DRAW_SOURCE_CHANNEL, async (event, id: unknown) => {
+    trustedRendererPolicy.authorizeIpc(event)
+    if (typeof id !== 'string' || !/^([A-Z][A-Z0-9]{1,9})$/.test(id))
+      throw Error('无效的动效编号')
+    const { default: sources } = await import('virtual:cutroom-draw-sources')
+    if (!Object.hasOwn(sources, id)) throw Error('未找到动效源码')
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner || owner.isDestroyed()) return false
+    const result = await dialog.showSaveDialog(owner, {
+      title: '保存动效源码',
+      defaultPath: id + '.draw.js',
+      filters: [{ name: 'JavaScript', extensions: ['js'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    })
+    if (result.canceled || !result.filePath) return false
+    if (path.extname(result.filePath).toLowerCase() !== '.js')
+      throw Error('文件名须以 .js 结尾')
+    await fsPromises.writeFile(
+      result.filePath,
+      'const params={zoom:1,speed:1};\n' + sources[id],
+      'utf8',
+    )
+    return true
+  })
   const videoExports = new Map<
     number,
     { owner: VideoExportOwner; controller: AbortController }

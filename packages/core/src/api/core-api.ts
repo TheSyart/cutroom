@@ -461,6 +461,21 @@ export class CoreApi {
           session_id: sessionId,
           work,
         }),
+      onReuseSnapshot: (snap) => {
+        if (!snap.project.motionScenes?.length && !snap.project.revision) return
+        void import('../editing/reuse/worker')
+          .then(({ resume }) =>
+            resume(snap, {
+              service: this.videoProject,
+              agentExport,
+              resourceCandidates: this.resourceCandidates,
+              resourceLibrary: this.resourceLibrary,
+            }),
+          )
+          .catch(() => {
+            /* Recovery resumes on the next writable snapshot. */
+          })
+      },
       onMotionCommit: ({ sessionId, project }) =>
         host.emitHost({
           event: 'video_project_changed',

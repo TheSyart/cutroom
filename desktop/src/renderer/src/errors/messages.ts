@@ -70,6 +70,8 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   reconnect_folder_too_large: '所选文件夹太大，请选择更接近原片的子文件夹。',
   invalid_project_path: '项目或默认工作区路径无效，请选择有效的文件夹。',
   invalid_project_name: '项目名称不能为空，且不能超过 200 个字符。',
+  stale_revision: '工程或试演版本已变化，请重新检索后再试。',
+  missing_dependency: '动效所需的素材或参数不完整，请检查后再试。',
   revision_conflict: '工程已在其他位置更新，请重新加载后再编辑。',
   analysis_unavailable: '媒体分析服务不可用，请重启应用后重试。',
   analysis_cancelled: '媒体分析已取消。',

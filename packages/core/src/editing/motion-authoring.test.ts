@@ -1645,3 +1645,89 @@ it('Phase D: inspectTimelineFrames passes project timelineFrame (not scene-local
   expect(act2CueId).toBeDefined()
   expect(capturedCaptions[0]?.cueIds).toEqual([act2CueId])
 })
+
+it.each('IH1 IH2 M3D2 C2 L21 V4 M1 X29 M25 Z5 K20 H6 R1 O45 O47 V6'.split(' '))(
+  'restores editable library instance %s through undo/redo and reopen',
+  async (id) => {
+    const { ctx, sessionId, service, options, project } = await fixture()
+    await service.setMotionEnabled({ sessionId, enabled: true })
+    const { issueInstance, ownerKey } = await import('./reuse/commit')
+    const { resolveRecipe } = await import('./reuse/recipe')
+    const scene = { ...resolveRecipe(id), mode: 'stage' as const }
+    const token = issueInstance(ownerKey(sessionId, project), scene, () => true)
+    const opened = await service.motion.begin(ctx, {
+      ...token.begin,
+      expectedRevision: project.revision,
+    })
+    const drawn = await service.motion.object(ctx, {
+      workId: opened.workId,
+      expectedSeq: opened.seq,
+      instanceId: token.instanceId,
+    })
+    await service.motion.finish(ctx, {
+      workId: opened.workId,
+      expectedSeq: drawn.seq,
+    })
+    const saved = await service.inspect(sessionId)
+    expect(saved.project.motionScenes?.[0]?.objects).toEqual(scene.objects)
+    const undone = await service.undo({
+      sessionId,
+      expectedRevision: saved.project.revision,
+    })
+    expect(undone.project.motionScenes ?? []).toEqual([])
+    await service.redo({ sessionId, expectedRevision: undone.project.revision })
+    const reopened = await new VideoProjectService(options).open({ sessionId })
+    expect(reopened.project.motionScenes?.[0]?.objects).toEqual(scene.objects)
+  },
+)
+it.each(['M1', 'M3D2', 'V4', 'O47'])(
+  'scopes %s to a single approved draft generation',
+  async (id) => {
+    const { ctx, sessionId, service, runs, root } = await fixture()
+    const sourcePath = join(root, 'base.png')
+    await writeFile(sourcePath, 'image fixture')
+    await service.importAssets({ sessionId, sourcePaths: [sourcePath] })
+    await service.setMotionEnabled({ sessionId, enabled: true })
+    const { runId } = await runs.create(sessionId, '试演')
+    await runs.propose(sessionId, ctx.scope, {
+      summary: '动效',
+      picture: '解释图',
+      mustKeep: [],
+      pacing: '按口播',
+    })
+    await runs.decide(sessionId, runId, 'allowed-once')
+    const { issueInstance, ownerKey } = await import('./reuse/commit')
+    const { resolveRecipe } = await import('./reuse/recipe')
+    const scene = { ...resolveRecipe(id), mode: 'stage' as const }
+    const project = (await runs.draftSnapshot(sessionId, runId))!.project
+    const make = (n: number) =>
+      issueInstance(ownerKey(sessionId, project), scene, () => true, runId, n)
+    const token = make(0)
+    const opened = await service.motion.begin(ctx, {
+      ...token.begin,
+      runId,
+      expectedGeneration: 0,
+    })
+    const step = { workId: opened.workId, expectedSeq: opened.seq }
+    await expect(
+      service.motion.object(ctx, { ...step, instanceId: make(3).instanceId }),
+    ).rejects.toMatchObject({ code: 'stale_revision' })
+    const drawn = await service.motion.object(ctx, {
+      ...step,
+      instanceId: token.instanceId,
+    })
+    const result = await service.motion.finish(ctx, {
+      workId: opened.workId,
+      expectedSeq: drawn.seq,
+    })
+    expect(result.generation).toBe(1)
+    expect(
+      (await runs.draftSnapshot(sessionId, runId))?.project.motionScenes?.[0]
+        ?.objects,
+    ).toEqual(scene.objects)
+    expect((await service.inspect(sessionId)).project).toMatchObject({
+      revision: project.revision + 1,
+      motionScenes: [{ id: scene.id, objects: scene.objects }],
+    })
+  },
+)

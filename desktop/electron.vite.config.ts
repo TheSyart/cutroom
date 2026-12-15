@@ -1,3 +1,4 @@
+import { recipePlugin } from './recipe-plugin'
 import { scene3dBundlePlugin } from './src/main/scene3d-bundle-plugin'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
@@ -16,12 +17,14 @@ const csp = rendererCspPlugin({
 
 export default defineConfig({
   main: {
-    plugins: [scene3dBundlePlugin(__dirname)],
+    plugins: [recipePlugin(__dirname), scene3dBundlePlugin(__dirname)],
     build: {
       outDir: 'out/main',
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.endsWith('/editing/reuse/catalog.json'))
+              return 'reuse-catalog'
             if (id.includes('/node_modules/zod/')) return 'validation'
             // Keep shared project schemas and the mutation context below the
             // director layer. Motion authoring imports both at runtime.
@@ -81,7 +84,7 @@ export default defineConfig({
   renderer: {
     root: 'src/renderer',
     base: './',
-    plugins: [vue(), csp],
+    plugins: [recipePlugin(__dirname), vue(), csp],
     resolve: {
       alias: { '@renderer': resolve(__dirname, 'src/renderer/src') },
     },

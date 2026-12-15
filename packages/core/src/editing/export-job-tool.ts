@@ -216,23 +216,23 @@ export function createExportJobTool(
         if (!args.versionId || !args.qa)
           throw new ToolError('请提供版本和复检结论。', 'delivery_unverified')
         const { deliver } = await import('./review/render')
-        return JSON.stringify(
-          await deliver(
-            snapshot,
-            settings,
-            args.versionId,
-            args.qa,
-            currentTask?.delegation ? undefined : args.confirmation,
-            async () => ({
-              snapshot: await projects.inspect(sessionId),
-              settings: (await projects.getProjectManifest(sessionId)).settings,
-            }),
-            args.exportSrt,
-            async () =>
-              (await projects.editingPermission({ sessionId })).mode ===
-              'managed',
-          ),
+        const delivered = await deliver(
+          snapshot,
+          settings,
+          args.versionId,
+          args.qa,
+          currentTask?.delegation ? undefined : args.confirmation,
+          async () => ({
+            snapshot: await projects.inspect(sessionId),
+            settings: (await projects.getProjectManifest(sessionId)).settings,
+          }),
+          args.exportSrt,
+          async () =>
+            (await projects.editingPermission({ sessionId })).mode ===
+            'managed',
         )
+        projects.captureReuse?.(snapshot.project)
+        return JSON.stringify(delivered)
       }
       if (args.action === 'review' || args.action === 'prepare_final') {
         const { reviewLink, renderReview } = await import('./review/render')

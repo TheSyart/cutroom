@@ -1,0 +1,327 @@
+import {
+  ToolError,
+  type ToolDefinition,
+  type ToolRunContext,
+  zodParameters,
+} from '../../harness/tools/definition'
+import { projectOperation } from '../mcp-operation'
+import type { VideoProjectToolDeps } from '../project-tool-types'
+import {
+  collect,
+  read,
+  search,
+  use,
+  bindings,
+  type Request,
+  type Ref,
+} from './contracts'
+import { discover, lookup, bounded, same, type Scope } from './discover'
+import { prepare } from './instance'
+import { issueInstance, ownerKey } from './commit'
+import { hash, recipes } from './recipe'
+import { compare, verify, type Receipt } from './compare'
+import { audition, renderPackage } from './audition'
+import {
+  shown,
+  enabled,
+  enqueueAccepted,
+  ownerId,
+  packages,
+  status,
+  transition,
+  work,
+} from './jobs'
+import { validatePackage } from './package'
+import { originalCandidate } from './freesound'
+import { resolveAccess } from './access'
+import type { z } from 'zod'
+const receipts = new Map<string, Receipt>()
+const requests = new Map<
+  string,
+  { digest: string; response: Promise<unknown>; expires: number }
+>()
+function receipt(ctx: Scope, queryId: string, id: string, ref: Ref) {
+  const r = receipts.get(id)
+  if (!r || r.owner !== ctx.owner || r.queryId !== queryId || !same(ref, r.ref))
+    throw new ToolError('试演不属于当前查询。', 'rights_blocked')
+  return r
+}
+const stale = () =>
+  new ToolError('工程或草稿已改变，请重新查库。', 'stale_revision')
+async function route(
+  deps: VideoProjectToolDeps,
+  tool: ToolRunContext,
+  req: Request,
+) {
+  if (!enabled('discover') || !tool.agent)
+    throw new ToolError('当前会话不可检索。', 'rights_blocked')
+  const agent = tool.agent,
+    session = agent.session.id,
+    library = deps.resourceLibrary!
+  const snap = await deps.service.inspect(session)
+  const isWrite = 'requestId' in req
+  if (
+    isWrite &&
+    (snap.readOnlyReason ||
+      projectOperation.getStore()?.externalCurrent?.() === false)
+  )
+    throw new ToolError('工程只读或已换会话。', 'project_read_only')
+  const draft = await deps.generationDraft?.(
+    agent,
+    'runId' in req && req.runId && req.generation !== undefined
+      ? { runId: req.runId, generation: req.generation }
+      : undefined,
+  )
+  const project = draft?.project ?? snap.project
+  const owner = ownerKey(session, project),
+    root = library.reuseRoot
+  const scope: Scope = {
+    snap: { ...snap, project },
+    owner: hash(
+      JSON.stringify([
+        owner,
+        snap.projectPath,
+        snap.project.revision,
+        draft?.runId,
+        draft?.generation,
+      ]),
+    ),
+    library,
+    signal: tool.signal,
+  }
+  tool.signal.throwIfAborted()
+  const archiveOwner = ownerId(project)
+  if (req.mode === 'discover') return discover(scope, req)
+  if (req.mode === 'archive_status')
+    return { jobs: status(root, archiveOwner, req.jobId) }
+  if (req.mode === 'detail' || req.mode === 'compare') {
+    const { hits } = lookup(scope.owner, req.queryId, req.refs)
+    if (req.mode === 'compare') {
+      if (req.evidenceIds.length !== req.refs.length) throw stale()
+      return compare(
+        req.refs.map((ref, i) =>
+          receipt(scope, req.queryId, req.evidenceIds[i]!, ref),
+        ),
+      )
+    }
+    return hits.map((h) => {
+      const item = h.ref.scope === 'builtin' ? recipes.get(h.ref.id) : undefined
+      return {
+        ...h,
+        ...(item
+          ? {
+              reference: item.ref,
+              source: 'references/draw.md#' + item.id,
+              events: item.events,
+              trackHash: item.track,
+              parameters: { speed: [0.8, 1.2], zoom: [0.8, 1.2] },
+              variants: [...recipes.values()]
+                .filter((x) => x.familyId === item.familyId)
+                .map((x) => x.id),
+            }
+          : {}),
+      }
+    })
+  }
+  if (
+    draft
+      ? !('runId' in req) ||
+        req.runId !== draft.runId ||
+        req.generation !== draft.generation
+      : req.expectedRevision !== project.revision
+  )
+    throw stale()
+  const now = Date.now()
+  const key = scope.owner + ':' + req.requestId,
+    digest = hash(JSON.stringify(req))
+  const prior = requests.get(key)
+  if (prior && prior.expires > now) {
+    if (prior.digest !== digest)
+      throw new ToolError('请求号已用于其他操作。', 'request_conflict')
+    return prior.response
+  }
+  async function execute() {
+    if (
+      req.mode === 'nominate' ||
+      req.mode === 'retry' ||
+      req.mode === 'withdraw' ||
+      req.mode === 'restore'
+    ) {
+      if (!enabled('capture'))
+        throw new ToolError('归档未启用。', 'rights_blocked')
+      if (req.mode === 'withdraw' || req.mode === 'restore')
+        return transition(root, archiveOwner, req.jobId, req.mode)
+      const scene = project.motionScenes?.find((s) =>
+        req.mode === 'nominate'
+          ? s.id === req.sceneId
+          : hash(JSON.stringify([archiveOwner, s, 'v2'])) === req.jobId,
+      )
+      if (!scene) throw stale()
+      const jobId = enqueueAccepted(root, project, scene)!
+      if (req.mode === 'retry') transition(root, archiveOwner, jobId, 'retry')
+      if (enabled('audition'))
+        await work(root, archiveOwner, jobId, (p) =>
+          renderPackage(scope, deps, p),
+        )
+      return status(root, archiveOwner, jobId)[0]
+    }
+    if (req.mode !== 'audition' && req.mode !== 'prepare') throw stale()
+    if (!enabled('audition'))
+      throw new ToolError('试演未启用。', 'preview_unavailable')
+    const refs = req.mode === 'prepare' ? [req.ref] : req.refs
+    const { hits, q } = lookup(scope.owner, req.queryId, refs)
+    if (hits.some((h) => !['ready', 'project_only'].includes(h.access)))
+      throw new ToolError('候选尚不可用。', 'resource_review_required')
+    const b = req.bindings ?? bindings.parse({})
+    if (
+      refs.some((r) => ['recipe', 'native'].includes(r.kind)) &&
+      projectOperation.getStore()?.source !== 'external_mcp' &&
+      !deps.service.hasMotionConsent?.(session) &&
+      !draft
+    )
+      throw new ToolError('请先取得动效制作授权。', 'rights_blocked')
+    if (req.mode === 'audition') {
+      const batch: Receipt[] = []
+      for (const ref of refs) {
+        const r = await audition(scope, deps, req.queryId, ref, b, q.intent)
+        if (enabled('capture') && ref.scope === 'builtin')
+          shown(root, archiveOwner, ref.version)
+        bounded(receipts, r.auditionId, r, 300)
+        batch.push(r)
+      }
+      const results = batch.map(({ owner: _owner, ...info }) => info)
+      if (batch.length < 2) return { results }
+      // Preserve the comparison at the point both renders are available.
+      // A subsequent prepare still revalidates the selected media.
+      const checked = await compare(batch)
+      return {
+        results,
+        comparison: {
+          decision: checked.decision,
+          confidence: checked.confidence,
+          evidenceIds: batch.map((r) => r.auditionId),
+          eligible: checked.results.map((r) => r.eligible),
+        },
+      }
+    }
+    const ref = req.ref
+    const r = receipt(scope, req.queryId, req.decision.auditionId, ref)
+    if (r.binding !== hash(JSON.stringify([scope.owner, req.queryId, b])))
+      throw stale()
+    await verify(r)
+    if (ref.scope === 'online')
+      return originalCandidate(
+        ref,
+        project,
+        deps.resourceCandidates!,
+        tool.signal,
+      )
+    if (ref.kind === 'audio') {
+      if (
+        ref.scope === 'personal' &&
+        !['ready', 'project_only'].includes(
+          await resolveAccess(library, project.projectId, library.get(ref.id)),
+        )
+      )
+        throw stale()
+      return {
+        resourceId: ref.scope === 'personal' ? ref.id : undefined,
+        assetId: ref.scope === 'project' ? ref.id : undefined,
+        startMs: b.startMs,
+        decision: req.decision,
+      }
+    }
+    const scene = prepare(scope, ref, b, q.intent)
+    const instance = issueInstance(
+      owner,
+      scene,
+      () =>
+        ref.scope !== 'personal' ||
+        packages(root).some((p) => validatePackage(p).version === ref.version),
+      draft?.runId,
+      draft?.generation,
+    )
+    return {
+      ...instance,
+      ref,
+      bindings: b,
+      decision: req.decision,
+      begin: {
+        ...instance.begin,
+        ...(draft
+          ? { runId: draft.runId, expectedGeneration: draft.generation }
+          : { expectedRevision: project.revision }),
+      },
+    }
+  }
+  const response = execute()
+  bounded(requests, key, { digest, response, expires: now + 900000 })
+  try {
+    return await response
+  } catch (e) {
+    requests.delete(key)
+    throw e
+  }
+}
+const schemas: Record<string, z.ZodType<Request>> = {
+  video_resource_search: search,
+  video_resource_read: read,
+  video_resource_use: use,
+  video_resource_collect: collect,
+}
+const hints: Record<string, string> = {
+  video_resource_search:
+    'mode=discover with intent {goal,kinds,query?,events?,avoid?,localOnly?} searches the built-in catalog, current project and reviewed personal library. Return refs with queryId. Use localOnly:false for permitted sound searches after local misses.',
+  video_resource_read:
+    'mode=detail or compare with queryId,refs and for compare matching evidenceIds. mode=archive_status lists archive jobs.',
+  video_resource_use:
+    'mode=audition with refs or prepare with ref and decision {reason,auditionId}. Include queryId,requestId,expectedRevision (draft: runId,generation), identical bindings. Multiple refs return a verified comparison; inspect actual media before selection. Pass returned begin and instanceId through motion authoring.',
+  video_resource_collect:
+    'mode=nominate with sceneId or retry/withdraw/restore with jobId. Include expectedRevision and requestId. This never grants approval.',
+}
+// Keep object-root schemas for host adapters that reject top-level unions.
+// Strict branch validation is repeated at execution for direct host callers.
+export function withReuse(
+  tool: ToolDefinition,
+  deps: VideoProjectToolDeps,
+): ToolDefinition {
+  const schema = schemas[tool.name]
+  if (!schema) return tool
+  const json = zodParameters(schema)
+  const branches = (json.oneOf ?? json.anyOf ?? [json]) as {
+    properties: Record<string, Record<string, unknown>>
+  }[]
+  const props = { ...(tool.parameters.properties as Record<string, unknown>) }
+  const modes: string[] = []
+  for (const branch of branches) {
+    Object.assign(props, branch.properties)
+    const m = branch.properties.mode!
+    modes.push(...((m.enum as string[]) ?? [String(m.const)]))
+  }
+  props.mode = { type: 'string', enum: modes }
+  function modern(a: unknown) {
+    return a !== null && typeof a === 'object' && 'mode' in a
+  }
+  function parse(raw: unknown) {
+    const p = schema!.safeParse(raw)
+    if (!p.success)
+      throw new ToolError(
+        '复用参数无效：' +
+          p.error.issues
+            .map((i) => i.path.join('.') + ' ' + i.message)
+            .join(', '),
+        'invalid_resource',
+      )
+    return p.data
+  }
+  return {
+    ...tool,
+    parameters: { ...tool.parameters, required: [], properties: props },
+    description: hints[tool.name] + ' ' + tool.description,
+    parse: (raw) => (modern(raw) ? parse(raw) : tool.parse(raw)),
+    execute: async (raw, ctx) =>
+      modern(raw)
+        ? JSON.stringify(await route(deps, ctx, parse(raw)))
+        : tool.execute(raw, ctx),
+  }
+}

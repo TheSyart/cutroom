@@ -32,7 +32,7 @@ export async function requestAssetReview(
     projectOperation.getStore()?.source === 'external_mcp'
   )
     fail('请使用原宿主的自检任务。', 'reviewer_conflict')
-  const grant = await authorize?.(ctx, tool)
+  const grant = await authorize?.(ctx, tool, 'asset')
   if (!grant)
     return {
       status: 'preview_only',
@@ -48,6 +48,7 @@ export async function requestAssetReview(
     sha256: c.self.sha256,
     host: c.host,
     model: grant.model,
+    codex: grant.codex,
     signal,
     current,
     authorized: grant.current,

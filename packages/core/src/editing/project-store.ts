@@ -105,7 +105,10 @@ export class VideoProjectService {
   }
 
   open(input: VideoProjectOpenInput) {
-    return this.services.workspace.open(input)
+    return this.services.workspace.open(input).then((s) => {
+      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
+      return s
+    })
   }
 
   /** Read the bound project without writing metadata or touching history. */
@@ -136,6 +139,14 @@ export class VideoProjectService {
 
   grantMotionConsent(sessionId: string, options?: { persistent?: boolean }) {
     return this.services.motion.grantMotionConsent(sessionId, options)
+  }
+
+  captureReuse(project: VideoProject) {
+    const root = this.services.options.resourceLibrary?.reuseRoot
+    if (root)
+      void import('./reuse/jobs')
+        .then((m) => m.capture(root, project))
+        .catch(() => {})
   }
 
   resolveMotionAssets(
@@ -328,7 +339,10 @@ export class VideoProjectService {
       source?: 'agent-edit'
     },
   ) {
-    return this.services.history.undo(input)
+    return this.services.history.undo(input).then((s) => {
+      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
+      return s
+    })
   }
 
   redo(
@@ -337,7 +351,10 @@ export class VideoProjectService {
       source?: 'agent-edit'
     },
   ) {
-    return this.services.history.redo(input)
+    return this.services.history.redo(input).then((s) => {
+      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
+      return s
+    })
   }
 
   analysisStatus() {

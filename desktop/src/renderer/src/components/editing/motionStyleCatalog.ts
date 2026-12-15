@@ -1066,89 +1066,89 @@ export const MOTION_STYLE_ITEMS: readonly MotionStyleItem[] = [
   },
   {
     id: 'M14',
-    name: '其他特别的风格 M14',
+    name: '像素视差跑道',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '多层像素场景随奔跑错速滚动',
+    fit: '动态讲解与转场',
+    tags: ['原创', '像素视差跑道'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M14',
   },
   {
     id: 'M15',
-    name: '其他特别的风格 M15',
+    name: '狭缝扫描',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '移动物体在连续时间切片中拉成长带',
+    fit: '动态讲解与转场',
+    tags: ['原创', '狭缝扫描'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M15',
   },
   {
     id: 'M16',
-    name: '其他特别的风格 M16',
+    name: '磁性翻点屏',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '双面圆片按列翻转形成图案',
+    fit: '动态讲解与转场',
+    tags: ['原创', '磁性翻点屏'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M16',
   },
   {
     id: 'M17',
-    name: '其他特别的风格 M17',
+    name: '焦散折射',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '波纹折射把交错光纹投射到纸面',
+    fit: '动态讲解与转场',
+    tags: ['原创', '焦散折射'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M17',
   },
   {
     id: 'M26',
-    name: '其他特别的风格 M26',
+    name: '节拍切片',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '声音瞬态触发切片错时复位',
+    fit: '动态讲解与转场',
+    tags: ['原创', '节拍切片'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M26',
   },
   {
     id: 'M35',
-    name: '其他特别的风格 M35',
+    name: '时差摄影',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '同一角色沿时间轨迹重叠再合一',
+    fit: '动态讲解与转场',
+    tags: ['原创', '时差摄影'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M35',
   },
   {
     id: 'M39',
-    name: '其他特别的风格 M39',
+    name: '投影接力',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '同一物体从一块投影平面传到下一块',
+    fit: '动态讲解与转场',
+    tags: ['原创', '投影接力'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M39',
   },
   {
     id: 'M40',
-    name: '其他特别的风格 M40',
+    name: '反向剖切',
     series: 'M',
-    category: '其他特别的风格',
-    desc: '代码动效视觉风格',
-    fit: '其他特别的风格',
-    tags: [],
+    category: 'Cutroom 原创补充',
+    desc: '扫描面依次还原立体内部结构',
+    fit: '动态讲解与转场',
+    tags: ['原创', '反向剖切'],
     palette: ['rgb(251 250 247)', 'rgb(27 27 27)', 'rgb(229 67 43)'],
     ref: 'references/catalog/series-m.md#M40',
   },
@@ -4208,7 +4208,10 @@ export function formatMotionStyleDirective(ids: readonly string[]): string {
     .filter((item): item is MotionStyleItem => item !== undefined)
   if (items.length === 0) return ''
   const summary = items
-    .map((s) => `${s.id} ${s.name} (motion-director: ${s.ref})`)
+    .map(
+      (s) =>
+        `${s.id} ${s.name} (motion-director: ${s.ref}, references/draw.md#${s.id})`,
+    )
     .join(' + ')
   return `[指定动效风格：${summary}]`
 }
@@ -4221,171 +4224,4 @@ export function prependMotionStyleDirective(
   if (!directive) return content
   if (content.trimStart().startsWith('[指定动效风格：')) return content
   return `${directive}\n${content}`
-}
-
-export function drawMotionStylePreview(
-  canvas: HTMLCanvasElement,
-  item: MotionStyleItem,
-  elapsedSec: number,
-): void {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  const w = canvas.width
-  const h = canvas.height
-  const p = item.palette
-  const t = elapsedSec
-  ctx.save()
-  ctx.fillStyle = p[0]
-  ctx.fillRect(0, 0, w, h)
-
-  if (
-    item.series === 'Z' ||
-    item.id === 'CN1' ||
-    item.id === 'CN2' ||
-    item.id === 'CN3'
-  ) {
-    ctx.translate(w / 2, h / 2)
-    ctx.rotate(t * 0.32)
-    ctx.fillStyle = p[2]
-    ctx.beginPath()
-    ctx.arc(0, 0, Math.min(w, h) * 0.36, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = p[1]
-    ctx.beginPath()
-    ctx.arc(0, 0, Math.min(w, h) * 0.31, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = p[0]
-    for (let i = 0; i < 12; i += 1) {
-      ctx.save()
-      ctx.rotate((i * Math.PI * 2) / 12)
-      ctx.beginPath()
-      ctx.ellipse(
-        Math.min(w, h) * 0.19,
-        0,
-        Math.min(w, h) * 0.08,
-        Math.min(w, h) * 0.028,
-        0,
-        0,
-        Math.PI * 2,
-      )
-      ctx.fill()
-      ctx.restore()
-    }
-    ctx.beginPath()
-    ctx.arc(0, 0, Math.min(w, h) * 0.07, 0, Math.PI * 2)
-    ctx.fill()
-  } else if (item.series === 'AG') {
-    ctx.fillStyle = 'rgb(8 13 24)'
-    ctx.fillRect(0, 0, w, h)
-    ctx.translate(w / 2, h / 2)
-    for (let i = 0; i < 84; i += 1) {
-      const a = i * 2.3999 + t * 0.7
-      const r = 16 + ((i * 7 + t * 88) % (w * 0.42))
-      ctx.fillStyle = i % 2 === 0 ? p[1] : p[2]
-      ctx.globalAlpha = Math.max(0.16, 1 - r / (w * 0.46))
-      ctx.beginPath()
-      ctx.arc(
-        Math.cos(a) * r,
-        Math.sin(a) * r * 0.62,
-        1.4 + (i % 3),
-        0,
-        Math.PI * 2,
-      )
-      ctx.fill()
-    }
-  } else if (item.series === 'M' || item.id === 'EI2') {
-    const prog = Math.min(1, (t % 2.6) / 1.7)
-    ctx.strokeStyle = p[1]
-    ctx.lineWidth = 3.5
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.arc(
-      w * 0.3,
-      h * 0.54,
-      Math.min(w, h) * 0.17,
-      0,
-      Math.PI * 2 * Math.min(1, prog * 1.8),
-    )
-    ctx.stroke()
-    const ap = Math.max(0, Math.min(1, (prog - 0.3) / 0.6))
-    const ax = w * 0.44 + ap * (w * 0.34)
-    const ay = h * 0.54 - Math.sin(ap * Math.PI) * (h * 0.14)
-    ctx.strokeStyle = p[2]
-    ctx.beginPath()
-    ctx.moveTo(w * 0.44, h * 0.54)
-    ctx.quadraticCurveTo(w * 0.61, h * 0.34, ax, ay)
-    ctx.stroke()
-    ctx.fillStyle = p[2]
-    ctx.beginPath()
-    ctx.arc(ax, ay, 4.5, 0, Math.PI * 2)
-    ctx.fill()
-  } else if (
-    item.series === 'CR' ||
-    item.series === 'V' ||
-    item.series === 'L'
-  ) {
-    ctx.fillStyle = p[0]
-    ctx.fillRect(0, 0, w, h)
-    const cx = w * 0.5
-    const cy = h * 0.52
-    const a = t * 1.1
-    const verts: ReadonlyArray<readonly [number, number, number]> = [
-      [-1, -1, -1],
-      [1, -1, -1],
-      [1, 1, -1],
-      [-1, 1, -1],
-      [-1, -1, 1],
-      [1, -1, 1],
-      [1, 1, 1],
-      [-1, 1, 1],
-    ]
-    const pts = verts.map(([x, y, z]) => {
-      const x1 = x * Math.cos(a) - z * Math.sin(a)
-      const z1 = x * Math.sin(a) + z * Math.cos(a)
-      const y2 = y * Math.cos(0.42) - z1 * Math.sin(0.42)
-      const z2 = y * Math.sin(0.42) + z1 * Math.cos(0.42)
-      const sc = (Math.min(w, h) * 0.52) / (3.4 + z2)
-      return [cx + x1 * sc, cy + y2 * sc] as const
-    })
-    const edges: ReadonlyArray<readonly [number, number]> = [
-      [0, 1],
-      [1, 2],
-      [2, 3],
-      [3, 0],
-      [4, 5],
-      [5, 6],
-      [6, 7],
-      [7, 4],
-      [0, 4],
-      [1, 5],
-      [2, 6],
-      [3, 7],
-    ]
-    ctx.strokeStyle = p[1]
-    ctx.lineWidth = 2.2
-    for (const [i, j] of edges) {
-      ctx.beginPath()
-      ctx.moveTo(pts[i]![0], pts[i]![1])
-      ctx.lineTo(pts[j]![0], pts[j]![1])
-      ctx.stroke()
-    }
-    ctx.fillStyle = p[2]
-    ctx.beginPath()
-    ctx.arc(pts[6]![0], pts[6]![1], 4.5, 0, Math.PI * 2)
-    ctx.fill()
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, w, h)
-    grad.addColorStop(0, p[0])
-    grad.addColorStop(0.55, p[1])
-    grad.addColorStop(1, p[2])
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, w, h)
-    for (let i = 0; i < 6; i += 1) {
-      const x = w * 0.14 + i * (w * 0.13)
-      const bh = h * 0.15 + h * 0.42 * (0.5 + 0.5 * Math.sin(t * 2 + i * 0.8))
-      ctx.fillStyle = i % 2 === 0 ? 'rgb(255 255 255 / 0.24)' : p[2]
-      ctx.fillRect(x, h * 0.86 - bh, w * 0.085, bh)
-    }
-  }
-  ctx.restore()
 }

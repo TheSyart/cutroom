@@ -171,14 +171,19 @@ export const motionStepSchema = z
 
 export const motionObjectStepSchema = motionStepSchema
   .extend({
+    instanceId: z.uuid().optional(),
     object: motionObjectSchema.optional(),
     objects: z.array(motionObjectSchema).min(1).max(24).optional(),
     frame: motionFrameSchema.optional(),
     endFrame: motionFrameSchema.optional(),
   })
-  .refine((step) => Boolean(step.object) !== Boolean(step.objects), {
-    message: '请提供 object 或 objects 数组（不能同时为空或同时指定）。',
-  })
+  .refine(
+    (step) =>
+      [step.instanceId, step.object, step.objects].filter(Boolean).length === 1,
+    {
+      message: '请提供 instanceId、object 或 objects 其中之一。',
+    },
+  )
 
 export const motionInspectStepSchema = motionStepSchema.extend({
   frames: z.array(motionFrameSchema).min(1).max(6).optional(),
@@ -929,7 +934,14 @@ export class MotionAuthoring {
   object(ctx: MotionContext, args: z.infer<typeof motionObjectStepSchema>) {
     const stepReceivedAt = Date.now()
     return this.change(ctx, args, 'object', async (entry, signal) => {
-      const incoming = args.objects ?? (args.object ? [args.object] : [])
+      const incoming = args.instanceId
+        ? (await import('./reuse/commit')).resolveInstance(
+            args.instanceId,
+            ctx.sessionId,
+            entry.target,
+            entry.candidate,
+          )
+        : (args.objects ?? (args.object ? [args.object] : []))
       const objects = [...entry.candidate.objects]
       for (const item of incoming) {
         const index = objects.findIndex((o) => o.id === item.id)

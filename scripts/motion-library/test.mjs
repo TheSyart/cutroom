@@ -1,0 +1,56 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { catalog, recipe, pilot } from './library.mjs'
+test('catalog', () => {
+  assert.equal(catalog.size, 372)
+  assert.equal(new Set([...catalog.values()].map((s) => s.familyId)).size, 333)
+  assert.notEqual(catalog.get('K20').familyId, catalog.get('Z5').familyId)
+  assert.equal(catalog.get('M1').familyId, catalog.get('X29').familyId)
+  assert.throws(() => recipe('../M1'))
+})
+test('pilot', () => {
+  assert.equal(new Set(pilot).size, 16)
+  for (const id of pilot) {
+    const r = recipe(id)
+    assert.equal(r.scene.id, id)
+    assert.equal(r.scene.objects.length, 1)
+    assert.notEqual(
+      r.scene.objects[0].draw,
+      recipe(id, { speed: 1.1, zoom: 1.06 }).scene.objects[0].draw,
+    )
+    assert.throws(() => recipe(id, { zoom: -1 }))
+  }
+})
+import { bundle, read } from './library.mjs'
+import { sourceFor, ids } from './source.mjs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+test('all published draw sources resolve through built-in skill and external plugin', async () => {
+  const core = {}
+  new Function(
+    'module',
+    'require',
+    bundle(
+      "export {readResolvedSkillReference} from './packages/core/src/harness/tools/builtin/skill';export {compileExternalSkillsFiles} from './packages/core/src/bridge/external-plugin-compiler'",
+    ),
+  )(core, createRequire(import.meta.url))
+  const root = resolve('skills/motion-director')
+  const skill = { source: 'builtin', root, content: read(root + '/SKILL.md') }
+  const ref = 'references/draw.md'
+  const pack = core.exports.compileExternalSkillsFiles(resolve('skills'))
+  const copy = pack.files.find(
+    (x) => x.relativePath === 'skills/cutroom-motion-director/' + ref,
+  )
+  assert.equal(copy?.content, read(root + '/' + ref))
+  assert.deepEqual(new Set(ids), new Set(catalog.keys()))
+  for (const id of ids) {
+    const result = await core.exports.readResolvedSkillReference(
+      skill,
+      ref + '#' + id,
+    )
+    assert.ok(result.includes(sourceFor(id).body), id)
+    const { scene } = recipe(id)
+    assert.equal(scene.id, id)
+    new Function('root', 't', 'frame', 'gsap', 'cm', scene.objects[0].draw)
+  }
+})

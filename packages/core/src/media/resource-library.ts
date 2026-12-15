@@ -197,6 +197,9 @@ async function stageOriginal(input: ResourceOriginal, temporary: string) {
  * Open SQLite lazily. The short synchronous write transaction also serializes
  * different desktop processes without holding a lock during media copying. */
 export class GeneratedResourceLibrary {
+  get reuseRoot() {
+    return join(this.root, 'reuse-v1')
+  }
   constructor(private readonly root: string) {}
   get components() {
     return new ResourceComponents(this.root)

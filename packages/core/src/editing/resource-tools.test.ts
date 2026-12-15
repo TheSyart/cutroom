@@ -223,6 +223,23 @@ it.skipIf(!findExecutable('ffmpeg'))(
     expect(lib.search()).toHaveLength(0)
     const selected = await run('use', a, { candidateId: one.candidateId })
     expect(lib.search()).toHaveLength(1)
+    const lookup = {
+      mode: 'discover',
+      intent: { goal: '木门轻敲', kinds: ['audio'] },
+    }
+    const blocked = await run('search', b, lookup)
+    expect(blocked.pending[0].access).toBe('needs_review')
+    expect(blocked.hits).toEqual([])
+    expect(blocked.reviewJobs[0].action).toBe('review_original')
+    await expect(
+      run('use', b, {
+        mode: 'audition',
+        queryId: blocked.queryId,
+        refs: [blocked.pending[0].ref],
+        expectedRevision: projects[1]!.project.revision,
+        requestId: 'denied',
+      }),
+    ).rejects.toMatchObject({ code: 'resource_review_required' })
     expect(
       (await run('generate', b, { ...args, candidateOnly: false })).status,
     ).toBe('review_matches')
@@ -235,6 +252,12 @@ it.skipIf(!findExecutable('ffmpeg'))(
         evidence: '两声敲门清楚，尾音完整，无人声',
       },
     })
+    const ok = await run('search', b, lookup)
+    expect(ok.hits[0].access).toBe('ready')
+    await rm(join(lib.reuseRoot, 'index.sqlite'))
+    const rebuilt = await run('search', b, lookup)
+    expect(rebuilt.hits).toEqual(ok.hits)
+    expect(rebuilt.indexRevision).toEqual(ok.indexRevision)
     const hit = await run('generate', b, { ...args, candidateOnly: false })
     expect(hit.reused).toBe(true)
     expect(hit.resourceId).toBe(selected.resourceId)
@@ -573,4 +596,49 @@ it('archives reviewed unused alternatives once and rejects stale review evidence
   await checkObjects(edited, empty)
   await rm((await lib.originalPath(resourceId)) + '.review.json')
   await expect(checkObjects(edited, empty)).rejects.toThrow(/双审/)
+})
+
+it('scopes discovery snapshots, preserves legacy results and rejects forged refs and stale requests', async () => {
+  const { run, projects, deps } = await setup()
+  const [a, b] = projects as [
+    (typeof projects)[number],
+    (typeof projects)[number],
+  ]
+  const search = { mode: 'discover', intent: { goal: 'M1', kinds: ['recipe'] } }
+  const q = await run('search', a.sessionId, search)
+  expect(q.hits.map((h: { ref: { id: string } }) => h.ref.id)).toEqual(['M1'])
+  const detail = { mode: 'detail', queryId: q.queryId, refs: [q.hits[0].ref] }
+  expect((await run('read', a.sessionId, detail))[0].variants).toContain('X29')
+  await expect(run('read', b.sessionId, detail)).rejects.toMatchObject({
+    code: 'stale_revision',
+  })
+  await expect(
+    run('read', a.sessionId, {
+      ...detail,
+      refs: [{ ...detail.refs[0], id: 'M2' }],
+    }),
+  ).rejects.toMatchObject({ code: 'rights_blocked' })
+  await expect(
+    run('use', a.sessionId, {
+      ...detail,
+      mode: 'audition',
+      requestId: 'stale',
+      expectedRevision: 500,
+    }),
+  ).rejects.toMatchObject({ code: 'stale_revision' })
+  const tool = createResourceTools(deps).find(
+    (t) => t.name === 'video_resource_search',
+  )!
+  expect(() => tool.parse({ ...search, kind: 'audio' })).toThrow()
+  expect(() =>
+    tool.parse({
+      ...search,
+      intent: {
+        goal: 'intro',
+        durationMs: 1,
+        events: [{ key: 'intro', action: 'appear', localMs: 1 }],
+      },
+    }),
+  ).toThrow()
+  expect((await run('search', a.sessionId, { kind: 'audio' })).total).toBe(0)
 })

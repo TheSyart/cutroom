@@ -12,7 +12,7 @@
     "typecheck:test": "npm --prefix desktop run typecheck:test",
     "typecheck": "npm run typecheck --workspace @emperor/core && npm --prefix desktop run typecheck",
     "build:marketplace-plugins": "node scripts/build-marketplace-plugins.mjs --verify",
-    "build": "npm run typecheck && npm --prefix desktop run build"
+    "build": "npm run typecheck && node scripts/motion-library/build-index.mjs --check && npm --prefix desktop run build"
   },
   "workspaces": [
     "packages/*"

@@ -108,6 +108,7 @@ export interface VideoProjectServiceOptions {
   ): Promise<MotionInspectionResult>
   currentTurn?(sessionId: string): number | undefined
   onMotionWork?(sessionId: string, work: MotionWork): void
+  onReuseSnapshot?(snapshot: VideoProjectResult): void
   onMotionCommit?(snapshot: VideoProjectResult): void
   onImportProgress?(event: VideoProjectImportProgress): void
   onSpeechSetupProgress?(event: LocalSpeechSetupProgress): void

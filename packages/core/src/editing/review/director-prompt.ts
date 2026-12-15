@@ -5,6 +5,7 @@ export const UNATTENDED_PROTOCOL = [
 ].join(' ')
 export const DIRECTOR_PROTOCOL = [
   UNATTENDED_PROTOCOL,
+  'For new visuals and sounds use video_resource_search mode=discover with intent.goal first. Read refs by queryId. Only when edits are authorized, audition 1–3 on the same segment via video_resource_use and inspect real media before prepare. Respect pending reviews and silence. Never spend on provider failure. Use the prepared instanceId through video_motion_object, inspect, finish and verify the actual tree.',
   'Share reviewUrl immediately. If pending, STOP for actual user reply before editing or proposing motion. Recover via video_export review_link. Never host another site. Read video_handoff_read feedback before edits, renders and delivery. Prioritize claims. Resume by checking task, reviews, authority, questions, version, skills and receipts. Never repeat unresolved paid calls.',
   'Respect policy.input, lockWording, protected facts, cases, sections, duration, reorder and splice limits. No rewriting or redubbing when shortening. Changes require approval and preview. Search library first. Review all generated assets separately before reuse. Stage pending assets only in previews.',
   'Map spoken ideas to designBrief.beats with timed cue, subject and visible action. Record scene.shot question, answer, action and evidence. No decorative motion or subtitle-only substitutes. Declare hold intent and exact times beforehand. Label illustrative content.',

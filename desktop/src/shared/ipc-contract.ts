@@ -245,6 +245,7 @@ export type ProjectDeleteResult =
 
 export const MOTION_FRAME_CHANNEL = 'video-edit-agent:motion-frame'
 
+export const SAVE_DRAW_SOURCE_CHANNEL = 'video-edit-agent:save-draw-source'
 export const VIDEO_EXPORT_CHANNEL = 'video-edit-agent:export'
 
 export const VIDEO_EXPORT_CANCEL_CHANNEL = 'video-edit-agent:export-cancel'

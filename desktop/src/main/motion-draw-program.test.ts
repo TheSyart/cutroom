@@ -218,6 +218,14 @@ describe('motionDrawProgram cm.webgl bridge', () => {
         '',
       ])
 
+      const root = stageChildren[0] as {
+        querySelector: (key: string) => unknown
+      }
+      expect(root.querySelector('#gl-main')).toMatchObject({
+        width: 960,
+        height: 540,
+        style: { width: '1920px', height: '1080px' },
+      })
       expect(setupCount).toBe(1)
       expect(createdRenderers).toHaveLength(1)
       expect(updateCalls).toEqual([

@@ -1,3 +1,5 @@
+import { withReuse } from './reuse/router'
+import { acceptProof, candidateVersion, ownerId } from './reuse/jobs'
 import { childCheck, selfCheck, submitChildCheck } from './review/asset-check'
 import {
   saveOriginalProof,
@@ -971,6 +973,26 @@ export function createResourceTools(
           return JSON.stringify(card(resource))
         }
         const publish = async (target: typeof args, proof?: OriginalProof) => {
+          // A neutral pilot is review evidence, never a reusable stock video.
+          if (
+            proof &&
+            target.candidateId &&
+            candidateVersion(
+              library.reuseRoot,
+              ownerId(s.project),
+              target.candidateId,
+            )
+          ) {
+            return JSON.stringify(
+              acceptProof(
+                library.reuseRoot,
+                ownerId(s.project),
+                target.candidateId,
+                proof.self.sha256,
+                proof,
+              ),
+            )
+          }
           const output = await archive(target, proof)
           if (proof && !target.pilotId)
             await saveOriginalProof(
@@ -995,7 +1017,16 @@ export function createResourceTools(
           // Only the immutable request accepted from the owner may be archived.
           // Never expose its contents or the library to the review-only caller.
           try {
-            await publish(target, proof)
+            const outcome = JSON.parse(await publish(target, proof))
+            if (
+              outcome.state === 'needs_revision' ||
+              outcome.state === 'verified'
+            )
+              return JSON.stringify({
+                ...receipt,
+                archived: false,
+                state: outcome.state,
+              })
             return JSON.stringify({ ...receipt, archived: true })
           } catch {
             return JSON.stringify({
@@ -1069,6 +1100,31 @@ export function createResourceTools(
             throw new ToolError('候选摘要不符。', 'resource_review_stale')
           if (args.logo && !args.assetId)
             throw new ToolError('标志必须指向工程素材。', 'invalid_resource')
+          if (args.candidateId) {
+            const version = candidateVersion(
+              library.reuseRoot,
+              ownerId(s.project),
+              args.candidateId,
+            )
+            if (version) {
+              try {
+                const data = JSON.parse(args.review.evidence)
+                if (
+                  data.version !== version ||
+                  !Array.isArray(data.scores) ||
+                  data.scores.length !== 5 ||
+                  !Array.isArray(data.observations) ||
+                  data.observations.length < 2
+                )
+                  throw Error()
+              } catch {
+                throw new ToolError(
+                  '请按双输入样片的版本提交五项评分和两段独立观察。',
+                  'resource_review_required',
+                )
+              }
+            }
+          }
           const result = await selfCheck(s, args, args.review)
           if (result.status !== 'passed' || !result.reusable)
             return JSON.stringify(result)
@@ -1088,5 +1144,5 @@ export function createResourceTools(
       execute: async (args, ctx) =>
         JSON.stringify(await generateResource(deps, ctx, args)),
     }),
-  ]
+  ].map((tool) => withReuse(tool, deps))
 }

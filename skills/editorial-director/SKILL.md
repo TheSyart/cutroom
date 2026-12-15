@@ -5,6 +5,10 @@ description: Direct a complete Cutroom film from raw footage, a topic, or a lock
 
 # Cutroom Editorial Director
 
+For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
+
+For authorized edits use video_resource_use mode=audition with queryId, 1–3 refs, requestId, expectedRevision (precision draft uses runId and generation) and bindings {startMs,durationMs}. For two ideas use identical conditions. Inspect real media, use video_resource_read mode=compare with aligned refs and evidenceIds, then prepare with the same bindings, chosen ref and decision {auditionId,reason}. Apply returned begin via video_motion_begin, add instanceId with workId and expectedSeq through video_motion_object, inspect, finish and verify placements. If neither works, explain why and author a new action. Use old media and component checkout tools for files. Do not export to populate the library.
+
 Classify every scene issue consistently with the film report. Use `severity: "required"` for defects that need repair and `severity: "suggestion"` only for optional polish. Omitting severity leaves the issue blocking.
 
 For an explicit unattended footage order on an already authorized managed project, create the task with unattended true and the requested ordinary or managed mode. Continue when approved. A delegation applies only to the original owner, epoch and direction. Never fill in a user confirmation. For its full candidate call video_handoff_note with requestAssessment {autoDirector:true,versionId,sha256} alone. This performs the production self-check followed by an independent host review. Both read the actual media and evaluate each scene. Repeat the identical request while running. Read the verdict, resolve blocking issues, and verify delivery on the exact reviewed bytes. Missing authority or media evidence permits preview only.

@@ -423,6 +423,7 @@ export class ProjectMotion {
         ? await runs.withLiveMotionTarget(ctx.sessionId, write)
         : await write()
       this.services.options.onMotionCommit?.(result)
+      this.services.options.onReuseSnapshot?.(result)
       return { ...target, project: result.project }
     }
   }
@@ -507,6 +508,7 @@ export class ProjectMotion {
       ? await runs.withLiveMotionTarget(ctx.sessionId, write)
       : await write()
     this.services.options.onMotionCommit?.(committed)
+    this.services.options.onReuseSnapshot?.(committed)
     return {
       revision: committed.project.revision,
       placements: mediaPlacements(target.project, committed.project, [

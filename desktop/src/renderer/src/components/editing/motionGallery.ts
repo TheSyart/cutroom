@@ -1,0 +1,86 @@
+import { desktopBridge } from '../../api/desktopBridge'
+import families from '../../../../../../skills/motion-director/recipes/families.txt?raw'
+import type { createGl } from './recipeGl'
+export const groups = new Map<
+  string,
+  { name: string; ids: string[]; variants: string[] }
+>()
+for (const line of families.trim().split(/\r?\n/)) {
+  const [name, keys, , labels] = line.split('|')
+  const group = { name, ids: keys.split(' '), variants: labels.split('、') }
+  for (const id of group.ids) groups.set(id, group)
+}
+export function createGallery() {
+  let gl: ReturnType<typeof createGl> | undefined
+  let disposed = false
+  const root = document.createElement('div')
+  const canvas = document.createElement('canvas')
+  canvas.width = 1920
+  canvas.height = 1080
+  root.append(canvas)
+  const load = import('virtual:cutroom-recipes').then((m) => m.default)
+  async function render(
+    target: HTMLCanvasElement,
+    id: string,
+    frame: number,
+    zoom = 1,
+    preview = false,
+  ) {
+    const current = () =>
+      !disposed &&
+      target.isConnected &&
+      target.width > 0 &&
+      target.dataset.styleId === id
+    const entry = (await load)[id]
+    if (!current()) return
+    if (!entry) throw Error('样片尚未就绪')
+    if (entry.gl && !gl) {
+      const mod = await import('./recipeGl')
+      if (!current()) return
+      gl ??= mod.createGl()
+    }
+    const ctx = canvas.getContext('2d')!
+    ctx.reset()
+    root.id = 'art' + id
+    const t = frame / 30
+    entry.paint(
+      root,
+      t,
+      frame,
+      entry.gl ? gl?.frame(id, t, zoom, preview) : {},
+      { zoom, speed: 1 },
+    )
+    target
+      .getContext('2d')!
+      .drawImage(canvas, 0, 0, target.width, target.height)
+    target.dataset.renderedFrame = String(frame)
+    target.dataset.renderedId = id
+  }
+  async function download(id: string) {
+    const save = desktopBridge()?.saveDrawSource
+    if (save) {
+      await save(id)
+      return
+    }
+    const entry = (await load)[id]
+    if (!entry) return
+    const url = URL.createObjectURL(
+      new Blob(['const params={zoom:1,speed:1};\n', entry.source], {
+        type: 'text/javascript',
+      }),
+    )
+    const a = document.createElement('a')
+    a.href = url
+    a.download = id + '.draw.js'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return {
+    render,
+    download,
+    dispose() {
+      disposed = true
+      gl?.dispose()
+    },
+  }
+}

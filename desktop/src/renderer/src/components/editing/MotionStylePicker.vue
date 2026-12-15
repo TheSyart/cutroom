@@ -16,13 +16,15 @@ import {
   RotateCcw,
   X,
 } from 'lucide-vue-next'
+import { createGallery, groups } from './motionGallery'
+
 import { useReducedMotion } from '../../composables/useReducedMotion'
+import RangeInput from '../ui/RangeInput.vue'
 import Button from '../ui/Button.vue'
 import Chip from '../ui/Chip.vue'
 import IconButton from '../ui/IconButton.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import {
-  drawMotionStylePreview,
   filterMotionStyles,
   getMotionStyleById,
   MAX_SELECTED_MOTION_STYLES,
@@ -31,6 +33,18 @@ import {
   type MotionStyleItem,
 } from './motionStyleCatalog'
 
+const audioFiles = import.meta.glob<string>(
+  '../../../../../../skills/motion-director/recipes/*/beat.wav',
+  { eager: true, query: '?url', import: 'default' },
+)
+const beat = computed(
+  () =>
+    audioFiles[
+      '../../../../../../skills/motion-director/recipes/' +
+        active.value?.id +
+        '/beat.wav'
+    ],
+)
 const props = defineProps<{
   selectedIds: readonly string[]
   disabled?: boolean
@@ -66,16 +80,37 @@ const overview = computed(() => {
   }
   return rows.flat()
 })
-const results = computed(() =>
-  activeSeries.value === 'ALL' && !query.value.trim()
+const results = computed(() => {
+  const exact = getMotionStyleById(query.value.trim().toUpperCase())
+  if (
+    exact &&
+    (activeSeries.value === 'ALL' || exact.series === activeSeries.value)
+  )
+    return [exact]
+  return activeSeries.value === 'ALL' && !query.value.trim()
     ? overview.value
-    : filterMotionStyles(activeSeries.value, query.value),
-)
+    : filterMotionStyles(activeSeries.value, query.value)
+})
+const cards = computed(() => {
+  const seen = new Set<string>()
+  return results.value.filter((x) => {
+    const key = groups.get(x.id)?.ids[0] ?? x.id
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+})
 const active = computed(
-  () =>
-    results.value.find((item) => item.id === focusedId.value) ??
-    results.value[0],
+  () => results.value.find((x) => x.id === focusedId.value) ?? results.value[0],
 )
+const group = computed(() => groups.get(active.value?.id ?? ''))
+function chooseVariant(id: string) {
+  if (!results.value.some((x) => x.id === id)) {
+    activeSeries.value = 'ALL'
+    query.value = ''
+  }
+  focusedId.value = id
+}
 const inCombo = computed(
   () => !!active.value && props.selectedIds.includes(active.value.id),
 )
@@ -107,19 +142,32 @@ function toggleCombo(item: MotionStyleItem) {
     emit('update:selectedIds', [...ids, item.id])
 }
 
-// Keep the full list keyboard-accessible, but allocate pixels only for visible cards.
+let gallery: ReturnType<typeof createGallery> | undefined
+function engine() {
+  return (gallery ??= createGallery())
+}
+async function saveSource(id: string) {
+  try {
+    await engine().download(id)
+  } catch {
+    failure.value = '源码保存失败，请检查文件名和目录权限后重试。'
+  }
+}
 let observer: IntersectionObserver | undefined
 const vThumbnail: ObjectDirective<HTMLCanvasElement, MotionStyleItem> = {
   mounted(canvas, { value }) {
-    if (typeof IntersectionObserver === 'undefined') return
     canvas.dataset.styleId = value.id
+    if (typeof IntersectionObserver === 'undefined') return
     observer ??= new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const tile = entry.target as HTMLCanvasElement
-        const item = getMotionStyleById(tile.dataset.styleId ?? '')
-        tile.width = entry.isIntersecting ? 480 : 0
-        if (entry.isIntersecting && item)
-          drawMotionStylePreview(tile, item, 1.3)
+      for (const e of entries) {
+        const tile = e.target as HTMLCanvasElement
+        tile.width = e.isIntersecting ? 480 : 0
+        if (e.isIntersecting)
+          void engine()
+            .render(tile, tile.dataset.styleId!, 138)
+            .catch(() => {
+              tile.hidden = true
+            })
       }
     })
     observer.observe(canvas)
@@ -128,31 +176,106 @@ const vThumbnail: ObjectDirective<HTMLCanvasElement, MotionStyleItem> = {
     observer?.unobserve(canvas)
   },
 }
-onBeforeUnmount(() => observer?.disconnect())
-
-const preview = ref<HTMLCanvasElement>()
+const preview = ref<HTMLCanvasElement>(),
+  audio = ref<HTMLAudioElement>()
 const reducedMotion = useReducedMotion()
-const paused = ref(reducedMotion.value)
-watch(reducedMotion, (value) => {
-  paused.value = value
+const paused = ref(reducedMotion.value),
+  position = ref(0),
+  zoom = ref(1),
+  failure = ref('')
+watch(reducedMotion, (v) => {
+  paused.value = v
 })
-let elapsed = 0
-watchPostEffect((cleanup) => {
-  const canvas = preview.value
-  if (!canvas) return
-  const item = active.value
-  if (!item) return
-  drawMotionStylePreview(canvas, item, elapsed)
-  if (paused.value || typeof requestAnimationFrame !== 'function') return
-  let last = performance.now()
-  const tick = (now: number) => {
-    elapsed += (now - last) / 1000
-    last = now
-    drawMotionStylePreview(canvas, item, elapsed)
-    frame = requestAnimationFrame(tick)
+watch(
+  () => active.value?.id,
+  () => {
+    position.value = 0
+    zoom.value = 1
+    failure.value = ''
+  },
+)
+let hover: ReturnType<typeof setTimeout> | undefined
+function stopHover() {
+  clearTimeout(hover)
+}
+function inspect(id: string) {
+  stopHover()
+  if (!reducedMotion.value)
+    hover = setTimeout(() => {
+      focusedId.value = id
+    }, 250)
+}
+function cleanup() {
+  stopHover()
+  observer?.disconnect()
+  gallery?.dispose()
+  gallery = undefined
+}
+watch(open, (visible) => {
+  if (!visible) cleanup()
+})
+onBeforeUnmount(cleanup)
+let epoch = 0
+function seek(e: Event) {
+  position.value = Number((e.target as HTMLInputElement).value)
+  epoch = performance.now() - (position.value * 1000) / 30
+  if (audio.value) audio.value.currentTime = position.value / 30
+}
+watchPostEffect((dispose) => {
+  const target = preview.value,
+    id = active.value?.id,
+    still = paused.value,
+    player = audio.value
+  if (
+    !target ||
+    !id ||
+    !open.value ||
+    typeof requestAnimationFrame === 'undefined'
+  )
+    return
+  target.dataset.styleId = id
+  let cancelled = false,
+    handle = 0,
+    last = -1,
+    scale = -1
+  const start = () => {
+    epoch = performance.now() - (position.value * 1000) / 30
   }
-  let frame = requestAnimationFrame(tick)
-  cleanup(() => cancelAnimationFrame(frame))
+  if (still) player?.pause()
+  else if (player) {
+    player.currentTime = position.value / 30
+    void player.play().catch(() => {})
+  }
+  const tick = async (now: number) => {
+    if (cancelled) return
+    if (last < 0) start()
+    if (!still)
+      position.value = Math.max(
+        0,
+        Math.floor(
+          (player && !player.paused
+            ? player.currentTime
+            : (now - epoch) / 1000) * 30,
+        ) % 180,
+      )
+    if (last !== position.value || scale !== zoom.value) {
+      last = position.value
+      scale = zoom.value
+      try {
+        await engine().render(target, id, last, scale, true)
+      } catch {
+        if (!cancelled) failure.value = '实时预览暂不可用'
+        return
+      }
+    }
+    if (!cancelled) handle = requestAnimationFrame(tick)
+  }
+  handle = requestAnimationFrame(tick)
+  dispose(() => {
+    cancelled = true
+    cancelAnimationFrame(handle)
+    player?.pause()
+  })
 })
 </script>
 
@@ -229,15 +352,21 @@ watchPostEffect((cleanup) => {
           </header>
           <div class="cr-visual-grid">
             <article
-              v-for="item in results"
+              v-for="item in cards"
               :key="item.id"
               class="cr-visual-card"
-              :data-selected="active?.id === item.id"
+              :data-selected="
+                active?.id === item.id || group?.ids.includes(item.id)
+              "
             >
               <Button
                 class="cr-select"
                 :data-style-option="item.id"
-                :aria-pressed="active?.id === item.id"
+                :aria-pressed="
+                  active?.id === item.id || !!group?.ids.includes(item.id)
+                "
+                @mouseenter="inspect(item.id)"
+                @mouseleave="stopHover"
                 @click="select(item)"
                 @dblclick="applySingle(item)"
               >
@@ -255,7 +384,9 @@ watchPostEffect((cleanup) => {
                   ><Check :size="14"
                 /></span>
                 <span class="cr-card-title"
-                  ><strong>{{ item.name }}</strong></span
+                  ><strong>{{
+                    groups.get(item.id)?.name ?? item.name
+                  }}</strong></span
                 >
                 <span class="cr-card-meta"
                   >{{ item.category
@@ -291,7 +422,7 @@ watchPostEffect((cleanup) => {
             ref="preview"
             width="768"
             height="432"
-            :aria-label="active.name + ' 动效示意'"
+            :aria-label="active.name + ' 实时动效'"
           />
           <IconButton
             :label="paused ? '播放预览' : '暂停预览'"
@@ -301,6 +432,46 @@ watchPostEffect((cleanup) => {
           >
             <Play v-if="paused" :size="14" /><Pause v-else :size="14" />
           </IconButton>
+        </div>
+        <p v-if="failure" role="alert">{{ failure }}</p>
+        <div class="motion-controls">
+          <RangeInput
+            aria-label="预览进度"
+            min="0"
+            max="179"
+            :value="position"
+            @input="seek"
+          />
+          <label
+            >缩放
+            <RangeInput
+              aria-label="预览缩放"
+              min="0.8"
+              max="1.2"
+              step="0.01"
+              :value="zoom"
+              @input="zoom = Number(($event.target as HTMLInputElement).value)"
+          /></label>
+          <Button size="sm" @click="saveSource(active.id)">下载源码</Button>
+        </div>
+        <audio
+          v-if="beat"
+          :key="active.id"
+          ref="audio"
+          :src="beat"
+          loop
+          muted
+          controls
+        />
+        <div v-if="group" class="motion-controls">
+          <Button
+            v-for="(id, i) in group.ids"
+            :key="id"
+            size="sm"
+            :aria-pressed="id === active.id"
+            @click="chooseVariant(id)"
+            >{{ id }} · {{ group.variants[i] }}</Button
+          >
         </div>
         <p>{{ active.desc }}</p>
         <strong>适用场景</strong>
@@ -377,8 +548,8 @@ watchPostEffect((cleanup) => {
   width: 100%;
 }
 .cr-select canvas {
-  aspect-ratio: 2.45;
-  object-fit: cover;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
 }
 .code,
 .check {
@@ -454,5 +625,30 @@ footer {
 }
 .actions .cr-action {
   flex: 1;
+}
+.motion-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.motion-controls input {
+  width: 100%;
+  min-width: 0;
+}
+.motion-controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.motion-controls [aria-pressed='true'] {
+  font-weight: var(--weight-semibold);
+}
+audio {
+  width: 100%;
 }
 </style>

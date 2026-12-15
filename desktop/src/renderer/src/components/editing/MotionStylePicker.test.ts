@@ -82,8 +82,8 @@ describe('MotionStylePicker & 372-style catalog', () => {
 
     const dialog = document.querySelector('dialog.cr-catalog')!
     expect(dialog.getAttribute('aria-label')).toBe('动效库')
-    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(372)
-    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(372)
+    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(333)
+    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(333)
 
     // Switch to Z series (15 styles)
     document.querySelector<HTMLButtonElement>('[data-series-tab="Z"]')!.click()
@@ -128,7 +128,7 @@ describe('MotionStylePicker & 372-style catalog', () => {
     search.dispatchEvent(new Event('input'))
     await flush()
 
-    for (const id of ['IH1', 'CN1', 'M1']) {
+    for (const id of ['IH1', 'CN1', 'A1']) {
       const card = document.querySelector<HTMLButtonElement>(
         `[data-style-option="${id}"]`,
       )!

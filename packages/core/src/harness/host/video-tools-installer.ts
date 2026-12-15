@@ -70,8 +70,15 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       ...resources,
       soundGenerator,
       narrativeQuestions: this.questions,
-      authorizeReview: async (ctx, tool) => {
-        const model = process.env.CUTROOM_HOST_ACP_MODEL?.trim()
+      authorizeReview: async (ctx, tool, kind) => {
+        const codex =
+          kind === 'asset' && !!process.env.CUTROOM_HOST_CODEX_MODEL?.trim()
+        const configured = () =>
+          (codex
+            ? process.env.CUTROOM_HOST_CODEX_MODEL
+            : process.env.CUTROOM_HOST_ACP_MODEL
+          )?.trim()
+        const model = configured()
         if (
           !model ||
           !tool.agent ||
@@ -84,7 +91,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         const scope = {
           projectId: ctx.project.projectId,
           projectPath: ctx.projectPath,
-          recipient: 'antigravity-acp:' + model,
+          recipient: (codex ? 'codex-cli:' : 'antigravity-acp:') + model,
         }
         const persistent: string[] = []
         for (const kind of ['video', 'audio']) {
@@ -99,7 +106,9 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
               signal: tool.signal,
               projectMedia: scope,
               reason:
-                '是否向本机 Antigravity 独立子会话（' +
+                '是否向本机 ' +
+                (codex ? 'Codex' : 'Antigravity') +
+                ' 独立子会话（' +
                 model +
                 '）发送工程「' +
                 ctx.project.name +
@@ -113,9 +122,10 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         }
         return {
           model,
+          codex,
           current: async () =>
             !tool.signal.aborted &&
-            process.env.CUTROOM_HOST_ACP_MODEL?.trim() === model &&
+            configured() === model &&
             this.taskBudget().maxCostUsd === undefined &&
             (
               await Promise.all(

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Cutroom · 动效库试映</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      padding: 3vw;
+      max-width: 1600px;
+      font:
+        15px -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+      --surface: #fff;
+      --paper: #f3f3f5;
+      --ink: #19191b;
+      --muted: #65656c;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    body.dark {
+      --surface: #242426;
+      --paper: #141415;
+      --ink: #fafafb;
+      --muted: #b7b7be;
+      color-scheme: dark;
+    }
+    header,
+    nav {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 25px;
+      letter-spacing: -1px;
+      margin-right: auto;
+    }
+    h2 {
+      margin: 18px 0 8px;
+    }
+    p,
+    small {
+      color: var(--muted);
+      line-height: 1.65;
+    }
+    button,
+    input,
+    a {
+      font: inherit;
+      color: inherit;
+      background: var(--surface);
+      border: 0;
+      border-radius: 20px;
+      padding: 10px 16px;
+      text-decoration: none;
+    }
+    button {
+      cursor: pointer;
+    }
+    button[aria-pressed='true'] {
+      outline: 2px solid #718ffc;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr;
+      gap: 2.5vw;
+      margin-top: 20px;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 16px;
+      align-content: start;
+    }
+    section button {
+      padding: 0;
+      text-align: left;
+      overflow: hidden;
+      border-radius: 14px;
+      position: relative;
+    }
+    b {
+      display: block;
+      padding: 10px 13px 2px;
+    }
+    small {
+      display: block;
+      padding: 0 13px 10px;
+    }
+    aside {
+      position: sticky;
+      top: 20px;
+      align-self: start;
+    }
+    img,
+    video {
+      width: 100%;
+      aspect-ratio: 16/9;
+      display: block;
+      background: #111;
+      object-fit: contain;
+    }
+    section video {
+      position: absolute;
+      top: 0;
+    }
+    aside video {
+      border-radius: 16px;
+    }
+    nav {
+      margin: 18px 0;
+    }
+    #counter {
+      color: var(--muted);
+    }
+    @media (max-width: 800px) {
+      main {
+        display: flex;
+        flex-direction: column-reverse;
+      }
+      aside {
+        position: static;
+      }
+      section {
+        grid-template-columns: 1fr 1fr;
+      }
+      input {
+        max-width: 52vw;
+      }
+    }
+  </style>
+  <header>
+    <h1>
+      动效库　<small style="display: inline; font-size: 13px">试映版</small>
+    </h1>
+    <span id="counter"></span
+    ><input
+      type="search"
+      aria-label="搜索"
+      placeholder="搜索名称或编号"
+    /><button id="theme">切换明暗</button>
+  </header>
+  <main>
+    <section></section>
+    <aside>
+      <video id="player" controls playsinline loop muted></video>
+      <h2></h2>
+      <p></p>
+      <nav></nav>
+      <a id="source" download>下载场景源码</a>
+      <a id="clip" download>下载样片</a>
+    </aside>
+  </main>
+  <script type="module">
+    const $ = (s) => document.querySelector(s),
+      all = await (await fetch('index.json')).json(),
+      player = $('#player'),
+      reduce = matchMedia('(prefers-reduced-motion: reduce)')
+    $('#theme').onclick = () => document.body.classList.toggle('dark')
+    function select(item) {
+      const group = all.filter((x) => x.familyId === item.familyId)
+      player.src = item.id + '.mp4'
+      player.poster = item.id + '.webp'
+      if (!reduce.matches) player.play().catch(() => {})
+      $('h2').textContent = item.id + ' · ' + item.name
+      $('p').textContent = item.story
+      $('#source').href = item.id + '.json'
+      $('#clip').href = item.id + '.mp4'
+      $('nav').replaceChildren()
+      if (group.length > 1)
+        for (const x of group) {
+          const b = document.createElement('button')
+          b.textContent = x.id + ' ' + x.variant
+          b.ariaPressed = String(item === x)
+          b.onclick = () => select(x)
+          $('nav').append(b)
+        }
+      for (const b of document.querySelectorAll('section button'))
+        b.ariaPressed = String(b.dataset.key === item.familyId)
+    }
+    const hover = document.createElement('video')
+    hover.loop = hover.muted = hover.playsInline = true
+    let timer
+    function clear() {
+      clearTimeout(timer)
+      hover.pause()
+      hover.removeAttribute('src')
+      hover.load()
+      hover.remove()
+    }
+    function list() {
+      clear()
+      const q = $('input').value.toLowerCase().trim(),
+        hits = all.filter((x) =>
+          [x.id, x.name, x.variant, x.familyName]
+            .join(' ')
+            .toLowerCase()
+            .includes(q),
+        )
+      hits.sort(
+        (a, b) =>
+          Number(b.id.toLowerCase() === q) - Number(a.id.toLowerCase() === q),
+      )
+      const groups = new Map()
+      for (const x of hits)
+        if (!groups.has(x.familyId)) groups.set(x.familyId, x)
+      $('section').replaceChildren()
+      $('#counter').textContent = groups.size + ' 组 · ' + hits.length + ' 款'
+      for (const x of groups.values()) {
+        const b = document.createElement('button')
+        b.dataset.key = x.familyId
+        const img = new Image()
+        img.src = x.id + '.webp'
+        img.loading = 'lazy'
+        img.alt = ''
+        const label = document.createElement('b'),
+          meta = document.createElement('small')
+        label.textContent = x.familyName || x.name
+        meta.textContent = all
+          .filter((a) => a.familyId === x.familyId)
+          .map((a) => a.id)
+          .join(' · ')
+        b.append(img, label, meta)
+        b.onclick = () => select(x)
+        b.onmouseenter = () => {
+          clear()
+          if (!reduce.matches)
+            timer = setTimeout(() => {
+              hover.src = x.id + '.mp4'
+              b.append(hover)
+              hover.play().catch(() => {})
+            }, 200)
+        }
+        b.onmouseleave = clear
+        $('section').append(b)
+      }
+      $('aside').hidden = !hits.length
+      if (hits.length) select(hits[0])
+      else player.pause()
+    }
+    $('input').oninput = list
+    list()
+  </script>
+</html>

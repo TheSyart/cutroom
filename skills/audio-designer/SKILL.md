@@ -5,6 +5,10 @@ description: Create and direct narration, clone character voices on dual-cloud 2
 
 # Cutroom Audio Designer
 
+For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
+
+For SFX, compare the original dialogue first. Prefer reviewed local audio. On a genuine miss with permission to go online, repeat discovery with kinds=["audio"], localOnly=false and generic sound terms only. Freesound CC0 previews require real listening. Use mode=audition and compare the mix to baseline, then prepare only the chosen original. Re-audition the original and obtain independent review before reuse. Keep the original or silence if better. Never treat auth, quota or network failure as permission to pay. Use only host-confirmed free Freesound access and CC0 recordings. If unavailable, keep the original or silence. Never fall back from Freesound to paid generation.
+
 Audition each new cue in isolation and submit its exact hash for a separate host review. Archive reusable alternatives even when unused. In sceneReview locate the audible onset and tail against picture time, ducking and speech. Recheck both sides of a transition and every scene affected by a music change. Meter readings never certify listening.
 
 Own every sound layer in the film: voiceover synthesis, voice cloning, prosody direction, SFX/ambience, music ducking, narration binding, and master loudness verification. Always inspect `video_project_read` or `video_analyze_workspace` (`audioUsage`, clip source ranges, tracks) first and use only returned IDs.

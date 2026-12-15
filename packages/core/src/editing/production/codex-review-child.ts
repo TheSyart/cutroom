@@ -31,6 +31,8 @@ export async function withCodexReview<T>(
       '-c',
       'features.memories=false',
       '-c',
+      'features.apps=false',
+      '-c',
       'features.multi_agent=false',
     ],
     { cwd, stdio: ['pipe', 'pipe', 'ignore'] },

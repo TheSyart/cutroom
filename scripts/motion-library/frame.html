@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8" /><style>
+  * {
+    margin: 0;
+  }
+  body {
+    overflow: hidden;
+  }
+  canvas {
+    width: 1920px;
+    height: 1080px;
+  }
+  #stage {
+    transform-origin: 0 0;
+  }
+</style>
+<svg id="scene-defs-host" style="display: none"></svg>
+<div id="stage"></div>
+<script src="runtime.js"></script>
+<script>
+  let clean = []
+  window.registerCutroom3dCleanup = (f) => clean.push(f)
+  let last = -1
+  async function show(frame) {
+    if (frame === last) return
+    await window.drawCutroomFrame(frame)
+    last = frame
+  }
+  onmessage = async (e) => {
+    if (parent === window || e.source !== parent || e.origin !== new URL(location.href).origin) return
+    try {
+    const { scene, frame, zoom } = e.data
+    if (scene) {
+      clean.splice(0).forEach((f) => f())
+      const objects = structuredClone(scene.objects)
+      objects[0].draw = objects[0].draw.replace(
+        '"zoom":1,',
+        '"zoom":' + Number(zoom) + ',',
+      )
+      window.paint(objects, {
+        width: 1920,
+        height: 1080,
+        pixelWidth: Math.min(1920, Math.ceil(innerWidth * devicePixelRatio)),
+        scale: innerWidth / 1920,
+        duration: 6,
+        zones: {},
+        background: '#fff',
+        mode: scene.mode,
+      })
+      last = -1
+    }
+    await show(frame)
+    parent.postMessage({frame},e.origin)
+    }catch(error){parent.postMessage({error:String(error)},e.origin)}
+  }
+  parent.postMessage({ ready: true }, '*')
+</script>

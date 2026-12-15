@@ -556,7 +556,7 @@ export function createMotionTools(
       name: 'video_motion_object',
       category: 'editing',
       description:
-        'Draw one object (`object`) OR batch-upsert up to 24 objects (`objects: [...]`) in the open scene. Supports declarative `cues` (speech-anchored timestamps), `enter`/`exit` animation presets (hides elements before `at` so stages build progressively), HTML/SVG/canvas, optional `draw(root,t,frame,gsap,cm)` body (may use `cm.cue(key)` and `cm.enter`/`cm.exit`), bounds in canvas pixels, layer, and local frame markers. Pass latest seq from receipt.',
+        'Use instanceId alone from video_resource_use prepare with workId and expectedSeq, or draw one object (`object`) OR batch-upsert up to 24 objects (`objects: [...]`) in the open scene. Supports declarative `cues` (speech-anchored timestamps), `enter`/`exit` animation presets (hides elements before `at` so stages build progressively), HTML/SVG/canvas, optional `draw(root,t,frame,gsap,cm)` body (may use `cm.cue(key)` and `cm.enter`/`cm.exit`), bounds in canvas pixels, layer, and local frame markers. Pass latest seq from receipt.',
       input: motionObjectStepSchema,
       execute: async (args, call) =>
         JSON.stringify(await service.motion.object(context(call).ctx, args)),

@@ -1,3 +1,4 @@
+import { recipePlugin } from './recipe-plugin'
 import { scene3dBundlePlugin } from './src/main/scene3d-bundle-plugin'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vitest/config'
@@ -5,7 +6,11 @@ import { defineConfig, type Plugin } from 'vitest/config'
 export default defineConfig({
   // Vitest 2 embeds Vite 5 types while the desktop runtime uses Vite 6. The
   // plugin contract is runtime-compatible; normalize the duplicate type here.
-  plugins: [scene3dBundlePlugin(__dirname), vue() as unknown as Plugin],
+  plugins: [
+    recipePlugin(__dirname),
+    scene3dBundlePlugin(__dirname),
+    vue() as unknown as Plugin,
+  ],
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],

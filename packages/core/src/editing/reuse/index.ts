@@ -1,0 +1,67 @@
+import { recipes, hash } from './recipe'
+import type { Entry } from './contracts'
+import { createRequire } from 'node:module'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+export const builtin: Entry[] = [...recipes.values()].map((r) => ({
+  ref: { id: r.id, kind: 'recipe', scope: 'builtin', version: r.version },
+  familyId: r.familyId,
+  label: r.name,
+  terms: [r.category, r.desc, r.fit, r.familyName, r.variant, ...r.tags].join(
+    ' ',
+  ),
+  actions: r.events.join(' '),
+  durationMs: 6000,
+  engine: r.gl ? 'webgl' : 'canvas',
+  editable: true,
+  access: 'ready',
+}))
+export function database<T>(
+  root: string,
+  name: 'index' | 'ledger',
+  fn: (db: DatabaseSync) => T,
+) {
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const sqlite = createRequire(join(root, 'host.cjs'))(
+    'node:sqlite',
+  ) as typeof import('node:sqlite')
+  const db = new sqlite.DatabaseSync(join(root, name + '.sqlite'))
+  try {
+    db.exec('PRAGMA busy_timeout=1500; PRAGMA journal_mode=WAL;')
+    return fn(db)
+  } finally {
+    db.close()
+  }
+}
+// Derived data is replaceable. No project objects, private terms or review proofs here.
+export function refresh(root: string, changes: Entry[]) {
+  const rows = changes
+    .filter(
+      (e) =>
+        e.ref.scope === 'builtin' ||
+        (e.ref.scope === 'personal' && e.access === 'ready'),
+    )
+    .map((e) => [e.ref.kind + ':' + e.ref.id, JSON.stringify(e)] as const)
+  const revision = hash(JSON.stringify(rows))
+  return database(root, 'index', (db) => {
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS projection (k TEXT PRIMARY KEY,data TEXT); BEGIN IMMEDIATE',
+    )
+    const prior = new Map(
+      db
+        .prepare('SELECT k,data FROM projection')
+        .all()
+        .map((x) => [x.k, x.data]),
+    )
+    const write = db.prepare('INSERT OR REPLACE INTO projection VALUES (?,?)')
+    for (const [k, data] of rows) {
+      if (prior.get(k) !== data) write.run(k, data)
+      prior.delete(k)
+    }
+    for (const k of prior.keys())
+      db.prepare('DELETE FROM projection WHERE k=?').run(k!)
+    db.exec('COMMIT')
+    return revision
+  })
+}

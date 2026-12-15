@@ -195,7 +195,13 @@ export class ResourceCandidates {
     return withPersistenceLock(manifest, async () => {
       const candidate = await this.candidate(projectId, candidateId)
       if (candidate.collected) return this.library.get(candidate.expectedSha256)
-      if (candidate.review && reviewStatus(candidate.review) !== 'passed')
+      if (
+        (candidate.review ||
+          ['cutroom-native', 'Freesound'].includes(
+            candidate.source.provider ?? '',
+          )) &&
+        reviewStatus(candidate.review) !== 'passed'
+      )
         throw new EmperorError(
           '该候选尚未通过可复用性复核。',
           'resource_review_required',
@@ -211,6 +217,11 @@ export class ResourceCandidates {
   ) {
     const manifest = this.manifest(projectId, candidateId)
     const originalPath = await this.originalPath(projectId, candidateId)
+    if (candidate.source.provider === 'cutroom-native')
+      throw new EmperorError(
+        '中性试样只能通过原生包审核发布。',
+        'resource_review_required',
+      )
     const resource = await this.library.importOriginal({
       name: labels.name ?? candidate.name,
       purpose: labels.purpose ?? candidate.purpose,
