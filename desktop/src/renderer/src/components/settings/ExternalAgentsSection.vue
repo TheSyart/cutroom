@@ -165,7 +165,10 @@ onMounted(() => {
         v-for="host in hosts"
         :key="host.id"
         :title="host.title"
-        :description="hostDescription(host)"
+        compact
+        :description="
+          expandedIds.has(host.id) ? hostDescription(host) : undefined
+        "
         :data-external-host="host.id"
       >
         <template #leading>

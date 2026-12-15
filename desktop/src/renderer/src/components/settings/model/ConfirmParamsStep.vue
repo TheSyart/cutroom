@@ -12,6 +12,7 @@ import { computed, ref } from 'vue'
 import type { ModelMetadataField } from '@emperor/core/api'
 import Button from '../../ui/Button.vue'
 import Checkbox from '../../ui/Checkbox.vue'
+import { providePlainFields } from '../../ui/fieldContext'
 import Field from '../../ui/Field.vue'
 import LinkButton from '../../ui/LinkButton.vue'
 import Notice from '../../ui/Notice.vue'
@@ -27,6 +28,8 @@ import {
   type EntryDraft,
 } from './addModelModel'
 import { useAddModel } from './addModelController'
+
+providePlainFields()
 
 const add = useAddModel()
 const open = ref<Set<string>>(new Set())

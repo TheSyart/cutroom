@@ -513,6 +513,40 @@ it('keeps independent repair requests unique and never overwrites them with a di
   expect(self.required).toHaveLength(1)
 })
 
+it('edits a single creative version directly without clearing the independent review obligation', async () => {
+  const s = await fixture()
+  const t = await taskAction(s, {
+    kind: 'create',
+    mode: 'managed',
+    requestId: randomUUID(),
+    policy: {
+      direction: '改进现有版本',
+      input: 'topic',
+      protectedSections: [],
+      allowReorder: false,
+      allowSplice: false,
+    },
+  })
+  if (!('pending' in t)) throw Error('missing')
+  await decide(s, {
+    taskId: t.taskId,
+    epoch: 1,
+    questionId: t.pending!.questionId,
+    reply: '确认',
+    choice: 'approve',
+  })
+  const read = async () => active(await loadTasks(s))!
+  expect(creativeProgress(await read())?.next).toBe('assemble')
+  const v = await candidate(s)
+  const state = await read()
+  requireSelection(state, s)
+  expect(creativeProgress(state)?.next).toBe('blind')
+  const { verifyAssessment } = await import('./assessment')
+  expect(() => verifyAssessment(state, v)).toThrow()
+  delete state.creative!.brief.alternatives
+  expect(() => requireSelection(state, s)).toThrow(/选择/)
+})
+
 it('freezes creative policy, rejects unseen or duplicate takes and shares one bounded retry history across owners', async () => {
   const s = await fixture()
   const requestId = randomUUID()
@@ -526,6 +560,7 @@ it('freezes creative policy, rejects unseen or duplicate takes and shares one bo
       creative: {
         genres: ['emotion', 'documentary'],
         goal: '辨认关系变化',
+        alternatives: true,
         requiredWindows: [{ start: 3.4, end: 3.8 }],
         limits: { maxCostUsd: 1, maxRevisions: 2 },
       },
@@ -907,7 +942,8 @@ it.each(['ordinary', 'managed'] as const)(
       unattended: true,
       requestId: randomUUID(),
       policy: {
-        direction: '保留原声',input:'footage' as const,
+        direction: '保留原声',
+        input: 'footage' as const,
         protectedSections: [],
         allowReorder: false,
         allowSplice: false,

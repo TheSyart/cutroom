@@ -862,16 +862,26 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
   beginPreparation()
   sending.value = true
   error.value = ''
+  const reference =
+    props.directorContext?.sessionId === sessionId && !trimmed.startsWith('/')
+      ? props.directorContext
+      : undefined
+  const clearSubmittedReference = () => {
+    if (reference && props.directorContext === reference) emit('remove-context')
+  }
   try {
     awaitingMessage = receipt
     const references = payload.references ?? []
     const baseDisplay = payload.displayContent || payload.content
     const hasPinnedStyles =
       selectedMotionStyleIds.value.length > 0 && !trimmed.startsWith('/')
-    const reference =
-      props.directorContext?.sessionId === sessionId && !trimmed.startsWith('/')
-        ? props.directorContext
-        : undefined
+    if (
+      reference &&
+      reference.target.revision !== workspace.displayProject.value?.revision
+    ) {
+      emit('remove-context')
+      throw Error('引用的工程版本已变化，请重新选取对象。')
+    }
     const outboundContent = hasPinnedStyles
       ? prependMotionStyleDirective(
           payload.content,
@@ -900,8 +910,10 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
         ? { references: writableReferences(references) }
         : {}),
     })
+    clearSubmittedReference()
     return true
   } catch (cause: unknown) {
+    if (receipt.accepted) clearSubmittedReference()
     if (generation === statusGeneration && sessionId === props.sessionId)
       error.value = cause instanceof Error ? cause.message : String(cause)
     return receipt.accepted

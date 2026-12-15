@@ -47,6 +47,8 @@ function onGlassUpdate(next: boolean) {
     class="ds-switch-glass"
     :model-value="model"
     :theme="theme"
+    label=""
+    description=""
     :disabled="disabled"
     :aria-label="ariaLabel"
     size="sm"

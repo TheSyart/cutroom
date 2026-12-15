@@ -1,3 +1,9 @@
+import {
+  logProcessResult,
+  installerRequest,
+  INSTALL_TIMEOUT_MS,
+  MAX_INSTALL_OUTPUT_BYTES,
+} from './installer-process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   accessSync,
@@ -34,13 +40,10 @@ import { buildEffectivePath } from './path'
 import {
   NodeEnvironmentProcessRunner,
   type EnvironmentProcessRequest,
-  type EnvironmentProcessResult,
   type EnvironmentProcessRunner,
 } from './process-runner'
 import { extractBoundedTarGz } from './tar'
 
-const INSTALL_TIMEOUT_MS = 30 * 60 * 1_000
-const MAX_INSTALL_OUTPUT_BYTES = 1024 * 1024
 const MAX_OS_RELEASE_BYTES = 64 * 1024
 const SUPPORTED_UBUNTU = new Set(['22.04', '24.04'])
 const RUSTUP_INIT_ARGS = [
@@ -219,14 +222,12 @@ export class LinuxEnvironmentAdapter implements EnvironmentStepExecutor {
       return { status: 'awaiting_user' }
     }
     return await this.runProcess(
-      {
+      installerRequest(
         executable,
-        args: [...strategy.args],
-        env: this.processEnvironment(),
-        timeoutMs: INSTALL_TIMEOUT_MS,
-        maxOutputBytes: MAX_INSTALL_OUTPUT_BYTES,
-        signal: context.signal,
-      },
+        strategy.args,
+        this.processEnvironment(),
+        context.signal,
+      ),
       context,
       true,
     )
@@ -240,14 +241,12 @@ export class LinuxEnvironmentAdapter implements EnvironmentStepExecutor {
     if (!executable)
       return failed(new EnvironmentError('post_install_probe_failed'))
     return await this.runProcess(
-      {
+      installerRequest(
         executable,
-        args: [...strategy.args],
-        env: this.processEnvironment(),
-        timeoutMs: INSTALL_TIMEOUT_MS,
-        maxOutputBytes: MAX_INSTALL_OUTPUT_BYTES,
-        signal: context.signal,
-      },
+        strategy.args,
+        this.processEnvironment(),
+        context.signal,
+      ),
       context,
       false,
     )
@@ -660,23 +659,4 @@ function isExecutable(path: string): boolean {
 
 function failed(error: EnvironmentError): EnvironmentStepExecutionResult {
   return { status: 'failed', error }
-}
-
-async function logProcessResult(
-  context: EnvironmentStepExecutionContext,
-  result: EnvironmentProcessResult,
-): Promise<void> {
-  await context.log({
-    level:
-      result.status === 'completed' && result.exitCode === 0 ? 'info' : 'error',
-    kind: 'installer_process',
-    message: `Installer process ${result.status}.`,
-    details: {
-      status: result.status,
-      exitCode: result.exitCode,
-      durationMs: result.durationMs,
-      stdout: result.stdout,
-      stderr: result.stderr,
-    },
-  })
 }

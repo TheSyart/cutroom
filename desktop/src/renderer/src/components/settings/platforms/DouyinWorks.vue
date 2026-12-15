@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { CoreOperationResult } from '@emperor/core/api'
 import { core } from '../../../api/http'
+import Segmented from '../../ui/Segmented.vue'
 import Button from '../../ui/Button.vue'
 import { errorCode, errorText } from './errors'
 
@@ -108,24 +109,14 @@ onBeforeUnmount(() => {
   <section aria-labelledby="douyin-works-heading" class="works">
     <div class="section-head">
       <h3 id="douyin-works-heading">作品与收藏</h3>
-      <div class="tabs" role="group" aria-label="查询来源">
-        <Button
-          size="sm"
-          class="source-tab"
-          :aria-pressed="source === 'published'"
-          @click="source = 'published'"
-        >
-          已发布
-        </Button>
-        <Button
-          size="sm"
-          class="source-tab"
-          :aria-pressed="source === 'favorites'"
-          @click="source = 'favorites'"
-        >
-          收藏
-        </Button>
-      </div>
+      <Segmented
+        v-model="source"
+        aria-label="查询来源"
+        :options="[
+          { value: 'published', label: '已发布' },
+          { value: 'favorites', label: '收藏' },
+        ]"
+      />
     </div>
     <div aria-live="polite">
       <p v-if="!connected" class="empty">连接账号后可查询作品与收藏。</p>
@@ -204,29 +195,6 @@ onBeforeUnmount(() => {
 }
 .section-head {
   margin-bottom: var(--space-3);
-}
-.tabs {
-  display: flex;
-  padding: var(--space-0-5);
-  border: 0.5px solid var(--hairline);
-  border-radius: var(--r-md);
-}
-.tabs .source-tab {
-  height: auto;
-  font: inherit;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: rgb(var(--text-3));
-  padding: var(--space-1) var(--space-3);
-  cursor: pointer;
-}
-.tabs .source-tab[aria-pressed='true'] {
-  background: rgb(var(--editor-accent) / 0.13);
-  color: rgb(var(--editor-accent));
-}
-.tabs .source-tab:focus-visible {
-  outline: 2px solid rgb(var(--editor-accent));
 }
 .card {
   list-style: none;

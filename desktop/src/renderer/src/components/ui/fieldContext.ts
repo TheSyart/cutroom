@@ -5,7 +5,25 @@
  * label, hint and error wire up (for / aria-describedby / aria-invalid)
  * without manual ids.
  */
-import { computed, inject, type ComputedRef, type InjectionKey } from 'vue'
+import {
+  computed,
+  inject,
+  provide,
+  type ComputedRef,
+  type InjectionKey,
+} from 'vue'
+import { useLiquidGlassEnabled } from './liquidGlassKit'
+
+// Dense forms share one surface. Floating menus keep their own glass.
+const plainFields = Symbol('plain-fields')
+export function providePlainFields() {
+  provide(plainFields, true)
+}
+export function useFieldGlass() {
+  const plain = inject(plainFields, false)
+  const enabled = useLiquidGlassEnabled()
+  return computed(() => !plain && enabled.value)
+}
 
 export interface FieldContext {
   controlId: ComputedRef<string>

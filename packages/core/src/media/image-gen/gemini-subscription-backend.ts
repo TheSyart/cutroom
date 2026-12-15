@@ -14,8 +14,8 @@
  */
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
-import { mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
+import { readVerifiedImage, maxImageBytes } from './verified-image'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -36,7 +36,6 @@ import type {
 } from './types'
 
 const exec = promisify(execFile)
-const maxBytes = 32 * 1024 * 1024
 
 const deliveryOutputSchema = JSON.stringify({
   type: 'object',
@@ -170,24 +169,7 @@ function nativeAspect(size: string): string {
   return [...aspectRatios].sort((a, b) => score(a) - score(b))[0]!.join(':')
 }
 
-function isValidImageHeader(bytes: Buffer): boolean {
-  if (bytes.length < 24) return false
-  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
-    return true
-  }
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return true
-  }
-  if (
-    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
-  ) {
-    return true
-  }
-  return false
-}
-
-async function readVerifiedImage(
+async function readAllowedImage(
   filePath: string,
   allowedRoots: readonly string[],
   signal?: AbortSignal,
@@ -209,45 +191,7 @@ async function readVerifiedImage(
   )
   if (!inAllowedRoot) invalid()
 
-  const handle = await open(
-    realFile,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  )
-  try {
-    const stat = await handle.stat()
-    if (
-      !stat.isFile() ||
-      stat.size < 24 ||
-      stat.size > maxBytes ||
-      stat.nlink !== 1
-    ) {
-      invalid()
-    }
-    const bytes = Buffer.alloc(stat.size)
-    let offset = 0
-    while (offset < bytes.length) {
-      signal?.throwIfAborted()
-      const read = await handle.read(
-        bytes,
-        offset,
-        bytes.length - offset,
-        offset,
-      )
-      if (!read.bytesRead) invalid()
-      offset += read.bytesRead
-    }
-    const dims = imageDimensions(bytes)
-    if (
-      !isValidImageHeader(bytes) ||
-      !dims ||
-      dims.width * dims.height > 24_000_000
-    ) {
-      invalid()
-    }
-    return bytes
-  } finally {
-    await handle.close()
-  }
+  return readVerifiedImage(invalid, realFile, signal)
 }
 
 function mcpStdioBridgeSource(url: string, token: string): string {
@@ -475,7 +419,8 @@ export class GeminiSubscriptionImageBackend implements ImageGenerationBackend {
 
     if (
       input.referenceImages.length > 8 ||
-      input.referenceImages.reduce((n, r) => n + r.bytes.length, 0) > maxBytes
+      input.referenceImages.reduce((n, r) => n + r.bytes.length, 0) >
+        maxImageBytes
     ) {
       throw new EmperorError(
         '参考图片超过订阅生图输入上限。',
@@ -621,7 +566,7 @@ export class GeminiSubscriptionImageBackend implements ImageGenerationBackend {
         join(home, '.gemini', 'antigravity-cli', 'brain'),
         join(home, '.gemini', 'antigravity', 'brain'),
       ]
-      const bytes = await readVerifiedImage(
+      const bytes = await readAllowedImage(
         delivered.filePath,
         allowedRoots,
         input.signal,

@@ -40,6 +40,22 @@ export async function verifyCutroomWindow(
       throw Error('Cutroom UI timed out: ' + query + ' ' + document.body.innerText.slice(0, 220))
     }
     await waitFor('[data-testid="project-switcher-trigger"]')
+    // Decode a frame near the end of every packaged movie, including the
+    // locale that this machine would not automatically play.
+    for (const [movie, duration] of [['Iris-3s',3],['Journey-30s-zh',30],['Journey-30s-en',30]]) {
+      const video = document.createElement('video')
+      video.muted = true
+      const result = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error(movie + ' timed out ' + video.readyState + ' at ' + video.currentTime)), 9000)
+        video.onloadedmetadata = () => { video.currentTime = duration - 0.5 }
+        video.onseeked = () => {clearTimeout(timer); resolve([video.duration,video.videoWidth])}
+        video.onerror = () => {clearTimeout(timer);reject(Error(movie + ': ' + video.error?.message))}
+        video.src = '/launch/' + movie + '.mp4'
+      })
+      video.removeAttribute('src')
+      video.load()
+      if (Math.abs(result[0]-duration) > 0.05 || result[1] !== 1920) throw Error('Invalid launch movie ' + movie)
+    }
     const bridge = window.emperor
     const version = await bridge.appVersion()
     const retired = ['openPet','browserOpen','terminalSubscribe','captureScreenshot','vaultUnlock']

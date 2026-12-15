@@ -51,6 +51,7 @@ export const creativeBriefSchema = z.strictObject({
   genres: z.array(genre).min(1).max(6).refine(unique),
   goal: line,
   acceptance: z.literal('panel').optional(),
+  alternatives: z.boolean().optional(),
   intent: z
     .array(
       z.strictObject({

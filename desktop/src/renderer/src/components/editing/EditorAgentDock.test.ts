@@ -132,6 +132,7 @@ beforeEach(() => {
     order: ref([]),
   })
   mock.workspace = {
+    displayProject: ref({ revision: 7 }),
     state: reactive({
       project: {
         name: 'Launch film',
@@ -338,6 +339,19 @@ describe('editing agent dock', () => {
       } else expect(submitted?.content).toEqual(content)
     },
   )
+  it('refuses to send a stale object selection after a revision change', async () => {
+    await mount(undefined, {
+      sessionId: 'session-1',
+      label: '确认',
+      target: { revision: 6, object: { id: 'deleted' } },
+    })
+    await writeDraft('改这个对象')
+    agentButton('send').click()
+    await nextTick()
+    expect(
+      mock.invokeCore.mock.calls.some(([key]) => key === 'chat.submit'),
+    ).toBe(false)
+  })
   it('keeps the bottom bar free of the motion trigger, pins styles selected from the topbar, and prepends the directive on submit', async () => {
     await mount()
     expect(

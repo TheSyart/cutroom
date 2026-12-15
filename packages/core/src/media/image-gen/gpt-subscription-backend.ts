@@ -10,8 +10,8 @@
  * 3. Reads the generated image strictly from `ImageGenerationThreadItem.savedPath`
  *    with `O_NOFOLLOW`, regular-file, magic-byte, and dimension validation.
  */
-import { constants } from 'node:fs'
-import { mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
+import { readVerifiedImage, maxImageBytes } from './verified-image'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { imageDimensions } from '../../attachments/image-dimensions'
 import type { CodexAppServerHost } from '../../bridge/codex-app-server-host'
@@ -24,78 +24,11 @@ import type {
   ImageProviderStatus,
 } from './types'
 
-const maxImageBytes = 32 * 1024 * 1024
-
 function invalid(): never {
   throw new EmperorError(
     'Codex CLI 没有返回完整有效的图片。',
     'invalid_generated_image',
   )
-}
-
-function isValidImageHeader(bytes: Buffer): boolean {
-  if (bytes.length < 24) return false
-  // PNG
-  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
-    return true
-  }
-  // JPEG
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return true
-  }
-  // WebP
-  if (
-    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
-  ) {
-    return true
-  }
-  return false
-}
-
-async function readVerifiedImage(
-  filePath: string,
-  signal?: AbortSignal,
-): Promise<Buffer> {
-  const handle = await open(
-    filePath,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  )
-  try {
-    const stat = await handle.stat()
-    if (
-      !stat.isFile() ||
-      stat.size < 24 ||
-      stat.size > maxImageBytes ||
-      stat.nlink !== 1
-    ) {
-      invalid()
-    }
-    const bytes = Buffer.alloc(stat.size)
-    let offset = 0
-    while (offset < bytes.length) {
-      signal?.throwIfAborted()
-      const read = await handle.read(
-        bytes,
-        offset,
-        bytes.length - offset,
-        offset,
-      )
-      if (!read.bytesRead) invalid()
-      offset += read.bytesRead
-    }
-    const dims = imageDimensions(bytes)
-    if (
-      !isValidImageHeader(bytes) ||
-      !dims ||
-      dims.width * dims.height > 24_000_000
-    ) {
-      invalid()
-    }
-    return bytes
-  } finally {
-    await handle.close()
-  }
 }
 
 export class GptSubscriptionImageBackend implements ImageGenerationBackend {
@@ -204,7 +137,11 @@ export class GptSubscriptionImageBackend implements ImageGenerationBackend {
       }
       if (!outcome.savedPath) invalid()
 
-      const bytes = await readVerifiedImage(outcome.savedPath, input.signal)
+      const bytes = await readVerifiedImage(
+        invalid,
+        outcome.savedPath,
+        input.signal,
+      )
       this.adapter.recordImageOutcome?.(true)
       return {
         bytes,

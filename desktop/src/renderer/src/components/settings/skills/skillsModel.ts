@@ -12,6 +12,7 @@ import type {
 import { isDraftSessionId } from '../../../runtime/sessionDrafts'
 import type { InvalidSkillInfo, SessionInfo, SkillInfo } from '../../../types'
 import type { DefinitionItem, SegmentedOption, SelectOption } from '../ui'
+import { skillGuide } from './skillGuide'
 
 export type SkillSourceKey = 'user' | 'project' | 'builtin'
 export type SkillSourceFilter = 'all' | SkillSourceKey
@@ -155,7 +156,13 @@ export function filterSkills(
       (skill) =>
         !terms.length ||
         matchesTerms(
-          [skill.name, skill.description, skill.tags, skill.path]
+          [
+            skill.name,
+            skill.description,
+            skill.tags,
+            skill.path,
+            ...Object.values(skillGuide(skill) ?? {}),
+          ]
             .filter(Boolean)
             .join(' '),
           terms,

@@ -8,21 +8,14 @@
  */
 
 import type { AdapterCallContext, LlmAdapter } from '../../adapter'
-import {
-  assertUsableApiKey,
-  httpErrorCode,
-  LlmError,
-  retryAfterMs,
-} from '../../error'
+import { httpErrorCode, LlmError, retryAfterMs } from '../../error'
 import type { RouteSpec } from '../../route'
 import type { GenerateOptions, StreamChunk } from '../../types'
-import { idleWatchdog, timeoutOf } from '../../../util/timeout'
+import { streamDeepSeek } from './stream'
 import { serializeRequest, type RequestDefaults } from './serialize'
 import { parseSse } from './sse'
 import { translate } from './translate'
 import type { WireError } from './types'
-
-const STREAM_IDLE_TIMEOUT_CODE = 'LLM_STREAM_IDLE_TIMEOUT'
 
 function requestDefaults(route: RouteSpec): RequestDefaults {
   const effort = route.defaultReasoningEffort
@@ -44,71 +37,18 @@ function requestId(headers: Headers): string | undefined {
 }
 
 export class DeepSeekAdapter implements LlmAdapter {
-  async *stream(
+  stream(
     route: RouteSpec,
     options: GenerateOptions,
     context: AdapterCallContext,
   ): AsyncIterable<StreamChunk> {
-    const apiKey = assertUsableApiKey(route.apiKey ?? '', route.displayName)
-    const consumer = new AbortController()
-    const upstream =
-      options.signal === undefined
-        ? consumer.signal
-        : AbortSignal.any([options.signal, consumer.signal])
-    const watchdog = idleWatchdog(
-      upstream,
-      route.streamIdleTimeoutMs,
-      STREAM_IDLE_TIMEOUT_CODE,
-    )
-    const iterator = this.request(
+    return streamDeepSeek(
+      'API',
       route,
       options,
-      watchdog.signal,
-      apiKey,
       context,
-      () => {
-        watchdog.pulse()
-      },
-    )[Symbol.asyncIterator]()
-    let exhausted = false
-    try {
-      while (true) {
-        const result = await watchdog.next(iterator)
-        if (result.done) {
-          exhausted = true
-          return
-        }
-        yield result.value
-      }
-    } catch (error: unknown) {
-      if (timeoutOf(watchdog.signal, STREAM_IDLE_TIMEOUT_CODE) !== undefined) {
-        throw new LlmError(
-          `DeepSeek stream idle timeout after ${route.streamIdleTimeoutMs}ms`,
-          'TIMEOUT',
-          { cause: error },
-        )
-      }
-      if (options.signal?.aborted)
-        throw new LlmError('DeepSeek request aborted by caller', 'ABORTED', {
-          cause: error,
-        })
-      if (error instanceof LlmError) throw error
-      throw new LlmError(
-        `DeepSeek API stream from ${route.baseURL} failed`,
-        'TRANSPORT',
-        { cause: error },
-      )
-    } finally {
-      watchdog.dispose()
-      consumer.abort('DeepSeek stream consumer stopped')
-      if (!exhausted && iterator.return !== undefined) {
-        try {
-          await iterator.return()
-        } catch {
-          // The consumer controller already owns termination.
-        }
-      }
-    }
+      this.request.bind(this),
+    )
   }
 
   private async *request(

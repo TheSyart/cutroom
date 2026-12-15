@@ -1,3 +1,4 @@
+import { isFreshProfile } from './fresh-profile'
 import { app, crashReporter, dialog, ipcMain, net } from 'electron'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -105,6 +106,7 @@ const packagedSmoke =
     : null
 const previousProfile =
   config.stateRootSource === 'default' ? legacyDefaultStateRoot() : null
+let firstProfile = false
 const chromiumProfile = path.join(config.stateRoot, 'electron-user-data')
 let stateDirectoryLock: StateDirectoryLock
 try {
@@ -115,6 +117,7 @@ try {
     config.stateRootSource === 'env',
   )
   migrateCutroomProfile(config.stateRoot, previousProfile)
+  firstProfile = isFreshProfile(config.stateRoot)
   fs.mkdirSync(chromiumProfile, { recursive: true, mode: 0o700 })
   app.setPath('userData', chromiumProfile)
   app.setPath('sessionData', chromiumProfile)
@@ -230,6 +233,7 @@ const runtime: DesktopRuntime = {
 const coreEventBridge = new CoreEventBridge()
 const sessionEventBridge = new SessionEventBridge()
 const windows = createDesktopWindows({
+  firstProfile,
   runtime,
   mainDir,
   appIconPath,

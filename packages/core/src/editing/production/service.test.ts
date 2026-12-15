@@ -17,6 +17,7 @@ import { VideoProjectService } from '../project-store'
 import type { VideoProjectSession } from '../types'
 import { MOTION_FPS } from '../motion'
 import { createPartSampler } from '../motion-part-animation'
+import { blob } from './files'
 import { readProduction, runProduction } from './service'
 
 const roots: string[] = []
@@ -270,7 +271,24 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       note: '让开中间',
       changes: [{ id: 'orbit', before: '166', after: '210' }],
     }
+    const saved = blob(
+      root,
+      (await read()).sources[0]!.versions[0]!.files[0]!.sha256,
+    )
+    await rm(saved)
+    await apply({
+      kind: 'checkout',
+      sourceId: 's',
+      version: from,
+      preview: true,
+    })
+    await expect(readFile(saved)).rejects.toMatchObject({ code: 'ENOENT' })
+    await writeFile(saved, 'different')
+    await expect(apply(change)).rejects.toThrow(/相同内容/)
+    expect(await readFile(saved, 'utf8')).toBe('different')
+    await rm(saved)
     await apply(change)
+    expect(await readFile(saved, 'utf8')).toBe('let orbit = 166')
     const source = (await read()).sources[0]!
     const version = source.versions[1]!.id
     expect(source.head).toBe(from)

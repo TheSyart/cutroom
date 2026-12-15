@@ -38,6 +38,7 @@ export interface MotionPreviewOptions {
 }
 
 export interface DesktopBridge {
+  welcomeLocale?: 'zh' | 'en'
   appVersion: () => Promise<string>
   platform: string
   sandboxed: boolean

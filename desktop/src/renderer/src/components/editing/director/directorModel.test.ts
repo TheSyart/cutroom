@@ -1,69 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import type { VideoProject } from '@emperor/core/editing'
-import {
-  groupTakes,
-  subjects,
-  contextFor,
-  referenceMessage,
-  type DirectorState,
-} from './directorModel'
-const data = {
-  sources: [
-    {
-      id: 'one',
-      head: 'v2',
-      versions: [
-        {
-          id: 'v1',
-          note: '起点',
-          objects: [{ id: 'hand', kind: 'object', path: 'camera.js' }],
-        },
-        { id: 'v2', note: '分支', objects: [] },
-      ],
-    },
-  ],
-  pilots: ['a', 'b', 'c', 'd'].map((id, i) => ({
-    id,
-    sourceId: i === 3 ? 'two' : 'one',
-    version: i ? 'v2' : 'v1',
-    start: i === 2 ? 12 : 1,
-    end: i === 2 ? 14 : 3,
-    concept: '镜头',
-  })),
-} as unknown as DirectorState
-describe('导演工作台', () => {
-  it('groups equal source windows only and resolves the selected version instead of head', () => {
-    const shots = groupTakes(data, [])
-    expect(shots.map((g) => g.takes.map((p) => p.id))).toEqual([
-      ['a', 'b'],
-      ['d'],
-      ['c'],
-    ])
-    const parts = subjects(
-      {} as VideoProject,
-      shots[0],
-      data.sources[0],
-      data.pilots[0],
-    )
-    expect(parts.map((p) => p.title)).toEqual(['hand'])
-    expect(
-      subjects({} as VideoProject, shots[0], data.sources[0], data.pilots[1]),
-    ).toEqual([])
-    const ctx = contextFor(
-      's',
-      6,
-      data.pilots[0],
-      parts[0],
-      0.375,
-      '前景',
-      data.pilots[1],
-    )!
+import { subjects, contextFor, referenceMessage } from './directorModel'
+describe('工程对象引用', () => {
+  it('identifies equal labels by scene and object, preserving the revision', () => {
+    const project = {
+      motionScenes: ['a', 'b'].map((id) => ({
+        id,
+        name: id,
+        startFrame: 0,
+        durationFrames: 60,
+        objects: [{ id: 'person', name: '人物' }],
+      })),
+    } as unknown as VideoProject
+    const window = { start: 0, end: 1 }
+    const parts = subjects(project, window).filter((s) => s.kind === 'object')
+    expect(parts[0]!.key).not.toBe(parts[1]!.key)
+    const ctx = contextFor('s', 6, parts[1]!, window)
     expect(ctx.target).toMatchObject({
-      pilotId: 'a',
-      version: 'v1',
-      comparePilotId: 'b',
-      at: 1.375,
-      subject: { bindingId: 'hand' },
+      revision: 6,
+      subject: { sceneId: 'b', objectId: 'person' },
     })
     expect(referenceMessage(ctx, '保留手势')).toContain('保留手势')
   })
@@ -88,7 +43,7 @@ describe('导演工作台', () => {
         ],
       },
     } as unknown as VideoProject
-    const parts = subjects(project, groupTakes(data, [])[0])
+    const parts = subjects(project, { start: 1, end: 3 })
     expect(parts.map((p) => p.kind)).toEqual(['exception', 'group', 'motion'])
     expect(parts[0]?.ref).toMatchObject({
       memberId: '291',
@@ -96,6 +51,5 @@ describe('导演工作台', () => {
       groupId: 'all',
     })
     expect(parts[1]?.info).toContain('5,400')
-    expect(contextFor('s', 0, undefined, undefined, 0, '')).toBeUndefined()
   })
 })

@@ -1,3 +1,4 @@
+import { SnapshotBase, type SnapshotReadResult } from './snapshot-base'
 import {
   NODE_SYNC_PERSISTENCE_ADAPTER,
   durableReplaceSync,
@@ -13,8 +14,6 @@ import {
 } from './types'
 import {
   DataFileNewerError,
-  asSupported,
-  declaredVersion,
   knownWritable,
   newerVersionOf,
   rememberWritable,
@@ -28,59 +27,19 @@ export interface AtomicSnapshotSyncOptions<T> extends SyncDurableWriteOptions {
   readonly adapter?: SyncPersistenceAdapter
 }
 
-export interface SnapshotSyncReadResult<T> {
-  readonly found: boolean
-  readonly value: T
-  readonly receipt: PersistenceReceipt
-}
-
-export class AtomicSnapshotSync<T> {
-  readonly path: string
-  readonly codec: SnapshotCodec<T>
-  private readonly adapter: SyncPersistenceAdapter
-  private readonly fileMode: number
-  private readonly directoryMode: number
-  private readonly corruptionPolicy:
-    'quarantine_and_fallback' | 'quarantine_and_throw'
-  private readonly corruptionBackupPath?: (path: string) => string
-
+export type SnapshotSyncReadResult<T> = SnapshotReadResult<T>
+export class AtomicSnapshotSync<T> extends SnapshotBase<
+  T,
+  SyncPersistenceAdapter
+> {
   constructor(options: AtomicSnapshotSyncOptions<T>) {
-    this.path = options.path
-    this.codec = options.codec
-    this.adapter = options.adapter ?? NODE_SYNC_PERSISTENCE_ADAPTER
-    this.fileMode = options.fileMode ?? 0o600
-    this.directoryMode = options.directoryMode ?? 0o700
-    this.corruptionPolicy =
-      options.corruptionPolicy ?? 'quarantine_and_fallback'
-    this.corruptionBackupPath = options.corruptionBackupPath
+    super(options, options.adapter ?? NODE_SYNC_PERSISTENCE_ADAPTER)
   }
-
   read(options: { fallback: T }): SnapshotSyncReadResult<T> {
-    if (!this.adapter.exists(this.path))
-      return {
-        found: false,
-        value: options.fallback,
-        receipt: this.receipt(
-          this.codec.schemaVersion,
-          'missing_default',
-          null,
-        ),
-      }
-
+    if (!this.adapter.exists(this.path)) return this.missing(options.fallback)
     try {
       const input = JSON.parse(this.adapter.readText(this.path)) as unknown
-      const newer = this.newer(input, options.fallback)
-      if (newer) return newer
-      const decoded = this.codec.decode(input)
-      return {
-        found: true,
-        value: decoded.value,
-        receipt: this.receipt(
-          decoded.schemaVersion,
-          decoded.migrated ? 'migrated_in_memory' : 'none',
-          null,
-        ),
-      }
+      return this.decode(input, options.fallback)
     } catch (cause) {
       if (cause instanceof PersistenceIoError) throw cause
       let backup: string
@@ -95,33 +54,12 @@ export class AtomicSnapshotSync<T> {
           cause: quarantineCause,
         })
       }
-      if (this.corruptionPolicy === 'quarantine_and_throw')
-        throw new PersistenceCorruptionError(this.path, null, {
-          cause,
-          corruptionBackup: backup,
-        })
-      return {
-        found: false,
-        value: options.fallback,
-        receipt: this.receipt(
-          this.codec.schemaVersion,
-          'quarantined_corrupt_snapshot',
-          backup,
-        ),
-      }
+      return this.corrupt(cause, backup, options.fallback)
     }
   }
 
   write(value: T): PersistenceReceipt {
-    let body: string
-    try {
-      const encoded = JSON.stringify(this.codec.encode(value), null, 2)
-      if (encoded === undefined)
-        throw new Error('snapshot codec did not produce a JSON document')
-      body = `${encoded}\n`
-    } catch (cause) {
-      throw new PersistenceIoError('serialize', this.path, { cause })
-    }
+    const body = this.encode(value)
     this.assertWritable()
     durableReplaceSync(this.path, body, this.writeOptions())
     if (this.codec.versionKey) {
@@ -149,51 +87,5 @@ export class AtomicSnapshotSync<T> {
     )
     if (version !== null)
       throw new DataFileNewerError(this.path, version, supported)
-  }
-
-  /** A file a newer Emperor wrote: read as well as this build can, as is. */
-  private newer(input: unknown, fallback: T): SnapshotSyncReadResult<T> | null {
-    const key = this.codec.versionKey
-    const version = key ? declaredVersion(input, key) : null
-    if (key === undefined || version === null) return null
-    const supported = this.codec.schemaVersion
-    if (version <= supported) return null
-    let value = fallback
-    try {
-      value = this.codec.decode(asSupported(input, key, supported)).value
-    } catch {
-      // Nothing this build understands: the fallback, the file untouched.
-    }
-    return {
-      found: true,
-      value,
-      receipt: this.receipt(version, 'newer_version_read_only', null),
-    }
-  }
-
-  private writeOptions(): SyncDurableWriteOptions {
-    return {
-      adapter: this.adapter,
-      fileMode: this.fileMode,
-      directoryMode: this.directoryMode,
-    }
-  }
-
-  private receipt(
-    schemaVersion: number,
-    recoveryAction: PersistenceReceipt['recoveryAction'],
-    corruptionBackup: string | null,
-  ): PersistenceReceipt {
-    return {
-      primitive: 'snapshot',
-      schemaVersion,
-      lastGoodSeq: null,
-      recoveryAction,
-      corruptionBackup,
-      durability:
-        this.adapter.directorySync === 'supported'
-          ? 'file_and_directory'
-          : 'file_only',
-    }
   }
 }

@@ -91,7 +91,13 @@ const tabItems = computed(() =>
       </IconButton>
     </header>
     <template v-if="request !== undefined || record !== undefined">
-      <Tabs v-model="activeTab" class="tabs" :tabs="tabItems" />
+      <Tabs
+        variant="segmented"
+        aria-label="事件详情分类"
+        v-model="activeTab"
+        class="tabs"
+        :tabs="tabItems"
+      />
       <div
         class="body"
         role="tabpanel"

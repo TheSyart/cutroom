@@ -112,12 +112,12 @@ const apiKeyGroups = computed(() =>
     (group) => providerBillingCategory(group.provider, group.option) !== 'acp',
   ),
 )
-const collapsedCards = ref<Record<string, boolean>>({})
+const expandedCards = ref<Record<string, boolean>>({})
 
 function toggleCard(provider: string): void {
-  collapsedCards.value = {
-    ...collapsedCards.value,
-    [provider]: !collapsedCards.value[provider],
+  expandedCards.value = {
+    ...expandedCards.value,
+    [provider]: !expandedCards.value[provider],
   }
 }
 
@@ -578,7 +578,7 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
               :size="28"
             />
           </template>
-          <template #meta>
+          <template v-if="expandedCards[group.provider]" #meta>
             <Badge
               v-if="isCodingPlanProvider(group.provider, group.option)"
               tone="neutral"
@@ -607,17 +607,17 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
               {{ groupBalance(group)!.currency }}
             </Badge>
           </template>
-          <template #description>
+          <template v-if="expandedCards[group.provider]" #description>
             <span class="endpoint">{{ cardDetail(group) }}</span>
           </template>
           <template #actions>
             <Button
               size="sm"
               variant="ghost"
-              :aria-expanded="!collapsedCards[group.provider]"
+              :aria-expanded="expandedCards[group.provider] === true"
               @click="toggleCard(group.provider)"
             >
-              {{ collapsedCards[group.provider] ? '展开' : '收起' }}
+              {{ expandedCards[group.provider] ? '收起' : '展开' }}
             </Button>
             <Button
               v-if="isApiKeyGroup(group)"
@@ -634,7 +634,10 @@ async function discardRejected(item: RejectedModelEntryPayload): Promise<void> {
             />
           </template>
 
-          <div v-if="!collapsedCards[group.provider]" class="provider-drawer">
+          <div
+            v-if="expandedCards[group.provider] === true"
+            class="provider-drawer"
+          >
             <div
               v-if="
                 groupCodingPlanQuota(group) &&

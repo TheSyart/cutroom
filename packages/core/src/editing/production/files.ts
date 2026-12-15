@@ -125,7 +125,7 @@ export async function recoverSource(
       '请在工程 production 目录放回相同内容的原件，不会覆盖已变化的文件。',
       'production_file_changed',
     )
-  if (!preview) {
+  if (!preview && missing.length) {
     for (const [hash, path] of originals) {
       signal?.throwIfAborted()
       await storeFile(root, path, hash)

@@ -168,6 +168,12 @@ async function mount(config: ModelConfigPayload, plans = false) {
   } as never)
   app.mount(container)
   await flush()
+  for (const trigger of container.querySelectorAll<HTMLButtonElement>(
+    '.provider-card button[aria-expanded="false"]',
+  )) {
+    if (trigger.textContent?.trim() === '展开') trigger.click()
+  }
+  await nextTick()
 }
 
 function button(name: string): HTMLButtonElement {

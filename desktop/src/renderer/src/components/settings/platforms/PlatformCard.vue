@@ -212,11 +212,7 @@ defineExpose({ begin })
 </script>
 
 <template>
-  <SettingsCard
-    master
-    :title="presentation.name"
-    :description="presentation.description"
-  >
+  <SettingsCard compact expandable :title="presentation.name">
     <template #leading>
       <component :is="icon" :size="16" aria-hidden="true" />
     </template>
@@ -225,6 +221,7 @@ defineExpose({ begin })
     </template>
 
     <div class="platform-body">
+      <p>{{ presentation.description }}</p>
       <div v-if="showCli" class="platform-row">
         <span class="row-label">官方 CLI</span>
         <div class="row-main">

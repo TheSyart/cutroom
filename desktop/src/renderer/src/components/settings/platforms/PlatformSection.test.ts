@@ -53,6 +53,12 @@ async function mount() {
   windows.set(element, app)
   app.mount(element)
   await flush()
+  const details = element.querySelectorAll<HTMLButtonElement>(
+    '.head-text[aria-expanded="false"]',
+  )
+  expect(details.length).toBeGreaterThan(0)
+  for (const header of details) header.click()
+  await flush()
   return element
 }
 function close(element: HTMLElement) {

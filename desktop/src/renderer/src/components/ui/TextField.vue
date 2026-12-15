@@ -17,9 +17,8 @@
  * box. Exposes focus(), select() and the input element.
  */
 import { computed, ref, useAttrs } from 'vue'
-import { useFieldControl } from './fieldContext'
+import { useFieldControl, useFieldGlass } from './fieldContext'
 import LiquidGlassLayer from './LiquidGlassLayer.vue'
-import { useLiquidGlassEnabled } from './liquidGlassKit'
 
 defineOptions({ inheritAttrs: false })
 
@@ -30,6 +29,7 @@ const props = withDefaults(
     disabled?: boolean
     readonly?: boolean
     invalid?: boolean
+    embedded?: boolean
     monospace?: boolean
     size?: 'md' | 'sm'
     id?: string
@@ -40,6 +40,7 @@ const props = withDefaults(
     disabled: false,
     readonly: false,
     invalid: false,
+    embedded: false,
     monospace: false,
     size: 'md',
     id: undefined,
@@ -50,7 +51,8 @@ const model = defineModel<string>({ default: '' })
 const attrs = useAttrs()
 const control = useFieldControl(props, 'ds-text')
 const input = ref<HTMLInputElement | null>(null)
-const glassEnabled = useLiquidGlassEnabled()
+const fieldGlass = useFieldGlass()
+const glassEnabled = computed(() => fieldGlass.value && !props.embedded)
 
 const boxAttrs = computed(() => ({ class: attrs.class, style: attrs.style }))
 const inputAttrs = computed(() => {
@@ -70,13 +72,14 @@ defineExpose({
 <template>
   <span
     class="ds-text-field"
+    :data-embedded="embedded || undefined"
     :data-glass-host="glassEnabled ? '' : undefined"
     v-bind="boxAttrs"
     :data-size="size"
     :data-invalid="control.invalid.value || undefined"
     :data-disabled="disabled || undefined"
   >
-    <LiquidGlassLayer preset="input" :disabled="disabled" />
+    <LiquidGlassLayer v-if="glassEnabled" preset="input" :disabled="disabled" />
     <span v-if="$slots.leading" class="adorn"><slot name="leading" /></span>
     <input
       v-bind="inputAttrs"
@@ -143,6 +146,15 @@ defineExpose({
 .ds-text-field[data-disabled] {
   background: transparent;
   cursor: default;
+}
+
+.ds-text-field[data-embedded] {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+.ds-text-field[data-embedded] .input::placeholder {
+  color: rgb(var(--text-2));
 }
 
 .input {

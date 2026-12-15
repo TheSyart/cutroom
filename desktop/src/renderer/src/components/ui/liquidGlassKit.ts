@@ -123,28 +123,73 @@ export function triggerLiquidGlassSweep(
   options?: {
     from?: SweepFrom
     work?: Promise<unknown>
+    theme?: boolean
   },
 ): void {
-  if (!hasWebGL2 || reducedTransparency.value || !origin || !loadedKit) {
+  if (
+    !hasWebGL2 ||
+    reducedTransparency.value ||
+    !origin ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+    !document.startViewTransition ||
+    document.hidden
+  ) {
     change()
     return
   }
-  try {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      change()
-      return
-    }
-    const played = loadedKit.sweepPage({
-      ...loadedKit.sweepFrom(origin, options?.from ?? 'center'),
-      under: null,
-      work: options?.work ?? Promise.resolve(),
-      change,
-    })
-    if (!played) change()
-  } catch {
+  if (!loadedKit) {
+    if (options?.theme)
+      void loadLiquidGlassKit().then(
+        () => triggerLiquidGlassSweep(origin, change, options),
+        change,
+      )
+    else change()
+    return
+  }
+  const kit = loadedKit
+  const deadline = performance.now() + 3200
+  let changed = false
+  function applyOnce() {
+    if (changed) return
+    changed = true
     change()
   }
+  function play(anchor: Element) {
+    try {
+      if (
+        anchor.isConnected &&
+        !document.hidden &&
+        !reducedTransparency.value
+      ) {
+        const played = kit.sweepPage({
+          ...kit.sweepFrom(anchor, options?.from ?? 'center'),
+          ...(options?.theme
+            ? {
+                keep: undefined,
+                tune: { gather: 120, snap: 120, run: 780, release: 180 },
+              }
+            : {}),
+          under: null,
+          work: options?.work ?? Promise.resolve(),
+          change: applyOnce,
+        })
+        if (played) return
+        // The engine can still be releasing its previous wave after the
+        // view transition ends. Let it release before starting the reverse.
+        if (
+          options?.theme &&
+          performance.now() < deadline &&
+          (document.querySelector('[data-sweep-band]') ||
+            document.documentElement.hasAttribute('data-sweep'))
+        ) {
+          window.setTimeout(() => play(anchor), 50)
+          return
+        }
+      }
+    } catch {
+      // A lost context must not prevent the underlying operation.
+    }
+    applyOnce()
+  }
+  play(origin)
 }

@@ -42,7 +42,9 @@ export async function initializeCreative(
     verifiedAssets.push(ref.assetId)
   }
   return {
-    brief,
+    // Persist the choice on approval. Missing on historical records means
+    // the original comparison contract is still in force.
+    brief: { ...brief, alternatives: brief.alternatives ?? false },
     standardId: digest(standards(brief)),
     verifiedAssets,
     reservedUsd: prior?.reservedUsd ?? 0,
@@ -98,6 +100,13 @@ function lastDecisions(t: Task) {
   return choices
 }
 
+export function requiresComparison(t: Task) {
+  return Boolean(
+    t.creative &&
+    (t.creative.brief.alternatives !== false || lastDecisions(t).size > 0),
+  )
+}
+
 export function creativeProgress(t: Task) {
   const state = t.creative
   if (!state) return
@@ -106,51 +115,59 @@ export function creativeProgress(t: Task) {
     (state.brief.limits?.maxRevisions ?? 3) - state.revisionCount,
   )
   const expired = Date.now() >= (state.brief.limits?.deadlineMs ?? Infinity)
+  const compare = requiresComparison(t)
   const selected = currentChoices(t)
   const decisions = lastDecisions(t)
   const current = t.versions.filter(
     (v) => v.directionVersion === t.directionVersion,
   )
-  const candidates = current.map((v) => {
-    const evaluation = creativeReview(t, v)
-    const required = statusOf(v).required
-    const first = v.assessments?.some(
-      (r) =>
-        r.role === 'independent' &&
-        r.visual === 'full' &&
-        r.evidence?.phase === 'blind' &&
-        r.evidence.standardId === state.standardId &&
-        !r.evidence.conflicts?.length,
-    )
-    const next =
-      v.qc.length || required.length
-        ? 'repair'
-        : evaluation.panel
-          ? (evaluation.panel.phase ??
-            (evaluation.panel.outcome === 'meets'
-              ? 'compare'
-              : evaluation.panel.outcome === 'revise'
+  const candidates = current
+    .filter((v) => compare || (!v.pilotId && !v.reviewRange))
+    .map((v) => {
+      const evaluation = creativeReview(t, v)
+      const required = statusOf(v).required
+      const first = v.assessments?.some(
+        (r) =>
+          r.role === 'independent' &&
+          r.visual === 'full' &&
+          r.evidence?.phase === 'blind' &&
+          r.evidence.standardId === state.standardId &&
+          !r.evidence.conflicts?.length,
+      )
+      const passed = compare
+        ? 'compare'
+        : v.stage === 'final'
+          ? 'verifyDelivery'
+          : 'assemble'
+      const next =
+        v.qc.length || required.length
+          ? 'repair'
+          : evaluation.panel
+            ? (evaluation.panel.phase ??
+              (evaluation.panel.outcome === 'meets'
+                ? passed
+                : evaluation.panel.outcome === 'revise'
+                  ? 'revise'
+                  : 'evidence'))
+            : !evaluation.reviewed
+              ? first
+                ? 'informed'
+                : 'blind'
+              : evaluation.judgment === 'revise'
                 ? 'revise'
-                : 'evidence'))
-          : !evaluation.reviewed
-            ? first
-              ? 'informed'
-              : 'blind'
-            : evaluation.judgment === 'revise'
-              ? 'revise'
-              : 'compare'
-    return {
-      versionId: v.versionId,
-      stage: v.stage,
-      next,
-      ...(evaluation.panel && { panel: evaluation.panel }),
-      reviewed: evaluation.reviewed,
-      qualified: evaluation.qualified,
-      basis: evaluation.basis,
-      gaps: evaluation.gaps,
-      required: required.length,
-    }
-  })
+                : passed
+      return {
+        versionId: v.versionId,
+        stage: v.stage,
+        next,
+        ...(evaluation.panel && { panel: evaluation.panel }),
+        reviewed: evaluation.reviewed,
+        qualified: evaluation.qualified,
+        basis: evaluation.basis,
+        gaps: evaluation.gaps,
+        required: required.length,
+      }
+    })
   const last = state.history
     .filter((h) => h.directionVersion === t.directionVersion)
     .at(-1)
@@ -168,7 +185,8 @@ export function creativeProgress(t: Task) {
   const latest = candidates.at(-1)
   function nextAction() {
     if (!t.approved || t.pending) return 'direction'
-    if (pendingRetry) return expired ? 'stop' : 'rehearse'
+    if (!compare && !latest) return 'assemble'
+    if (pendingRetry && compare) return expired ? 'stop' : 'rehearse'
     if (latest && latest.next !== 'compare')
       return latest.next === 'revise' && !canRevise ? 'stop' : latest.next
     if (!selected.length || rejected) {
@@ -181,6 +199,7 @@ export function creativeProgress(t: Task) {
   }
   return {
     next: nextAction(),
+    alternatives: compare,
     revisionsLeft,
     expired,
     remainingUsd: Math.max(
@@ -239,7 +258,7 @@ export function rehearsalPermit(
     )
 }
 export function requireSelection(t: Task, ctx: Context) {
-  if (!t.creative) return
+  if (!requiresComparison(t)) return
   const results = currentChoices(t)
   if (!results.length || results.length !== lastDecisions(t).size)
     fail(
@@ -268,6 +287,11 @@ export async function direct(ctx: Context, t: Task, a: DirectAction) {
   if (!c || !t.approved || t.pending || t.previewOnly || t.historyOnly)
     fail('需要已授权的创作任务。', 'direction_required')
   const d = a.decision
+  if (d.kind === 'compare' && !requiresComparison(t))
+    fail(
+      '本轮直接修改工程。用户明确要求多个方案时再变更制作方向。',
+      'direction_required',
+    )
   const fingerprint = digest([t.directionVersion, d])
   const prior = c.history.find((h) => h.requestId === a.requestId)
   if (prior) {

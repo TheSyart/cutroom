@@ -137,4 +137,5 @@ For a spatial rehearsal, bind foreground, subject and background to distinct edi
 - [references/catalog/attribution.md](references/catalog/attribution.md) — Open-source attribution & free-sharing terms
 
 ### Isolate embedded Three.js models
+
 For trusted local copies run node desktop/scripts/extract-three.mjs TIMELINE_JSON NEW_DIRECTORY --blend from the Cutroom repository. Select the representative pose with --frame=N. Inspect manifest.json warnings. Groups are candidates, including nested parts. Verify the standalone createModel(THREE) module in a fresh isolated browser. Register each complete editable .blend together with its .mjs and .glb in production/ as one source, use 24 fps and render [0,0.125) for the three views. Submit pilotId and the exact review digest via video_resource_collect, obtain an independent reviewOnly child check before reuse. Look up approved entries with kind=component. Never promote isolated parts as a complete character or assume a static pose retains its animation rig.

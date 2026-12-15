@@ -11,6 +11,7 @@ import { extname, join } from 'node:path'
 import { MOTION_FPS } from '../motion-constants'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
+import { editionHistory } from './edition-history'
 import { parseByteRange } from './byte-range'
 import { previewAssessment } from './review-status'
 import { portableDigest } from '../project-layout'
@@ -436,6 +437,7 @@ export class ReviewServer {
           },
         ]
       })
+      const history = editionHistory(t)
       const progress = await progressFor(t, project.revision)
       return json({
         name: project.name,
@@ -491,7 +493,7 @@ export class ReviewServer {
         },
         mode: t.mode,
         sequence: db.sequence,
-        versions: t.versions.map((v) => {
+        versions: t.versions.map((v, i) => {
           const {
             versionId,
             stage,
@@ -515,6 +517,7 @@ export class ReviewServer {
             createdAt,
             anchors,
             locator,
+            ...history[i],
             gaps,
             required,
             reports: v.assessments?.map(({ role, visual, audio, summary }) => ({

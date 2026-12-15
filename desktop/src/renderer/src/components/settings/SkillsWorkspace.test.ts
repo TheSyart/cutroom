@@ -115,6 +115,13 @@ it('keeps a late save bound to its original Skill and preserves the new projectâ
   )
   mount(true)
   const editor = () => document.querySelector<HTMLTextAreaElement>('textarea')!
+  async function showSource() {
+    await nextTick()
+    await vi.waitFor(() => expect(button('[data-tab-id=code]')).toBeTruthy())
+    button('[data-tab-id=code]')!.click()
+    await nextTick()
+  }
+  await showSource()
   await vi.waitFor(() => expect(editor()?.value).toBe('a'))
   editor().value = 'edited A'
   editor().dispatchEvent(new Event('input'))
@@ -125,7 +132,8 @@ it('keeps a late save bound to its original Skill and preserves the new projectâ
     sessionId: 'a',
   })
   workspace.sessionId = 'b'
-  await vi.waitFor(() => expect(editor().value).toBe('b'))
+  await showSource()
+  await vi.waitFor(() => expect(editor()?.value).toBe('b'))
   done({ ...skill('a'), content: 'edited A' })
   await nextTick()
   await nextTick()

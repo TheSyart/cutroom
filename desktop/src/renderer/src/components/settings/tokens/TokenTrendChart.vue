@@ -12,6 +12,7 @@
  * - label: chart name.
  * - format?: value formatter for the tooltip (default compact tokens).
  */
+import LiquidGlassLayer from '../../ui/LiquidGlassLayer.vue'
 import { computed, ref, watch } from 'vue'
 import { formatTokenCompact } from '../../../utils/format'
 import type { TrendData, TrendSeries } from './tokenUsageModel'
@@ -249,10 +250,12 @@ function onPointerMove(event: PointerEvent) {
       />
       <div
         class="tooltip"
+        data-glass-host=""
         role="tooltip"
         :data-side="focusPct > 55 ? 'left' : 'right'"
         :style="{ '--focus-x': `${focusPct}%` }"
       >
+        <LiquidGlassLayer preset="toast" material="tinted" />
         <strong>{{ focusedDate }}</strong>
         <span v-for="series in visible" :key="series.id" class="tip-row">
           <i class="tip-swatch" :style="{ background: series.color }" />
@@ -392,12 +395,12 @@ function onPointerMove(event: PointerEvent) {
   max-width: 240px;
   margin-left: var(--space-2);
   padding: var(--space-1-5) var(--space-2);
-  border: 1px solid var(--stroke-2);
+  border: 0.5px solid var(--stroke-2);
   border-radius: var(--r-sm);
-  background: rgb(var(--surface-strong));
+  background: rgb(var(--surface-base));
   box-shadow: var(--shadow-lv1);
-  font-size: var(--fs-xxxs);
-  line-height: var(--lh-xxxs);
+  font-size: var(--fs-xxs);
+  line-height: var(--lh-xxs);
   color: rgb(var(--text-1));
   pointer-events: none;
 }

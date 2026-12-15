@@ -15,6 +15,7 @@
 import { computed } from 'vue'
 import type { GlassMaterial, GlassOptics } from '@thegw/liquidglass-vue'
 import { AsyncGlassLayer, useLiquidGlassEnabled } from './liquidGlassKit'
+import { useTheme } from '../../composables/useTheme'
 
 export type LiquidGlassPreset =
   'pill' | 'tinted' | 'chip' | 'input' | 'card' | 'popover' | 'modal' | 'toast'
@@ -194,6 +195,9 @@ const PRESETS: Record<LiquidGlassPreset, PresetConfig> = {
 }
 
 const glassEnabled = useLiquidGlassEnabled()
+// Recreate only the cached WebGL surface when the palette changes. The
+// surrounding control keeps its focus, playback state and keyboard handlers.
+const { theme } = useTheme()
 const config = computed(() => PRESETS[props.preset])
 const effectiveMaterial = computed(
   () => props.material ?? config.value.material,
@@ -213,6 +217,7 @@ const active = computed(() => glassEnabled.value && !props.disabled)
 <template>
   <AsyncGlassLayer
     v-if="active"
+    :key="theme"
     :material="effectiveMaterial"
     :tint="effectiveTint"
     :blur="effectiveBlur"

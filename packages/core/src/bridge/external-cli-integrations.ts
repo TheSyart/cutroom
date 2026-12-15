@@ -29,42 +29,33 @@ function readJsonObject(filePath: string): Record<string, unknown> {
   }
 }
 
-function inspectCodexToml(
-  configPath: string,
-  expectedLauncherPath: string,
-): ExternalCliMcpState {
-  if (!existsSync(configPath)) {
-    return { connected: false, outdated: false, configPath }
+const cutroomSection =
+  /^\[mcp_servers\.cutroom\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|(?![\s\S]))([\s\S]*?)(?=^\[|(?![\s\S]))/m
+
+export function inspectCodexTomlEntry(configPath: string) {
+  const body = existsSync(configPath)
+    ? cutroomSection.exec(readFileSync(configPath, 'utf8'))?.[1]
+    : undefined
+  const literal =
+    body && /^\s*command\s*=\s*("(?:[^"\\\r\n]|\\.)*")/m.exec(body)?.[1]
+  let command: string | null = null
+  if (literal) {
+    try {
+      command = JSON.parse(literal) as string
+    } catch {
+      command = literal.slice(1, -1)
+    }
   }
-  const raw = readFileSync(configPath, 'utf8')
-  const sectionMatch =
-    /^\[mcp_servers\.cutroom\]\s*([\s\S]*?)(?=^\[|$(?![\r\n]))/m.exec(raw)
-  if (!sectionMatch) {
-    return { connected: false, outdated: false, configPath }
-  }
-  const body = sectionMatch[1] ?? ''
-  const cmdMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(body)
-  const command = cmdMatch?.[1] ?? null
-  if (!command) {
-    return { connected: false, outdated: false, configPath }
-  }
-  return {
-    connected: true,
-    outdated: command !== expectedLauncherPath,
-    configPath,
-  }
+  return { present: Boolean(command), command }
 }
 
-function updateCodexToml(
+export function updateCodexToml(
   configPath: string,
   enabled: boolean,
   launcherPath: string,
 ): void {
   const raw = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
-  const stripped = raw
-    .replace(/^\[mcp_servers\.cutroom\]\s*[\s\S]*?(?=^\[|$(?![\r\n]))/m, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trimEnd()
+  const stripped = raw.replace(cutroomSection, '').trimEnd()
 
   let next = stripped
   if (enabled) {
@@ -92,7 +83,12 @@ export function inspectExternalCliMcp(
 ): ExternalCliMcpState {
   const configPath = configPathFor(id, homeDir)
   if (id === 'codex_cli') {
-    return inspectCodexToml(configPath, expectedLauncherPath)
+    const { present, command } = inspectCodexTomlEntry(configPath)
+    return {
+      connected: present,
+      outdated: present && command !== expectedLauncherPath,
+      configPath,
+    }
   }
   const root = readJsonObject(configPath)
   const servers =

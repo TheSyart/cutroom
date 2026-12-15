@@ -85,6 +85,7 @@ const emit = defineEmits<{
   'play-range': [nodeId: string, title: string, start: number, end: number]
   'open-fullscreen': [target: FullscreenTargetPayload]
   'add-reference': [target: TimelineReferenceTarget]
+  'reference-objects': [start: number, end: number]
   'refresh-rationale': [scene: ResolvedStructureScene]
   'undo-diff': []
   'import-media': []
@@ -1069,6 +1070,18 @@ function referenceLightboxCover() {
                           <AtSign :size="12" aria-hidden="true" />
                           发给 Agent
                         </Button>
+                        <Button
+                          v-if="
+                            project?.motionScenes?.length ||
+                            project?.production?.sources.length
+                          "
+                          size="sm"
+                          variant="ghost"
+                          @click.stop="
+                            emit('reference-objects', sc.start, sc.end)
+                          "
+                          >引用对象</Button
+                        >
                       </div>
                       <div class="scene-meta">
                         <span

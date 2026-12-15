@@ -278,8 +278,19 @@ function onKeydown(event: KeyboardEvent, tab: TabItem) {
 .ds-tabs-glass {
   flex: none;
   max-width: 100%;
+  width: fit-content;
 }
-
+.ds-tabs-glass :deep([role='radio']:focus:not(:focus-visible)) {
+  outline: none;
+}
+.ds-tabs-glass :deep([role='radio']:focus-visible) {
+  outline: 2px solid rgb(var(--focus-ring));
+  outline-offset: var(--space-0-5);
+}
+.ds-tabs-glass-block :deep([role='radio']) {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .ds-tabs-glass-block {
   width: 100%;
 }

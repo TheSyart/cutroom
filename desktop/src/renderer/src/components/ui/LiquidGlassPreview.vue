@@ -883,12 +883,12 @@ onBeforeUnmount(() => {
             <div class="opaque-track">
               <GlassTabs
                 v-model="demoTabs"
-                label="动效强度"
+                label="画面比例"
                 size="sm"
                 :options="[
-                  { value: 'none', label: '无' },
-                  { value: 'motion', label: '标准动效' },
-                  { value: 'high', label: '高编排' },
+                  { value: 'none', label: '16:9 横屏' },
+                  { value: 'motion', label: '9:16 竖屏' },
+                  { value: 'high', label: '1:1 方屏' },
                 ]"
               />
             </div>

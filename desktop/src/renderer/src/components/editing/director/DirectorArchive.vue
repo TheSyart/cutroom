@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import {
-  Copy,
-  ArrowRightLeft,
-  FileCheck2,
-  History,
-  Lock,
-  Package,
-  FolderInput,
-} from 'lucide-vue-next'
+import { FileCheck2, History, Lock } from 'lucide-vue-next'
+import Segmented from '../../ui/Segmented.vue'
 import Button from '../../ui/Button.vue'
 import Modal from '../../ui/Modal.vue'
 import TextField from '../../ui/TextField.vue'
@@ -67,13 +60,17 @@ function initialize(existing = restore.value) {
   archive.value = restore.value ? '' : name + '-归档-' + stamp()
   destination.value = name + (moving.value ? '-迁移-' : '-副本-') + stamp()
 }
-watch(open, (show) => {
-  if (show) {
-    mode.value = 'copy'
-    restore.value = false
-    initialize()
-  }
-})
+watch(
+  open,
+  (show) => {
+    if (show) {
+      mode.value = 'copy'
+      restore.value = false
+      initialize()
+    }
+  },
+  { immediate: true },
+)
 watch(archiveName, reset)
 watch(
   () => [target.value, mode.value, props.revision],
@@ -134,20 +131,17 @@ async function run() {
       <p v-else>
         将「{{ name }}」的画面、声音、制作源和审片记录保存在原工程旁边。
       </p>
-      <div v-if="!verified" class="modes">
-        <Button
-          :disabled="!!busy"
-          :variant="!restore ? 'secondary' : 'ghost'"
-          @click="initialize(false)"
-          ><Package :size="16" />新建归档</Button
-        >
-        <Button
-          :disabled="!!busy"
-          :variant="restore ? 'secondary' : 'ghost'"
-          @click="initialize(true)"
-          ><FolderInput :size="16" />打开已有归档</Button
-        >
-      </div>
+      <Segmented
+        v-if="!verified"
+        block
+        aria-label="归档操作"
+        :model-value="restore ? 'restore' : 'pack'"
+        :options="[
+          { value: 'pack', label: '新建归档', disabled: !!busy },
+          { value: 'restore', label: '打开已有归档', disabled: !!busy },
+        ]"
+        @change="initialize($event === 'restore')"
+      />
       <template v-if="!verified">
         <label
           >同级归档文件夹名称<TextField
@@ -167,20 +161,18 @@ async function run() {
         </p>
         <p class="path">{{ verified.path }}</p>
         <template v-if="!completed">
-          <div class="modes">
-            <Button
-              :variant="!moving ? 'secondary' : 'ghost'"
-              :disabled="!!busy"
-              @click="choose('copy')"
-              ><Copy :size="16" />另存副本</Button
-            >
-            <Button
-              :variant="moving ? 'secondary' : 'ghost'"
-              :disabled="!!busy"
-              @click="choose('migrate')"
-              ><ArrowRightLeft :size="16" />迁移工程</Button
-            >
-          </div>
+          <Segmented
+            block
+            aria-label="恢复方式"
+            :model-value="mode"
+            :options="
+              [
+                { value: 'copy', label: '另存副本', disabled: !!busy },
+                { value: 'migrate', label: '迁移工程', disabled: !!busy },
+              ] as const
+            "
+            @change="choose"
+          />
           <p>
             <History :size="16" />{{
               moving
@@ -281,10 +273,5 @@ async function run() {
 }
 .archive-body [role='alert'] {
   color: rgb(var(--error));
-}
-.modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
 }
 </style>

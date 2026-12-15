@@ -15,6 +15,7 @@ import { useEditingWorkspace } from '../editing/editingStore'
 import Avatar from '../ui/Avatar.vue'
 import Badge from '../ui/Badge.vue'
 import Button from '../ui/Button.vue'
+import { providePlainFields } from '../ui/fieldContext'
 import Field from '../ui/Field.vue'
 import Notice from '../ui/Notice.vue'
 import Segmented from '../ui/Segmented.vue'
@@ -31,6 +32,8 @@ type SuitePatch = CoreOperationArgs<'mediaSuite.saveConfig'>[0]
 type ImageConfig = CoreOperationResult<'imageGeneration.getConfig'>
 type AnalysisConfig = CoreOperationResult<'videoProject.getAnalysisConfig'>
 type MediaTab = 'creds' | 'visual' | 'audio'
+
+providePlainFields()
 
 const workspace = useEditingWorkspace()
 const activeTab = ref<MediaTab>('creds')
@@ -479,41 +482,43 @@ onMounted(load)
         </div>
 
         <SettingsGroup label="阿里云百炼（DashScope / MaaS）">
-          <SettingsCard>
-            <SettingsRow
-              title="阿里云百炼统一凭据"
-              description="1 把 API Key + Workspace ID 通管北京地域千问图像 3.0、万相 3.0 视频、Qwen-Audio 3.1 配音与录音转写。"
+          <SettingsCard expandable compact title="阿里云百炼统一凭据">
+            <template #leading>
+              <Avatar kind="initials" name="阿" :size="24" />
+            </template>
+            <template #meta
+              ><Badge>{{ aliyunReady ? '已配置' : '未配置' }}</Badge></template
             >
-              <template #leading>
-                <Avatar kind="initials" name="阿" :size="24" />
-              </template>
-              <div class="meta-group">
-                <Badge :tone="aliyunReady ? 'ok' : 'neutral'">
-                  {{
-                    aliyunReady
-                      ? `已加密 · ${config.aliyun.apiKeyMask}`
-                      : '未配置'
-                  }}
-                </Badge>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  :disabled="!aliyunReady"
-                  :loading="testingTarget === 'aliyun'"
-                  @click="runConnectionTest('aliyun')"
-                >
-                  测活
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  :loading="saving"
-                  @click="saveAliyunCreds"
-                >
-                  保存
-                </Button>
-              </div>
-            </SettingsRow>
+            <p class="engine-description">
+              1 把 API Key + Workspace ID 通管北京地域千问图像 3.0、万相 3.0
+              视频、Qwen-Audio 3.1 配音与录音转写。
+            </p>
+            <div class="meta-group">
+              <Badge :tone="aliyunReady ? 'ok' : 'neutral'">
+                {{
+                  aliyunReady
+                    ? `已加密 · ${config.aliyun.apiKeyMask}`
+                    : '未配置'
+                }}
+              </Badge>
+              <Button
+                size="sm"
+                variant="secondary"
+                :disabled="!aliyunReady"
+                :loading="testingTarget === 'aliyun'"
+                @click="runConnectionTest('aliyun')"
+              >
+                测活
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                :loading="saving"
+                @click="saveAliyunCreds"
+              >
+                保存
+              </Button>
+            </div>
             <div class="card-drawer">
               <div class="form-grid-3">
                 <Field label="API Key（按量）">
@@ -572,23 +577,27 @@ onMounted(load)
         </SettingsGroup>
 
         <SettingsGroup label="火山引擎（方舟 + 豆包语音双凭据分区）">
-          <SettingsCard>
-            <SettingsRow
-              title="火山引擎双凭据"
-              description="方舟 Ark Key 与豆包语音 OpenSpeech Key 属于两套独立鉴权体系，分区录入避免混淆。"
+          <SettingsCard expandable compact title="火山引擎双凭据">
+            <template #leading>
+              <Avatar kind="initials" name="火" :size="24" />
+            </template>
+            <template #meta
+              ><Badge>{{
+                volcArkReady ? '方舟已配置' : '方舟未配置'
+              }}</Badge></template
             >
-              <template #leading>
-                <Avatar kind="initials" name="火" :size="24" />
-              </template>
-              <Button
-                size="sm"
-                variant="primary"
-                :loading="saving"
-                @click="saveVolcCreds"
-              >
-                保存全部
-              </Button>
-            </SettingsRow>
+            <p class="engine-description">
+              方舟 Ark Key 与豆包语音 OpenSpeech Key
+              属于两套独立鉴权体系，分区录入避免混淆。
+            </p>
+            <Button
+              size="sm"
+              variant="primary"
+              :loading="saving"
+              @click="saveVolcCreds"
+            >
+              保存全部
+            </Button>
             <div class="card-drawer">
               <div class="form-grid">
                 <div class="sub-box">
@@ -740,28 +749,32 @@ onMounted(load)
       <!-- ==================== TAB 2: 图像与视频 ==================== -->
       <template v-else-if="activeTab === 'visual'">
         <SettingsGroup label="图像生成（封面与画面配图）">
-          <SettingsCard>
-            <SettingsRow
-              title="生图引擎与画质"
-              description="默认优先走已登录的 ACP 原生生图（Codex / Antigravity / Grok），配额受限时自动顺延云端模型。"
+          <SettingsCard expandable compact title="生图引擎与画质">
+            <template #meta
+              ><Badge>{{
+                imageConfig?.enabled ? '已启用' : '未启用'
+              }}</Badge></template
             >
-              <div class="meta-group">
-                <Switch
-                  v-if="imageConfig"
-                  :model-value="imageConfig.enabled"
-                  @update:model-value="(v) => updateImagePref({ enabled: v })"
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  :disabled="!imageConfig?.enabled"
-                  :loading="testingTarget === 'image'"
-                  @click="testImageGen"
-                >
-                  试跑一张
-                </Button>
-              </div>
-            </SettingsRow>
+            <p class="engine-description">
+              默认优先走已登录的 ACP 原生生图（Codex / Antigravity /
+              Grok），配额受限时自动顺延云端模型。
+            </p>
+            <div class="meta-group">
+              <Switch
+                v-if="imageConfig"
+                :model-value="imageConfig.enabled"
+                @update:model-value="(v) => updateImagePref({ enabled: v })"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                :disabled="!imageConfig?.enabled"
+                :loading="testingTarget === 'image'"
+                @click="testImageGen"
+              >
+                试跑一张
+              </Button>
+            </div>
             <div v-if="imageConfig" class="card-drawer">
               <div class="form-grid">
                 <Field label="首选生图路由">
@@ -837,11 +850,19 @@ onMounted(load)
         </SettingsGroup>
 
         <SettingsGroup label="视频生成（AI 镜头与 B-roll）">
-          <SettingsCard>
-            <SettingsRow
-              title="主力视频生成厂商"
-              description="按能力独立选择火山 Seedance 2.5 或阿里云万相 3.0 / HappyWan，互不影响音频与转写选择。"
-            />
+          <SettingsCard expandable compact title="主力视频生成厂商">
+            <template #meta
+              ><Badge>{{
+                config.routing.videoProvider === 'volcengine'
+                  ? '火山引擎'
+                  : '阿里云'
+              }}</Badge></template
+            >
+            <p class="engine-description">
+              按能力独立选择火山 Seedance 2.5 或阿里云万相 3.0 /
+              HappyWan，互不影响音频与转写选择。
+            </p>
+
             <div class="card-drawer">
               <div class="choice-grid">
                 <Button
@@ -950,11 +971,19 @@ onMounted(load)
       <!-- ==================== TAB 3: 音频与转写 ==================== -->
       <template v-else>
         <SettingsGroup label="① 口播配音与声音复刻（TTS）">
-          <SettingsCard>
-            <SettingsRow
-              title="口播配音主力引擎"
-              description="统一输出 48kHz WAV 并自动切片字幕；语速、情绪、停顿等 16 项声学参数由 Agent 按句动态调控。"
-            />
+          <SettingsCard expandable compact title="口播配音主力引擎">
+            <template #meta
+              ><Badge>{{
+                config.routing.ttsProvider === 'volcengine'
+                  ? '火山引擎'
+                  : '阿里云'
+              }}</Badge></template
+            >
+            <p class="engine-description">
+              统一输出 48kHz WAV 并自动切片字幕；语速、情绪、停顿等 16
+              项声学参数由 Agent 按句动态调控。
+            </p>
+
             <div class="card-drawer">
               <div class="choice-grid">
                 <Button
@@ -1050,21 +1079,29 @@ onMounted(load)
         </SettingsGroup>
 
         <SettingsGroup label="② 音效与背景音乐（SFX / BGM）">
-          <SettingsCard>
-            <SettingsRow
-              title="Doubao-Seed-Audio-1.5（261128）"
-              description="全能音效、纯音乐、环境声与多轨分轨生成。默认自动复用火山方舟 Ark Key，调用前执行估价守卫。"
+          <SettingsCard
+            expandable
+            compact
+            title="Doubao-Seed-Audio-1.5（261128）"
+          >
+            <template #meta
+              ><Badge>{{
+                config.seedAudio15.enabled ? '已启用' : '未启用'
+              }}</Badge></template
             >
-              <Switch
-                :model-value="config.seedAudio15.enabled"
-                @update:model-value="
-                  (v) => {
-                    config!.seedAudio15.enabled = v
-                    void saveSeedAudio()
-                  }
-                "
-              />
-            </SettingsRow>
+            <p class="engine-description">
+              全能音效、纯音乐、环境声与多轨分轨生成。默认自动复用火山方舟 Ark
+              Key，调用前执行估价守卫。
+            </p>
+            <Switch
+              :model-value="config.seedAudio15.enabled"
+              @update:model-value="
+                (v) => {
+                  config!.seedAudio15.enabled = v
+                  void saveSeedAudio()
+                }
+              "
+            />
             <div v-if="config.seedAudio15.enabled" class="card-drawer">
               <SettingsRow
                 title="复用火山方舟 Ark Key"
@@ -1126,11 +1163,18 @@ onMounted(load)
         </SettingsGroup>
 
         <SettingsGroup label="③ 视频录音转写（ASR）">
-          <SettingsCard>
-            <SettingsRow
-              title="录音文件转写引擎"
-              description="用于原片口播字词级转写、删停顿去口癖与卡点字幕。"
-            />
+          <SettingsCard expandable compact title="录音文件转写引擎">
+            <template #meta
+              ><Badge>{{
+                config.routing.asrProvider === 'volcengine'
+                  ? '火山引擎'
+                  : '阿里云'
+              }}</Badge></template
+            >
+            <p class="engine-description">
+              用于原片口播字词级转写、删停顿去口癖与卡点字幕。
+            </p>
+
             <div class="card-drawer">
               <div class="choice-grid">
                 <Button
@@ -1273,11 +1317,11 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
-  padding: var(--space-2);
-  border-radius: var(--radius-row);
-  background: rgb(var(--surface-base));
-  border: 0.5px solid var(--stroke-1);
+  padding-inline: var(--space-1);
   min-width: 0;
+}
+.route-cell + .route-cell {
+  border-left: 0.5px solid var(--stroke-2);
 }
 
 .route-key {
@@ -1295,14 +1339,17 @@ onMounted(load)
 }
 
 .route-model {
-  font-size: var(--fs-xxs);
-  font-family: var(--font-mono);
-  color: rgb(var(--text-3));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: var(--font-code-small);
+  color: rgb(var(--text-2));
+  overflow-wrap: anywhere;
 }
 
+.engine-description {
+  margin: 0;
+  color: rgb(var(--text-2));
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
 .card-drawer {
   display: grid;
   gap: var(--space-3);
@@ -1326,10 +1373,7 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--space-2-5);
-  padding: var(--space-3);
-  border-radius: var(--radius-row);
-  background: rgb(var(--surface-raised));
-  border: 0.5px solid var(--stroke-1);
+  padding-block: var(--space-2);
 }
 
 .sub-box-head {
@@ -1382,8 +1426,8 @@ onMounted(load)
 }
 
 .choice-card.selected {
-  border-color: rgb(var(--text-1));
-  box-shadow: 0 0 0 1px rgb(var(--text-1)) inset;
+  border-color: var(--stroke-3);
+  background: rgb(var(--surface-selected));
 }
 
 .choice-top {

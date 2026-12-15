@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Segmented from '../../ui/Segmented.vue'
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Headphones, Pause } from 'lucide-vue-next'
 import type { NarrativeReview } from '../../../types'
@@ -276,30 +277,24 @@ watch(
         }}完整字幕与原声
       </LinkButton>
       <div v-if="full" class="full">
-        <nav aria-label="对读内容">
-          <LinkButton
-            v-for="item in tabs"
-            :key="item.id"
-            type="button"
-            :aria-pressed="tab === item.id"
-            @click="selectTab(item.id)"
-          >
-            {{ item.label }}
-          </LinkButton>
-        </nav>
-        <div v-if="tab === 'source' || tab === 'candidate'" class="subtabs">
-          <LinkButton
-            :aria-pressed="transcript === 'captions'"
-            @click="selectTranscript('captions')"
-          >
-            时间线字幕</LinkButton
-          ><LinkButton
-            :aria-pressed="transcript === 'speech'"
-            @click="selectTranscript('speech')"
-          >
-            原声转写
-          </LinkButton>
-        </div>
+        <Segmented
+          aria-label="对读内容"
+          :model-value="tab"
+          :options="tabs.map((t) => ({ value: t.id, label: t.label }))"
+          @change="selectTab"
+        />
+        <Segmented
+          v-if="tab === 'source' || tab === 'candidate'"
+          aria-label="字幕来源"
+          :model-value="transcript"
+          :options="
+            [
+              { value: 'captions', label: '时间线字幕' },
+              { value: 'speech', label: '原声转写' },
+            ] as const
+          "
+          @change="selectTranscript"
+        />
         <ol v-if="cuesVisible && captionRows.length" class="transcript">
           <li v-for="({ cue, sources }, i) in captionRows" :key="i">
             <small
@@ -496,9 +491,7 @@ h3 {
 }
 button.listen,
 button.text-action,
-button.disclose,
-nav button,
-.subtabs button {
+button.disclose {
   border: 0;
   cursor: pointer;
   background: transparent;
@@ -542,24 +535,10 @@ nav button,
   font-size: var(--fs-xs);
 }
 .cue-sources,
-nav,
-.subtabs,
 .actions {
   display: flex;
   gap: var(--space-1-5);
   flex-wrap: wrap;
-}
-nav button,
-.subtabs button {
-  font-size: var(--fs-xs);
-  padding: var(--space-1) var(--space-1-5);
-  color: rgb(var(--text-2));
-  border-radius: var(--r-sm);
-}
-nav button[aria-pressed='true'],
-.subtabs button[aria-pressed='true'] {
-  background: rgb(var(--surface-selected));
-  color: rgb(var(--editor-accent, var(--accent)));
 }
 .decisions,
 .receipt {

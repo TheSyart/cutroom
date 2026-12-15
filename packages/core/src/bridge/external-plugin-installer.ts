@@ -1,3 +1,7 @@
+import {
+  inspectCodexTomlEntry,
+  updateCodexToml,
+} from './external-cli-integrations'
 /**
  * Local detection, one-click authorized installation, hash-based silent refresh,
  * marketplace deduplication, legacy bare-config migration, and zero-residue
@@ -346,48 +350,6 @@ function setJsonMcpServer(
     else delete root.mcpServers
   }
   writeJsonObj(configPath, root)
-}
-
-function inspectCodexTomlEntry(configPath: string): {
-  present: boolean
-  command: string | null
-} {
-  if (!existsSync(configPath)) return { present: false, command: null }
-  const raw = readFileSync(configPath, 'utf8')
-  const sectionMatch =
-    /^\[mcp_servers\.cutroom\]\s*([\s\S]*?)(?=^\[|$(?![\r\n]))/m.exec(raw)
-  if (!sectionMatch) return { present: false, command: null }
-  const cmdMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(sectionMatch[1] ?? '')
-  const command = cmdMatch?.[1] ?? null
-  return { present: Boolean(command), command }
-}
-
-function setCodexTomlEntry(
-  configPath: string,
-  enabled: boolean,
-  launcherPath: string,
-): void {
-  const raw = existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''
-  const stripped = raw
-    .replace(/^\[mcp_servers\.cutroom\]\s*[\s\S]*?(?=^\[|$(?![\r\n]))/m, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trimEnd()
-  let next = stripped
-  if (enabled) {
-    const escaped = launcherPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-    const block = [
-      '[mcp_servers.cutroom]',
-      `command = "${escaped}"`,
-      'args = []',
-      'startup_timeout_sec = 30',
-      'tool_timeout_sec = 900',
-    ].join('\n')
-    next = stripped ? `${stripped}\n\n${block}\n` : `${block}\n`
-  } else {
-    next = stripped ? `${stripped}\n` : ''
-  }
-  mkdirSync(dirname(configPath), { recursive: true })
-  durableReplaceSync(configPath, next)
 }
 
 function findAntigravityMarketplacePlugin(pluginsRoot: string): string | null {
@@ -797,7 +759,7 @@ export function installExternalAgentPlugins(
         opts.skillsSourceDir,
         '',
       )
-      setCodexTomlEntry(p.mcpConfig, true, opts.launcherPath)
+      updateCodexToml(p.mcpConfig, true, opts.launcherPath)
       writeManagedSkillsDir(p.skillsDir, opts.skillsSourceDir, {
         managedBy: 'cutroom-desktop',
         version: CUTROOM_PLUGIN_VERSION,
@@ -881,7 +843,7 @@ export function uninstallExternalAgentPlugin(
   } else if (id === 'codex') {
     const p = hostPaths('codex', homeDir, platform)
     if (inspectCodexTomlEntry(p.mcpConfig).present) {
-      setCodexTomlEntry(p.mcpConfig, false, opts.launcherPath)
+      updateCodexToml(p.mcpConfig, false, opts.launcherPath)
     }
     removeManagedSkillsDir(p.skillsDir)
   } else if (id === 'cursor') {

@@ -310,10 +310,16 @@ export function createExportJobTool(
           duration: v.duration,
           hasAudio: v.hasAudio,
           jobId: v.jobId,
-          ...(currentTask?.delegation && v.stage==='final' && !v.qc.length && {
-            next:'已获本次托管权限。立即调用 video_handoff_note 并且只传入下列 requestAssessment。运行中原样轮询。双审通过后调用 video_export deliver，无需另问确认。不得自行伪造听看记录。',
-            requestAssessment:{autoDirector:true,versionId:v.versionId,sha256:v.sha256},
-          }),
+          ...(currentTask?.delegation &&
+            v.stage === 'final' &&
+            !v.qc.length && {
+              next: '已获本次托管权限。立即调用 video_handoff_note 并且只传入下列 requestAssessment。运行中原样轮询。双审通过后调用 video_export deliver，无需另问确认。不得自行伪造听看记录。',
+              requestAssessment: {
+                autoDirector: true,
+                versionId: v.versionId,
+                sha256: v.sha256,
+              },
+            }),
           qc: v.qc,
           holds: v.holds,
           scenes: v.scenes,

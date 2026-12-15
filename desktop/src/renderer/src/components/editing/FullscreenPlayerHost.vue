@@ -21,6 +21,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
+  objects: []
   reference: []
 }>()
 
@@ -71,6 +72,12 @@ const hostStyle = computed<Record<string, string>>(() => {
             <AtSign :size="12" aria-hidden="true" />
             <span>引用当前片段</span>
           </Button>
+          <Button
+            class="fs-pill-btn"
+            data-testid="fullscreen-ref-object"
+            @click="emit('objects')"
+            >引用对象</Button
+          >
           <Button
             class="fs-pill-btn"
             data-testid="fullscreen-close"

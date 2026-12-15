@@ -1,29 +1,16 @@
 import type { CoreOperationResult, CoreOperationArgs } from '@emperor/core/api'
-import type {
-  VideoProject,
-  ResolvedStructureScene,
-} from '@emperor/core/editing'
+import type { VideoProject } from '@emperor/core/editing'
 import { MOTION_FPS, withPilotReference } from '@emperor/core/editing'
 import { formatTimecode } from '../editingViewModel'
 
 export type DirectorState = CoreOperationResult<'videoProject.director'>
-export type Take = DirectorState['pilots'][number]
-export type Source = DirectorState['sources'][number]
 type Action<T> = T extends unknown
   ? Omit<T, 'expectedRevision' | 'sessionId'>
   : never
-export type DirectorAction = Action<
-  CoreOperationArgs<'videoProject.director'>[0]
+export type DirectorAction = Extract<
+  Action<CoreOperationArgs<'videoProject.director'>[0]>,
+  { kind: 'status' | 'pack' | 'verify' | 'copy' | 'migrate' }
 >
-export interface Shot {
-  key: string
-  title: string
-  start: number
-  end: number
-  sourceId: string
-  takes: Take[]
-  scene?: ResolvedStructureScene
-}
 export interface Subject {
   key: string
   title: string
@@ -41,48 +28,6 @@ export function referenceMessage(ctx: DirectorContext, text: string) {
   return withPilotReference(ctx.target, text)
 }
 
-export function groupTakes(
-  data: DirectorState,
-  scenes: readonly ResolvedStructureScene[],
-): Shot[] {
-  const shots = new Map<string, Shot>()
-  for (const take of data.pilots) {
-    // Equal title or media alone is insufficient. This clock belongs to the pinned source.
-    const { start, end, sourceId } = take
-    const key = JSON.stringify([sourceId, start, end])
-    const group = shots.get(key)
-    if (group) {
-      group.takes.push(take)
-      continue
-    }
-    const scene = scenes.find((s) => s.start <= start && s.end > start)
-    const source = data.sources.find((s) => s.id === sourceId)
-    const title =
-      scene?.title ||
-      source?.versions.find((v) => v.id === take.version)?.note ||
-      source?.entry ||
-      take.concept
-    shots.set(key, { key, start, end, sourceId, title, scene, takes: [take] })
-  }
-  return [...shots.values()].sort((a, b) => a.start - b.start)
-}
-
-export function takeLabel(i: number) {
-  return '试拍 ' + (i < 26 ? String.fromCharCode(65 + i) : String(i + 1))
-}
-export function engineLabel(engine: string) {
-  return (
-    (
-      {
-        'swift-metal': 'Swift / Metal',
-        web: 'Web',
-        three: 'Three.js',
-        remotion: 'Remotion',
-        blender: 'Blender',
-      } as Record<string, string>
-    )[engine] ?? '自定义'
-  )
-}
 const kinds: Record<string, string> = {
   object: '对象',
   material: '材质',
@@ -96,14 +41,9 @@ const kinds: Record<string, string> = {
 }
 export function subjects(
   project: VideoProject,
-  shot?: Shot,
-  source?: Source,
-  active?: Take,
+  shot: { start: number; end: number },
 ): Subject[] {
   const rows: Subject[] = []
-  const version = source?.versions.find(
-    (v) => v.id === (active?.version ?? source.head),
-  )
   const scenes = (project.motionScenes ?? []).filter(
     (scene) =>
       !shot ||
@@ -143,17 +83,39 @@ export function subjects(
       kind: 'group',
     })
   }
-  for (const o of version?.objects ?? []) {
-    rows.push({
-      key: 'o:' + o.id,
-      title: o.id,
-      info: kinds[o.kind] ?? '制作源',
-      description: o.path,
-      ref: { bindingId: o.id },
-      kind: o.kind === 'sound' ? 'sound' : 'object',
-    })
+  for (const source of project.production?.sources ?? []) {
+    const adopted = project.production?.pilots.filter(
+      (p) => p.sourceId === source.id && p.clipId,
+    )
+    const ids = new Set(
+      adopted
+        ?.filter((p) => p.start < shot.end && p.end > shot.start)
+        .map((p) => p.version),
+    )
+    if (!adopted?.length) ids.add(source.head)
+    for (const version of source.versions.filter((v) => ids.has(v.id)))
+      for (const o of version.bindings) {
+        rows.push({
+          key: JSON.stringify([source.id, version.id, o.id]),
+          title: o.id,
+          info: kinds[o.kind] ?? '制作源',
+          description: o.path,
+          ref: { sourceId: source.id, version: version.id, bindingId: o.id },
+          kind: o.kind === 'sound' ? 'sound' : 'object',
+        })
+      }
   }
   for (const scene of scenes) {
+    for (const item of scene.objects)
+      rows.push({
+        key: JSON.stringify([scene.id, item.id]),
+        title: item.name || item.id,
+        info: scene.name,
+        description: item.id,
+        ref: { sceneId: scene.id, objectId: item.id },
+        kind: 'object',
+      })
+
     rows.push({
       key: 'm:' + scene.id,
       title: scene.name,
@@ -163,44 +125,17 @@ export function subjects(
       kind: 'motion',
     })
   }
-  if (active?.hasAudio)
-    rows.push({
-      key: 'mix',
-      title: '原配乐与声音',
-      info: '试拍混音',
-      description: '使用当前试拍的声音作为参照。',
-      ref: { track: 'mix' },
-      kind: 'sound',
-    })
   return rows
 }
 export function contextFor(
   sessionId: string,
   revision: number,
-  take: Take | undefined,
-  subject: Subject | undefined,
-  time: number,
-  label: string,
-  peer?: Take,
-): DirectorContext | undefined {
-  if (!take && !subject) return
+  subject: Subject,
+  window: { start: number; end: number },
+): DirectorContext {
   return {
     sessionId,
-    label: subject?.title ?? label,
-    target: {
-      revision,
-      ...(take
-        ? {
-            sourceId: take.sourceId,
-            version: take.version,
-            pilotId: take.id,
-            start: take.start,
-            end: take.end,
-            at: Math.round((take.start + time) * 1000) / 1000,
-          }
-        : {}),
-      ...(peer ? { comparePilotId: peer.id } : {}),
-      ...(subject ? { subject: subject.ref } : {}),
-    },
+    label: subject.title,
+    target: { revision, ...window, subject: subject.ref },
   }
 }

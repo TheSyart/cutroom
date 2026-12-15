@@ -89,27 +89,12 @@ const label = computed(() => {
   </div>
 </template>
 
+<style scoped src="./model-disclosure.css"></style>
 <style scoped>
 .retry {
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: rgb(var(--text-3));
-}
-
-.summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-0-5) 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.summary:hover {
-  color: rgb(var(--text-2));
 }
 
 .summary:focus-visible {
@@ -118,38 +103,7 @@ const label = computed(() => {
   border-radius: var(--r-xs);
 }
 
-.chevron {
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  opacity: 0.8;
-  transform: rotate(-45deg);
-  transition: transform var(--duration-fast) ease;
-}
-
-.chevron[data-open] {
-  transform: rotate(45deg);
-}
-
-.details {
-  display: grid;
-  gap: var(--space-0-5);
-  margin-top: var(--space-1);
-  padding-left: var(--space-3-5);
-  font-size: var(--fs-xxs);
-  line-height: var(--lh-xxs);
-  overflow-wrap: anywhere;
-}
-
-.label {
-  margin-right: var(--space-1-5);
-  color: rgb(var(--text-2));
-}
-
 .code {
-  margin-left: var(--space-1-5);
-  font: var(--font-code-small);
   color: rgb(var(--text-3));
 }
 </style>

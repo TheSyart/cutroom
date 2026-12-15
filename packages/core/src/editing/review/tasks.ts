@@ -317,7 +317,8 @@ export function taskAction(
       if (existing) {
         if (
           digest(existing.policy) !== digest(a.policy) ||
-          existing.mode !== a.mode || !!existing.delegation !== !!a.unattended
+          existing.mode !== a.mode ||
+          !!existing.delegation !== !!a.unattended
         )
           fail('请求编号已用于其他方向。')
         return summary(ctx, existing)
@@ -328,7 +329,12 @@ export function taskAction(
         ? previous.taskId
         : previous?.priorTaskId
       if (a.unattended) {
-        if (!managedGrant || previous || t.policy.creative || t.policy.input!=='footage')
+        if (
+          !managedGrant ||
+          previous ||
+          t.policy.creative ||
+          t.policy.input !== 'footage'
+        )
           fail(
             '无人值守开工仅限已授权托管的空闲工程和明确的剪辑方向。',
             'managed_permission_required',

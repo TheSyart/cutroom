@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
+  Package,
   Pencil,
   Plus,
   Search,
@@ -59,6 +60,7 @@ const emit = defineEmits<{
   create: []
   openFolder: []
   openRecent: [project: RecentVideoProject]
+  archiveRecent: [project: RecentVideoProject]
   renameRecent: [payload: { project: RecentVideoProject; name: string }]
   revealRecent: [project: RecentVideoProject]
   removeRecent: [project: RecentVideoProject]
@@ -196,6 +198,13 @@ function openFromMenu(): void {
   if (project) selectProject(project)
 }
 
+function archiveFromMenu() {
+  const item = activeMenuProject.value
+  closeCardMenu()
+  if (!item || item.missing) return
+  modalOpen.value = false
+  emit('archiveRecent', item)
+}
 function renameFromMenu(): void {
   const project = activeMenuProject.value
   closeCardMenu()
@@ -579,6 +588,14 @@ function deleteFromMenu(): void {
           <Pencil :size="14" aria-hidden="true" />
         </template>
         重命名
+      </MenuItem>
+      <MenuItem
+        v-if="activeMenuProject && !activeMenuProject.missing"
+        data-testid="project-menu-archive"
+        @select="archiveFromMenu"
+      >
+        <template #icon><Package :size="14" aria-hidden="true" /></template>
+        打包与恢复
       </MenuItem>
       <MenuItem
         v-if="activeMenuProject?.sessionId && !activeMenuProject.missing"

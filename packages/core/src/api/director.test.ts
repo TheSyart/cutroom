@@ -579,8 +579,16 @@ describe.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       expect((await inspect()).project.clips[0]?.volume).toBe(0.2)
     })
     it('grants only fingerprinted media and keeps cached takes playable while their production inputs are offline', async () => {
-      const { api, status, projectPath, version, inspect, adopt } =
-        await takes()
+      const {
+        api,
+        status,
+        projectPath,
+        version,
+        inspect,
+        adopt,
+        path,
+        content,
+      } = await takes()
       const before = await status()
       expect(before.pilots[0]?.url).toMatch(
         /^app:\/\/workspace-media\/[a-f0-9]{32}$/,
@@ -598,9 +606,16 @@ describe.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       const offline = await status()
       expect(offline.pilots[0]?.url).toBe(before.pilots[0]?.url)
       expect(offline.pilots[0]?.blocked).toContain('制作源')
+      await unlink(path)
       await expect(adopt('red', 3)).rejects.toMatchObject({
         code: 'production_file_changed',
       })
+      await writeFile(path, content)
+      await adopt('red', 3)
+      expect((await status()).pilots[0]?.adopted).toBe(true)
+      expect((await status()).pilots[0]?.blocked).not.toEqual(
+        expect.stringContaining('制作源'),
+      )
       await writeFile(file, 'tampered')
       expect((await status()).pilots[0]?.url).toBeUndefined()
     })

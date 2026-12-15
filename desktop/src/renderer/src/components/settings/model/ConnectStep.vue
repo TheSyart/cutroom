@@ -61,48 +61,15 @@ function protocolLabel(value: string): string {
 
 <template>
   <section class="connect" data-step="connect">
-    <div
+    <Segmented
       v-if="!add.connection.provider"
-      class="access-tabs"
-      role="tablist"
+      v-model="accessTab"
       aria-label="模型接入方式"
-    >
-      <Button
-        size="sm"
-        :variant="accessTab === 'api_key' ? 'primary' : 'secondary'"
-        role="tab"
-        :aria-selected="accessTab === 'api_key'"
-        data-access-tab="api_key"
-        @click="accessTab = 'api_key'"
-      >
-        <Avatar kind="logo" icon-id="deepseek" label="API Key" :size="16" />
-        API Key 与本地（支持精剪）
-      </Button>
-      <Button
-        size="sm"
-        :variant="accessTab === 'cli' ? 'primary' : 'secondary'"
-        role="tab"
-        :aria-selected="accessTab === 'cli'"
-        data-access-tab="cli"
-        @click="accessTab = 'cli'"
-      >
-        <Avatar
-          kind="logo"
-          icon-id="claude_code"
-          label="Claude Code"
-          :size="16"
-        />
-        <Avatar
-          kind="logo"
-          icon-id="antigravity"
-          label="Antigravity"
-          :size="16"
-        />
-        <Avatar kind="logo" icon-id="codex" label="Codex" :size="16" />
-        官方 Agent
-      </Button>
-    </div>
-
+      :options="[
+        { value: 'api_key', label: 'API Key 与本地' },
+        { value: 'cli', label: '官方 Agent' },
+      ]"
+    />
     <SubscriptionAndBridgeGroup
       v-if="!add.connection.provider && accessTab !== 'api_key'"
       :only="accessTab"
@@ -289,13 +256,6 @@ function protocolLabel(value: string): string {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-.access-tabs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .providers {

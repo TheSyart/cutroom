@@ -29,6 +29,7 @@ const props = withDefaults(
   defineProps<{
     title: string
     summary?: string
+    glass?: boolean
     expandable?: boolean
     expandOnRowClick?: boolean
     running?: boolean
@@ -36,6 +37,7 @@ const props = withDefaults(
   }>(),
   {
     summary: undefined,
+    glass: true,
     expandable: true,
     expandOnRowClick: true,
     running: false,
@@ -48,6 +50,9 @@ const emit = defineEmits<{ toggle: [open: boolean] }>()
 
 const rowExpands = computed(() => props.expandable && props.expandOnRowClick)
 const glassEnabled = useLiquidGlassEnabled()
+const showGlass = computed(
+  () => props.glass && glassEnabled.value && rowExpands.value,
+)
 
 function toggle() {
   if (!props.expandable) return
@@ -68,7 +73,7 @@ function onKeydown(event: KeyboardEvent) {
     <div
       class="row ds-glare"
       data-disclosure-row
-      :data-glass-host="glassEnabled && rowExpands ? '' : undefined"
+      :data-glass-host="showGlass ? '' : undefined"
       :data-running="running || undefined"
       :data-expandable="rowExpands || undefined"
       :role="rowExpands ? 'button' : undefined"
@@ -77,11 +82,7 @@ function onKeydown(event: KeyboardEvent) {
       @click="rowExpands ? toggle() : undefined"
       @keydown="onKeydown"
     >
-      <LiquidGlassLayer
-        v-if="glassEnabled && rowExpands"
-        preset="pill"
-        :swell="false"
-      />
+      <LiquidGlassLayer v-if="showGlass" preset="pill" :swell="false" />
       <component
         :is="expandable && !rowExpands ? 'button' : 'span'"
         class="leading"

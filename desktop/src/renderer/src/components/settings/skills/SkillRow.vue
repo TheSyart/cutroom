@@ -9,6 +9,7 @@
  * Props: skill (SkillInfo). Emits: select.
  */
 import { computed } from 'vue'
+import { skillGuide } from './skillGuide'
 import { DsChevronRight, DsWarning } from '../../icons/ds'
 import type { SkillInfo } from '../../../types'
 import { Badge } from '../ui'
@@ -21,6 +22,7 @@ import {
 const props = defineProps<{ skill: SkillInfo }>()
 const emit = defineEmits<{ select: [] }>()
 
+const guide = computed(() => skillGuide(props.skill))
 const warnings = computed(() => props.skill.warnings ?? [])
 // Core reports `active` or `invalid` (frontmatter or folder errors).
 const STATUS_LABELS: Record<string, string> = { invalid: '无效' }
@@ -41,7 +43,9 @@ const status = computed(() =>
     >
       <span class="main">
         <span class="title-line">
-          <span class="name">{{ skill.name }}</span>
+          <span class="name" :title="skill.name">{{
+            guide?.title ?? skill.name
+          }}</span>
           <Badge :tone="skillSourceTone(skill)">
             {{ skillSourceLabel(skill) }}
           </Badge>
@@ -59,7 +63,7 @@ const status = computed(() =>
           </span>
         </span>
         <span class="description" :title="skill.description || undefined">
-          {{ skill.description || '没有描述' }}
+          {{ guide?.summary || skill.description || '没有描述' }}
         </span>
       </span>
       <DsChevronRight :size="14" class="chevron" aria-hidden="true" />

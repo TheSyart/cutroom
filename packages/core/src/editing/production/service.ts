@@ -12,8 +12,12 @@ import {
 import { portableDigest } from '../project-layout'
 import { assertReferenceEdit } from '../reference-plan-edits'
 import { mergeDirectionReview } from '../review/direction'
-import { rehearsalPermit, selectedTake } from '../review/creative'
-import { statusOf } from '../review/assessment'
+import {
+  rehearsalPermit,
+  requiresComparison,
+  selectedTake,
+} from '../review/creative'
+import { statusOf, verifyAssessment } from '../review/assessment'
 import {
   active,
   checkDirection,
@@ -192,6 +196,7 @@ async function adopt(
   draft: VideoProject,
   a: Extract<Action, { kind: 'adopt' }>,
   fps: number,
+  signal?: AbortSignal,
 ) {
   const p = draft.production!
   const pilot = p.pilots.find((v) => v.id === a.pilotId)
@@ -210,7 +215,19 @@ async function adopt(
   )
     fail('不能覆盖其他镜头已采用的试拍。', 'revision_conflict')
   const task = active(await loadTasks(ctx))
-  if (task?.creative && !selectedTake(task, pilot))
+  if (task?.creative && !requiresComparison(task)) {
+    const version = [...task.versions]
+      .reverse()
+      .find(
+        (v) =>
+          v.pilotId === pilot.id &&
+          v.sha256 === pilot.sha256 &&
+          v.directionVersion === task.directionVersion,
+      )
+    if (!version || version.qc.length)
+      fail('请复核当前试拍。', 'creative_review_required')
+    verifyAssessment(task, version)
+  } else if (task?.creative && !selectedTake(task, pilot))
     fail(
       '该版本尚未通过本轮样片对看，请先完整复核候选并用 taskAction.direct 选片。',
       'creative_review_required',
@@ -227,7 +244,9 @@ async function adopt(
     fail('试拍仍有必须返修的问题。', 'creative_repair_required')
   const s = p.sources.find((s) => s.id === pilot.sourceId)
   if (!s) fail('找不到指定的制作源。', 'production_target_lost')
-  await verifyVersion(ctx.projectPath, versionOf(s, pilot.version))
+  const sourceVersion = versionOf(s, pilot.version)
+  if (a.preview) await verifyVersion(ctx.projectPath, sourceVersion)
+  else await recoverSource(ctx.projectPath, sourceVersion, false, signal)
   const path = blob(ctx.projectPath, pilot.sha256, true)
   if ((await portableDigest(path)) !== pilot.sha256)
     fail('试拍已改变。', 'production_file_changed')
@@ -351,6 +370,11 @@ export async function runProduction(
         detail: await inspectSource(root, source, a, signal),
       }
     }
+    if (!a.preview) {
+      const id =
+        a.kind === 'variant' || a.kind === 'cueVariant' ? a.from : a.version
+      await recoverSource(root, versionOf(source, id), false, signal)
+    }
     if (a.kind === 'checkout') {
       const v = versionOf(source, a.version)
       return {
@@ -459,7 +483,7 @@ export async function runProduction(
     }
   } else if (a.kind === 'adopt') {
     const { settings } = await service.getProjectManifest(ctx.sessionId)
-    const result = await adopt(ctx, draft, a, settings.fps)
+    const result = await adopt(ctx, draft, a, settings.fps, signal)
     draft = result.draft
     assetId = result.assetId
     detail = { assetId, clipId: result.clipId }

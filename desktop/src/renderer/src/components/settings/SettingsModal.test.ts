@@ -146,3 +146,108 @@ describe('Cutroom settings', () => {
     expect(router.currentRoute.value.query.settings).toBeUndefined()
   })
 })
+
+describe('media settings through the editor router', () => {
+  const state = { project: null as object | null, sessionId: 'test-session' }
+  beforeEach(async () => {
+    state.project = null
+    vi.doMock('../editing/editingStore', () => ({
+      useEditingWorkspace: () => ({ state }),
+    }))
+    core.mockImplementation(async (operation, patch) => {
+      switch (operation) {
+        case 'mediaSuite.getConfig':
+          return {
+            aliyun: {},
+            volcengine: {},
+            routing: {},
+            seedAudio15: { enabled: false },
+          }
+        case 'imageGeneration.getConfig':
+          return { enabled: true, preferredProvider: 'auto' }
+        case 'imageGeneration.setConfig':
+          return { preferredProvider: 'auto', ...patch }
+        case 'videoProject.getAnalysisConfig':
+          return { language: 'en', funAsrHotwords: ['Cutroom'] }
+        case 'videoProject.setAnalysisConfig':
+          return patch
+        case 'imageGeneration.test':
+          return {
+            thumbnail: { mimeType: 'image/png', data: 'YWJj' },
+            width: 32,
+            height: 24,
+            provider: 'test',
+          }
+        default:
+          return []
+      }
+    })
+  })
+  afterEach(() => {
+    vi.doUnmock('../editing/editingStore')
+  })
+  async function click(text: string) {
+    const btn = [...modal()!.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes(text),
+    )
+    expect(btn, text).toBeDefined()
+    btn!.click()
+    await flushPromises()
+  }
+  async function openMedia(section: string, tab: string, card: string) {
+    await mount('/editor?settings=' + section)
+    await vi.waitFor(() => expect(modal()?.textContent).toContain('云凭据'), {
+      timeout: 5000,
+    })
+    await click(tab)
+    await click(card)
+  }
+  it.each([false, true])(
+    'previews an image and scopes generation to an open project when present (%s)',
+    async (withProject) => {
+      if (withProject) state.project = {}
+      await openMedia('images', '图像与视频', '生图引擎与画质')
+      await click('试跑一张')
+      expect(
+        core.mock.calls.filter((c) => c[0] === 'imageGeneration.test'),
+      ).toEqual([
+        withProject
+          ? ['imageGeneration.test', { sessionId: state.sessionId }]
+          : ['imageGeneration.test'],
+      ])
+      expect(
+        modal()!.querySelector('img[alt="生图测试预览"]')?.getAttribute('src'),
+      ).toBe('data:image/png;base64,YWJj')
+      core.mockRejectedValueOnce(new Error('测试服务暂不可用'))
+      await click('试跑一张')
+      expect(modal()!.textContent).toContain('测试服务暂不可用')
+      expect(modal()!.querySelector('img[alt="生图测试预览"]')).toBeNull()
+    },
+  )
+  it('saves only the image preference and disables test generation', async () => {
+    await openMedia('media_engine', '图像与视频', '生图引擎与画质')
+    modal()!.querySelector<HTMLElement>('[role=switch]')!.click()
+    await flushPromises()
+    expect(core).toHaveBeenCalledWith('imageGeneration.setConfig', {
+      enabled: false,
+    })
+    expect(
+      [...modal()!.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('试跑一张'),
+      )?.disabled,
+    ).toBe(true)
+  })
+  it('retains transcription language and deduplicates hotwords via the legacy audio URL', async () => {
+    await openMedia('audio', '音频与转写', '录音文件转写引擎')
+    const input = modal()!.querySelector('textarea')!
+    expect(input.value).toBe('Cutroom')
+    input.value = 'Cutroom， ACP, Cutroom\n MCP '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    await click('保存转写偏好与热词')
+    expect(core).toHaveBeenCalledWith('videoProject.setAnalysisConfig', {
+      language: 'en',
+      funAsrHotwords: ['Cutroom', 'ACP', 'MCP'],
+    })
+  })
+})

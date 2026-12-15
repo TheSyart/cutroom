@@ -12,9 +12,8 @@
  * Other attributes land on the <textarea>; class / style on it too.
  */
 import { computed } from 'vue'
-import { useFieldControl } from './fieldContext'
+import { useFieldControl, useFieldGlass } from './fieldContext'
 import LiquidGlassLayer from './LiquidGlassLayer.vue'
-import { useLiquidGlassEnabled } from './liquidGlassKit'
 
 defineOptions({ inheritAttrs: false })
 
@@ -41,7 +40,7 @@ const props = withDefaults(
 
 const model = defineModel<string>({ default: '' })
 const control = useFieldControl(props, 'ds-textarea')
-const glassEnabled = useLiquidGlassEnabled()
+const glassEnabled = useFieldGlass()
 
 const rows = computed(() => {
   const lines = model.value ? model.value.split('\n').length : 1

@@ -32,6 +32,7 @@ const props = withDefaults(
   defineProps<{
     title?: string
     description?: string
+    compact?: boolean
     expandable?: boolean
     variant?: 'default' | 'outline' | 'filled'
     disabled?: boolean
@@ -40,6 +41,7 @@ const props = withDefaults(
   {
     title: undefined,
     description: undefined,
+    compact: false,
     expandable: false,
     variant: 'default',
     disabled: false,
@@ -88,6 +90,7 @@ function onHeaderClick(event: MouseEvent) {
     :data-expandable="expandable || undefined"
     :data-open="(expandable && open) || undefined"
     :data-disabled="disabled || undefined"
+    :data-compact="compact || undefined"
     :data-master="master || undefined"
   >
     <div v-if="hasHeader()" class="head" @click="onHeaderClick">
@@ -179,6 +182,23 @@ function onHeaderClick(event: MouseEvent) {
   background: rgb(var(--selector-fill));
 }
 
+.body:empty {
+  display: none;
+}
+.ds-settings-card[data-compact] .title-line {
+  justify-content: space-between;
+}
+.ds-settings-card[data-compact] .head {
+  flex-wrap: wrap;
+}
+.ds-settings-card[data-compact] .head-text {
+  flex-basis: min(100%, 10rem);
+}
+.ds-settings-card[data-compact] .actions {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 .head {
   display: flex;
   align-items: center;

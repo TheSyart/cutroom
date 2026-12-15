@@ -1,3 +1,9 @@
+import {
+  logProcessResult,
+  installerRequest,
+  INSTALL_TIMEOUT_MS,
+  MAX_INSTALL_OUTPUT_BYTES,
+} from './installer-process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   accessSync,
@@ -33,14 +39,11 @@ import {
 import {
   NodeEnvironmentProcessRunner,
   type EnvironmentProcessRequest,
-  type EnvironmentProcessResult,
   type EnvironmentProcessRunner,
 } from './process-runner'
 import { extractBoundedZip } from './zip'
 
-const INSTALL_TIMEOUT_MS = 30 * 60 * 1_000
 const VERIFY_TIMEOUT_MS = 60_000
-const MAX_INSTALL_OUTPUT_BYTES = 1024 * 1024
 const POWERSHELL_SIGNATURE_SCRIPT = [
   '$s=Get-AuthenticodeSignature -LiteralPath $args[0]',
   '$p=if($s.SignerCertificate){$s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false)}else{""}',
@@ -166,14 +169,12 @@ export class WindowsEnvironmentAdapter implements EnvironmentStepExecutor {
       return { status: 'awaiting_user' }
     }
     return await this.runProcess(
-      {
+      installerRequest(
         executable,
-        args: [...strategy.args],
-        env: this.processEnvironment(),
-        timeoutMs: INSTALL_TIMEOUT_MS,
-        maxOutputBytes: MAX_INSTALL_OUTPUT_BYTES,
-        signal: context.signal,
-      },
+        strategy.args,
+        this.processEnvironment(),
+        context.signal,
+      ),
       context,
     )
   }
@@ -186,14 +187,12 @@ export class WindowsEnvironmentAdapter implements EnvironmentStepExecutor {
     if (!executable)
       return failed(new EnvironmentError('post_install_probe_failed'))
     return await this.runProcess(
-      {
+      installerRequest(
         executable,
-        args: [...strategy.args],
-        env: this.processEnvironment(),
-        timeoutMs: INSTALL_TIMEOUT_MS,
-        maxOutputBytes: MAX_INSTALL_OUTPUT_BYTES,
-        signal: context.signal,
-      },
+        strategy.args,
+        this.processEnvironment(),
+        context.signal,
+      ),
       context,
     )
   }
@@ -410,7 +409,7 @@ export class WindowsEnvironmentAdapter implements EnvironmentStepExecutor {
     context: EnvironmentStepExecutionContext,
   ): Promise<EnvironmentStepExecutionResult> {
     const result = await this.runner.run(request)
-    await logProcessResult(context, result)
+    await logProcessResult(context, result, true)
     if (result.status === 'cancelled') return { status: 'cancelled' }
     if (isElevationDeclined(result.exitCode))
       return failed(new EnvironmentError('elevation_declined'))
@@ -693,26 +692,4 @@ function pathext(env: Record<string, string | undefined>): string[] {
 
 function failed(error: EnvironmentError): EnvironmentStepExecutionResult {
   return { status: 'failed', error }
-}
-
-async function logProcessResult(
-  context: EnvironmentStepExecutionContext,
-  result: EnvironmentProcessResult,
-): Promise<void> {
-  await context.log({
-    level:
-      result.status === 'completed' &&
-      (result.exitCode === 0 || result.exitCode === 3010)
-        ? 'info'
-        : 'error',
-    kind: 'installer_process',
-    message: `Installer process ${result.status}.`,
-    details: {
-      status: result.status,
-      exitCode: result.exitCode,
-      durationMs: result.durationMs,
-      stdout: result.stdout,
-      stderr: result.stderr,
-    },
-  })
 }

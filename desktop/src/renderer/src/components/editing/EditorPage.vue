@@ -35,7 +35,12 @@ import {
   matchesActiveEditorEvent,
 } from './editorEventFilter'
 import EditorTopBar from './EditorTopBar.vue'
-import type { DirectorContext } from './director/directorModel'
+import {
+  subjects,
+  contextFor,
+  type DirectorContext,
+  type Subject,
+} from './director/directorModel'
 import AgentActivityIsland, {
   type ActivityFeedEntry,
 } from './AgentActivityIsland.vue'
@@ -71,25 +76,65 @@ import {
   requestEditorAgentFocus,
 } from './editorAgentFocus'
 
-const DirectorStudio = defineAsyncComponent(
-  () => import('./director/DirectorStudio.vue'),
+const ProjectArchiveDialog = defineAsyncComponent(
+  () => import('./director/ProjectArchiveDialog.vue'),
 )
-const directorOpen = ref(false)
-const directorActivity = ref('')
+const ObjectReferenceDialog = defineAsyncComponent(
+  () => import('./director/ObjectReferenceDialog.vue'),
+)
+const archiveOpen = ref(false)
 const directorContext = ref<DirectorContext>()
-const director = ref<InstanceType<typeof DirectorStudio>>()
-const topbar = ref<InstanceType<typeof EditorTopBar>>()
-function setStudio(open: boolean) {
-  workspace.state.playing = false
-  activePlayerNodeId.value = null
-  directorContext.value = undefined
-  directorActivity.value = ''
-  directorOpen.value = open
-  if (open) chatOpen.value = true
+const objectWindow = ref<{ start: number; end: number }>()
+const objectOptions = computed(() =>
+  project.value && objectWindow.value
+    ? subjects(project.value, objectWindow.value)
+    : [],
+)
+async function archiveProject(item: RecentVideoProject) {
+  if (item.missing || workspace.state.saving || workspace.state.loading) return
+  try {
+    if (
+      workspace.state.projectPath !== item.projectPath &&
+      !(await workspace.openProject({ projectPath: item.projectPath }))
+    )
+      return
+    if (
+      workspace.state.projectPath !== item.projectPath ||
+      workspace.readOnly.value ||
+      !workspace.state.project
+    )
+      throw Error('无法核实所选工程，请重新打开。')
+    archiveOpen.value = true
+  } catch (cause) {
+    pushToast(cause instanceof Error ? cause.message : String(cause), {
+      tone: 'error',
+    })
+  }
 }
-function studioAction(action: 'pack' | 'delivery' | 'review') {
-  if (action === 'review') void director.value?.launchReview()
-  else director.value?.reveal(action)
+function openObjects(start: number, end: number) {
+  workspace.state.playing = false
+  objectWindow.value = { start, end }
+}
+function chooseObject(subject: Subject) {
+  const session = workspace.state.sessionId,
+    window = objectWindow.value
+  if (
+    !session ||
+    !window ||
+    !project.value ||
+    !objectOptions.value.some((o) => o === subject)
+  )
+    return
+  directorContext.value = contextFor(
+    session,
+    project.value.revision,
+    subject,
+    window,
+  )
+  objectWindow.value = undefined
+  fullscreenOpen.value = false
+  chatOpen.value = true
+  requestEditorAgentFocus('composer', session)
 }
 const EditorAgentDock = defineAsyncComponent(
   () => import('./EditorAgentDock.vue'),
@@ -167,10 +212,6 @@ async function locateLibraryPlacement(row: ResourcePlacement) {
 }
 const preview = ref<InstanceType<typeof EditorPreview> | null>(null)
 function captureFrame() {
-  if (directorOpen.value) {
-    if (!director.value) throw Error('请等待试拍加载。')
-    return director.value.capture()
-  }
   if (!preview.value) throw new Error('播放器尚未就绪。')
   return preview.value.captureFrame()
 }
@@ -280,7 +321,9 @@ const fullscreenSpec = computed(() => {
 watch(
   [() => workspace.state.sessionId, () => workspace.state.project?.projectId],
   () => {
-    if (directorOpen.value) setStudio(false)
+    directorContext.value = undefined
+    objectWindow.value = undefined
+    archiveOpen.value = false
     fullscreenOpen.value = false
     fullscreenTarget.value = null
     activePlayerNodeId.value = null
@@ -956,8 +999,7 @@ async function reloadProject(): Promise<void> {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || !project.value) return
-  if (directorOpen.value && (event.code === 'Space' || director.value?.busy))
-    return
+  if (objectWindow.value || archiveOpen.value) return
   if (event.key === 'Escape') {
     if (fullscreenOpen.value) {
       event.preventDefault()
@@ -1035,11 +1077,6 @@ watch(
 <template>
   <main ref="page" class="editor-page" aria-label="剪辑工作区">
     <EditorTopBar
-      ref="topbar"
-      :director-open="directorOpen"
-      :director-busy="!!director?.busy"
-      @open-director="setStudio(true)"
-      @studio-action="studioAction"
       :has-project="Boolean(project)"
       :project-name="project?.name ?? ''"
       :project-path="workspace.state.projectPath"
@@ -1061,7 +1098,7 @@ watch(
           :feed="activityFeed"
           :todo-board="taskBoard"
           :continuity="bridgeContinuity"
-          :save-label="directorActivity || saveLabel"
+          :save-label="saveLabel"
           :can-undo="
             Boolean(project) &&
             workspace.state.canUndo &&
@@ -1189,18 +1226,7 @@ watch(
 
       <div ref="body" class="editor-body">
         <div class="editor-stage" data-testid="editor-stage">
-          <DirectorStudio
-            v-if="directorOpen && project"
-            ref="director"
-            :key="workspace.state.sessionId"
-            :project="project"
-            :scenes="filmTree?.allScenes ?? []"
-            @context="directorContext = $event"
-            @activity="directorActivity = $event"
-            @close="setStudio(false)"
-            @export="topbar?.openExportModal()"
-          />
-          <div v-show="!directorOpen" class="workbench-panel tree-panel">
+          <div class="workbench-panel tree-panel">
             <WorkspaceReadinessCard
               v-if="!project"
               :readiness="readiness"
@@ -1232,6 +1258,7 @@ watch(
               @play-range="playTreeRange"
               @select-motion="selectedTarget = $event"
               @open-fullscreen="openFullscreen"
+              @reference-objects="openObjects"
               @add-reference="addTreeReference"
               @refresh-rationale="refreshSceneRationale"
               @undo-diff="() => void workspace.undo().catch(() => undefined)"
@@ -1260,6 +1287,12 @@ watch(
                   :spec="fullscreenSpec"
                   :playing="workspace.state.playing"
                   @close="closeFullscreen"
+                  @objects="
+                    openObjects(
+                      workspace.state.playhead,
+                      workspace.state.playhead + 0.001,
+                    )
+                  "
                   @reference="referenceCurrentFullscreenTarget"
                 >
                   <EditorPreview
@@ -1285,8 +1318,8 @@ watch(
           <EditorAgentDock
             v-if="project"
             ref="agentDock"
-            :director-context="directorOpen ? directorContext : undefined"
-            @remove-context="director?.detach()"
+            :director-context="directorContext"
+            @remove-context="directorContext = undefined"
             :capture-frame="captureFrame"
             :session-id="workspace.state.sessionId"
             :selected-target="selectedTarget"
@@ -1334,7 +1367,15 @@ watch(
         </section>
       </div>
     </div>
+    <ProjectArchiveDialog v-if="archiveOpen" v-model:open="archiveOpen" />
+    <ObjectReferenceDialog
+      v-if="objectWindow"
+      :items="objectOptions"
+      @pick="chooseObject"
+      @close="objectWindow = undefined"
+    />
     <ProjectManagerModal
+      @archive-recent="archiveProject"
       v-model:open="managerOpen"
       :projects="workspace.state.recentProjects"
       :active-project-path="workspace.state.projectPath"

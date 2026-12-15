@@ -197,6 +197,18 @@ function cliProtocolLabel(bridge: CliBridgeStatus): string {
   return `${bridge.executable} · ${bridge.protocol}`
 }
 
+function quotaLimit(quota?: CliBridgeQuota | null) {
+  const pools = quota?.pools ?? []
+  const exhausted = pools.filter(
+    (pool) =>
+      poolTone(pool) === 'error' || (pool.fiveHourUsedPercent ?? 0) >= 100,
+  ).length
+  if (exhausted && exhausted < pools.length) return 'partial'
+  return exhausted || quota?.limited || (quota?.usedPercent ?? 0) >= 100
+    ? 'full'
+    : 'none'
+}
+
 function cliBadge(bridge: CliBridgeStatus): {
   tone: 'ok' | 'warn' | 'error' | 'neutral'
   label: string
@@ -205,10 +217,23 @@ function cliBadge(bridge: CliBridgeStatus): {
   if (!bridge.installed) return { tone: 'neutral', label: '未安装' }
   if (bridge.accountState === 'signed_out')
     return { tone: 'warn', label: '需登录' }
+  if (bridge.error) return { tone: 'warn', label: '连接异常' }
   if (bridge.accountState === 'signed_in') {
+    const limit = quotaLimit(bridge.quota)
+    if (limit !== 'none') {
+      const partial = limit === 'partial'
+      return {
+        tone: 'warn',
+        label: partial
+          ? '部分模型受限'
+          : bridge.quota?.mode === 'managed'
+            ? '已限流'
+            : '额度受限',
+      }
+    }
     return {
       tone: 'ok',
-      label: bridge.accountLabel ? `已就绪 · ${bridge.accountLabel}` : '已就绪',
+      label: '已就绪',
     }
   }
   return { tone: 'neutral', label: '已安装 · 待核验' }
@@ -285,10 +310,9 @@ async function handleContextChange(
 
 function quotaHeadline(quota: CliBridgeQuota): string {
   if (quota.pools && quota.pools.length > 0) {
-    if (quota.pools.length > 1) {
-      return quota.limited ? '双模型池额度（部分已达上限）' : '实时套餐额度'
-    }
-    return quota.limited ? '当前套餐已达上限' : '实时套餐额度'
+    const limit = quotaLimit(quota)
+    if (limit === 'partial') return '部分模型池已达上限'
+    return limit === 'full' ? '当前套餐已达上限' : '实时套餐额度'
   }
   if (quota.mode === 'managed') {
     return quota.limited ? '当前已触发官方限流 (429)' : '官方套餐托管'
@@ -481,13 +505,16 @@ onMounted(() => {
     <p v-if="feedback" class="access-feedback" role="status">{{ feedback }}</p>
     <Notice v-if="errorText" tone="error" :title="errorText" />
 
+    <span v-if="isProbingCatalog" role="status" class="hint-line"
+      >检测目录中…</span
+    >
     <div class="access-grid single">
       <SettingsCard
         v-for="bridge in cliBridges"
         :key="bridge.id"
         variant="default"
-        :title="bridge.title"
-        :description="cliDescription(bridge.id)"
+        compact
+        :title="bridge.title.replace(/\s*\([^()]+\)$/, '')"
         :data-cli-bridge="bridge.id"
         :data-access-card="bridge.id"
       >
@@ -500,12 +527,6 @@ onMounted(() => {
           />
         </template>
         <template #meta>
-          <Badge tone="neutral">
-            <code class="proto-code">{{ cliProtocolLabel(bridge) }}</code>
-          </Badge>
-          <Badge v-if="bridge.version" tone="neutral">
-            v{{ bridge.version }}
-          </Badge>
           <Badge
             :tone="cliBadge(bridge).tone"
             variant="dot-label"
@@ -513,10 +534,6 @@ onMounted(() => {
           >
             {{ cliBadge(bridge).label }}
           </Badge>
-          <Badge v-if="bridge.supportsNativeImageGen" tone="accent">
-            支持原生生图
-          </Badge>
-          <Badge v-if="isProbingCatalog" tone="neutral"> 检测目录中… </Badge>
         </template>
         <template #actions>
           <Button
@@ -534,7 +551,7 @@ onMounted(() => {
                 : isExpanded(bridge.id)
                   ? '收起'
                   : bridge.accountState === 'signed_in'
-                    ? '模型详情'
+                    ? '详情'
                     : '连接'
             }}
           </Button>
@@ -550,6 +567,19 @@ onMounted(() => {
         </template>
 
         <div v-if="isExpanded(bridge.id)" class="card-drawer">
+          <p class="hint-line">{{ cliDescription(bridge.id) }}</p>
+          <div class="action-row">
+            <code class="proto-code">{{ cliProtocolLabel(bridge) }}</code>
+            <Badge v-if="bridge.version" tone="neutral"
+              >v{{ bridge.version }}</Badge
+            >
+            <span v-if="bridge.accountLabel" class="account">{{
+              bridge.accountLabel
+            }}</span>
+            <Badge v-if="bridge.supportsNativeImageGen" tone="accent"
+              >支持原生生图</Badge
+            >
+          </div>
           <template v-if="bridge.installed">
             <CliModelReceipt
               :providers="
@@ -561,7 +591,7 @@ onMounted(() => {
             <div
               v-if="bridge.quota"
               class="quota-section"
-              :class="{ 'is-limited': bridge.quota.limited }"
+              :class="{ 'is-limited': quotaLimit(bridge.quota) !== 'none' }"
               :data-quota-mode="bridge.quota.mode"
             >
               <div class="quota-head">
@@ -786,8 +816,18 @@ onMounted(() => {
 .card-drawer {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 0.5px solid var(--stroke-1);
+}
+.account,
+.proto-code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.access-grid :deep([data-access-status]) {
+  min-width: 6em;
+  justify-content: flex-start;
+}
+.access-grid :deep(button[aria-expanded]) {
+  min-width: 6em;
 }
 
 .hint-line,

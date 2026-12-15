@@ -264,7 +264,7 @@ describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior',
     resolveFull(makeOverview({ probingCatalog: false }))
     await flush()
     expect(root.textContent).not.toContain('检测目录中…')
-    expect(root.textContent).toContain('模型详情')
+    expect(root.textContent).toContain('详情')
   })
 
   it('reuses cached overview across unmount/remount without extra IPC calls', async () => {
@@ -276,7 +276,7 @@ describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior',
       first
         .querySelector('[data-access-status="codex_cli"]')
         ?.textContent?.trim(),
-    ).toContain('plus@cutroom.dev')
+    ).toContain('已就绪')
     const callsAfterFirst = api.getModelAccessOverview.mock.calls.length
     expect(callsAfterFirst).toBeGreaterThanOrEqual(1)
 
@@ -289,12 +289,20 @@ describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior',
       second
         .querySelector('[data-access-status="codex_cli"]')
         ?.textContent?.trim(),
-    ).toContain('plus@cutroom.dev')
+    ).toContain('已就绪')
     expect(
       second
         .querySelector('[data-access-status="antigravity_cli"]')
         ?.textContent?.trim(),
-    ).toContain('Google AI 套餐')
+    ).toContain('已就绪')
+    expect(second.textContent).not.toContain('plus@cutroom.dev')
+    second
+      .querySelector<HTMLButtonElement>(
+        '[data-access-card="codex_cli"] button[aria-expanded]',
+      )!
+      .click()
+    await nextTick()
+    expect(second.textContent).toContain('plus@cutroom.dev')
     expect(api.getModelAccessOverview.mock.calls.length).toBe(callsAfterFirst)
   })
 
@@ -353,64 +361,84 @@ describe('SubscriptionAndBridgeGroup loading, cache & compliant quota behavior',
     const agyPanel = root.querySelector<HTMLElement>(
       '[data-access-card="antigravity_cli"] .quota-section',
     )!
+    expect(
+      root.querySelector('[data-access-status="antigravity_cli"]')?.textContent,
+    ).toContain('限流')
     expect(agyPanel.dataset.quotaMode).toBe('managed')
     expect(agyPanel.classList.contains('is-limited')).toBe(true)
     expect(agyPanel.textContent).toContain('当前已触发官方限流 (429)')
   })
 
-  it('renders Antigravity dual-pool quota grid when `agy /usage` pools are present', async () => {
-    const overview = makeOverview()
-    overview.cliBridges[1]!.quota = {
-      mode: 'exact',
-      planLabel: 'Google AI',
-      windowLabel: '7 天窗口',
-      usedPercent: 27,
-      resetsAt: Date.now() + 6 * 86_400_000,
-      limited: false,
-      creditsBalance: '0',
-      sourceTag: 'agy /usage 官方 CLI',
-      usageUrl: 'https://antigravity.google/g1-upgrade',
-      pools: [
-        {
-          id: 'gemini',
-          label: 'Gemini 模型池',
-          shortLabel: 'Gemini',
-          weeklyUsedPercent: 27,
-          weeklyResetsAt: Date.now() + 6 * 86_400_000,
-          fiveHourUsedPercent: 9,
-          fiveHourResetsAt: Date.now() + 4 * 3_600_000,
-          limited: false,
-        },
-        {
-          id: 'third_party',
-          label: 'Claude & GPT 模型池',
-          shortLabel: 'Claude/GPT',
-          weeklyUsedPercent: 30,
-          weeklyResetsAt: Date.now() + 86_400_000,
-          fiveHourUsedPercent: 0,
-          fiveHourResetsAt: null,
-          limited: false,
-        },
-      ],
-      localStats: { turnsToday: 2, imagesToday: 1 },
-      updatedAt: new Date().toISOString(),
-    }
-    api.getModelAccessOverview.mockResolvedValue(overview)
+  it.each([
+    [false, false, '已就绪'],
+    [true, false, '部分模型受限'],
+    [true, true, '额度受限'],
+  ] as const)(
+    'shows dual-pool limits (%s, %s) as %s',
+    async (first, second, expected) => {
+      const overview = makeOverview()
+      overview.cliBridges[1]!.quota = {
+        mode: 'exact',
+        planLabel: 'Google AI',
+        windowLabel: '7 天窗口',
+        usedPercent: 27,
+        resetsAt: Date.now() + 6 * 86_400_000,
+        limited: first && second,
+        creditsBalance: '0',
+        sourceTag: 'agy /usage 官方 CLI',
+        usageUrl: 'https://antigravity.google/g1-upgrade',
+        pools: [
+          {
+            id: 'gemini',
+            label: 'Gemini 模型池',
+            shortLabel: 'Gemini',
+            weeklyUsedPercent: 27,
+            weeklyResetsAt: Date.now() + 6 * 86_400_000,
+            fiveHourUsedPercent: 9,
+            fiveHourResetsAt: Date.now() + 4 * 3_600_000,
+            limited: first,
+          },
+          {
+            id: 'third_party',
+            label: 'Claude & GPT 模型池',
+            shortLabel: 'Claude/GPT',
+            weeklyUsedPercent: 30,
+            weeklyResetsAt: Date.now() + 86_400_000,
+            fiveHourUsedPercent: 0,
+            fiveHourResetsAt: null,
+            limited: second,
+          },
+        ],
+        localStats: { turnsToday: 2, imagesToday: 1 },
+        updatedAt: new Date().toISOString(),
+      }
+      api.getModelAccessOverview.mockResolvedValue(overview)
 
-    const root = mountGroup(false)
-    await flush()
+      const root = mountGroup(false)
+      await flush()
 
-    const agyPanel = root.querySelector<HTMLElement>(
-      '[data-access-card="antigravity_cli"] .quota-section',
-    )!
-    expect(agyPanel.dataset.quotaMode).toBe('exact')
-    expect(agyPanel.textContent).toContain('实时套餐额度')
-    expect(
-      agyPanel.querySelector('[data-quota-pool="gemini"]')?.textContent,
-    ).toContain('Gemini 模型池')
-    expect(
-      agyPanel.querySelector('[data-quota-pool="third_party"]')?.textContent,
-    ).toContain('Claude & GPT 模型池')
-    expect(agyPanel.textContent).toContain('套餐点数：0')
-  })
+      const agyPanel = root.querySelector<HTMLElement>(
+        '[data-access-card="antigravity_cli"] .quota-section',
+      )!
+      expect(
+        root.querySelector('[data-access-status="antigravity_cli"]')
+          ?.textContent,
+      ).toContain(expected)
+      expect(agyPanel.dataset.quotaMode).toBe('exact')
+      expect(agyPanel.textContent).toContain(
+        first
+          ? second
+            ? '当前套餐已达上限'
+            : '部分模型池已达上限'
+          : '实时套餐额度',
+      )
+      expect(
+        agyPanel.querySelector('[data-quota-pool="gemini"]')?.textContent,
+      ).toContain('Gemini 模型池')
+      expect(
+        agyPanel.querySelector('[data-quota-pool="third_party"]')?.textContent,
+      ).toContain('Claude & GPT 模型池')
+      expect(agyPanel.textContent).toContain('套餐点数：0')
+    },
+  )
 })

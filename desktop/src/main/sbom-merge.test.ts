@@ -22,22 +22,20 @@ describe('CycloneDX SBOM merger', () => {
     expect(result.status).toBe(0)
     const merged = JSON.parse(readFileSync(fixture.output, 'utf8')) as {
       serialNumber: string
-      components: Array<{ group?: string; name: string }>
+      components: Array<{ 'bom-ref': string }>
       dependencies: Array<{ ref: string; dependsOn: string[] }>
     }
     expect(merged.serialNumber).toMatch(
       /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     )
-    expect(
-      merged.components.some(
-        (component) =>
-          component.group === '@anthropic-ai' && component.name === 'sdk',
-      ),
-    ).toBe(true)
     const desktopCore = merged.dependencies.find(
       (dependency) => dependency.ref === 'desktop|@emperor/core',
     )
-    expect(desktopCore?.dependsOn).toContain('core|@anthropic-ai/sdk')
+    const refs = merged.components.map((c) => c['bom-ref'])
+    for (const name of fixture.coreNames) {
+      expect(refs).toContain('core|' + name)
+      expect(desktopCore?.dependsOn).toContain('core|' + name)
+    }
 
     expect(runMerger(fixture).status).toBe(0)
     const repeated = JSON.parse(readFileSync(fixture.output, 'utf8')) as {
@@ -49,11 +47,12 @@ describe('CycloneDX SBOM merger', () => {
   it('rejects a Core BOM that omits a declared dependency', () => {
     const fixture = createFixture()
     const core = JSON.parse(readFileSync(fixture.core, 'utf8')) as {
-      components: Array<{ group?: string; name: string }>
+      components: Array<{ 'bom-ref': string }>
     }
+    const omitted = fixture.coreNames[0]
+    expect(omitted).toBeTruthy()
     core.components = core.components.filter(
-      (component) =>
-        !(component.group === '@anthropic-ai' && component.name === 'sdk'),
+      (c) => c['bom-ref'] !== 'core|' + omitted,
     )
     writeFileSync(fixture.core, JSON.stringify(core))
 
@@ -125,7 +124,7 @@ function createFixture() {
       ]),
     ),
   )
-  return { core, desktop, output }
+  return { core, desktop, output, coreNames }
 }
 
 function runMerger(fixture: { core: string; desktop: string; output: string }) {

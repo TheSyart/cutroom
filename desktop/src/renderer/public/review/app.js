@@ -340,10 +340,19 @@ async function boot() {
       if (!report && !version.gaps) append(node, 'p', '尚无视听复核记录', 'gap')
     }
   }
+  const latestFilm = (data) =>
+    data.versions.findLast((item) => item.representative) ??
+    data.versions.at(-1)
   function renderVersions() {
     const bar = el('versions')
     clearCards(bar)
     for (const item of versions.values()) {
+      if (
+        item.representative === false &&
+        item.versionId !== ver &&
+        item.versionId !== ref
+      )
+        continue
       const b = button(bar, '', () => change(item.versionId))
       b.dataset.id = item.versionId
       b.title = item.name + ' · ' + item.title
@@ -356,7 +365,7 @@ async function boot() {
       append(label, 'small', item.name)
       append(label, 'strong', item.title)
     }
-    el('compare').disabled = versions.size < 2 || dead
+    el('compare').disabled = bar.children.length < 2 || dead
   }
   function selectVersion() {
     for (const b of el('versions').children) {
@@ -372,7 +381,11 @@ async function boot() {
     }
     el('second').replaceChildren(
       ...[...versions.values()]
-        .filter((s) => s.versionId !== ver)
+        .filter(
+          (s) =>
+            s.versionId !== ver &&
+            (s.representative !== false || s.versionId === ref),
+        )
         .map(
           (s) =>
             new Option(
@@ -458,13 +471,26 @@ async function boot() {
   }
   el('compare').onclick = () => {
     v.pause()
-    const others = [...versions.keys()].filter((key) => key !== ver).reverse()
-    compare(
-      ref
-        ? null
-        : (others.find((key) => align(current(), versions.get(key), local())) ??
-            others[0]),
+    if (ref) {
+      compare(null)
+      return
+    }
+    const item = current()
+    if (item.previous && versions.has(item.previous)) {
+      compare(item.previous)
+      return
+    }
+    const otherItem = [...versions.values()].find(
+      (x) =>
+        x.versionId !== ver &&
+        x.representative !== false &&
+        (item.round
+          ? x.previous === ver
+          : Boolean(x.pilotId) === Boolean(item.pilotId) &&
+            Boolean(x.reviewRange) === Boolean(item.reviewRange)),
     )
+    if (otherItem) compare(otherItem.versionId)
+    else notice('没有可核对的前一版。')
   }
   el('second').onchange = () => compare(el('second').value)
   el('pair').onclick = () => {
@@ -498,7 +524,10 @@ async function boot() {
     } else other.pause()
   }
   other.onerror = () => {
-    if (ref) notice('对照样片无法加载，请选择其他版本。')
+    if (ref) {
+      compare(null)
+      notice('对照样片无法加载，请选择其他版本。')
+    }
   }
   function loadVersion(key, t) {
     waiting = true
@@ -516,7 +545,9 @@ async function boot() {
     el('duration').textContent = clock(version, version.duration)
     enable()
     updateChapters()
-    if (ref) compare(key === ref ? previous : ref)
+    if (version.previous && versions.has(version.previous))
+      compare(version.previous)
+    else if (ref) compare(key === ref ? previous : ref)
     else selectVersion()
     v.onloadedmetadata = () => {
       waiting = false
@@ -803,7 +834,7 @@ async function boot() {
   el('productionToggle').onclick = () => expandProgress(el('production').hidden)
   function showProduction(data) {
     const info = data.progress,
-      latest = data.versions.at(-1)
+      latest = latestFilm(data)
     if (!info) return
     el('screening').hidden = !latest
     el('compare').hidden = !latest
@@ -905,7 +936,7 @@ async function boot() {
     }
     const list = el('assetList')
     if (
-      state?.versions.at(-1)?.versionId !== latest?.versionId ||
+      (state && latestFilm(state)?.versionId) !== latest?.versionId ||
       JSON.stringify(state?.progress?.registered) !==
         JSON.stringify(info.registered) ||
       JSON.stringify(state?.progress?.assets) !== JSON.stringify(info.assets)
@@ -1103,7 +1134,7 @@ async function boot() {
         s[r.status] = (s[r.status] || 0) + 1
         return s
       }, {})
-      const last = data.versions.at(-1)
+      const last = latestFilm(data)
       const status =
         last?.qc?.length || last?.required?.length
           ? '待返修'
@@ -1148,7 +1179,7 @@ async function boot() {
         versions.set(r.versionId, editionInfo(r, i)),
       )
       if (changed) renderVersions()
-      const latest = state.versions.at(-1)?.versionId
+      const latest = latestFilm(state)?.versionId
       if (!latest) {
         notice('样片生成后会自动出现。')
         enable()

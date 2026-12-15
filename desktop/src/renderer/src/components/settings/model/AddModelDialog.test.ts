@@ -477,9 +477,7 @@ describe('AddModelDialog › manage models (9)', () => {
     // Back to picker, switch to 官方 Agent tab
     button('换一个').click()
     await flush()
-    dialog()
-      .querySelector<HTMLButtonElement>('[data-access-tab="cli"]')!
-      .click()
+    dialog().querySelector<HTMLButtonElement>('[data-tab-id="cli"]')!.click()
     await flush()
     expect(
       dialog().querySelector('[data-access-card="claude_code"]'),

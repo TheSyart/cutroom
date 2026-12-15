@@ -12,7 +12,6 @@ import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import Popover from '../ui/Popover.vue'
 import TextField from '../ui/TextField.vue'
-import { elementOf } from '../ui/elementOf'
 import { useTheme } from '../../composables/useTheme'
 import emptyCoverDark from '../../assets/project-empty-cover-dark.webp'
 import emptyCoverLight from '../../assets/project-empty-cover-light.webp'
@@ -20,7 +19,6 @@ import BrandMark from '../brand/BrandMark.vue'
 import type { RecentVideoProject } from './editingStore'
 import {
   projectDurationBadge,
-  projectPrimaryMeta,
   projectSmartDateLabel,
   sortRecentProjects,
 } from './projectCardFormatting'
@@ -124,12 +122,11 @@ function handleOpenManager(): void {
 </script>
 
 <template>
-  <div class="project-switcher">
+  <div ref="anchor" class="project-switcher">
     <BrandMark :size="24" />
 
     <template v-if="!renaming">
       <Button
-        :ref="(component) => (anchor = elementOf(component))"
         type="button"
         variant="ghost"
         size="sm"
@@ -177,9 +174,9 @@ function handleOpenManager(): void {
 
     <Popover
       v-model:open="open"
-      :anchor="anchor"
+      :anchor="anchor?.parentElement ?? anchor"
       label="切换与管理项目"
-      :width="336"
+      :width="352"
       placement="bottom"
       align="start"
       :padded="false"
@@ -222,6 +219,7 @@ function handleOpenManager(): void {
             type="button"
             variant="ghost"
             class="switcher-row"
+            :title="item.name"
             :class="{
               'is-current': hasProject && item.projectPath === projectPath,
             }"
@@ -239,18 +237,14 @@ function handleOpenManager(): void {
             </span>
             <span class="row-copy">
               <strong class="row-title">{{ item.name }}</strong>
-              <span class="row-meta">
-                <span>{{ projectPrimaryMeta(item) }}</span>
-                <template v-if="projectDurationBadge(item)">
-                  · {{ projectDurationBadge(item) }}
-                </template>
-                <template v-if="projectSmartDateLabel(item)">
-                  · {{ projectSmartDateLabel(item) }}
-                </template>
-              </span>
+              <span class="row-meta">{{
+                [projectSmartDateLabel(item), projectDurationBadge(item)]
+                  .filter(Boolean)
+                  .join(' · ')
+              }}</span>
             </span>
             <Check
-              v-if="hasProject && item.projectPath === projectPath"
+              v-show="hasProject && item.projectPath === projectPath"
               :size="14"
               class="row-check"
               aria-hidden="true"
@@ -299,7 +293,7 @@ function handleOpenManager(): void {
 .switcher-trigger {
   flex: 0 1 auto;
   gap: var(--space-2);
-  max-width: 260px;
+  max-width: min(260px, 28vw);
   height: 36px;
   padding-inline: var(--space-2-5);
   border-radius: var(--r-full);
@@ -363,7 +357,7 @@ function handleOpenManager(): void {
 .switcher-section-head {
   padding: var(--space-1) var(--space-2) 0;
   color: rgb(var(--text-3));
-  font-size: var(--fs-xxxs);
+  font-size: var(--fs-xxs);
   font-weight: var(--weight-semibold);
 }
 
@@ -371,7 +365,8 @@ function handleOpenManager(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
-  max-height: 296px;
+  max-height: min(320px, calc(100dvh - 250px));
+  overscroll-behavior: contain;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -380,8 +375,11 @@ function handleOpenManager(): void {
   display: none;
 }
 
-.switcher-row {
-  justify-content: flex-start;
+.switcher-panel .switcher-row {
+  display: grid;
+  grid-template-columns: calc(var(--space-5) * 2) minmax(0, 1fr) var(--space-4);
+  flex: none;
+  align-items: center;
   width: 100%;
   height: auto;
   gap: var(--space-2-5);
@@ -396,7 +394,7 @@ function handleOpenManager(): void {
 
 .row-thumb {
   flex: none;
-  width: 48px;
+  width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: var(--r-xs);
   overflow: hidden;
@@ -430,8 +428,8 @@ function handleOpenManager(): void {
 
 .row-meta {
   color: rgb(var(--text-3));
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xxs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -471,7 +469,7 @@ function handleOpenManager(): void {
 
 .manage-all-count {
   color: rgb(var(--text-3));
-  font-family: var(--font-mono);
-  font-size: var(--fs-xxxs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xxs);
 }
 </style>

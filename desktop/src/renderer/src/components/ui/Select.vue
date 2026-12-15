@@ -22,11 +22,10 @@
  */
 import { computed, nextTick, ref } from 'vue'
 import LiquidGlassLayer from './LiquidGlassLayer.vue'
-import { useLiquidGlassEnabled } from './liquidGlassKit'
 import Menu from './Menu.vue'
 import MenuItem from './MenuItem.vue'
 import { DsChevronDown } from '../icons/ds'
-import { useFieldControl } from './fieldContext'
+import { useFieldControl, useFieldGlass } from './fieldContext'
 import type { SelectOption } from './inputTypes'
 import { useSurface } from './surface'
 
@@ -66,7 +65,7 @@ const trigger = ref<HTMLButtonElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 const open = ref(false)
 const menuWidth = ref(200)
-const glassEnabled = useLiquidGlassEnabled()
+const glassEnabled = useFieldGlass()
 
 const current = computed(() =>
   props.options.find((option) => option.value === model.value),
@@ -156,7 +155,7 @@ function onListKeydown(event: KeyboardEvent) {
     @click="toggle"
     @keydown="onTriggerKeydown"
   >
-    <LiquidGlassLayer preset="input" :disabled="disabled" />
+    <LiquidGlassLayer v-if="glassEnabled" preset="input" :disabled="disabled" />
     <span class="value">{{ current?.label ?? placeholder }}</span>
     <DsChevronDown :size="14" class="chevron" />
   </button>

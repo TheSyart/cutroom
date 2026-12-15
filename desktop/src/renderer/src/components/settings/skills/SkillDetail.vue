@@ -34,6 +34,9 @@ import { useAppContext } from '../../../composables/useAppContext'
 import type { SkillInfo } from '../../../types'
 import { CodeEditor, DefinitionList, EmptyState, Badge } from '../ui'
 import SkillConfirmDialog from './SkillConfirmDialog.vue'
+import Segmented from '../../ui/Segmented.vue'
+import SkillReader from './SkillReader.vue'
+import { skillGuide } from './skillGuide'
 import SkillIssues from './SkillIssues.vue'
 import {
   canCopySkillToUser,
@@ -82,6 +85,13 @@ onScopeDispose(() => {
 const skill = computed<SkillInfo | null>(
   () => detail.value ?? props.summary ?? null,
 )
+const guide = computed(() => skillGuide(skill.value))
+const view = ref('intro')
+const views = [
+  { label: '介绍', value: 'intro' },
+  { label: '完整文档', value: 'read' },
+  { label: '源码', value: 'code' },
+]
 const readOnly = computed(() =>
   skill.value ? isSkillReadOnly(skill.value) : true,
 )
@@ -146,6 +156,7 @@ function apply(next: SkillDetailPayload) {
 watch(
   () => [props.name, props.sessionId] as const,
   () => {
+    view.value = 'intro'
     ownerGeneration++
     busy.value = null
     confirmDelete.value = false
@@ -313,58 +324,73 @@ defineExpose({ reload: () => load(false), dirty })
     <template v-else-if="skill">
       <header class="head">
         <div class="title-line">
-          <h3 class="name">{{ name }}</h3>
+          <h3 class="name" :title="name">{{ guide?.title ?? name }}</h3>
           <Badge :tone="skillSourceTone(skill)">
             {{ skillSourceLabel(skill) }}
           </Badge>
           <Badge v-if="readOnly">只读</Badge>
           <Badge v-if="dirty" tone="accent">未保存</Badge>
         </div>
-        <p class="description">{{ skill.description || '没有描述' }}</p>
+        <p class="description">
+          {{ guide?.summary || skill.description || '没有描述' }}
+        </p>
       </header>
 
-      <DefinitionList :items="facts" />
-
-      <p v-if="readOnly" class="note">
-        {{ skillSourceLabel(skill) }} Skill 只读。复制为个人 Skill
-        后即可编辑，个人副本会替代同名的{{ skillSourceLabel(skill) }}版本。
-      </p>
-
-      <div class="skill-editor">
-        <div class="skill-editor-head">
-          <h4 class="skill-editor-title">SKILL.md</h4>
-          <Badge
-            v-if="badge"
-            :tone="badge.tone"
-            variant="dot-label"
-            data-testid="skill-validation"
-          >
-            {{ badge.label }}
-          </Badge>
-          <Button
-            v-if="dirty"
-            size="sm"
-            variant="ghost"
-            class="revert"
-            :disabled="busy !== null"
-            @click="revert"
-          >
-            还原
-          </Button>
-        </div>
-        <CodeEditor
-          v-model="draft"
-          language="markdown"
-          :min-lines="12"
-          :max-lines="22"
-          :readonly="readOnly"
-          :disabled="loading"
-          :invalid="errors.length > 0"
-          aria-label="SKILL.md"
-          @save="save"
-        />
-        <SkillIssues :errors="errors" :warnings="warnings" />
+      <Segmented v-model="view" :options="views" aria-label="技能查看方式" />
+      <div v-if="view === 'intro'" class="guide">
+        <template v-if="guide">
+          <h4>适用场景</h4>
+          <p>{{ guide.scope }}</p>
+          <h4>使用示例</h4>
+          <p>{{ guide.example }}</p>
+        </template>
+        <Button size="sm" @click="view = 'read'">阅读完整文档</Button>
       </div>
+      <SkillReader v-else-if="view === 'read'" :text="draft" />
+      <template v-else>
+        <DefinitionList :items="facts" />
+
+        <p v-if="readOnly" class="note">
+          {{ skillSourceLabel(skill) }} Skill 只读。复制为个人 Skill
+          后即可编辑，个人副本会替代同名的{{ skillSourceLabel(skill) }}版本。
+        </p>
+
+        <div class="skill-editor">
+          <div class="skill-editor-head">
+            <h4 class="skill-editor-title">SKILL.md</h4>
+            <Badge
+              v-if="badge"
+              :tone="badge.tone"
+              variant="dot-label"
+              data-testid="skill-validation"
+            >
+              {{ badge.label }}
+            </Badge>
+            <Button
+              v-if="dirty"
+              size="sm"
+              variant="ghost"
+              class="revert"
+              :disabled="busy !== null"
+              @click="revert"
+            >
+              还原
+            </Button>
+          </div>
+          <CodeEditor
+            v-model="draft"
+            language="markdown"
+            :min-lines="12"
+            :max-lines="22"
+            :readonly="readOnly"
+            :disabled="loading"
+            :invalid="errors.length > 0"
+            aria-label="SKILL.md"
+            @save="save"
+          />
+          <SkillIssues :errors="errors" :warnings="warnings" />
+        </div>
+      </template>
     </template>
 
     <SkillConfirmDialog
@@ -390,6 +416,21 @@ defineExpose({ reload: () => load(false), dirty })
 </template>
 
 <style scoped>
+.guide {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+.guide p {
+  line-height: var(--lh-s);
+  color: rgb(var(--text-2));
+  margin: 0;
+}
+.guide h4 {
+  font-weight: var(--weight-medium);
+  margin: 0;
+}
+
 .skill-detail {
   display: flex;
   flex-direction: column;

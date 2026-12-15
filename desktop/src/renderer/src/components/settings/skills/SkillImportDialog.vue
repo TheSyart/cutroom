@@ -155,7 +155,14 @@ function openSkill(name: string) {
     :closable="!importing"
   >
     <div class="import-dialog" :data-mode="mode">
-      <Tabs v-if="mode === 'archive'" v-model="tab" :tabs="tabs" class="tabs" />
+      <Tabs
+        variant="segmented"
+        aria-label="导入方式"
+        v-if="mode === 'archive'"
+        v-model="tab"
+        :tabs="tabs"
+        class="tabs"
+      />
 
       <Field
         v-if="mode === 'folder'"

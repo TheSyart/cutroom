@@ -117,8 +117,13 @@ export function editionInfo(v, i) {
     requested: '进度',
     final: '最终候选',
   }[v.stage]
-  const name =
-    'V' + (i + 1) + ' ' + (v.pilotId ? '试拍' : v.reviewRange ? '区间' : stage)
+  const name = v.pilotId
+    ? '试拍 ' + (i + 1)
+    : v.reviewRange
+      ? '区间 ' + (i + 1)
+      : v.qc?.length
+        ? '待修复 ' + (i + 1)
+        : 'V' + (v.round ?? i + 1) + ' ' + stage
   const title = v.pilotId
     ? (v.chapters[0]?.title ?? '试拍')
     : v.reviewRange
