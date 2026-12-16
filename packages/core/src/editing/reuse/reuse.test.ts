@@ -610,3 +610,30 @@ it.each(excluded)('negative archive control: %s', async (label) => {
   }
   expect(packages(root)).toEqual([])
 })
+
+it('uses the gallery duration for unbound MotionFace instances and respects explicit retiming', async () => {
+  const { prepare } = await import('./instance')
+  const { builtin } = await import('./index')
+  const { bindings } = await import('./contracts')
+  const ctx = {
+    snap: { project: { canvas: { fit: 'contain', background: '#000' } } },
+  } as Scope
+  for (const [id, duration] of [
+    ['MF1', 30000],
+    ['MF2', 2000],
+    ['M1', 6000],
+  ] as const) {
+    const item = builtin.find(({ ref }) => ref.id === id)!
+    expect(item.durationMs).toBe(duration)
+    const goal = intent.parse({ goal: id })
+    const scene = prepare(ctx, item.ref, bindings.parse({}), goal)
+    expect(scene.durationFrames).toBe((duration * 30) / 1000)
+    const retimed = prepare(
+      ctx,
+      item.ref,
+      bindings.parse({ durationMs: 1000 }),
+      goal,
+    )
+    expect(retimed.durationFrames).toBe(30)
+  }
+})

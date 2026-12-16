@@ -25,7 +25,7 @@ export const MOTION_STYLE_SERIES: readonly MotionStyleSeries[] = [
   {
     id: 'ALL',
     name: '全部风格',
-    count: 372,
+    count: 374,
   },
   {
     id: 'CR',
@@ -70,12 +70,12 @@ export const MOTION_STYLE_SERIES: readonly MotionStyleSeries[] = [
   {
     id: 'K',
     name: 'K 卡通画风',
-    count: 38,
+    count: 39,
   },
   {
     id: 'R',
     name: 'R 电影赛博',
-    count: 7,
+    count: 8,
   },
   {
     id: 'O',
@@ -85,6 +85,36 @@ export const MOTION_STYLE_SERIES: readonly MotionStyleSeries[] = [
 ]
 
 export const MOTION_STYLE_ITEMS: readonly MotionStyleItem[] = [
+  {
+    id: 'MF1',
+    name: '小克手绘剪辑小剧场',
+    series: 'K',
+    category: '手绘软件界面',
+    desc: '从代码窗口钻进剪辑台，拖放、剪切、字幕、调色到导出。',
+    fit: '剪辑软件演示、产品短剧',
+    tags: ['手绘', '小克', '剪辑', '剪视频', 'Remotion', 'MotionFace'],
+    palette: ['rgb(250 247 236)', 'rgb(205 86 65)', 'rgb(80 191 170)'],
+    ref: 'references/draw.md#MF1',
+  },
+  {
+    id: 'MF2',
+    name: '鱼眼短信 · 摩尔纹与暗角',
+    series: 'R',
+    category: '镜头畸变',
+    desc: '弯曲短信平面，镜头倾斜后逐字高亮关键词。',
+    fit: '消息特写、屏幕模拟',
+    tags: [
+      '鱼眼',
+      'Fisheye',
+      '摩尔纹',
+      '暗角',
+      '短信',
+      'Remotion',
+      'MotionFace',
+    ],
+    palette: ['rgb(16 16 16)', 'rgb(238 238 238)', 'rgb(225 185 0)'],
+    ref: 'references/draw.md#MF2',
+  },
   {
     id: 'IH1',
     name: '陶瓷黑曜工作台',

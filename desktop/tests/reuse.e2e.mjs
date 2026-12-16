@@ -94,7 +94,8 @@ try {
     args: [
       desktop,
       '--user-data-dir=' + join(runRoot, 'chromium'),
-      '--js-flags=--expose-gc',
+      '-ApplePersistenceIgnoreState',
+      'YES',
     ],
     timeout: 60_000,
   })
@@ -311,6 +312,11 @@ try {
           window.emperor.invokeCore('videoProject.open', { sessionId: id }),
         sessionId,
       )
+    if (process.env.PORT_BATCH !== undefined) {
+      const { projectQA } =
+        await import('../../scripts/motion-library/ports/project-qa.mjs')
+      await projectQA({ invoke, read, page, sessionId, runRoot })
+    }
     const ids = process.argv.slice(2).filter((id) => !id.startsWith('--'))
     let photo
     if (replay) {
@@ -552,7 +558,8 @@ try {
       ok('neutral dual input and withdrawal', job)
       await invoke('video_edit_history', { action: 'undo' })
     }
-    for (const id of ids.length ||
+    for (const id of process.env.PORT_BATCH !== undefined ||
+    ids.length ||
     process.argv.includes('--archive') ||
     process.argv.includes('--pair') ||
     corpus

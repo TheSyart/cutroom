@@ -66,6 +66,10 @@ export async function verifyCutroomWindow(
   })()`)
   if (process.env.CUTROOM_VERIFY_PORTRAIT === '1')
     await verifyPortraitPlayback(win, stateRoot)
+  const motion =
+    process.env.CUTROOM_VERIFY_MOTION_LIBRARY === '1'
+      ? await verifyMotionLibrary(win)
+      : undefined
   await verifyCanvasCapture()
   const keys = coreOperationKeys()
   const retired =
@@ -77,6 +81,7 @@ export async function verifyCutroomWindow(
     JSON.stringify(
       {
         ...result,
+        motion,
         canvasCapture: true,
         operations: keys.length,
         projectId: project.project.projectId,
@@ -140,19 +145,104 @@ async function verifyCanvasCapture() {
       const pixel = image
         .crop({ x: 320, y: 569, width: 1, height: 1 })
         .toBitmap()
-      if (
-        width !== 640 ||
-        height !== 1138 ||
-        pixel.length < 4 ||
-        pixel[2]! < 200 ||
-        pixel[1]! > 50 ||
-        pixel[0]! > 50
-      )
-        throw new Error('Canvas pixels missing from scaled motion capture')
+      // Chromium captures can use the display profile. The fixture's sRGB
+      // red is RGB(234, 51, 35) on Display P3. Allow rounding by one byte.
+      const red = [
+        [0, 0, 255],
+        [35, 51, 234],
+      ].some((bgr) => bgr.every((value, i) => Math.abs(value - pixel[i]!) <= 1))
+      if (width !== 640 || height !== 1138 || pixel[3] !== 255 || !red)
+        throw new Error(
+          `Canvas pixels missing from scaled motion capture (${capture === result.motionOnly ? 'motion' : 'captioned'}, ${width}×${height}, BGRA ${[...pixel].join(',')})`,
+        )
     }
   } finally {
     surface.close()
   }
+}
+
+// Exercise the actual bundled gallery without editing a project.
+async function verifyMotionLibrary(win: BrowserWindow) {
+  const full = process.env.CUTROOM_VERIFY_MOTION_PORTS === '1'
+  return win.webContents.executeJavaScript(`(async () => {
+    const full = ${full}
+    let current = ''
+    const wait = async (read) => {
+      const end = Date.now() + 60000
+      while (Date.now() < end) {
+        const value = read()
+        if (value) return value
+        await new Promise(resolve => setTimeout(resolve, 40))
+      }
+      throw Error('Motion library timed out ' + current + ': ' + document.querySelector('[role=alert]')?.textContent)
+    }
+    const find = selector => wait(() => document.querySelector(selector))
+    const input = (el, value) => {
+      el.value = value
+      el.dispatchEvent(new Event('input', {bubbles:true}))
+    }
+    const skip = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '跳过指引')
+    skip?.click()
+    const trigger = await find('[data-testid="topbar-utility-group"] button')
+    trigger.click()
+    const search = await find('[data-testid="motion-style-search"]')
+    const ports = await window.emperor.listMotionPorts()
+    const all = Object.keys(ports)
+    const checks = []
+    const ids = full ? all : ['A5','L1','V15'].filter(id => ports[id])
+    const sheet = document.createElement('canvas')
+    sheet.width = 1600
+    sheet.height = Math.ceil((ids.length + 2) / 10) * 112
+    const ink = sheet.getContext('2d')
+    ink.fillStyle = '#19191b'
+    ink.fillRect(0, 0, sheet.width, sheet.height)
+    ink.fillStyle = '#fff'
+    ink.font = '13px monospace'
+    for (const [id, keyword, length, samples] of [
+      ['MF1', '剪视频', 900, [15, 525, 885]],
+      ['MF2', '鱼眼', 60, [0, 15, 59]],
+      ...ids.map(id => [id, id, ports[id].frames,
+        // G2 deliberately holds still between short glitches at 1.2–1.7 and 3.1–3.3 seconds.
+        id === 'G2' ? [15,45,96] : [.16,.51,.84].map(t => Math.floor(t * ports[id].frames))])
+    ]) {
+      current = id
+      input(search, keyword)
+      const card = await find('[data-style-option="' + id + '"]')
+      card.click()
+      const canvas = await find('.preview canvas[data-rendered-id="' + id + '"]')
+      document.querySelector('[aria-label="暂停预览"]')?.click()
+      const slider = await find('[aria-label="预览进度"]')
+      if (+slider.max !== length - 1) throw Error('Incorrect duration ' + id)
+      if (ports[id]) {
+        await find('canvas[data-style-id="' + id + '"][data-rendered-id="' + id + '"]')
+        if (ports[id].audio) {
+          const audio = await find('[data-testid="motion-style-detail"] audio')
+          await wait(() => audio.readyState >= 1 && audio.duration > 0)
+        }
+      }
+      const sample = document.createElement('canvas')
+      sample.width = 96
+      sample.height = 54
+      const ctx = sample.getContext('2d')
+      const frames = new Set()
+      for (const n of samples) {
+        input(slider, n)
+        await wait(() => +canvas.dataset.renderedFrame === n)
+        ctx.drawImage(canvas, 0, 0, 96, 54)
+        frames.add(sample.toDataURL())
+        if (ports[id] && n === samples[2] && frames.size === 1)
+          samples.push(0, Math.floor(length / 3), Math.floor(2 * length / 3))
+        if (n === samples[1]) {
+          const x = (checks.length % 10) * 160, y = Math.floor(checks.length / 10) * 112
+          ink.drawImage(canvas, x, y, 160, 90)
+          ink.fillText(id, x + 4, y + 105)
+        }
+      }
+      if (frames.size < 2 || (!ports[id] && frames.size !== samples.length)) throw Error('Repeated motion frames ' + id)
+      checks.push({id, length, samples, unique: frames.size, audio: !!ports[id]?.audio})
+    }
+    return {installed: all, checks, sheet: sheet.toDataURL('image/jpeg', .9)}
+  })()`)
 }
 
 // Optional fixture run in the same disposable profile as the packaged smoke.

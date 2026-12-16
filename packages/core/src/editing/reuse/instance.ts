@@ -2,7 +2,7 @@ import { ToolError } from '../../harness/tools/definition'
 import { resolveCanvasSize } from '../canvas-size'
 import { motionSceneSchema, type MotionScene } from '../motion-schema'
 import { MOTION_FPS } from '../motion-constants'
-import { resolveRecipe, recipes, hash } from './recipe'
+import { resolveRecipe, recipes, hash, recipeFrames } from './recipe'
 import { packages } from './jobs'
 import { validatePackage } from './package'
 import { instantiate } from './portability'
@@ -20,7 +20,16 @@ export function prepare(
 ): MotionScene {
   const { project } = ctx.snap
   const size = resolveCanvasSize(project.canvas)
-  const frames = frame(b.durationMs ?? intent.durationMs ?? 6000)
+  const requested = b.durationMs ?? intent.durationMs
+  // Long ports keep the existing bounded trial. Short scenes default to
+  // native timing, including the two non-six-second MotionFace recipes.
+  const native = ref.scope === 'builtin' ? recipeFrames(ref.id) : 180
+  const frames =
+    requested != null
+      ? frame(requested)
+      : native <= 36 * MOTION_FPS
+        ? native
+        : 180
   if (frames < 3 || frames > 36 * MOTION_FPS)
     throw new ToolError('请指定 0.1 至 36 秒的试演范围。', 'invalid_range')
   if (

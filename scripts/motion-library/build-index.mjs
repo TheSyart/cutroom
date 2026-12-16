@@ -45,7 +45,7 @@ assert.deepEqual(
     new Set(items.map((i) => i.familyId)).size,
     items.filter((i) => i.gl).length,
   ],
-  [372, 333, 31],
+  [374, 335, 31],
 )
 const output = 'packages/core/src/editing/reuse/catalog.json'
 const data = JSON.stringify({ headers, items }) + '\n'

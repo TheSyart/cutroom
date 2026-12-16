@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { catalog, recipe, pilot } from './library.mjs'
 test('catalog', () => {
-  assert.equal(catalog.size, 372)
-  assert.equal(new Set([...catalog.values()].map((s) => s.familyId)).size, 333)
+  assert.equal(catalog.size, 374)
+  assert.equal(new Set([...catalog.values()].map((s) => s.familyId)).size, 335)
   assert.notEqual(catalog.get('K20').familyId, catalog.get('Z5').familyId)
   assert.equal(catalog.get('M1').familyId, catalog.get('X29').familyId)
   assert.throws(() => recipe('../M1'))
@@ -52,5 +52,16 @@ test('all published draw sources resolve through built-in skill and external plu
     const { scene } = recipe(id)
     assert.equal(scene.id, id)
     new Function('root', 't', 'frame', 'gsap', 'cm', scene.objects[0].draw)
+  }
+})
+test('MotionFace scenes retain native duration and cue points', () => {
+  for (const [id, frames, beats] of [
+    ['MF1', 900, [0, 150, 480]],
+    ['MF2', 60, [0, 15, 31]],
+    ['IH1', 180, [0, 60, 120]],
+  ]) {
+    const { scene } = recipe(id)
+    assert.equal(scene.durationFrames, frames)
+    assert.deepEqual(scene.objects[0].markers.map((m) => m.frame), beats)
   }
 })

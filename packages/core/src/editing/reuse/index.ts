@@ -1,4 +1,5 @@
-import { recipes, hash } from './recipe'
+import { MOTION_FPS } from '../motion-constants'
+import { recipes, hash, recipeFrames } from './recipe'
 import type { Entry } from './contracts'
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -12,7 +13,7 @@ export const builtin: Entry[] = [...recipes.values()].map((r) => ({
     ' ',
   ),
   actions: r.events.join(' '),
-  durationMs: 6000,
+  durationMs: Math.round((recipeFrames(r.id) * 1000) / MOTION_FPS),
   engine: r.gl ? 'webgl' : 'canvas',
   editable: true,
   access: 'ready',

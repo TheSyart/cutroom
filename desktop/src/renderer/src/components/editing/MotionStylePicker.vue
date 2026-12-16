@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { recipeTiming } from '../../../../../../packages/core/src/editing/reuse/recipe-timing'
 import {
   computed,
   onBeforeUnmount,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-vue-next'
+import { desktopBridge } from '../../api/desktopBridge'
 import { createGallery, groups } from './motionGallery'
 
 import { useReducedMotion } from '../../composables/useReducedMotion'
@@ -37,7 +39,7 @@ const audioFiles = import.meta.glob<string>(
   '../../../../../../skills/motion-director/recipes/*/beat.wav',
   { eager: true, query: '?url', import: 'default' },
 )
-const beat = computed(
+const fallbackBeat = computed(
   () =>
     audioFiles[
       '../../../../../../skills/motion-director/recipes/' +
@@ -103,6 +105,43 @@ const cards = computed(() => {
 const active = computed(
   () => results.value.find((x) => x.id === focusedId.value) ?? results.value[0],
 )
+const portSpec = computed(() =>
+  open.value ? engine().portFor(active.value?.id ?? '') : undefined,
+)
+const frames = computed(
+  () =>
+    portSpec.value?.frames ??
+    recipeTiming(active.value?.id ?? '').durationFrames,
+)
+const sound = ref('')
+const beat = computed(() => (portSpec.value ? sound.value : fallbackBeat.value))
+watchPostEffect((clean) => {
+  const key = active.value?.id,
+    file = portSpec.value?.audio
+  sound.value = ''
+  if (!open.value || !key || !file) return
+  let cancelled = false,
+    url = ''
+  clean(() => {
+    cancelled = true
+    if (url) URL.revokeObjectURL(url)
+  })
+  void desktopBridge()
+    ?.motionPort?.(key, 'audio')
+    .then((data) => {
+      if (!cancelled && typeof data !== 'string') {
+        url = URL.createObjectURL(
+          new Blob([new Uint8Array(data)], {
+            type: file.endsWith('wav') ? 'audio/wav' : 'audio/mp4',
+          }),
+        )
+        sound.value = url
+      }
+    })
+    .catch(() => {
+      if (!cancelled) failure.value = '动效音轨加载失败'
+    })
+})
 const group = computed(() => groups.get(active.value?.id ?? ''))
 function chooseVariant(id: string) {
   if (!results.value.some((x) => x.id === id)) {
@@ -256,7 +295,7 @@ watchPostEffect((dispose) => {
           (player && !player.paused
             ? player.currentTime
             : (now - epoch) / 1000) * 30,
-        ) % 180,
+        ) % frames.value,
       )
     if (last !== position.value || scale !== zoom.value) {
       last = position.value
@@ -438,7 +477,7 @@ watchPostEffect((dispose) => {
           <RangeInput
             aria-label="预览进度"
             min="0"
-            max="179"
+            :max="frames - 1"
             :value="position"
             @input="seek"
           />

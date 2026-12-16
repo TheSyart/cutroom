@@ -11,6 +11,8 @@ import {
   PROJECT_DELETE_CHANNEL,
   SELECT_DIRECTORY_CHANNEL,
   MOTION_FRAME_CHANNEL,
+  PORT_CHANNEL,
+  PORT_LIST_CHANNEL,
   SAVE_DRAW_SOURCE_CHANNEL,
   VIDEO_EXPORT_CANCEL_CHANNEL,
   VIDEO_EXPORT_CHANNEL,
@@ -43,6 +45,8 @@ const desktop: DesktopBridge = {
     ipcRenderer.invoke(PROJECT_DELETE_CHANNEL, { projectPath }),
   renderMotionFrame: (scene, frame, width, options) =>
     ipcRenderer.invoke(MOTION_FRAME_CHANNEL, { scene, frame, width, options }),
+  listMotionPorts: () => ipcRenderer.invoke(PORT_LIST_CHANNEL),
+  motionPort: (id, frame) => ipcRenderer.invoke(PORT_CHANNEL, id, frame),
   saveDrawSource: (id: string) =>
     ipcRenderer.invoke(SAVE_DRAW_SOURCE_CHANNEL, id),
   exportVideo: (request: VideoExportRequest) =>

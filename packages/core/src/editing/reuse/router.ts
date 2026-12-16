@@ -19,6 +19,7 @@ import { discover, lookup, bounded, same, type Scope } from './discover'
 import { prepare } from './instance'
 import { issueInstance, ownerKey } from './commit'
 import { hash, recipes } from './recipe'
+import { portFor } from './ports'
 import { compare, verify, type Receipt } from './compare'
 import { audition, renderPackage } from './audition'
 import {
@@ -106,12 +107,25 @@ async function route(
     }
     return hits.map((h) => {
       const item = h.ref.scope === 'builtin' ? recipes.get(h.ref.id) : undefined
+      const port = item && portFor(item.id)
       return {
         ...h,
         ...(item
           ? {
               reference: item.ref,
-              source: 'references/draw.md#' + item.id,
+              source: port
+                ? 'motion-port:' + item.id
+                : 'references/draw.md#' + item.id,
+              ...(port
+                ? {
+                    port: {
+                      digest: port.digest,
+                      frames: port.frames,
+                      audio: !!port.audio,
+                    },
+                    fallbackSource: 'references/draw.md#' + item.id,
+                  }
+                : {}),
               events: item.events,
               trackHash: item.track,
               parameters: { speed: [0.8, 1.2], zoom: [0.8, 1.2] },

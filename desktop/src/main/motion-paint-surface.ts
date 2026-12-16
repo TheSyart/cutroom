@@ -1,3 +1,4 @@
+import { PortPlayer, compositePorts } from './motion-port'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { motionAssetHash } from './motion-paint-input'
@@ -122,6 +123,7 @@ interface MotionPaintResult {
 }
 
 class PaintSurface {
+  private ports = new PortPlayer()
   private window?: BrowserWindow
   private sceneKey = ''
   private readonly clock3d = new MotionEventClock()
@@ -147,10 +149,17 @@ class PaintSurface {
           return await Promise.race([
             this.paint(scene, frame, width, options),
             new Promise<never>((_, reject) => {
-              timeout = setTimeout(() => {
-                this.close()
-                reject(new Error('动效帧绘制超时，请简化本步绘制。'))
-              }, 8000)
+              timeout = setTimeout(
+                () => {
+                  this.close()
+                  reject(new Error('动效帧绘制超时，请简化本步绘制。'))
+                },
+                scene.objects.some((o) =>
+                  o.draw?.includes('dataset.cutroomPort'),
+                )
+                  ? 60000
+                  : 8000,
+              )
             }),
           ])
         } catch (error) {
@@ -201,6 +210,7 @@ class PaintSurface {
   }
 
   close() {
+    this.ports.close()
     clearTimeout(this.idle)
     this.sceneKey = ''
     const win = this.window
@@ -430,6 +440,8 @@ class PaintSurface {
     const roots = await wc.executeJavaScript(
       `window.drawCutroomFrame(${frame},${JSON.stringify(layerFilter)},${JSON.stringify(background)},${JSON.stringify(scope) ?? 'null'}${this.sampleParts ? ',' + JSON.stringify(this.sampleParts(frame)) : options?.onModelRoots ? ',null' : ''}${options?.onModelRoots ? ',true' : ''})`,
     )
+    if (allObjects.some((o) => o.draw?.includes('dataset.cutroomPort')))
+      await compositePorts(wc, this.ports, width)
     options?.onModelRoots?.(roots)
     if (this.sample3d) {
       const sample = this.sample3d(frame)

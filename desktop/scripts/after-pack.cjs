@@ -312,6 +312,9 @@ async function afterPack(context) {
   const platform = context.electronPlatformName || process.platform
   const arch = electronBuilderArch(context.arch)
   validatePackagedAppResources(resourcesRoot, platform, arch)
+  require('./verify-motion-package.cjs').verifyMotionPackage(
+    join(resourcesRoot, 'app.asar'),
+  )
   // SEC-04: no ELECTRON_RUN_AS_NODE, NODE_OPTIONS or --inspect, no app
   // outside app.asar, and on macOS an asar whose header hash must match
   // Info.plist. Flipped before any signature: it rewrites Electron's binary.

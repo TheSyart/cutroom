@@ -1,3 +1,11 @@
+import { PortPlayer, openPack } from './motion-port'
+import {
+  portFor,
+  listMotionPorts,
+} from '../../../packages/core/src/editing/reuse/ports'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { tmpdir } from 'node:os'
 import {
   BrowserWindow,
   dialog,
@@ -9,6 +17,8 @@ import * as fsPromises from 'node:fs/promises'
 import * as path from 'node:path'
 import { type TrustedRendererPolicy } from './trusted-renderer'
 import {
+  PORT_CHANNEL,
+  PORT_LIST_CHANNEL,
   SAVE_DRAW_SOURCE_CHANNEL,
   VIDEO_EXPORT_CANCEL_CHANNEL,
   VIDEO_EXPORT_CHANNEL,
@@ -33,6 +43,23 @@ export function registerVideoExportIpc(
 ) {
   // Only a catalog ID crosses IPC. The main process owns the bundled
   // contents, and the user chooses the destination in the native dialog.
+  ipcMain.handle(PORT_LIST_CHANNEL, (event) => {
+    trustedRendererPolicy.authorizeIpc(event)
+    return listMotionPorts()
+  })
+  const galleryPlayer = new PortPlayer()
+  ipcMain.handle(PORT_CHANNEL, async (event, id, frame) => {
+    trustedRendererPolicy.authorizeIpc(event)
+    if (typeof id !== 'string' || !portFor(id)) throw Error('未知动效')
+    if (frame === 'poster' || frame === 'audio') {
+      const pack = await openPack(id)
+      const name = frame === 'poster' ? 'poster.png' : pack.spec.audio
+      if (!name) throw Error('无音轨')
+      return new Uint8Array(await pack.file(name))
+    }
+    if (!Number.isSafeInteger(frame)) throw Error('无效帧')
+    return galleryPlayer.render(id, frame, 768)
+  })
   ipcMain.handle(SAVE_DRAW_SOURCE_CHANNEL, async (event, id: unknown) => {
     trustedRendererPolicy.authorizeIpc(event)
     if (typeof id !== 'string' || !/^([A-Z][A-Z0-9]{1,9})$/.test(id))
@@ -41,6 +68,39 @@ export function registerVideoExportIpc(
     if (!Object.hasOwn(sources, id)) throw Error('未找到动效源码')
     const owner = BrowserWindow.fromWebContents(event.sender)
     if (!owner || owner.isDestroyed()) return false
+    if (portFor(id)) {
+      const pack = await openPack(id)
+      const save = await dialog.showSaveDialog(owner, {
+        title: '保存动效源码',
+        defaultPath: id + '.zip',
+        filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      })
+      if (save.canceled || !save.filePath) return false
+      if (path.extname(save.filePath).toLowerCase() !== '.zip')
+        throw Error('请选择 ZIP 文件')
+      const dir = await fsPromises.mkdtemp(path.join(tmpdir(), 'cutroom-port-'))
+      try {
+        const root = path.join(dir, id)
+        for (const name of ['manifest.json', ...Object.keys(pack.files)]) {
+          const bytes = await pack.file(name)
+          await fsPromises.mkdir(path.dirname(path.join(root, name)), {
+            recursive: true,
+          })
+          await fsPromises.writeFile(path.join(root, name), bytes)
+        }
+        await promisify(execFile)('/usr/bin/ditto', [
+          '-c',
+          '-k',
+          '--keepParent',
+          root,
+          path.join(dir, 'sample.zip'),
+        ])
+        await fsPromises.copyFile(path.join(dir, 'sample.zip'), save.filePath)
+      } finally {
+        await fsPromises.rm(dir, { recursive: true, force: true })
+      }
+      return true
+    }
     const result = await dialog.showSaveDialog(owner, {
       title: '保存动效源码',
       defaultPath: id + '.draw.js',

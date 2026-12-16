@@ -60,6 +60,13 @@ export interface DesktopBridge {
     width: number,
     options?: MotionPreviewOptions,
   ) => Promise<string | CoreIpcErrorEnvelope>
+  listMotionPorts?: () => Promise<
+    Record<string, { frames: number; audio: string | null }>
+  >
+  motionPort?: (
+    id: string,
+    frame: number | 'audio' | 'poster',
+  ) => Promise<string | Uint8Array>
   saveDrawSource: (id: string) => Promise<boolean>
   exportVideo: (request: VideoExportRequest) => Promise<VideoExportResponse>
   cancelVideoExport: (owner: VideoExportOwner) => Promise<void>

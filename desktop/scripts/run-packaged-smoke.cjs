@@ -23,17 +23,26 @@ async function main() {
   const executable = bundle.endsWith('.app')
     ? join(bundle, 'Contents/MacOS/Cutroom')
     : bundle
+  const artifact = require('./verify-motion-package.cjs').verifyMotionPackage(
+    resolve(executable, '../../Resources/app.asar'),
+  )
   const seal = await verifyMacHardening(resolve(executable, '../../..'))
   const state = mkdtempSync(join(tmpdir(), 'cutroom-package-'))
   const receipt = join(state, 'receipt.json')
   const env = { ...process.env, CUTROOM_DATA_DIR: state }
+  const full = env.CUTROOM_VERIFY_MOTION_PORTS === '1'
+  const hasPorts = require('node:fs').existsSync(
+    join(require('node:os').homedir(), '.cutroom', 'motion-ports'),
+  )
+  if (full || (hasPorts && env.CUTROOM_VERIFY_PORTRAIT !== '1'))
+    env.CUTROOM_VERIFY_MOTION_LIBRARY = '1'
   delete env.ELECTRON_RUN_AS_NODE
   const result = spawnSync(
     executable,
     ['--emperor-packaged-smoke', '--emperor-smoke-receipt', receipt],
     {
       env,
-      timeout: 75000,
+      timeout: full ? 900000 : 120000,
       encoding: 'utf8',
       maxBuffer: 1024 * 1024,
     },
@@ -90,6 +99,36 @@ async function main() {
   })
   const output = resolve(__dirname, '..', 'dist', 'packaged-smoke')
   mkdirSync(output, { recursive: true })
+  if (env.CUTROOM_VERIFY_MOTION_LIBRARY === '1') {
+    const { sheet, checks, installed } = record.motion
+    const ids = Object.keys(
+      require('../../packages/core/src/editing/reuse/port-lock.json'),
+    )
+    if ((full || hasPorts) && ids.some((id) => !installed.includes(id)))
+      throw Error(
+        'Local motion pack missing from runtime ' +
+          installed.length +
+          '/' +
+          ids.length,
+      )
+    if (full && ids.some((id) => !checks.some((row) => row.id === id)))
+      throw Error('Incomplete motion playback checks')
+    const name = full ? 'motion-all' : 'motion-sample'
+    writeFileSync(
+      join(output, name + '.jpg'),
+      Buffer.from(sheet.split(',')[1], 'base64'),
+    )
+    writeFileSync(
+      join(output, name + '.json'),
+      JSON.stringify({ artifact, installed, checks }, null, 2),
+    )
+    console.log(
+      'Motion gallery checks',
+      checks.length,
+      'local ports',
+      installed.length,
+    )
+  }
   const file = join(output, process.platform + '-' + process.arch + '.json')
   const temporary = file + '.' + process.pid + '.tmp'
   writeFileSync(temporary, JSON.stringify(report, null, 2) + '\n', {

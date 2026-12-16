@@ -3,6 +3,7 @@ import { createApp, h, nextTick, ref, type App } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import MotionStylePicker from './MotionStylePicker.vue'
 import {
+  filterMotionStyles,
   formatMotionStyleDirective,
   getMotionStyleById,
   MAX_SELECTED_MOTION_STYLES,
@@ -26,20 +27,29 @@ async function flush(): Promise<void> {
   }
 }
 
-describe('MotionStylePicker & 372-style catalog', () => {
-  it('exposes all 372 concrete styles across 11 series tabs plus ALL with rgb palettes', () => {
-    expect(MOTION_STYLE_ITEMS).toHaveLength(372)
+describe('MotionStylePicker & 374-style catalog', () => {
+  it('finds both MotionFace scenes through their shared and individual keywords', () => {
+    const ids = (query: string) =>
+      filterMotionStyles('ALL', query).map((item) => item.id)
+    expect(ids('MotionFace').sort()).toEqual(['MF1', 'MF2'])
+    expect(ids('剪视频')).toContain('MF1')
+    expect(ids('鱼眼')).toContain('MF2')
+    expect(ids('fisheye')).toContain('MF2')
+  })
+
+  it('exposes all 374 concrete styles across 11 series tabs plus ALL with rgb palettes', () => {
+    expect(MOTION_STYLE_ITEMS).toHaveLength(374)
     expect(MOTION_STYLE_SERIES).toHaveLength(12)
     expect(MOTION_STYLE_SERIES[0]).toEqual({
       id: 'ALL',
       name: '全部风格',
-      count: 372,
+      count: 374,
     })
     const sum = MOTION_STYLE_SERIES.slice(1).reduce(
       (acc, s) => acc + s.count,
       0,
     )
-    expect(sum).toBe(372)
+    expect(sum).toBe(374)
     for (const item of MOTION_STYLE_ITEMS) {
       expect(item.id.length).toBeGreaterThan(0)
       expect(item.name.length).toBeGreaterThan(0)
@@ -78,19 +88,19 @@ describe('MotionStylePicker & 372-style catalog', () => {
 
     expect(
       document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('372 / 372 款')
+    ).toContain('374 / 374 款')
 
     const dialog = document.querySelector('dialog.cr-catalog')!
     expect(dialog.getAttribute('aria-label')).toBe('动效库')
-    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(333)
-    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(333)
+    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(335)
+    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(335)
 
     // Switch to Z series (15 styles)
     document.querySelector<HTMLButtonElement>('[data-series-tab="Z"]')!.click()
     await flush()
     expect(
       document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('15 / 372 款')
+    ).toContain('15 / 374 款')
 
     // Switch to ALL and search B6
     document

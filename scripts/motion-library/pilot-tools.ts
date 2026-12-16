@@ -1,3 +1,4 @@
+import portIndex from '../../packages/core/src/editing/reuse/port-lock.json'
 import { createMotionTools } from '../../packages/core/src/editing/motion-tools'
 import { randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -33,7 +34,14 @@ export async function testPilot({
   const ids = 'IH1 IH2 M3D2 C2 L21 V4 M1 X29 M25 Z5 K20 H6 R1 O45 O47 V6'.split(
     ' ',
   )
-  for (const id of ids.slice(0, precision ? 4 : 16)) {
+  const all = process.argv.includes('--port-matrix')
+  const selected = all
+    ? Object.keys(portIndex).filter(
+        (id) =>
+          !process.env.PORT_IDS || process.env.PORT_IDS.split(' ').includes(id),
+      )
+    : ids.slice(0, precision ? 4 : 16)
+  for (const id of selected) {
     const before = (await service.inspect(sessionId)).project
     const draft = precision ? await runs.draftSnapshot(sessionId) : null
     const { queryId, hits } = await invoke('video_resource_search', {
@@ -44,7 +52,7 @@ export async function testPilot({
     assert.equal(ref.id, id)
     const base = {
       queryId,
-      bindings: { durationMs: 6000 },
+      bindings: { durationMs: all ? 200 : 6000 },
       ...(draft
         ? { runId: draft.runId, generation: draft.generation }
         : { expectedRevision: before.revision }),
@@ -57,7 +65,7 @@ export async function testPilot({
         refs: [ref],
       })
     ).results[0]
-    assert(a.path, a.error)
+    assert(a.path, id + String(a.error))
     assert.equal(
       createHash('sha256').update(readFileSync(a.path)).digest('hex'),
       a.sha256,
@@ -68,7 +76,7 @@ export async function testPilot({
       '-i',
       a.path,
       '-vf',
-      'fps=3,scale=96:54',
+      all ? 'scale=240:135' : 'fps=3,scale=96:54',
       '-f',
       'framemd5',
       '-',
@@ -77,7 +85,7 @@ export async function testPilot({
       .split('\n')
       .filter((l) => l.startsWith('0,'))
       .map((l) => l.split(',').at(-1))
-    assert(new Set(frames).size > 2)
+    assert(new Set(frames).size >= (all ? 2 : 3), id + ' little movement')
     const prepared = await invoke('video_resource_use', {
       ...base,
       mode: 'prepare',

@@ -39,7 +39,13 @@ await build({
 })
 const output = execFileSync(
   'desktop/node_modules/.bin/electron',
-  ['--user-data-dir=' + root, outfile, ...process.argv.slice(2)],
+  [
+    '--user-data-dir=' + root,
+    outfile,
+    '-ApplePersistenceIgnoreState',
+    'YES',
+    ...process.argv.slice(2),
+  ],
   { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', timeout: 600000 },
 )
 console.log(output)
@@ -49,11 +55,13 @@ if (
   !existsSync(
     join(
       results,
-      process.argv.includes('--captions')
-        ? 'captions.json'
-        : process.argv.includes('--archive')
-          ? 'verified.json'
-          : 'precision.json',
+      process.argv.includes('--port-matrix')
+        ? 'ordinary.json'
+        : process.argv.includes('--captions')
+          ? 'captions.json'
+          : process.argv.includes('--archive')
+            ? 'verified.json'
+            : 'precision.json',
     ),
   )
 )

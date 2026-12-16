@@ -1,6 +1,6 @@
 # Cutroom 实时动效库
 
-372 个旧编号映射到 333 张主卡。正式组件按需编译自内置 Skill 的 references/draw.md。缩略图只绘制当前可见项，详情使用 Canvas 或 Three.js，播放时无需 MP4。下载的 .draw.js 是 Cutroom 绘制函数体，宿主提供 root、t、frame、gsap、cm，root 内含 1920×1080 的 canvas。每款时长 6 秒，共 180 帧。可调整 params.zoom 和 params.speed，建议 0.8–1.2。音轨单独存放，项目使用时须单独导入。跨平台字体可能不同。
+374 个编号映射到 335 张主卡。正式组件按需编译自内置 Skill 的 references/draw.md。缩略图只绘制当前可见项，详情使用 Canvas 或 Three.js，播放时无需 MP4。下载的 .draw.js 是 Cutroom 绘制函数体，宿主提供 root、t、frame、gsap、cm，root 内含 1920×1080 的 canvas。默认 6 秒，共 180 帧。MF1 小克手绘剪辑小剧场为 900 帧，MF2 鱼眼短信为 60 帧。MF2 在宽屏中居中保留原画幅。可调整 params.zoom 和 params.speed，建议 0.8–1.2。音轨单独存放，项目使用时须单独导入。跨平台字体可能不同。
 
 ## 复用
 
@@ -60,3 +60,34 @@ node scripts/motion-library/reuse-e2e.mjs
 复用上面的隔离 CR_STATE，运行 `node_modules/.bin/vite-node scripts/motion-library/verify-withdrawal.ts` 在账本快照逐项验证撤回、旧场景回读及恢复。运行 `node scripts/motion-library/reuse-e2e.mjs --language --rebound` 会消耗一次真实 Codex 任务额度，验证外部自主换图与本地音效查找，禁用线上音效、生成和导出。
 
 第四轮验收使用 `node scripts/motion-library/internal.mjs --captions`。它写入三条真实字幕，先故意遮挡，再将动效上移并逐帧校验试片。仅在指定先前隔离的 CR_STATE 和可用 CR_MODEL 后运行 `node scripts/motion-library/internal.mjs --archive`，会消耗一次 Codex 任务额度。它复制已签名账本和源工程，仅向模型提供归档相关的读写操作。结果通过 `node scripts/motion-library/verify-evidence.mjs <证据目录> --closeout` 复查。
+
+## 本机移植版与安装验收
+
+101 项移植版沿用同一批编号。仓库只固定可信的清单和封面哈希（`packages/core/src/editing/reuse/port-lock.json`）。本机文件位于 `~/.cutroom/motion-ports/<清单 SHA-256>/`，含原始代码、适配代码、字体、媒体等。这个目录需要独立备份。打包不会带走这些文件。
+
+主进程按清单读取时长、动作点和音频信息。带本机包的编号由同一个版本驱动预览、源码 ZIP、资源检索和工程合成。Agent 用 `video_resource_read` 的 `detail` 核对 `port.digest`。没有本机包时仍可使用内置演示。已写入工程的移植版依赖指定哈希，不能用同名演示替代。预览音轨和工程音频单独处理。
+
+### 更新前后
+
+从仓库根目录执行。打包后会核对实际 ASAR 内的主进程、预加载桥、图库和版本哈希。安装前运行本机包校验与新包测试。保留旧 App，更新后对 /Applications 中的副本重复验收。一次新的构建可能包含未提交修改，仅凭提交号无法证明内容一致。
+
+```sh
+node scripts/motion-library/ports/verify-installed.mjs
+npm run build
+npm --prefix desktop run package:verify
+CUTROOM_VERIFY_MOTION_PORTS=1 node desktop/scripts/run-packaged-smoke.cjs --app /Applications/Cutroom.app
+```
+
+全量模式从安装包内打开动效库，按编号检查封面、原时长、音轨加载、三个不同播放位置和画面变化。结果位于 `desktop/dist/packaged-smoke/motion-all.json` 与同名 JPG。普通本机测试只抽查三项移植版和两项 MotionFace。无素材的构建机可运行 `node --test scripts/motion-library/ports/ports.test.mjs` 测试内置版本回退。
+
+### 隔离工程回归
+
+```sh
+node scripts/motion-library/electron-test.cjs --ports
+node scripts/motion-library/internal.mjs --port-matrix
+for n in 0 1 2 3 4 5; do PORT_BATCH=$n node desktop/tests/reuse.e2e.mjs || exit 1; done
+python3 scripts/motion-library/ports/verify-app.py
+node desktop/tests/motion-installed.e2e.mjs
+```
+
+最后一条使用已安装的 App 与临时配置目录。工程验收每项只导出六帧，用于确认版本、渲染和导出路径。全长还原度、音乐匹配和逐片艺术复审另行判断。

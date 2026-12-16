@@ -38,7 +38,7 @@ const { resolve, join } = require('node:path'),
   delete env.ELECTRON_RUN_AS_NODE
   const app = await _electron.launch({
     cwd: dir,
-    args: ['.', '--user-data-dir=' + join(tmp, 'profile')],
+    args: ['.', '-ApplePersistenceIgnoreState', 'YES', '--user-data-dir=' + join(tmp, 'profile')],
     env,
   })
   try {
@@ -64,6 +64,56 @@ const { resolve, join } = require('node:path'),
     }
     await open()
     await p.mouse.move(0, 0)
+    if (process.argv.includes('--ports')) {
+      p.setDefaultTimeout(45000)
+      for (const id of ['A5', 'L3', 'V15', 'L27', 'L15']) {
+        await p.getByTestId('motion-style-search').fill(id)
+        const canvas = p.locator(
+          '.preview canvas[data-rendered-id="' + id + '"]',
+        )
+        await canvas.waitFor()
+        const initial = await canvas.evaluate((c) => c.toDataURL())
+        await p.waitForFunction(
+          (data) =>
+            document.querySelector('.preview canvas').toDataURL() !== data,
+          initial,
+        )
+        await canvas.screenshot({
+          path: 'dist/motion-ports/app-acceptance/' + id + '.png',
+        })
+        console.log('gallery', id)
+      }
+      const saved = join(tmp, 'L15.zip')
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async (_owner, opts) => ({
+          canceled: opts.defaultPath !== 'L15.zip',
+          filePath,
+        })
+      }, saved)
+      await p.getByText('下载源码', { exact: true }).click()
+      for (let i = 0; i < 120; i++) {
+        if (fs.existsSync(saved)) {
+          const fd = fs.openSync(saved, 'r')
+          const tail = Buffer.alloc(22)
+          const size = fs.fstatSync(fd).size
+          if (size >= 22) fs.readSync(fd, tail, 0, 22, size - 22)
+          fs.closeSync(fd)
+          if (tail.readUInt32LE() === 0x06054b50) break
+        }
+        await p.waitForTimeout(500)
+      }
+      assert.ok(fs.existsSync(saved), 'L15 download timed out')
+      const run = require('node:child_process').execFileSync
+      run('unzip', ['-tq', saved])
+      assert.match(
+        run('unzip', ['-Z1', saved], { encoding: 'utf8' }),
+        /L15\/manifest.json/,
+      )
+      assert.deepEqual(errors, [])
+      assert.deepEqual(videos, [])
+      console.log('zip OK')
+      return
+    }
     await p.screenshot({ path: 'dist/motion-library/electron.png' })
     const rows = []
     for (const { id } of JSON.parse(

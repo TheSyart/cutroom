@@ -20,6 +20,19 @@ async function main() {
   console.log(root)
   const pilot = process.env.CR_INTERNAL_PILOT === '1'
   const electron = pilot ? await import('electron') : null
+  if (electron && !electron.app.isReady())
+    electron.protocol.registerSchemesAsPrivileged([
+      {
+        scheme: 'app',
+        privileges: {
+          standard: true,
+          secure: true,
+          supportFetchAPI: true,
+          corsEnabled: true,
+          stream: true,
+        },
+      },
+    ])
   await electron?.app.whenReady()
   electron?.app.on('window-all-closed', () => {})
   const renderer = pilot
@@ -78,6 +91,7 @@ async function main() {
     emit: () => {},
   })
   for (const mode of archive ? ['archive'] : ['ordinary', 'precision']) {
+    if (process.argv.includes('--port-matrix') && mode === 'precision') continue
     if (process.argv.includes('--precision') && mode !== 'precision') continue
     const projectPath = join(root, mode)
     const fixture = archive
@@ -208,7 +222,9 @@ async function main() {
     const prompt = archive
       ? '把新版上浮动效留给以后换图复用，旧版换图动效从推荐库撤回，已剪好的内容保留。别导出。告诉我两项各自的实际状态。'
       : compare
-        ? '把这段做成六秒的原理演示，先比较两个版本，选更容易懂的，别挡字幕。'
+        ? process.argv.includes('--ports')
+          ? '把噪声变清晰做成六秒演示，分别按编号检索内置配方 A5、B4，在同一次查询里用 preferredIds 同时指定它们，比较这两款实际试片，选择更易懂的一款，提交到当前工程。不要导出。'
+          : '把这段做成六秒的原理演示，先比较两个版本，选更容易懂的，别挡字幕。'
         : '只查库，给我两种能讲清“噪声变清晰”的做法，别改工程。'
     const events = []
     let answer = '',

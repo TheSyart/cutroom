@@ -79,7 +79,7 @@ try {
   await p.waitForSelector('.preview canvas[data-rendered-id]', {
     timeout: 8000,
   })
-  assert.equal(await p.locator('[data-style-option]').count(), 333)
+  assert.equal(await p.locator('[data-style-option]').count(), 335)
   const rows = []
   for (const id of catalog.keys()) {
     const result = await p.evaluate(async (id) => {
@@ -96,7 +96,11 @@ try {
       sample.height = 54
       const ctx = sample.getContext('2d')
       const frames = []
-      for (const n of [23, 94, 154]) {
+      for (const n of id === 'MF2'
+        ? [0, 22, 59]
+        : id === 'MF1'
+          ? [23, 525, 899]
+          : [23, 94, 154]) {
         input('[aria-label=预览进度]', n)
         const deadline = performance.now() + 4000
         while (

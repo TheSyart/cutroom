@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue'
 import { desktopBridge } from '../../api/desktopBridge'
 import families from '../../../../../../skills/motion-director/recipes/families.txt?raw'
 import type { createGl } from './recipeGl'
@@ -11,6 +12,15 @@ for (const line of families.trim().split(/\r?\n/)) {
   for (const id of group.ids) groups.set(id, group)
 }
 export function createGallery() {
+  const ports = shallowRef<
+    Record<string, { frames: number; audio: string | null }>
+  >({})
+  const ready = desktopBridge()
+    ?.listMotionPorts?.()
+    .then((index) => {
+      ports.value = index
+    })
+  const portFor = (id: string) => ports.value[id]
   let gl: ReturnType<typeof createGl> | undefined
   let disposed = false
   const root = document.createElement('div')
@@ -31,6 +41,42 @@ export function createGallery() {
       target.isConnected &&
       target.width > 0 &&
       target.dataset.styleId === id
+    const port = desktopBridge()?.motionPort
+    if (port) await ready
+    if (port && portFor(id)) {
+      if (!current()) return
+      const data = await port(id, preview ? frame : 'poster')
+      if (!current()) return
+      const url =
+        typeof data === 'string'
+          ? data
+          : URL.createObjectURL(
+              new Blob([new Uint8Array(data)], { type: 'image/png' }),
+            )
+      try {
+        const img = new Image()
+        img.src = url
+        await img.decode()
+        if (!current()) return
+        const ctx = target.getContext('2d')!
+        const w = target.width,
+          h = target.height
+        ctx.clearRect(0, 0, w, h)
+        const factor = Math.min(w / img.width, h / img.height) * zoom
+        ctx.drawImage(
+          img,
+          (w - img.width * factor) / 2,
+          (h - img.height * factor) / 2,
+          img.width * factor,
+          img.height * factor,
+        )
+        target.dataset.renderedFrame = String(frame)
+        target.dataset.renderedId = id
+      } finally {
+        if (typeof data !== 'string') URL.revokeObjectURL(url)
+      }
+      return
+    }
     const entry = (await load)[id]
     if (!current()) return
     if (!entry) throw Error('样片尚未就绪')
@@ -77,6 +123,7 @@ export function createGallery() {
   }
   return {
     render,
+    portFor,
     download,
     dispose() {
       disposed = true
