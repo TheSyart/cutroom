@@ -180,10 +180,10 @@ export function useWorkspaceReadiness() {
 
   const externalPluginsSummary = computed(() => {
     if (connectedExternalHosts.value.length > 0) {
-      return `已接入 ${connectedExternalHosts.value.map((h) => h.title).join(' / ')}（cutroom-mcp + 8 项技能就绪）`
+      return `已接入 ${connectedExternalHosts.value.map((h) => h.title).join(' / ')}（cutroom-mcp + 10 项技能就绪）`
     }
     if (detectedExternalHosts.value.length > 0) {
-      return `检测到 ${detectedExternalHosts.value.map((h) => h.title).join(' / ')}，一键装载 MCP 与 8 项创作技能`
+      return `检测到 ${detectedExternalHosts.value.map((h) => h.title).join(' / ')}，一键装载 MCP 与 10 项创作技能`
     }
     return '可在设置中授权或复制通用 npx cutroom-mcp 接入任意外部 Agent'
   })

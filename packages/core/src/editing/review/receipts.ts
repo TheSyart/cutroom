@@ -82,6 +82,11 @@ export function pendingDirectorScenes(task: Task, v: Edition, host?: string) {
 export function selfReviewed(task: Task, v: Edition, host?: string) {
   return (
     v.author !== undefined &&
+    !v.assessments?.some(
+      (r) =>
+        r.role === 'director' &&
+        r.explanations?.some((e) => e.result !== 'visible'),
+    ) &&
     v.assessments?.some(
       (r) =>
         r.versionId === v.versionId &&

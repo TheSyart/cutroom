@@ -20,7 +20,7 @@ const directives = (policy: string): Map<string, string[]> =>
   )
 
 describe('main window content security policy', () => {
-  it('is strict in production: own scripts only, no remote fetches, no frames', () => {
+  it('is strict in production: own scripts only, no remote fetches, only isolated motion frames', () => {
     const policy = directives(rendererContentSecurityPolicy())
 
     expect(policy.get('default-src')).toEqual(["'self'"])
@@ -30,16 +30,20 @@ describe('main window content security policy', () => {
     expect(policy.get('font-src')).toEqual(["'self'", 'data:'])
     expect(policy.get('media-src')).toEqual(["'self'", 'blob:', 'app:'])
     expect(policy.get('object-src')).toEqual(["'none'"])
-    expect(policy.get('frame-src')).toEqual(["'none'"])
+    expect(policy.get('frame-src')).toEqual(['app://*.motion.local'])
     expect(policy.get('base-uri')).toEqual(["'self'"])
     expect(policy.get('form-action')).toEqual(["'none'"])
     // app: and blob: stay on this machine; no http(s), ws(s) or wildcard.
     expect(policy.get('connect-src')).toEqual(["'self'", 'app:', 'blob:'])
     const everything = [...policy.values()].flat()
     expect(everything).not.toContain("'unsafe-eval'")
-    expect(everything.some((value) => /^(?:https?|wss?):|\*/.test(value))).toBe(
-      false,
-    )
+    expect(
+      everything.some(
+        (value) =>
+          value !== 'app://*.motion.local' &&
+          /^(?:https?|wss?):|\*/.test(value),
+      ),
+    ).toBe(false)
     expect(policy.has('report-uri')).toBe(false)
   })
 

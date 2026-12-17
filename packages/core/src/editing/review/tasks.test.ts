@@ -1,3 +1,4 @@
+import { directionPolicySchema } from './direction'
 import { seedReview } from './scenes-test-fixture'
 import { actor } from './tasks'
 import { recheckPlan } from './recheck'
@@ -979,3 +980,269 @@ it.each(['ordinary', 'managed'] as const)(
     await expect(run(true)).resolves.toMatchObject({ status: 'delivered' })
   },
 )
+
+describe('shared screenplay direction', () => {
+  const policy = (revision = 1) =>
+    directionPolicySchema.parse({
+      direction: '用桌角解释相机追踪',
+      input: 'topic',
+      creative: { genres: ['original'], goal: '解释追踪' },
+      screenplay: {
+        revision,
+        opening: {
+          candidates: ['桌角为什么没动？', '换个角度', '先看错误'].map(
+            (line) => ({
+              line,
+              frame: line,
+              change: '平移',
+              sound: '静默',
+              comparison: '保留参照',
+            }),
+          ),
+          selected: 0,
+          reason: '直观',
+          payoff: 'a',
+        },
+        segments: [
+          {
+            id: 'a',
+            speech: '桌角为什么没动？',
+            caption: '桌角',
+            motion: '追踪' + revision,
+            camera: '平移',
+            bgm: '静默',
+            sfx: '静默',
+            shots: [
+              { cue: '桌角', action: '追踪', camera: '平移', sound: '静默' },
+            ],
+          },
+        ],
+      },
+    })
+  it('replaces a pending draft and accepts only one current reply', async () => {
+    const s = await fixture(),
+      taskId = randomUUID()
+    const start = await taskAction(s, {
+      kind: 'create',
+      mode: 'ordinary',
+      policy: policy(),
+      requestId: taskId,
+    })
+    if (!('pending' in start)) throw Error('no question')
+    const next = await taskAction(s, {
+      kind: 'propose',
+      taskId,
+      epoch: 1,
+      policy: policy(2),
+      change: '调整追踪示意',
+    })
+    if (!('pending' in next)) throw Error('no question')
+    expect(next.proposedScript).toMatchObject({
+      spoken: '桌角为什么没动？',
+      checkSegments: ['a'],
+    })
+    const answer = {
+      taskId,
+      epoch: 1,
+      questionId: start.pending!.questionId,
+      reply: '确认',
+      choice: 'approve' as const,
+    }
+    await expect(decide(s, answer)).rejects.toMatchObject({
+      code: 'stale_question',
+    })
+    await decide(s, { ...answer, questionId: next.pending!.questionId })
+    const t = active(await loadTasks(s))!
+    expect(t.answers).toHaveLength(1)
+    expect(t.policy.screenplay?.revision).toBe(2)
+    expect(t.creative).toBeDefined()
+  })
+  it('checks managed grant and initializes creative review without a fake reply', async () => {
+    const s = await fixture()
+    const action = {
+      kind: 'create' as const,
+      mode: 'managed' as const,
+      policy: policy(),
+      requestId: randomUUID(),
+      unattended: true,
+    }
+    await expect(taskAction(s, action)).rejects.toMatchObject({
+      code: 'managed_permission_required',
+    })
+    await taskAction(s, action, true)
+    const t = active(await loadTasks(s))!
+    expect(t.creative).toBeDefined()
+    expect(t.approved).toBe(true)
+    expect(t.answers).toEqual([])
+  })
+  it('guards the spoken projection, fixed wording and shot references', () => {
+    const p = policy()
+    const fixed = {
+      ...p,
+      input: 'lockedScript',
+      screenplay: { ...p.screenplay, opening: undefined },
+      originalWording: '桌角为什么没动？',
+    }
+    expect(directionPolicySchema.safeParse(fixed).success).toBe(true)
+    expect(
+      directionPolicySchema.safeParse({ ...fixed, originalWording: '修改' })
+        .success,
+    ).toBe(false)
+    p.screenplay!.opening!.selected = 1
+    expect(directionPolicySchema.safeParse(p).success).toBe(false)
+    p.screenplay!.opening!.selected = 0
+    p.screenplay!.segments[0]!.concepts = ['missing']
+    expect(directionPolicySchema.safeParse(p).success).toBe(false)
+  })
+})
+
+describe('visual explanations on the production ledger', () => {
+  const experiment = {
+    anchor: '同一只蝴蝶',
+    variable: '持续更新位置',
+    before: '光标停在左侧',
+    after: '光标追上蝴蝶',
+    misreading: '误以为蝴蝶减速',
+    payoff: 'catch',
+  }
+  const policy = directionPolicySchema.parse({
+    direction: '讲清这个位置差',
+    input: 'lockedScript',
+    originalWording: '它飞走了。',
+    screenplay: {
+      revision: 1,
+      concepts: [
+        {
+          id: 'delay',
+          term: '反馈延迟',
+          question: '为什么点空',
+          depth: 'deep',
+          reason: '看不到信息变旧',
+          demonstration: '同轨重放',
+          limit: '非实测',
+          experiment,
+        },
+      ],
+      segments: [
+        {
+          id: 'catch',
+          speech: '它飞走了。',
+          caption: '原话',
+          motion: '追踪',
+          camera: '固定',
+          bgm: '静默',
+          sfx: '点击',
+          concepts: ['delay'],
+          shots: [{ cue: '飞', action: '飞走', camera: '固定', sound: '静默' }],
+        },
+      ],
+    },
+  })
+  const evidence = {
+    conceptId: 'delay',
+    start: 0.2,
+    end: 3.7,
+    before: '指针落在快照左端',
+    after: '指针在右端碰到翅膀',
+    inference: '持续更新目标使指针纠偏',
+    result: 'visible' as const,
+  }
+  async function setup() {
+    const s = await fixture()
+    const response = await taskAction(s, {
+      kind: 'create',
+      mode: 'ordinary',
+      requestId: randomUUID(),
+      policy,
+    })
+    if (!('pending' in response)) throw Error('missing direction')
+    expect(response.script?.explanationPlan?.[0]).toMatchObject(experiment)
+    await decide(s, {
+      taskId: response.taskId,
+      epoch: response.epoch,
+      questionId: response.pending!.questionId,
+      choice: 'approve',
+      reply: '确认测试方案',
+    })
+    const v = await candidate(s)
+    const report = {
+      role: 'director' as const,
+      versionId: v.versionId,
+      sha256: v.sha256,
+      visual: 'full' as const,
+      audio: 'listened' as const,
+      summary: '逐段检查',
+      issues: [],
+    }
+    return { s, v, report }
+  }
+  it('preserves legacy script parsing but requires referenced experiments on new work', async () => {
+    const s = await fixture()
+    for (const replacement of [
+      undefined,
+      { ...experiment, payoff: 'missing' },
+    ]) {
+      const invalid = structuredClone(policy)
+      invalid.screenplay!.concepts[0]!.experiment = replacement
+      expect(directionPolicySchema.safeParse(invalid).success).toBe(true)
+      await expect(
+        taskAction(s, {
+          kind: 'create',
+          mode: 'ordinary',
+          requestId: randomUUID(),
+          policy: invalid,
+        }),
+      ).rejects.toThrow(/experiment/)
+    }
+  })
+  it('rejects missing, duplicate, out-of-range and indistinguishable observations', async () => {
+    const { s, report } = await setup()
+    for (const explanations of [
+      undefined,
+      [evidence, evidence],
+      [{ ...evidence, end: 4 }],
+      [{ ...evidence, after: evidence.before + '。' }],
+      [{ ...evidence, conceptId: 'other' }],
+    ]) {
+      await expect(
+        recordAssessment(s, { ...report, explanations }),
+      ).rejects.toThrow()
+    }
+    expect(
+      (await recordAssessment(s, { ...report, explanations: [evidence] }))
+        .selfChecked,
+    ).toBe(true)
+  })
+  it.each(['textOnly', 'decoration', 'discontinuous', 'unclear'] as const)(
+    'queues %s once and requires a fresh version',
+    async (result) => {
+      const { s, report } = await setup()
+      const failure = { ...report, explanations: [{ ...evidence, result }] }
+      const first = await recordAssessment(s, failure)
+      expect(first.selfChecked).toBe(false)
+      expect(first.required).toHaveLength(1)
+      expect((await recordAssessment(s, failure)).replayed).toBe(true)
+      const task = active(await loadTasks(s))!
+      expect(task.feedback).toHaveLength(1)
+      expect(task.feedback[0]).toMatchObject({
+        status: 'queued',
+        at: evidence.end,
+      })
+      expect(
+        (await recordAssessment(s, { ...report, explanations: [evidence] }))
+          .selfChecked,
+      ).toBe(false)
+      const v = await candidate(s)
+      expect(
+        (
+          await recordAssessment(s, {
+            ...report,
+            versionId: v.versionId,
+            sha256: v.sha256,
+            explanations: [evidence],
+          })
+        ).selfChecked,
+      ).toBe(true)
+    },
+  )
+})

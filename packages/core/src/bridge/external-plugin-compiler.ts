@@ -233,7 +233,7 @@ export function compileExternalPluginBundle(options: {
       displayName: 'Cutroom',
       version,
       description:
-        'AI-native video editing studio: control local Cutroom projects via MCP with 8 built-in director, camera, 2.5D/3D motion, audio, caption, cover, and export skills.',
+        'AI-native video editing studio: control local Cutroom projects via MCP with 10 built-in script, concept, director, camera, 2.5D/3D motion, audio, caption, cover, and export skills.',
       logo: 'assets/logo.svg',
       suggestedPrompts: [
         'Inspect my active Cutroom project and clean up filler words with subtitles',
@@ -270,7 +270,7 @@ export function compileExternalPluginBundle(options: {
       name: 'cutroom',
       version,
       description:
-        'Cutroom AI-native video editing plugin with local MCP bridge and 8 production skills.',
+        'Cutroom AI-native video editing plugin with local MCP bridge and 10 production skills.',
     }
     const mcpJson = {
       mcpServers: {
@@ -316,7 +316,7 @@ export function compileExternalPluginBundle(options: {
       displayName: 'Cutroom',
       version,
       description:
-        'Cutroom AI-native video editing plugin for Codex with MCP tools and 8 namespaced production skills.',
+        'Cutroom AI-native video editing plugin for Codex with MCP tools and 10 namespaced production skills.',
     }
     const mcpEntry = buildMcpServerEntry(
       options.mode,

@@ -1,3 +1,4 @@
+import { approvedSpeech } from './screenplay'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -475,4 +476,67 @@ it('preserves native sound on first full footage placement with locked captions'
   after.assets[0]!.path = before.assets[0]!.path
   before.assets.push({ ...before.assets[0]!, id: 'other' })
   expect(check()).toContain('新增或替换配音')
+})
+
+it('only lets the exact first synthesis pass a locked script and keeps other speech protected', () => {
+  const text = '桌角为什么没动？'
+  const p = directionPolicySchema.parse({
+    direction: '保留原文',
+    input: 'lockedScript',
+    originalWording: text,
+    screenplay: {
+      revision: 1,
+      segments: [
+        {
+          id: 'a',
+          speech: text,
+          caption: text,
+          motion: '跟踪',
+          camera: '平移',
+          bgm: '静默',
+          sfx: '静默',
+          shots: [
+            { cue: '桌角', action: '平移', camera: '固定', sound: '静默' },
+          ],
+        },
+      ],
+    },
+  })
+  const before = film()
+  const after = structuredClone(before)
+  after.tracks.push({ id: 'audio', kind: 'audio', name: '旁白', index: 1 })
+  after.assets.push({
+    id: 'tts',
+    kind: 'audio',
+    duration: 2,
+    width: null,
+    height: null,
+    path: 'speech.wav',
+    displayName: '旁白',
+  })
+  after.clips.push({
+    ...after.clips[0]!,
+    trackId: 'audio',
+    id: 'voice',
+    assetId: 'tts',
+  })
+  const check = () => directionChanges(p, before, after).join(' ')
+  expect(check()).toContain('新增或替换配音')
+  expect(approvedSpeech.run({ assetId: 'tts', text, revision: 1 }, check)).toBe(
+    '',
+  )
+  expect(
+    approvedSpeech.run({ assetId: 'tts', text, revision: 2 }, check),
+  ).toContain('新增或替换配音')
+  expect(
+    approvedSpeech.run({ assetId: 'tts', text: '另一版', revision: 1 }, check),
+  ).toContain('新增或替换配音')
+  after.clips.at(-1)!.trackId = 'v'
+  expect(
+    approvedSpeech.run({ assetId: 'tts', text, revision: 1 }, check),
+  ).toContain('跨素材叙事拼接')
+  after.clips.shift()
+  expect(
+    approvedSpeech.run({ assetId: 'tts', text, revision: 1 }, check),
+  ).toContain('原声被删减')
 })

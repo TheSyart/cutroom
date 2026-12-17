@@ -11,7 +11,7 @@ describe('Chinese Skill summaries', () => {
     const names = Object.keys(files)
       .map((file) => file.split('/').at(-2)!)
       .sort()
-    expect(names).toHaveLength(8)
+    expect(names).toHaveLength(10)
     expect(Object.keys(guides).sort()).toEqual(names)
     for (const name of names) {
       const guide = skillGuide({ source: 'builtin', name })

@@ -173,6 +173,48 @@ describe('MotionStylePicker & 374-style catalog', () => {
     expect(selected.value).toEqual([])
   })
 
+  it('keeps one card per family and restores the original detail after a temporary fullscreen view', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const selected = ref(['MF1', 'K1'])
+    app = createApp(() =>
+      h(MotionStylePicker, {
+        open: true,
+        selectedIds: selected.value,
+        'onUpdate:selectedIds': (ids: string[]) => {
+          selected.value = ids
+        },
+      }),
+    )
+    app.mount(host)
+    await flush()
+    const card = (id: string) =>
+      document.querySelector<HTMLButtonElement>(
+        '[data-style-option="' + id + '"]',
+      )
+    expect([card('K1'), card('V3')].filter(Boolean)).toHaveLength(1)
+    card('MF1')!.click()
+    await flush()
+    const other = card('MF2')!
+    other.dispatchEvent(new MouseEvent('mouseenter'))
+    other.dispatchEvent(new MouseEvent('click', { detail: 1 }))
+    other.dispatchEvent(new MouseEvent('click', { detail: 2 }))
+    other.dispatchEvent(new MouseEvent('dblclick', { detail: 2 }))
+    await flush()
+    expect(
+      document.querySelector('.motion-full [data-preview-id="MF2"]'),
+    ).not.toBeNull()
+    document
+      .querySelector('dialog.motion-full')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }))
+    await flush()
+    expect(document.querySelector('dialog.motion-full')).toBeNull()
+    expect(
+      document.querySelector('.cr-detail-scroll [data-preview-id="MF1"]'),
+    ).not.toBeNull()
+    expect(selected.value).toEqual(['MF1', 'K1'])
+  })
+
   it('formats and prepends motion style directives idempotently', () => {
     const directive = formatMotionStyleDirective(['B6', 'CN1'])
     expect(directive).toContain('B6')

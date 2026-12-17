@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { expect, it, vi } from 'vitest'
-import { VIDEO_EXPORT_CHANNEL } from '../shared/ipc-contract'
+import { PORT_CHANNEL, VIDEO_EXPORT_CHANNEL } from '../shared/ipc-contract'
 import { registerVideoExportIpc } from './video-export-ipc'
 
 const ipc = vi.hoisted(() => ({
@@ -98,4 +98,14 @@ it('keeps standalone audio export available', async () => {
   )
   expect(director).not.toHaveBeenCalled()
   expect(start).toHaveBeenCalledOnce()
+})
+
+it('rejects numeric gallery frame requests without opening a screenshot player', async () => {
+  setup()
+  const port = ipc.handle.mock.calls.find(
+    ([channel]) => channel === PORT_CHANNEL,
+  )![1]
+  await expect(port({}, 'L1', 42)).rejects.toThrow(
+    /未知动效|仅可读取封面与音轨/,
+  )
 })

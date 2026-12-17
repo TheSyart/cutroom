@@ -62,6 +62,8 @@ export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
   'At rough, fine and revision completion automatically call video_export(action=review,stage=rough|fine|revision,background=true). Poll status by jobId until verified. On demand use stage=requested. Share reviewUrl locally. Never build a separate server. Read video_handoff_read(view=feedback) after writes, before rendering and before completion. Claim and resolve with taskAction. Use prepare_final then deliver with QA and versionId. Ordinary delivery requires explicit confirmation of that exact version.',
   '## Skill Router — Load Before Authoring (`cutroom_skill`)',
   'Call `cutroom_skill({ action: "read", name, reference? })` BEFORE authoring complex edits, camera moves, motion scenes, voiceover, covers, or exports:',
+  '- `script-writer`: Chinese narration, hook comparison and production plans (references/script.md#W1)',
+  '- `concept-explainer`: audience-specific causal demos and visual checks',
   '- `editorial-director`: full-film outline, storyboard, pacing & real-footage inventory',
   '- `precision-editing`: talking-head cleanup (`cutSourceRanges` + `video_speech_audit`)',
   '- `subtitle-craft`: caption segmentation, highlights & `.srt` export',

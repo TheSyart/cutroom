@@ -189,7 +189,7 @@ describe('editor top bar', () => {
     expect(emitted.openLibrary).toHaveBeenCalledOnce()
   })
 
-  it('opens the 372-style motion library from the top-right creative libraries capsule and updates shared selection', async () => {
+  it('opens the 374-style motion library from the top-right creative libraries capsule and updates shared selection', async () => {
     await mount()
     root
       .querySelector<HTMLButtonElement>('[data-testid="motion-style-trigger"]')!
@@ -197,7 +197,7 @@ describe('editor top bar', () => {
     await nextTick()
     expect(
       document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('372 / 372 款')
+    ).toContain('374 / 374 款')
 
     const search = document.querySelector<HTMLInputElement>(
       '[data-testid="motion-style-search"]',

@@ -5,6 +5,8 @@ description: Design, segment, normalize, highlight, style, and export broadcast-
 
 # Cutroom Subtitle Craft
 
+Use screenplay captions as suggestions only. Read back existing TTS-bound captions before writing to avoid duplicates. Keep explanatory labels separate.
+
 Compare the actual speech, subtitle timing and timed visual reveal. In sceneReview cite what becomes visible for each new idea, any masking and reading time. Declare intentional holds before making them and verify readable text independently. A moving subtitle alone cannot establish a change in the subject.
 
 Own every caption decision after the spoken audio track is audited clean: ASR transcription & homophone normalization, semantic line breaking, word-level emphasis (`highlight.words`), project-wide caption presets, single-cue style overrides, multi-aspect safe-zone clearance, and companion `.srt` delivery.

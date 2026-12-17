@@ -38,12 +38,12 @@ afterEach(() => {
 })
 
 describe('external-plugin-compiler & installer', () => {
-  it('compiles all 8 namespaced cutroom-* skills and valid manifests for marketplace mode', () => {
+  it('compiles all 10 namespaced cutroom-* skills and valid manifests for marketplace mode', () => {
     const agy = compileExternalPluginBundle({
       target: 'antigravity',
       mode: 'marketplace',
     })
-    expect(agy.skillNames).toHaveLength(8)
+    expect(agy.skillNames).toHaveLength(10)
     expect(agy.skillNames).toContain('cutroom-motion-director')
     expect(agy.skillNames).toContain('cutroom-camera-and-transitions')
     const pluginJson = JSON.parse(
@@ -219,4 +219,38 @@ describe('external-plugin-compiler & installer', () => {
       '# My Custom Cover Skill\n',
     )
   })
+})
+
+it('upgrades authorized partial inventories and preserves unmanaged names on refresh and explicit install', () => {
+  const { homeDir, stateRoot } = makeSandbox()
+  const opts = {
+    homeDir,
+    stateRoot,
+    launcherPath: '/opt/cutroom/bin/cutroom-mcp',
+    platform: 'darwin' as const,
+    hasExecutable: () => false,
+  }
+  const hosts = ['codex', 'claude_code', 'cursor'] as const
+  installExternalAgentPlugins(hosts, opts)
+  for (const root of ['.codex', '.claude', '.cursor']) {
+    for (const name of ['cutroom-script-writer', 'cutroom-concept-explainer']) {
+      rmSync(join(homeDir, root, 'skills', name), { recursive: true })
+    }
+  }
+  const dir = join(homeDir, '.cursor', 'skills', 'cutroom-script-writer')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'SKILL.md'), 'my own skill')
+  expect(refreshAuthorizedExternalPlugins(opts)).toEqual([
+    'codex',
+    'claude_code',
+  ])
+  expect(refreshAuthorizedExternalPlugins(opts)).toEqual([])
+  expect(() => installExternalAgentPlugins(['cursor'], opts)).toThrow(/非托管/)
+  expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toEqual('my own skill')
+  for (const id of ['codex', 'claude_code']) {
+    expect(
+      listExternalAgentPlugins(opts).hosts.find((h) => h.id === id)
+        ?.installState,
+    ).toBe('installed_local')
+  }
 })

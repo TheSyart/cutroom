@@ -11,11 +11,13 @@ import {
 import { programDuration } from '../timeline-layout'
 import type { MotionScene, VideoClip, VideoProject } from '../types'
 
+import { approvedSpeech, screenplaySchema, spoken } from './screenplay'
 const text = z.string().trim().min(1).max(1600)
 const seconds = z.number().positive().max(86400)
 export const directionPolicySchema = z
   .object({
     direction: text,
+    screenplay: screenplaySchema.optional(),
     creative: creativeBriefSchema.optional(),
     audience: text.optional(),
     input: z.enum(['topic', 'lockedScript', 'footage', 'shorten']).optional(),
@@ -42,6 +44,17 @@ export const directionPolicySchema = z
       .optional(),
   })
   .strict()
+  .superRefine((p, ctx) => {
+    const s = p.screenplay
+    if (!s) return
+    if (!p.input || (p.input === 'topic') !== !!s.opening)
+      ctx.addIssue({ code: 'custom', message: '只有选题新稿需要提供开头比选' })
+    if (
+      (p.input === 'lockedScript' || p.lockWording) &&
+      p.originalWording !== spoken(s)
+    )
+      ctx.addIssue({ code: 'custom', message: '文稿须与锁定原文逐字一致' })
+  })
 export type DirectionPolicy = z.infer<typeof directionPolicySchema>
 
 const audible = (c: VideoClip) =>
@@ -269,6 +282,17 @@ export function directionChanges(
     policy.input === 'lockedScript' ||
     policy.input === 'shorten'
   compareCopy(policy, before, after, locked, reasons)
+  const grant = approvedSpeech.getStore()
+  const script = policy.screenplay
+  const narration =
+    grant &&
+    script &&
+    grant.revision === script.revision &&
+    (policy.input === 'topic' || policy.input === 'lockedScript') &&
+    (spoken(script).trim() === grant.text ||
+      script.segments.some((s) => s.speech.trim() === grant.text))
+      ? grant
+      : undefined
   if (locked || policy.allowRedub === false || policy.input === 'footage') {
     const stills = new Set(
       [...before.assets, ...after.assets]
@@ -316,6 +340,7 @@ export function directionChanges(
       for (const c of after.clips) {
         if (
           !audible(c) ||
+          (narration?.assetId === c.assetId && !oldClips.has(c.id)) ||
           stills.has(c.assetId) ||
           (!isSpeech(c) && !oldClips.has(c.id))
         )
@@ -367,7 +392,17 @@ export function directionChanges(
         b.scriptText,
         ...(!policy.allowRedub ? [b.assetId, b.voiceParams] : []),
       ])
-    if (JSON.stringify(scripts(before)) !== JSON.stringify(scripts(after)))
+    const previous = scripts(before)
+    const next = scripts(after)
+    const added = after.narrationBindings?.at(-1)
+    const firstBinding =
+      narration &&
+      added &&
+      added.assetId === narration.assetId &&
+      added.scriptText === narration.text &&
+      next.length === previous.length + 1 &&
+      JSON.stringify(previous) === JSON.stringify(next.slice(0, -1))
+    if (!firstBinding && JSON.stringify(previous) !== JSON.stringify(next))
       reasons.add('配音原稿或声源发生变化')
   }
   if (policy.duration) {

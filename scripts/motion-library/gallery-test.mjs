@@ -90,6 +90,15 @@ try {
       }
       input('[data-testid=motion-style-search]', id)
       await Promise.resolve()
+      const end = performance.now() + 4000
+      while (
+        !document.querySelector(
+          '.preview canvas[data-rendered-id="' + id + '"]',
+        )
+      ) {
+        if (performance.now() > end) throw Error('No native canvas ' + id)
+        await new Promise(requestAnimationFrame)
+      }
       const target = document.querySelector('.preview canvas')
       const sample = document.createElement('canvas')
       sample.width = 96
@@ -144,7 +153,7 @@ try {
       3,
   )
   await p.getByLabel('暂停预览', { exact: true }).click()
-  await p.getByLabel('预览缩放').fill('1.1')
+  await p.getByLabel('放大', { exact: true }).click()
   await p.screenshot({ path: 'dist/motion-library/gallery.png' })
   const staticIds = rows
     .filter((x) => new Set(x.frames).size === 1)

@@ -5,6 +5,8 @@ description: Create, expand, retry, inspect, and export multi-aspect video cover
 
 # Cutroom Video Cover
 
+Opening frames are references only. Never create or select a main cover from a screenplay without an explicit request.
+
 Prefer verified library originals. Check each newly generated reusable logo and model independently and retain approved alternatives. Verify readability, cropping, contrast and brand placement in the final composition. A prior original review never approves a new layout.
 
 Direct high-CTR video covers and promotional posters inside the bound Cutroom project using `video_cover` (backed by Dual-Cloud 2026 image engines or configured subscriptions). Start ONLY on explicit cover/thumbnail/poster requests.

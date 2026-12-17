@@ -1,3 +1,4 @@
+import { createPortViews } from './motionPortViews'
 import { shallowRef } from 'vue'
 import { desktopBridge } from '../../api/desktopBridge'
 import families from '../../../../../../skills/motion-director/recipes/families.txt?raw'
@@ -13,7 +14,10 @@ for (const line of families.trim().split(/\r?\n/)) {
 }
 export function createGallery() {
   const ports = shallowRef<
-    Record<string, { frames: number; audio: string | null }>
+    Record<
+      string,
+      { frames: number; audio: string | null; unavailable?: boolean }
+    >
   >({})
   const ready = desktopBridge()
     ?.listMotionPorts?.()
@@ -45,14 +49,12 @@ export function createGallery() {
     if (port) await ready
     if (port && portFor(id)) {
       if (!current()) return
-      const data = await port(id, preview ? frame : 'poster')
+      if (preview) throw Error('移植动效请使用独立渲染区域')
+      const data = await port(id, 'poster')
       if (!current()) return
-      const url =
-        typeof data === 'string'
-          ? data
-          : URL.createObjectURL(
-              new Blob([new Uint8Array(data)], { type: 'image/png' }),
-            )
+      const url = URL.createObjectURL(
+        new Blob([new Uint8Array(data)], { type: 'image/png' }),
+      )
       try {
         const img = new Image()
         img.src = url
@@ -73,7 +75,7 @@ export function createGallery() {
         target.dataset.renderedFrame = String(frame)
         target.dataset.renderedId = id
       } finally {
-        if (typeof data !== 'string') URL.revokeObjectURL(url)
+        URL.revokeObjectURL(url)
       }
       return
     }
@@ -85,15 +87,21 @@ export function createGallery() {
       if (!current()) return
       gl ??= mod.createGl()
     }
+    const width = preview ? Math.max(1920, target.width) : 1920
+    if (canvas.width !== width) {
+      canvas.width = width
+      canvas.height = Math.round((width * 9) / 16)
+    }
     const ctx = canvas.getContext('2d')!
     ctx.reset()
+    ctx.scale(width / 1920, width / 1920)
     root.id = 'art' + id
     const t = frame / 30
     entry.paint(
       root,
       t,
       frame,
-      entry.gl ? gl?.frame(id, t, zoom, preview) : {},
+      entry.gl ? gl?.frame(id, t, zoom, preview, target.width) : {},
       { zoom, speed: 1 },
     )
     target
@@ -122,6 +130,8 @@ export function createGallery() {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return {
+    mountPort: createPortViews(),
+    ready,
     render,
     portFor,
     download,

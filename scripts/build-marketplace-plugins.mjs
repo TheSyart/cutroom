@@ -34,7 +34,8 @@ const COMPILER_DIST = join(
 const OUT_ROOT = join(REPO_ROOT, 'dist', 'marketplace')
 const VERIFY = process.argv.includes('--verify')
 
-if (!existsSync(COMPILER_DIST)) {
+// A previous dist can silently omit new roles or ship an older review protocol.
+if (VERIFY || !existsSync(COMPILER_DIST)) {
   execFileSync('npm', ['run', 'build', '--workspace', '@emperor/core'], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
@@ -119,10 +120,15 @@ if (VERIFY) {
     const skillDirs = readdirSync(skillsRoot).filter((d) =>
       statSync(join(skillsRoot, d)).isDirectory(),
     )
-    if (skillDirs.length !== 8) {
-      throw new Error(
-        `Expected 8 cutroom-* skills in ${entry.dir}, got ${skillDirs.length}`,
-      )
+    const expected = Object.keys(
+      JSON.parse(
+        readFileSync(join(REPO_ROOT, 'skills/display.zh-CN.json'), 'utf8'),
+      ),
+    )
+      .map((name) => 'cutroom-' + name)
+      .sort()
+    if (JSON.stringify(skillDirs.sort()) !== JSON.stringify(expected)) {
+      throw new Error(`Expected ${expected} in ${entry.dir}, got ${skillDirs}`)
     }
     for (const sd of skillDirs) {
       if (!sd.startsWith('cutroom-')) {

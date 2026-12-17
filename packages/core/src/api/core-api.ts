@@ -840,8 +840,11 @@ export class CoreApi {
       }
       await api.sessionTransitionService.recover()
       if (process.versions.electron) {
-        void api.cliBridge.mcpHost
+        const bridge = api.cliBridge
+        const stateRoot = api.paths.stateRoot
+        void bridge.mcpHost
           .ensureStarted()
+          .then(() => bridge.refreshAuthorizedExternalPlugins(stateRoot))
           .catch((error) =>
             logger.warn('本地 MCP 服务未启动', { error: String(error) }),
           )

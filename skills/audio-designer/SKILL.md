@@ -5,7 +5,24 @@ description: Create and direct narration, clone character voices on dual-cloud 2
 
 # Cutroom Audio Designer
 
-For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
+## 声音怎样牵引注意力
+
+想让局部在整体里被认出，可保留一个有来源的声音线索，让它的距离、密度、质地或空间响应随画面改变。也可让声音突然收窄，留出真实反应。比较有声和静音，若只有音量上冲才显得壮观，反馈给导演修画面。原声锁定时只标记能借力的重音和换气，不改声轨。独立混音保护词头、关键词和余音，另做单声道复听。
+
+先标出头一个能听清的动作和最后一次听感改变。开场能用有辨识度的现场声、节奏缺口或第一句的重音引人注意，避免用通用起势声盖掉识别线索。结尾先试减法，给决定性动作腾出听觉空间，再决定留下撞击、自然尾音、环境声或安静。检查最后一个字、余响和下一段起音，强度来自前后差异，避免单靠抬高母带。
+
+锁整轨时把关键字实际说出的区间交回动效和运镜。逐项核对重音响起时对应结果是否仍能看见，尤其是提前出现的标注和刚移出画面的对象。画面可以先制造预期，但不能让关键词追着已消失的证据跑。听不清时记录不确定性，不凭字幕时窗臆测语音落点。
+
+先分清锁整轨、锁人声和允许重新设计的层。整轨锁定时只标记已有声音的起音、停顿与尾音，让动作去配合它。另获授权制作混音时，从相同画面和人声另建音层，原版可回退。核对起止、语速、同步和画面逐帧一致。没有重配授权就不改原声。
+
+从画面最值得等待的事件往前听。选择需要预告的变化、真正接触的瞬间和需要留下余韵的结果。配乐安排张力与释放，音效说明物体的材质、距离、方向或尺度。一个动作可以只有尾声，一次突变也可以突然安静。不要给每个字幕、切点和镜头移动配同样的扫频。节拍与重要辅音冲突时先让配乐或效果避让。
+
+沿用下方检索与授权范围。原声已有音乐或音效时先查重，避免重复撞击和节拍冲突。按接近的听感音量对比原声与混音，闭眼听人声、再看动作同步，最后检查小扬声器或单声道。若只是更响、暴露剪口或掩盖信息，减掉那层。记录每个保留声音的来源、触发点与退场位置。
+
+
+Use only approved script.spoken or exact segment speech. Never read notes or rejected hooks. Reuse existing caption bindings and cue IDs.
+
+For new assets follow the shared director resource protocol. Reuse valid same-scope discovery evidence. Skip discovery for gain or spelling changes. Lookup-only stops before audition.
 
 For SFX, compare the original dialogue first. Prefer reviewed local audio. On a genuine miss with permission to go online, repeat discovery with kinds=["audio"], localOnly=false and generic sound terms only. Freesound CC0 previews require real listening. Use mode=audition and compare the mix to baseline, then prepare only the chosen original. Re-audition the original and obtain independent review before reuse. Keep the original or silence if better. Never treat auth, quota or network failure as permission to pay. Use only host-confirmed free Freesound access and CC0 recordings. If unavailable, keep the original or silence. Never fall back from Freesound to paid generation.
 

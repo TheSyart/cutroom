@@ -10,6 +10,7 @@ import {
   own,
   update,
 } from './review/tasks'
+import { approvedSpeech, spoken } from './review/screenplay'
 import { mergeDirectionReview } from './review/direction'
 import { requireReviewedSplices } from './narrative-review'
 import { assertReferenceEdit, referenceForBatch } from './reference-plan-edits'
@@ -1906,6 +1907,23 @@ export function createVideoProjectTools(
           : (resolvedCloudProvider ??
             expectedAnalysisProvider ??
             'aliyun-qwen-tts')
+      const task = active(await loadTasks(current))
+      if (task?.policy.screenplay || task?.pending?.nextPolicy?.screenplay) {
+        const script = task.policy.screenplay
+        if (
+          !script ||
+          task.pending ||
+          !task.approved ||
+          task.policy.input === 'footage' ||
+          task.policy.input === 'shorten' ||
+          (args.text !== spoken(script).trim() &&
+            !script.segments.some((s) => s.speech.trim() === args.text))
+        )
+          throw new ToolError(
+            '仅可配音已确认的正式正文或完整段落。',
+            'direction_required',
+          )
+      }
       const engineLabel =
         (
           {
@@ -2079,24 +2097,33 @@ export function createVideoProjectTools(
                   }
                 }
               }
-              const placed = deps.service.mutateBatch
-                ? await deps.service.mutateBatch({
-                    sessionId,
-                    expectedRevision: saved.project.revision,
-                    commands: placeCommands,
-                    mutation: {
-                      source: 'agent-edit',
-                      summary: '放置配音与字幕',
-                    },
-                    signal: context.signal,
-                  })
-                : await deps.service.mutate({
-                    sessionId,
-                    expectedRevision: saved.project.revision,
-                    command: placeCommands[0]!,
-                    mutation: { source: 'agent-edit', summary: '放置配音' },
-                    signal: context.signal,
-                  })
+              const grant = task?.policy.screenplay
+                ? {
+                    assetId: id,
+                    text: args.text,
+                    revision: task.policy.screenplay.revision,
+                  }
+                : undefined
+              const placed = await approvedSpeech.run(grant, async () =>
+                deps.service.mutateBatch
+                  ? await deps.service.mutateBatch({
+                      sessionId,
+                      expectedRevision: saved.project.revision,
+                      commands: placeCommands,
+                      mutation: {
+                        source: 'agent-edit',
+                        summary: '放置配音与字幕',
+                      },
+                      signal: context.signal,
+                    })
+                  : await deps.service.mutate({
+                      sessionId,
+                      expectedRevision: saved.project.revision,
+                      command: placeCommands[0]!,
+                      mutation: { source: 'agent-edit', summary: '放置配音' },
+                      signal: context.signal,
+                    }),
+              )
               latestProject = placed.project
               placedClipId = placed.selectedClipId ?? null
               const priorSubIds = new Set(
@@ -2140,13 +2167,18 @@ export function createVideoProjectTools(
                         : {}),
                     },
                   }
-                const bound = await deps.service.mutate({
-                  sessionId,
-                  expectedRevision: latestProject.revision,
-                  command: { type: 'setNarrationBinding', binding },
-                  mutation: { source: 'agent-edit', summary: '绑定旁白与字幕' },
-                  signal: context.signal,
-                })
+                const bound = await approvedSpeech.run(grant, () =>
+                  deps.service.mutate({
+                    sessionId,
+                    expectedRevision: latestProject.revision,
+                    command: { type: 'setNarrationBinding', binding },
+                    mutation: {
+                      source: 'agent-edit',
+                      summary: '绑定旁白与字幕',
+                    },
+                    signal: context.signal,
+                  }),
+                )
                 latestProject = bound.project
                 narrationBinding = binding
               }

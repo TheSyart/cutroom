@@ -38,7 +38,12 @@ const { resolve, join } = require('node:path'),
   delete env.ELECTRON_RUN_AS_NODE
   const app = await _electron.launch({
     cwd: dir,
-    args: ['.', '-ApplePersistenceIgnoreState', 'YES', '--user-data-dir=' + join(tmp, 'profile')],
+    args: [
+      '.',
+      '-ApplePersistenceIgnoreState',
+      'YES',
+      '--user-data-dir=' + join(tmp, 'profile'),
+    ],
     env,
   })
   try {
@@ -60,7 +65,7 @@ const { resolve, join } = require('node:path'),
     videos.length = 0
     const open = async () => {
       await group.locator('button').first().click()
-      await p.waitForSelector('.preview canvas[data-rendered-id]')
+      await p.waitForSelector('.preview .motion-surface[data-rendered-id]')
     }
     await open()
     await p.mouse.move(0, 0)
@@ -69,13 +74,14 @@ const { resolve, join } = require('node:path'),
       for (const id of ['A5', 'L3', 'V15', 'L27', 'L15']) {
         await p.getByTestId('motion-style-search').fill(id)
         const canvas = p.locator(
-          '.preview canvas[data-rendered-id="' + id + '"]',
+          '.preview .motion-surface[data-rendered-id="' + id + '"]',
         )
         await canvas.waitFor()
-        const initial = await canvas.evaluate((c) => c.toDataURL())
+        const initial = await canvas.evaluate((c) => c.dataset.renderedFrame)
         await p.waitForFunction(
           (data) =>
-            document.querySelector('.preview canvas').toDataURL() !== data,
+            document.querySelector('.preview .motion-surface').dataset
+              .renderedFrame !== data,
           initial,
         )
         await canvas.screenshot({
@@ -123,14 +129,15 @@ const { resolve, join } = require('node:path'),
       await p.getByTestId('motion-style-search').fill(id)
       await p.waitForFunction(
         (id) =>
-          document.querySelector('.preview canvas')?.dataset.renderedId === id,
+          document.querySelector('.preview .motion-surface')?.dataset
+            .renderedId === id,
         id,
       )
       rows.push({ id, ms: Date.now() - start })
       if (rows.length % 100 === 0) console.log(rows.length)
     }
     await p.getByTestId('motion-style-search').fill('M1')
-    await p.waitForSelector('.preview canvas[data-rendered-id=M1]')
+    await p.waitForSelector('.preview .motion-surface[data-rendered-id=M1]')
     const saved = join(tmp, 'M1.draw.js')
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async (_owner, opts) => ({
@@ -158,12 +165,12 @@ const { resolve, join } = require('node:path'),
       p.evaluate(() => window.emperor.saveDrawSource('../M1')),
     )
     await p.getByText('X29 ·', { exact: false }).first().click()
-    await p.waitForSelector('.preview canvas[data-rendered-id=X29]')
+    await p.waitForSelector('.preview .motion-surface[data-rendered-id=X29]')
     await p.getByTestId('motion-style-apply').click()
-    await p.waitForSelector('.preview canvas', { state: 'detached' })
+    await p.waitForSelector('.preview .motion-surface', { state: 'detached' })
     await p.getByTestId('editor-theme-toggle').click()
     await open()
-    await p.waitForSelector('.preview canvas[data-rendered-id=X29]')
+    await p.waitForSelector('.preview .motion-surface[data-rendered-id=X29]')
     await p.screenshot({ path: 'dist/motion-library/electron-theme.png' })
     const p95 = rows.map((x) => x.ms).sort((a, b) => a - b)[
       Math.ceil(0.95 * rows.length) - 1

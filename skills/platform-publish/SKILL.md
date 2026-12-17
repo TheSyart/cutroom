@@ -5,6 +5,8 @@ description: Inspect authorized open platforms via platform_list, export the fin
 
 # Cutroom Platform Publish
 
+Reuse the verified delivery of the requested format and hash. Reject alternate hooks, private notes and unverified demonstration claims from platform copy.
+
 Read the active task delivery and match the delivered candidate, file and digest before proposing a publish step. Stop on preview, pending feedback, missing per-scene review or a changed file. Delivery approval and authorization to publish are separate decisions.
 
 Orchestrate final export verification, multi-platform delivery prep, and official platform publishing without polluting Cutroom's generic export panel with platform-specific codec forms.

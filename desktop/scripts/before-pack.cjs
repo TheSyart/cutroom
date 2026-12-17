@@ -269,14 +269,31 @@ function assertRelativeRuntimePath(value) {
 async function beforePack(context) {
   const desktopRoot = resolve(__dirname, '..')
   const repoRoot = resolve(desktopRoot, '..')
-  createRuntimeManifest({
+  const manifest = createRuntimeManifest({
     repoRoot,
     appVersion: context.packager.appInfo.version,
     outputPath: join(desktopRoot, 'build', 'runtime-defaults-manifest.json'),
   })
+  checkSkillInventory(manifest, repoRoot)
+}
+
+function checkSkillInventory(manifest, repoRoot) {
+  const expected = Object.keys(
+    JSON.parse(
+      readFileSync(join(repoRoot, 'skills/display.zh-CN.json'), 'utf8'),
+    ),
+  ).sort()
+  if (JSON.stringify(expected) !== JSON.stringify(manifest.builtInSkills))
+    throw new Error(
+      'Incomplete built-in skills. Expected ' +
+        expected.join(', ') +
+        '; found ' +
+        manifest.builtInSkills.join(', '),
+    )
 }
 
 module.exports = beforePack
+module.exports.checkSkillInventory = checkSkillInventory
 module.exports.createRuntimeManifest = createRuntimeManifest
 module.exports.validateRuntimeManifest = validateRuntimeManifest
 module.exports.SOURCE_MAPPINGS = SOURCE_MAPPINGS

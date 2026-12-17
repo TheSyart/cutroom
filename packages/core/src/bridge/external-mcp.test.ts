@@ -1137,6 +1137,19 @@ it('exposes initialize.instructions, project-independent cutroom_skill (#ID slic
       'motion-director',
     )
 
+    for (const [name, reference] of [
+      ['script-writer', 'references/script.md#W1'],
+      ['script-writer', 'references/hooks.md#H1'],
+      ['concept-explainer', 'references/demo.md#C1'],
+    ]) {
+      const result = parse(
+        await client.callTool({
+          name: 'cutroom_skill',
+          arguments: { action: 'read', name: 'cutroom-' + name, reference },
+        }),
+      )
+      expect(result.content).toContain('### ' + reference!.split('#')[1])
+    }
     // 3) cutroom_skill supports cutroom- prefix alias + #ID section slice
     const sliceRes = await client.callTool({
       name: 'cutroom_skill',

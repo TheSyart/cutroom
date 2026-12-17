@@ -5,9 +5,29 @@ description: Direct shot grammar, B-roll cutaways, J/L-cut pacing, transitions, 
 
 # Cutroom Camera & Transitions
 
-For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
+## 让换景带来新发现
 
-For authorized edits use video_resource_use mode=audition with queryId, 1–3 refs, requestId, expectedRevision (precision draft uses runId and generation) and bindings {startMs,durationMs}. For two ideas use identical conditions. Inspect real media, use video_resource_read mode=compare with aligned refs and evidenceIds, then prepare with the same bindings, chosen ref and decision {auditionId,reason}. Apply returned begin via video_motion_begin, add instanceId with workId and expectedSeq through video_motion_object, inspect, finish and verify placements. If neither works, explain why and author a new action. Use old media and component checkout tools for files. Do not export to populate the library.
+给整体揭晓选择视点前，先试一个固定参照。局部动作亲自越出原来范围，或视角变化揭开原先挡住的关系，哪一种让人更早理解、更晚猜到结果？让观众先跟得住一个细节，扩开时用位置、方向或轮廓接力，把视线交到新关系上。镜头追得太紧会抵消主体运动。试着在关键一拍停镜，若释放更强就让主体自己完成。用实帧核对变化前、视线交接、整体站稳，避免退到远景后只剩许多小点。
+
+开场先找最早能读出关系的机位。试把镜头固定，若前 3 秒只剩推近一张还没发生事情的图，改从有动作或反差的位置开始。若关键发现恰好来自视点本身，就让遮挡、远近或视差带出第二层信息，保持一个观众认得的参照。
+
+收尾先选最能看懂后果的落幅，再决定要不要移动。拉远能揭示范围，逼近能显出决定性的细节，固定机位能让前后差异自行显现。检查前一拍的主体到哪儿去了，以及停住后能多看见什么。若运动抢走结果，把机位变化提前或减小，让主体完成最后一下。片尾另有品牌或行动提示时，在切走前完成这次落幅。
+
+先明确近处能读到什么、远处多看见什么，再选机位。若推近只会把同一句话放大，保持机位，让主体行动。可以先局部后整体，也可以由整体里一个异常引出细节。远近景要有可找回的位置关系。遮挡揭示需要真实的前后层，避免所有层用同一个缩放系数冒充穿行。
+
+在交接处先给眼睛一个去向。接力物可以在两镜短暂共存，或用相同轮廓、速度、视线落点接上。主体改变方向时让原因可见。镜内动作已经猛烈，外部镜头可以稳住。反向回到全景时检查观众有无获得新信息。把交接意图交给动效导演实现虚拟相机，实拍相机与画中画由本角色处理。用小屏原速复看动作经过边界的全过程。
+
+
+## 跨镜头接力
+- 每次换镜先写出上一镜最后能认出的主体、这一镜首次出现的对应物和下一镜要揭示的关系。用位置、运动方向、轮廓或材质中的可辨特征维持身份。切换坐标系先保留原参照。若从照片推到曲线，先亮照片里的样本，再缩到采样点，最后展开其余点。
+- 只在揭示尺度、视角或因果时移动相机。焦点先到，观众读懂后再离开。比较段锁定视角和比例，不能让推拉制造提速假象。虚拟场景内的运镜交给动效导演，主轨不叠第二次推拉。
+- 回放切点前后各半秒和完整动作，检查跳轴、遮挡、漂移与速度突变。遮字幕后认不出同一对象，标 discontinuous，先修相邻镜再检查全段。
+
+Own footage and PiP framing. Leave virtual cameras inside authored scenes to the motion director. Never reorder speech to make a visual cold open.
+
+For new assets follow the shared director resource protocol. Reuse valid same-scope discovery evidence. Skip discovery for gain or spelling changes. Lookup-only stops before audition.
+
+Delegate motion audition and placement to `motion-director` and audio selection to `audio-designer`. Never treat pending assets as approved.
 
 On actual playback inspect object contact, limb collisions, occlusion and the cut with both adjacent scenes visible. For each sceneReview locate what the viewer sees before and after the move. A slow drift alone cannot carry a new spoken idea. Recheck the adjoining scenes when a transition changes.
 

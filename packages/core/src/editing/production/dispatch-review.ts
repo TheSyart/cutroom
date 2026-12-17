@@ -220,7 +220,7 @@ export async function dispatchReview(input: {
           ' 根据本次实际接收的原件总结。有时间轴的材料按绝对秒定位。仅输出以下所需字段。' +
           (film && v?.motionReview?.length ? semanticReviewInstruction : '') +
           (film
-            ? ' assessment:{summary,visual:"full",audio:"listened"或无声片"none",issues:[{at,severity:"required"或"suggestion",observation,change}],hostReview:{observations:[{at,kind:"video"或"audio",detail}],changes:[{at,before,after}],intentReviews:[{requestId,at,confirmed,observation}],playback:[{start,end,rate:1,sync}]}}。逐一对应 reviewWindows 的画面变化和 video 观察，确认实际符合事先声明才可 confirmed。有声片每窗分别说明同步视听实况，连续覆盖片头至片尾，每段至多八秒，无音轨省略 playback。'
+            ? ' 对于讲解片，先按画面复述谁因何发生什么变化，再核对旁白。如果只能复读字幕、装饰运动掩盖了因果或转场丢失关键主体，在出现处标为 required 并给出具体改法。 assessment:{summary,visual:"full",audio:"listened"或无声片"none",issues:[{at,severity:"required"或"suggestion",observation,change}],hostReview:{observations:[{at,kind:"video"或"audio",detail}],changes:[{at,before,after}],intentReviews:[{requestId,at,confirmed,observation}],playback:[{start,end,rate:1,sync}]}}。逐一对应 reviewWindows 的画面变化和 video 观察，确认实际符合事先声明才可 confirmed。有声片每窗分别说明同步视听实况，连续覆盖片头至片尾，每段至多八秒，无音轨省略 playback。'
             : '') +
           (scenes?.length
             ? ' items:[{sceneId,fingerprint,at,observation,impact,audio,issues:[{id,at,problem,fix,severity}]}]。每项明确标注 severity，与全片一致，影响理解、穿模、遮挡等必须修改的缺陷用 required，非必要润色用 suggestion，无问题留空数组。分幕描述画面、观众感受、声音和问题。'

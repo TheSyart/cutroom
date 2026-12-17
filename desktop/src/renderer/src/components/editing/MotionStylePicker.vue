@@ -1,30 +1,20 @@
 <script setup lang="ts">
-import { recipeTiming } from '../../../../../../packages/core/src/editing/reuse/recipe-timing'
+import MotionHover from './MotionHover.vue'
+import MotionViewer from './MotionViewer.vue'
 import {
   computed,
   onBeforeUnmount,
   ref,
   watch,
-  watchPostEffect,
+  nextTick,
   type ObjectDirective,
 } from 'vue'
-import {
-  Check,
-  Palette,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-  X,
-} from 'lucide-vue-next'
-import { desktopBridge } from '../../api/desktopBridge'
+import { Check, Palette, Plus, RotateCcw, X } from 'lucide-vue-next'
 import { createGallery, groups } from './motionGallery'
 
 import { useReducedMotion } from '../../composables/useReducedMotion'
-import RangeInput from '../ui/RangeInput.vue'
 import Button from '../ui/Button.vue'
 import Chip from '../ui/Chip.vue'
-import IconButton from '../ui/IconButton.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import {
   filterMotionStyles,
@@ -35,18 +25,6 @@ import {
   type MotionStyleItem,
 } from './motionStyleCatalog'
 
-const audioFiles = import.meta.glob<string>(
-  '../../../../../../skills/motion-director/recipes/*/beat.wav',
-  { eager: true, query: '?url', import: 'default' },
-)
-const fallbackBeat = computed(
-  () =>
-    audioFiles[
-      '../../../../../../skills/motion-director/recipes/' +
-        active.value?.id +
-        '/beat.wav'
-    ],
-)
 const props = defineProps<{
   selectedIds: readonly string[]
   disabled?: boolean
@@ -105,43 +83,6 @@ const cards = computed(() => {
 const active = computed(
   () => results.value.find((x) => x.id === focusedId.value) ?? results.value[0],
 )
-const portSpec = computed(() =>
-  open.value ? engine().portFor(active.value?.id ?? '') : undefined,
-)
-const frames = computed(
-  () =>
-    portSpec.value?.frames ??
-    recipeTiming(active.value?.id ?? '').durationFrames,
-)
-const sound = ref('')
-const beat = computed(() => (portSpec.value ? sound.value : fallbackBeat.value))
-watchPostEffect((clean) => {
-  const key = active.value?.id,
-    file = portSpec.value?.audio
-  sound.value = ''
-  if (!open.value || !key || !file) return
-  let cancelled = false,
-    url = ''
-  clean(() => {
-    cancelled = true
-    if (url) URL.revokeObjectURL(url)
-  })
-  void desktopBridge()
-    ?.motionPort?.(key, 'audio')
-    .then((data) => {
-      if (!cancelled && typeof data !== 'string') {
-        url = URL.createObjectURL(
-          new Blob([new Uint8Array(data)], {
-            type: file.endsWith('wav') ? 'audio/wav' : 'audio/mp4',
-          }),
-        )
-        sound.value = url
-      }
-    })
-    .catch(() => {
-      if (!cancelled) failure.value = '动效音轨加载失败'
-    })
-})
 const group = computed(() => groups.get(active.value?.id ?? ''))
 function chooseVariant(id: string) {
   if (!results.value.some((x) => x.id === id)) {
@@ -203,7 +144,11 @@ const vThumbnail: ObjectDirective<HTMLCanvasElement, MotionStyleItem> = {
         tile.width = e.isIntersecting ? 480 : 0
         if (e.isIntersecting)
           void engine()
-            .render(tile, tile.dataset.styleId!, 138)
+            .render(
+              tile,
+              tile.dataset.styleId!,
+              tile.dataset.styleId === 'MF2' ? 24 : 138,
+            )
             .catch(() => {
               tile.hidden = true
             })
@@ -215,107 +160,89 @@ const vThumbnail: ObjectDirective<HTMLCanvasElement, MotionStyleItem> = {
     observer?.unobserve(canvas)
   },
 }
-const preview = ref<HTMLCanvasElement>(),
-  audio = ref<HTMLAudioElement>()
 const reducedMotion = useReducedMotion()
-const paused = ref(reducedMotion.value),
-  position = ref(0),
-  zoom = ref(1),
-  failure = ref('')
+const failure = ref(''),
+  paused = ref(reducedMotion.value),
+  muted = ref(true),
+  position = ref(0)
+const hovering = ref(''),
+  ratio = ref<number | null>(null)
+const hoverViews = ref<InstanceType<typeof MotionHover>[]>([])
+const full = ref<MotionStyleItem>(),
+  dialog = ref<HTMLDialogElement>()
+const fullFrame = ref(0),
+  fullPaused = ref(false)
+let clickTimer: ReturnType<typeof setTimeout>
+function stopHover() {
+  hovering.value = ''
+  ratio.value = null
+}
+function inspect(id: string) {
+  if (!full.value && !reducedMotion.value) {
+    ratio.value = null
+    hovering.value = id
+  }
+}
+function scrub(e: MouseEvent) {
+  if (!hovering.value || !e.movementX) return
+  const b = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  ratio.value = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width))
+}
+function single(e: MouseEvent, item: MotionStyleItem) {
+  clearTimeout(clickTimer)
+  if (!e.detail) select(item)
+  else if (e.detail === 1)
+    clickTimer = setTimeout(() => {
+      stopHover()
+      select(item)
+    }, 320)
+}
+async function expand(item: MotionStyleItem) {
+  clearTimeout(clickTimer)
+  const same = active.value?.id === item.id
+  fullFrame.value = same ? position.value : (hoverViews.value[0]?.frame ?? 0)
+  fullPaused.value = same ? paused.value : reducedMotion.value
+  full.value = item
+  stopHover()
+  await nextTick()
+  dialog.value?.showModal?.()
+}
+function exit() {
+  if (full.value?.id === active.value?.id) {
+    position.value = fullFrame.value
+    paused.value = fullPaused.value
+  }
+  full.value = undefined
+  dialog.value?.close?.()
+}
 watch(reducedMotion, (v) => {
   paused.value = v
+  stopHover()
 })
 watch(
   () => active.value?.id,
   () => {
     position.value = 0
-    zoom.value = 1
+    paused.value = reducedMotion.value
     failure.value = ''
   },
 )
-let hover: ReturnType<typeof setTimeout> | undefined
-function stopHover() {
-  clearTimeout(hover)
-}
-function inspect(id: string) {
+watch([query, activeSeries], () => {
   stopHover()
-  if (!reducedMotion.value)
-    hover = setTimeout(() => {
-      focusedId.value = id
-    }, 250)
-}
+  clearTimeout(clickTimer)
+})
 function cleanup() {
+  clearTimeout(clickTimer)
   stopHover()
+  full.value = undefined
   observer?.disconnect()
   gallery?.dispose()
   gallery = undefined
 }
-watch(open, (visible) => {
-  if (!visible) cleanup()
+watch(open, (v) => {
+  if (!v) cleanup()
 })
 onBeforeUnmount(cleanup)
-let epoch = 0
-function seek(e: Event) {
-  position.value = Number((e.target as HTMLInputElement).value)
-  epoch = performance.now() - (position.value * 1000) / 30
-  if (audio.value) audio.value.currentTime = position.value / 30
-}
-watchPostEffect((dispose) => {
-  const target = preview.value,
-    id = active.value?.id,
-    still = paused.value,
-    player = audio.value
-  if (
-    !target ||
-    !id ||
-    !open.value ||
-    typeof requestAnimationFrame === 'undefined'
-  )
-    return
-  target.dataset.styleId = id
-  let cancelled = false,
-    handle = 0,
-    last = -1,
-    scale = -1
-  const start = () => {
-    epoch = performance.now() - (position.value * 1000) / 30
-  }
-  if (still) player?.pause()
-  else if (player) {
-    player.currentTime = position.value / 30
-    void player.play().catch(() => {})
-  }
-  const tick = async (now: number) => {
-    if (cancelled) return
-    if (last < 0) start()
-    if (!still)
-      position.value = Math.max(
-        0,
-        Math.floor(
-          (player && !player.paused
-            ? player.currentTime
-            : (now - epoch) / 1000) * 30,
-        ) % frames.value,
-      )
-    if (last !== position.value || scale !== zoom.value) {
-      last = position.value
-      scale = zoom.value
-      try {
-        await engine().render(target, id, last, scale, true)
-      } catch {
-        if (!cancelled) failure.value = '实时预览暂不可用'
-        return
-      }
-    }
-    if (!cancelled) handle = requestAnimationFrame(tick)
-  }
-  handle = requestAnimationFrame(tick)
-  dispose(() => {
-    cancelled = true
-    cancelAnimationFrame(handle)
-    player?.pause()
-  })
-})
 </script>
 
 <template>
@@ -406,16 +333,24 @@ watchPostEffect((dispose) => {
                 "
                 @mouseenter="inspect(item.id)"
                 @mouseleave="stopHover"
-                @click="select(item)"
-                @dblclick="applySingle(item)"
+                @mousemove="scrub"
+                @click="single($event, item)"
+                @dblclick="expand(item)"
               >
-                <canvas
-                  v-thumbnail="item"
-                  width="0"
-                  height="270"
-                  aria-hidden="true"
-                />
-                <span class="code">{{ item.id }}</span>
+                <span class="thumb"
+                  ><canvas
+                    v-thumbnail="item"
+                    width="0"
+                    height="270"
+                    aria-hidden="true" />
+                  <MotionHover
+                    v-if="hovering === item.id"
+                    ref="hoverViews"
+                    :engine="engine()"
+                    :id="item.id"
+                    :ratio="ratio"
+                    @failed="stopHover" /></span
+                ><span class="code">{{ item.id }}</span>
                 <span
                   v-if="selectedIds.includes(item.id)"
                   class="check"
@@ -456,52 +391,20 @@ watchPostEffect((dispose) => {
       >
         <div class="cr-category">{{ active.category }}</div>
         <h2 class="cr-resource-name">{{ active.name }}</h2>
-        <div class="preview">
-          <canvas
-            ref="preview"
-            width="768"
-            height="432"
-            :aria-label="active.name + ' 实时动效'"
-          />
-          <IconButton
-            :label="paused ? '播放预览' : '暂停预览'"
-            :tooltip="false"
-            shape="circle"
-            @click="paused = !paused"
-          >
-            <Play v-if="paused" :size="14" /><Pause v-else :size="14" />
-          </IconButton>
-        </div>
+        <MotionViewer
+          :engine="engine()"
+          :id="active.id"
+          :name="active.name"
+          v-model:frame="position"
+          v-model:paused="paused"
+          v-model:muted="muted"
+          :suspended="!!hovering || !!full"
+          @expand="expand(active)"
+        />
         <p v-if="failure" role="alert">{{ failure }}</p>
         <div class="motion-controls">
-          <RangeInput
-            aria-label="预览进度"
-            min="0"
-            :max="frames - 1"
-            :value="position"
-            @input="seek"
-          />
-          <label
-            >缩放
-            <RangeInput
-              aria-label="预览缩放"
-              min="0.8"
-              max="1.2"
-              step="0.01"
-              :value="zoom"
-              @input="zoom = Number(($event.target as HTMLInputElement).value)"
-          /></label>
           <Button size="sm" @click="saveSource(active.id)">下载源码</Button>
         </div>
-        <audio
-          v-if="beat"
-          :key="active.id"
-          ref="audio"
-          :src="beat"
-          loop
-          muted
-          controls
-        />
         <div v-if="group" class="motion-controls">
           <Button
             v-for="(id, i) in group.ids"
@@ -570,6 +473,27 @@ watchPostEffect((dispose) => {
       </footer>
     </template>
   </CatalogDialog>
+  <teleport to="body">
+    <dialog
+      v-if="full"
+      ref="dialog"
+      class="motion-full"
+      :aria-label="full.name"
+      @cancel.prevent="exit"
+    >
+      <div class="caption">{{ full.name }} · {{ full.id }}</div>
+      <MotionViewer
+        :id="full.id"
+        :name="full.name"
+        full
+        :engine="engine()"
+        v-model:frame="fullFrame"
+        v-model:paused="fullPaused"
+        v-model:muted="muted"
+        @expand="exit"
+      />
+    </dialog>
+  </teleport>
 </template>
 
 <style scoped>
@@ -581,8 +505,35 @@ watchPostEffect((dispose) => {
     padding-inline: var(--space-3);
   }
 }
-.cr-select canvas,
-.preview canvas {
+.motion-full {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100vw;
+  height: 100dvh;
+  box-sizing: border-box;
+  background: rgb(var(--surface-canvas));
+  padding: var(--space-8) var(--space-4) var(--space-2);
+  color: var(--editor-library-text);
+}
+.caption {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-4);
+  color: rgb(var(--text-1));
+  font-size: var(--fs-s);
+}
+.thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16/9;
+  width: 100%;
+  overflow: hidden;
+}
+.cr-select canvas {
   display: block;
   width: 100%;
 }
@@ -627,20 +578,6 @@ watchPostEffect((dispose) => {
 }
 .cr-detail-scroll {
   flex: 1;
-}
-.preview {
-  position: relative;
-  margin: var(--space-4) 0;
-}
-.preview canvas {
-  border-radius: var(--r-sm);
-}
-.preview .ds-icon-button {
-  position: absolute;
-  bottom: var(--space-3);
-  left: var(--space-3);
-  background: rgb(var(--media-overlay-bg) / 0.8);
-  color: rgb(var(--media-overlay-fg));
 }
 p {
   font: var(--font-s);

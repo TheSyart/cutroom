@@ -91,3 +91,16 @@ node desktop/tests/motion-installed.e2e.mjs
 ```
 
 最后一条使用已安装的 App 与临时配置目录。工程验收每项只导出六帧，用于确认版本、渲染和导出路径。全长还原度、音乐匹配和逐片艺术复审另行判断。
+
+## 离线源码预检
+
+在装有本地移植包的机器上，从仓库根目录运行。需要 Node 24、项目与 desktop 依赖和 Chrome。命令只读取本机资源，报告写入 dist。
+
+```sh
+mkdir -p dist/gallery-review
+node scripts/motion-library/build-index.mjs --check
+node scripts/motion-library/ports/verify-installed.mjs --inventory dist/gallery-review/verified.json
+node scripts/motion-library/verify-direct.mjs dist/gallery-review/verified.json dist/gallery-review/direct.json
+```
+
+第一份报告按唯一编号记录版本、分组、帧数、音轨哈希和渲染入口。第二份记录每款的首帧、末帧及反向定位到约 35% 位置的绘制调用结果。移植包在独立来源的沙箱页面内加载，请求仅从已校验的清单读取。报告的 ms 包含加载和三次绘制，不能当作播放帧率。此项预检无法验证像素正确性、正式 App 交互、音画同步或导出。

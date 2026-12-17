@@ -39,7 +39,12 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE
   const result = spawnSync(
     executable,
-    ['--emperor-packaged-smoke', '--emperor-smoke-receipt', receipt],
+    [
+      '--force-color-profile=srgb',
+      '--emperor-packaged-smoke',
+      '--emperor-smoke-receipt',
+      receipt,
+    ],
     {
       env,
       timeout: full ? 900000 : 120000,
@@ -69,6 +74,24 @@ async function main() {
     ),
   )
   const manifest = JSON.parse(bytes)
+  const {
+    checkSkillInventory,
+    validateRuntimeManifest,
+  } = require('./before-pack.cjs')
+  const runtimeRoot = resolve(executable, '../../Resources/runtime-defaults')
+  validateRuntimeManifest(runtimeRoot, record.version)
+  const repoRoot = resolve(__dirname, '../..')
+  checkSkillInventory(manifest, repoRoot)
+  for (const file of manifest.files.filter((f) =>
+    f.path.startsWith('skills/'),
+  )) {
+    if (
+      !readFileSync(join(repoRoot, file.path)).equals(
+        readFileSync(join(runtimeRoot, file.path)),
+      )
+    )
+      throw new Error('Stale packaged skill: ' + file.path)
+  }
   const report = {
     schemaVersion: 3,
     appVersion: record.version,
@@ -100,7 +123,7 @@ async function main() {
   const output = resolve(__dirname, '..', 'dist', 'packaged-smoke')
   mkdirSync(output, { recursive: true })
   if (env.CUTROOM_VERIFY_MOTION_LIBRARY === '1') {
-    const { sheet, checks, installed } = record.motion
+    const { sheet, checks, installed, galleryCaptures } = record.motion
     const ids = Object.keys(
       require('../../packages/core/src/editing/reuse/port-lock.json'),
     )
@@ -111,7 +134,14 @@ async function main() {
           '/' +
           ids.length,
       )
-    if (full && ids.some((id) => !checks.some((row) => row.id === id)))
+    if (
+      full &&
+      (new Set(checks.map((row) => row.id)).size !== artifact.recipes ||
+        checks.some((row) => row.views?.length !== 3 || row.unique < 2) ||
+        ids.some(
+          (id) => !checks.some((row) => row.id === id && row.mode === 'port'),
+        ))
+    )
       throw Error('Incomplete motion playback checks')
     const name = full ? 'motion-all' : 'motion-sample'
     writeFileSync(
@@ -120,7 +150,7 @@ async function main() {
     )
     writeFileSync(
       join(output, name + '.json'),
-      JSON.stringify({ artifact, installed, checks }, null, 2),
+      JSON.stringify({ artifact, installed, checks, galleryCaptures }, null, 2),
     )
     console.log(
       'Motion gallery checks',

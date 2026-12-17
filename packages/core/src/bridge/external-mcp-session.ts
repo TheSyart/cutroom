@@ -127,7 +127,7 @@ const projectTool = {
 const skillTool = {
   name: 'cutroom_skill',
   description:
-    'List or read Cutroom production skills (builtin 8-role craft manuals plus bound project .cutroom/skills). Works before selecting a project. Pass reference (e.g. "references/styles/industrial-hardware.md#IH1") to fetch a compact #ID recipe slice.',
+    'List or read Cutroom production skills (builtin 10-role craft manuals plus bound project .cutroom/skills). Works before selecting a project. Pass reference (e.g. "references/styles/industrial-hardware.md#IH1") to fetch a compact #ID recipe slice.',
   inputSchema: {
     type: 'object' as const,
     additionalProperties: false,
@@ -670,7 +670,9 @@ export class ExternalMcpSession {
         )
           return denied(
             'review_unavailable',
-            '仍缺全片音画自检。请立即调用 video_handoff_note requestAssessment:{autoDirector:true,versionId,sha256} 完成双审，running 时原样轮询。',
+            t.creative
+              ? '创作任务须先提交本版导演完整音画自检及逐幕意见，再发起独立创作复审。'
+              : '仍缺全片音画自检。请立即调用 video_handoff_note requestAssessment:{autoDirector:true,versionId,sha256} 完成双审，running 时原样轮询。',
           )
         if (!(await (receiver.authorize ?? receiver.allowed)(binding)))
           return denied(
@@ -1389,7 +1391,7 @@ export class ExternalMcpSession {
               (name === 'make-topic-film'
                 ? 'Topic: ' +
                   args.topic +
-                  '. First design a film plan with a clear hook, act structure, and payoff.'
+                  '. Use script-writer and concept-explainer for narration, compare written hooks, map the payoff and submit screenplay and direction together.'
                 : 'First inspect media coverage, editing pacing, subtitles, and motion to build a director plan.') +
               ' Bound project: ' +
               JSON.stringify(binding.name) +

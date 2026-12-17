@@ -165,7 +165,7 @@ async function handleDismiss(): Promise<void> {
     v-model:open="open"
     :width="640"
     title="将 Cutroom 插件装载到你的外部 Agent"
-    description="一次授权即可把 cutroom-mcp 本地桥接（34 个剪辑/动效/封面工具）与 8 项 cutroom-* 创作技能原子装入所选客户端，在外部 IDE 中直接操控当前画布并双向续接。"
+    description="一次授权即可把 cutroom-mcp 本地桥接（34 个剪辑/动效/封面工具）与 10 项 cutroom-* 创作技能原子装入所选客户端，在外部 IDE 中直接操控当前画布并双向续接。"
   >
     <div class="auth-body" data-testid="external-agent-auth-modal">
       <Notice v-if="errorText" tone="error" :title="errorText" />

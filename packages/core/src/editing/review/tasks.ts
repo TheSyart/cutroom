@@ -1,3 +1,5 @@
+import { checkPlan } from './visual-explanation'
+import { scriptViews } from './screenplay'
 import { portableDigest } from '../project-layout'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -257,6 +259,13 @@ export function summary(ctx: Context, t: Task) {
     owned: t.owner === actor(ctx),
     mode: t.mode,
     policy: t.policy,
+    ...(t.policy.screenplay && { script: scriptViews(t.policy.screenplay) }),
+    ...(t.pending?.nextPolicy?.screenplay && {
+      proposedScript: scriptViews(
+        t.pending.nextPolicy.screenplay,
+        t.policy.screenplay,
+      ),
+    }),
     ...(t.creative && {
       creative: {
         ...t.creative,
@@ -323,6 +332,7 @@ export function taskAction(
           fail('请求编号已用于其他方向。')
         return summary(ctx, existing)
       }
+      checkPlan(a.policy.screenplay)
       const previous = active(db) && own(ctx, db)
       const t = create(ctx, db, a.requestId, a.policy, a.mode)
       t.priorTaskId = previous?.approved
@@ -332,13 +342,20 @@ export function taskAction(
         if (
           !managedGrant ||
           previous ||
-          t.policy.creative ||
-          t.policy.input !== 'footage'
+          !(
+            (!t.policy.creative && t.policy.input === 'footage') ||
+            (t.mode === 'managed' &&
+              t.policy.screenplay &&
+              ((t.policy.input === 'topic' && t.policy.creative) ||
+                t.policy.input === 'lockedScript'))
+          )
         )
           fail(
             '无人值守开工仅限已授权托管的空闲工程和明确的剪辑方向。',
             'managed_permission_required',
           )
+        if (t.policy.creative || t.policy.input === 'topic')
+          t.creative = await initializeCreative(ctx, t.policy)
         t.approved = true
         t.delegation = {
           epoch: t.epoch,
@@ -383,6 +400,22 @@ export function taskAction(
       const proposalId = digest([a.policy, a.change, ctx.project.revision])
       if (t.pending?.nextPolicy && t.pending.revision !== ctx.project.revision)
         delete t.pending
+      if (t.pending?.proposalId === proposalId) return summary(ctx, t)
+      checkPlan(a.policy.screenplay)
+      const prior = t.pending?.nextPolicy ?? t.policy
+      if (prior.screenplay) {
+        const next = a.policy.screenplay
+        if (!next || next.revision !== prior.screenplay.revision + 1)
+          fail('请读取最新文稿并递增版本', 'revision_conflict')
+        if (
+          t.pending &&
+          !t.approved &&
+          !t.pending.nextPolicy &&
+          t.pending.proposalId === digest(t.policy)
+        )
+          delete t.pending
+        else if (t.pending?.nextPolicy?.screenplay) delete t.pending
+      }
       if (t.pending && t.pending.proposalId !== proposalId)
         fail('请先处理或取消上一个待答问题。', 'question_pending')
       t.pending ??= {
@@ -774,6 +807,8 @@ export async function directionSnapshot(ctx: Context) {
       mode: t.mode,
       approved: t.approved,
       directionVersion: t.directionVersion,
+      scriptRevision: p.screenplay?.revision,
+      proposedScriptRevision: t.pending?.nextPolicy?.screenplay?.revision,
       direction: p.direction.slice(0, 350),
       input: p.input,
       creative: t.creative && {

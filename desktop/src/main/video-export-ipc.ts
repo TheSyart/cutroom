@@ -1,7 +1,10 @@
-import { PortPlayer, openPack } from './motion-port'
+import { openPack } from './motion-host'
+import pins from '../../../packages/core/src/editing/reuse/port-lock.json'
+import { existsSync } from 'node:fs'
 import {
   portFor,
   listMotionPorts,
+  portRoot,
 } from '../../../packages/core/src/editing/reuse/ports'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -45,9 +48,17 @@ export function registerVideoExportIpc(
   // contents, and the user chooses the destination in the native dialog.
   ipcMain.handle(PORT_LIST_CHANNEL, (event) => {
     trustedRendererPolicy.authorizeIpc(event)
-    return listMotionPorts()
+    const ports = listMotionPorts()
+    // A clean installation uses bundled drawings. With a local pack collection
+    // a missing pin must never silently substitute a different composition.
+    if (!existsSync(portRoot)) return ports
+    return Object.fromEntries(
+      Object.keys(pins).map((id) => [
+        id,
+        ports[id] ?? { frames: 1, audio: null, unavailable: true },
+      ]),
+    )
   })
-  const galleryPlayer = new PortPlayer()
   ipcMain.handle(PORT_CHANNEL, async (event, id, frame) => {
     trustedRendererPolicy.authorizeIpc(event)
     if (typeof id !== 'string' || !portFor(id)) throw Error('未知动效')
@@ -57,8 +68,7 @@ export function registerVideoExportIpc(
       if (!name) throw Error('无音轨')
       return new Uint8Array(await pack.file(name))
     }
-    if (!Number.isSafeInteger(frame)) throw Error('无效帧')
-    return galleryPlayer.render(id, frame, 768)
+    throw Error('仅可读取封面与音轨')
   })
   ipcMain.handle(SAVE_DRAW_SOURCE_CHANNEL, async (event, id: unknown) => {
     trustedRendererPolicy.authorizeIpc(event)

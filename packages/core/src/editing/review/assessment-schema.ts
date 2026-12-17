@@ -1,3 +1,4 @@
+import { explanationReview } from './visual-explanation'
 import { intentReview } from './intent-schema'
 import { z } from 'zod'
 export const dimensions = [
@@ -83,6 +84,7 @@ export const assessmentInput = z
     audio: z.enum(['none', 'technical', 'listened']),
     summary: text,
     issues: z.array(issue).max(100),
+    explanations: z.array(explanationReview).max(100).optional(),
     fallbackReason: text.optional(),
     hostReview: z
       .strictObject({

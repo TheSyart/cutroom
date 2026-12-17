@@ -1,44 +1,10 @@
 import { BrowserWindow, session } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { join, extname } from 'node:path'
-import {
-  portFor,
-  portRoot,
-  checkPortFile,
-} from '../../../packages/core/src/editing/reuse/ports'
-const mime: Record<string, string> = {
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.wav': 'audio/wav',
-  '.m4a': 'audio/mp4',
-}
-export async function openPack(id: string) {
-  const spec = portFor(id)
-  if (!spec) throw Error('未知动效')
-  const dir = join(portRoot, spec.digest)
-  const manifest = await readFile(join(dir, 'manifest.json'))
-  checkPortFile(manifest, spec.digest)
-  const files: Record<string, string> = JSON.parse(manifest.toString()).files
-  async function file(name: string) {
-    if (name === 'manifest.json') return manifest
-    if (
-      (name !== 'poster.png' && !Object.hasOwn(files, name)) ||
-      name.split('/').some((x) => !x || x === '.' || x === '..')
-    )
-      throw Error('无效资源')
-    const b = await readFile(join(dir, name))
-    return checkPortFile(b, name === 'poster.png' ? spec!.poster : files[name]!)
-  }
-  return { file, files, dir, spec }
-}
+import { portFor } from '../../../packages/core/src/editing/reuse/ports'
+import { openPack, packResponse } from './motion-host'
+// Only the project renderer uses this path. Packaged QA guards this boundary.
+let captures = 0
+export const projectCaptureCount = () => captures
 export class PortPlayer {
   private win?: BrowserWindow
   private current = ''
@@ -83,26 +49,7 @@ export class PortPlayer {
           const name = decodeURIComponent(url.pathname.slice(1))
           if (url.hostname !== 'sample' || name.startsWith('source/'))
             return new Response(null, { status: 403 })
-          let b = await pack.file(name)
-          // Wait for large slide tiles in series. Electron can reject parallel decode
-          // after onload even when the image has already been decoded by Chromium.
-          if (id === 'L15' && name === 'styles/microscope/demo/film.js') {
-            b = Buffer.from(
-              b
-                .toString()
-                .replace(
-                  'await Promise.all(Object.values(IM).map(im => im.decode()));',
-                  'for (const im of Object.values(IM)) { try { await im.decode() } catch(error) { if (!im.complete || !im.naturalWidth) throw error; const probe=document.createElement("canvas"); probe.width=probe.height=1; probe.getContext("2d").drawImage(im,0,0,1,1); } }',
-                ),
-            )
-          }
-          return new Response(new Uint8Array(b), {
-            headers: {
-              'Content-Type': mime[extname(name)] ?? 'application/octet-stream',
-              'Content-Security-Policy':
-                "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'none'",
-            },
-          })
+          return await packResponse(pack, id, name)
         } catch {
           return new Response(null, { status: 404 })
         }
@@ -147,6 +94,7 @@ export class PortPlayer {
         Math.min(frame, spec.frames - 1) +
         ').then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))',
     )
+    captures++
     const shot = (await wc.debugger.sendCommand('Page.captureScreenshot', {
       format: 'png',
       clip: { x: 0, y: 0, width: 1920, height: 1080, scale: width / 1920 },

@@ -36,13 +36,13 @@ function hostDescription(host: ExternalAgentPluginStatus): string {
     case 'antigravity':
       return '原生一体式插件包（自动迁出旧版裸 mcp_config.json，输入框 @ -> Plugins 直接显示 Cutroom）'
     case 'claude_code':
-      return '注册 ~/.claude.json 并同步 8 项托管命名空间技能，任意工作目录均可直接剪辑'
+      return '注册 ~/.claude.json 并同步 10 项托管命名空间技能，任意工作目录均可直接剪辑'
     case 'codex':
       return '写入 config.toml 与 cutroom-* 命名空间技能（完全隔离已有自有技能）'
     case 'cursor':
-      return '注册 ~/.cursor/mcp.json 并同步 8 项 cutroom-* 命名空间技能'
+      return '注册 ~/.cursor/mcp.json 并同步 10 项 cutroom-* 命名空间技能'
     case 'claude_desktop':
-      return '通过 initialize.instructions 与 cutroom_skill 协议自举动态获取全部 8 项技能'
+      return '通过 initialize.instructions 与 cutroom_skill 协议自举动态获取全部 10 项技能'
   }
 }
 
@@ -155,7 +155,7 @@ onMounted(() => {
 
 <template>
   <SettingsSection
-    intro="授权并管理本机外部 Agent 的 Cutroom 插件包（含 cutroom-mcp 本地桥接与 8 项 cutroom-* 独立命名空间创作技能，升级后自动同步且支持一键零残留卸载）。"
+    intro="授权并管理本机外部 Agent 的 Cutroom 插件包（含 cutroom-mcp 本地桥接与 10 项 cutroom-* 独立命名空间创作技能，升级后自动同步且支持一键零残留卸载）。"
     data-testid="external-agents-section"
   >
     <Notice v-if="errorText" tone="error" :title="errorText" />

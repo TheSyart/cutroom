@@ -5,6 +5,32 @@ description: Direct, prototype, author, and visually verify Cutroom 2.5D/3D moti
 
 # Cutroom Motion Director (V3 · Unified High-Craft Standard)
 
+## 让主体演出值得追看的变化
+
+**让小动作长成新的整体。** 在已有首尾草图间补一个最关键的过程状态。先做最有风险的转变，再铺细节。决定主体动作的哪个可见属性会延续到更大结果，给它一次看得清的传递。变化可沿空间、时间或人物反应展开。多对象按真实约束产生差异，远看要能形成新的轮廓、结构或行为，近看仍是刚才的规律。让原有细节有去处，避免叠满图标、复制装饰、全体同时亮起或突然换一张海报。小屏静音连看，若停在前后两帧之间都找不到转变发生的瞬间，先重演过程。
+
+**先试首尾，再填中段。** 在同一场景草图里先排第一眼、首个有后果的动作、终局变化前后四个状态。第一眼要有能认出的主体或关系。前 3 秒让主体已经在做一件有悬念的事，别把有限时间花在等待素材就位、轮流入场或只增加数量上。越抽象，越要让观众在小屏上看清它的轮廓、处境和意图。试把第一秒与第三秒并排，若只多了几样东西却没有新的预期，改动作。
+
+**把最强变化留给证据。** 想象拿掉末尾的字幕、泛光、音效和镜头缩放，主体本身还能留下什么冲击？可以是形态重组后终于被认出、局部作用传遍整个系统、两个从未同框的后果第一次并列，或一直停不下来的运动突然稳定。按机制选，不强求宏大场面。先清掉竞争动作，再把力量传到结果，让观众有一段能读懂的余韵。最后一次视点变化不能把关键结果缩成看不见的小点。若第一眼已经亮出答案，末尾必须让人发现之前看不见的原因或代价。
+
+新做动效时沿用剪辑导演选中的创意。没有现成方向时，先用简短文字比较不同演法，按观看欲望、可见因果与可执行性选一种。想象静音全屏播放，第一眼有什么正在发生，观众会追着什么看，最后哪幅画面值得记住？若只剩逐句更换的说明图，先改演法再选材质。不要为无关的小修重开设计。
+
+1. **先排主角。** 把最重要的动作做成画面本身。缩到手机大小，主角轮廓、动作方向与结果都要能直接分辨。主动运用留白、景深、遮挡和明暗控制注意力。除非题材确需，去掉常驻外框、进度条、页码、重复标题、复述旁白的标签与无关 HUD。保留必要的刻度、单位和辨认线索。
+2. **给动作以动机。** 选一个与机制有关的力量或规则，设计预备、触发、传递和余势。根据题材用惯性、延迟、形变、轨迹或群体差异。次级运动由主动作带出，不能盖过它。数值证据不得为了弹性或冲击力而越界。群体要能看出个体怎样影响整体。让观众先认清行为，再让数量、尺度或视角变化带来惊喜。
+3. **安排峰值与反差。** 全程保持制作精度，允许运动强弱变化。选一次最重要的揭晓，提前减弱竞争元素，用真正的状态变化兑现期待。让镜内相机选择能揭示关系的角度，跟住关键物直到观众看清变化。结束时回到问题所指的具体结果。并非每句都要切镜或加速。
+4. **以实片推翻草图。** 按实际时间从首次动作一路看到结果。指出最想继续看和最容易移开视线的时刻。只有构图漂亮却无法追踪主体时，先换调度与因果动作。若仍然只是图文讲义，回到剪辑导演的构思选择。保留可回退版本，服从既有轮次与范围。
+
+
+## 先验证最难的一拍
+
+若只看起点和结果会误会过程，先演清中间缺的那一步。挑一个观众能从结果追回来源的细节，让它在变化前就可辨认，直到新关系读清。例如让人先看见接触的位置，或在重排时能跟住同一份数量。停在变化中途，检查关键处有没有被遮住、换了对象或凭空改了数量。结果一眼可懂时省掉多余拆解。
+
+1. 从 script.explanationPlan 找最易误读的变化，先在真实画幅做局部试片。先读资源库候选源码与许可，同区间比较主体可编辑性、空间层次和动作是否讲清条件。候选不合适才新建，记录理由。优先保留对象、镜头、字幕和音效的独立编辑能力。外部渲染留源码、参数、依赖和时间映射，明确哪些层已合成。
+2. 明确前中后景、接触点、材质对光的反应、速度起落与停稳。因果涉及深度时用真实空间投影和遮挡。坐标图保持单位与原点稳定。让实际样本变成曲线上的点，重放后能还原样本。粒子、数字滚动和装饰光效不得代替变化本身。
+3. 分别检查初态、触发、结果和跨镜接点，再原速播放。静音遮字幕仍能推断原因才扩大制作。只有文字变就改主体，只有装饰动就改变量，失去空间关系就重排镜头。失败写入导演意见，局部重做并重验。通过独立审核后沿用资源库归档与回读流程，核对新工程确能检索后才声称复用成功。
+
+Reuse `concept-explainer` for a missing causal plan. Own internal scene cameras and demonstration labels. Coordinate one focus with the footage camera. Never repeat narration as a second caption.
+
 For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
 
 For authorized edits use video_resource_use mode=audition with queryId, 1–3 refs, requestId, expectedRevision (precision draft uses runId and generation) and bindings {startMs,durationMs}. For two ideas use identical conditions. Inspect real media, use video_resource_read mode=compare with aligned refs and evidenceIds, then prepare with the same bindings, chosen ref and decision {auditionId,reason}. Apply returned begin via video_motion_begin, add instanceId with workId and expectedSeq through video_motion_object, inspect, finish and verify placements. If neither works, explain why and author a new action. Use old media and component checkout tools for files. Do not export to populate the library.
@@ -27,7 +53,7 @@ Import separate model renders via video_import_assets using filenames 模型预�
 - Never stack conflicting style prompts monolithically. Separate every film into **3 orthogonal design roles** via `references/styles/style-index.md#INDEX`:
   1. **Axis A · Primary Visual Materiality (1 of 10 Families)**: Pick **one** cohesive material world per film (light/dark luminance alternation inside the same family is encouraged).
   2. **Axis B · Motion & Camera Physics Grammar (`references/motion-patterns-1080p.md`)**: Choose how scenes travel and connect (one-take `camZ`/`camX` flight, match cut, titanium occlusion wipe, seeded particle morphing, pen-tip stroke growth, 3Blue1Brown geometric interpolation, or living mechanical apparatus).
-  3. **Axis C · Editorial Layout & 2–3 Color Discipline (`references/styles/kinetic-typography.md#KT1`)**: Lock exact font hierarchy, mobile-safe floors (`>= 28px` body at 1080p), and at most 2 restrained accent colors over 90%+ neutral ground.
+  3. **Axis C · Editorial Layout & 2–3 Color Discipline (`references/styles/kinetic-typography.md#KT1`)**: Lock exact font hierarchy, mobile-safe floors (`>= 28px` body at 1080p), and a restrained hierarchy of accents that preserves meaningful image colors.
 
 ## 2. Six Blocking Combat Redlines (Mandatory — Never Bypass)
 
@@ -36,7 +62,7 @@ Import separate model renders via video_import_assets using filenames 模型预�
 3. **Clean Screen-Recording Cinema Camera (Zero Callout Boxes/Masks)**: When presenting real desktop, web, or mobile screen recordings, NEVER overlay misaligned red highlight boxes, dark vignette masks, or floating text callouts over the footage. Keep recordings 100% clean and drive smooth edge-clamped zoom/pan camera framing (`cameraClips` / `sampleCam`, `references/styles/live-ui-product.md#UI3`) keeping paired UI elements (e.g., label + action button) cleanly in-frame together.
 4. **Purposeful motion and readable results**:
    - NEVER paste static AI-generated PNG stickers pretending to be motion; reserve generated/real raster assets strictly for factual real-world evidence or hero sculptural props.
-   - NEVER default to isolated `#0B0F19` dark glass PPT dashboard walls, purple-blue glowing orbs, neon dashed borders, or flat black openers. Start bright/tactile by default unless the user explicitly asks for dark noir.
+   - NEVER default to isolated `#0B0F19` dark glass PPT dashboard walls, purple-blue glowing orbs, neon dashed borders, or flat black openers. Choose light or dark from subject contrast, mood and the reveal. Keep the opening readable.
    - Carry the subject and focal point into the next shot, or make an intentional cut. Keep the result still during reading. Record the reason for a hold in designBrief.holds.
 5. **Dual Native 3D Depth Engines (Ban Hand-Rolled Canvas2D 3D)**: Never depth-sort multi-part 3D geometry manually in Canvas2D (guaranteed Z-fighting/clipping). Use:
    - **HTML/SVG + CSS `preserve-3d`** for 2.5D live product windows, 20-layer `sculptLogo3D`, isometric teardowns, and mechanical consoles;
@@ -128,9 +154,11 @@ For a spatial rehearsal, bind foreground, subject and background to distinct edi
 - [references/sandbox-runtime-contract.md](references/sandbox-runtime-contract.md) — `#S1` Signature & `mulberry32(seed)`, `#S2` DOM Cloning & Once-Cached Textures, `#S3` Native `cm.webgl` `THREE` Contract, `#S4` Safe Zones & Graded Audit, `#S5` Project Trials and Local Review
 - [references/motion-patterns-1080p.md](references/motion-patterns-1080p.md) — `#P1` One-Take Camera Physics (`camZ`/`camX`, Focal Kick, Shake), `#P2` Seeded Particle Rejection-Sampling & Glyph Morph, `#P3` Living Physical Apparatus & Conduit Patterns
 
-For an exact style, read [references/draw.md](references/draw.md) with the matching fragment (for example `#M1`), then `#shared` and each listed part by fragment. Use a 1920×1080 canvas. Concatenate `const params={zoom:1,speed:1};`, shared, ordered parts and the scene body. For project=true prefix the first cm.webgl call with `const view=`. The 180-frame demo is a starting point. Adapt timing and subject to the narration and review the new composite.
+For an exact style, read [references/draw.md](references/draw.md) with the matching fragment (for example `#M1`), then `#shared` and each listed part by fragment. Use a 1920×1080 canvas. Concatenate `const params={zoom:1,speed:1};`, shared, ordered parts and the scene body. For project=true prefix the first cm.webgl call with `const view=`. Most demos run for 180 frames. Use the native durations below for MF1 and MF2. Adapt timing and subject to the narration and review the new composite.
 
-**Full 342-Style Community Prompt Catalog (372 Total with 30 Cutroom Native Styles)** — load any exact style ID on demand via `skill("motion-director", reference="references/catalog/<file>#<ID>")` (e.g. `references/catalog/series-ag.md#B6`, `references/catalog/series-z.md#Z5`, `references/catalog/series-m.md#M18`):
+**MotionFace** — read the full scene from `references/draw.md#MF1` for 小克手绘剪辑小剧场 (剪视频, 900 frames at 30 fps) or `references/draw.md#MF2` for 鱼眼短信 (Fisheye, 摩尔纹, 暗角, 60 frames at 30 fps). MF2 preserves its 1080×1102 message plane within the stage. Keep the native framing when reusing it.
+
+**Full 342-Style Community Prompt Catalog (374 total including 30 Cutroom native styles and two MotionFace scenes)** — load any exact style ID on demand via `skill("motion-director", reference="references/catalog/<file>#<ID>")` (e.g. `references/catalog/series-ag.md#B6`, `references/catalog/series-z.md#Z5`, `references/catalog/series-m.md#M18`):
 
 - [references/catalog/series-ag.md](references/catalog/series-ag.md) — Series A–G Code Samples + One-Take `#B6` (27 styles: `#A1`..`#G2`, `#B6`)
 - [references/catalog/series-m.md](references/catalog/series-m.md) — Series M Dynamic & Explainer Grammar (40 styles: `#M1`..`#M40`)

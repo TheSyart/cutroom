@@ -16,7 +16,7 @@ export function createGl() {
     state = undefined
   }
   return {
-    frame(id, t, zoom, preview) {
+    frame(id, t, zoom, preview, resolution) {
       return {
         webgl(canvas, setup) {
           const key = id + '@' + zoom
@@ -24,8 +24,9 @@ export function createGl() {
             clear()
             state = { ...setup(THREE), key }
           }
-          const width = preview ? 960 : 480
-          renderer.setSize(width, (width * 9) / 16, false)
+          const width = preview ? Math.min(3840, resolution || 960) : 480
+          if (renderer.domElement.width !== width)
+            renderer.setSize(width, Math.round((width * 9) / 16), false)
           state.update(t)
           renderer.render(state.scene, state.camera)
           const ctx = canvas.getContext('2d')

@@ -1,3 +1,4 @@
+import { motionHostId } from './motion-host'
 export interface IpcFrameLike {
   readonly url: string
   readonly top: unknown
@@ -32,7 +33,7 @@ export interface TrustedRendererPolicy {
     targetUrl: string,
     currentUrl?: string,
   ): void
-  /** `will-frame-navigate`: subframes never navigate (frame-src 'none'). */
+  /** `will-frame-navigate`: only verified local motion origins may load in subframes. */
   handleFrameNavigation(event: FrameNavigationEventLike): void
   handleWindowOpen(details: { url: string }): { action: 'deny' }
   authorizeIpc(event: unknown): void
@@ -105,7 +106,9 @@ export function createTrustedRendererPolicy(opts: {
       openEligibleExternal(targetUrl)
     },
     handleFrameNavigation(event) {
-      if (!event.isMainFrame) event.preventDefault()
+      if (event.isMainFrame) return
+      const url = parseUrl(event.url)
+      if (!url || !motionHostId(url)) event.preventDefault()
     },
     handleWindowOpen(details) {
       if (!isTrustedUrl(details.url)) openEligibleExternal(details.url)

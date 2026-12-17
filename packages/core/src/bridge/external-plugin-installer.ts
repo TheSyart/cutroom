@@ -14,6 +14,7 @@ import {
  */
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -526,7 +527,7 @@ export function inspectExternalAgentPlugin(
       opts.launcherPath,
     )
     let installState: ExternalAgentPluginInstallState = 'not_installed'
-    if (mcp.present && sk.installedCount === expectedSkillsCount) {
+    if (mcp.present && sk.installedCount > 0) {
       installState =
         sk.allCurrent && mcp.command === opts.launcherPath
           ? 'installed_local'
@@ -562,7 +563,7 @@ export function inspectExternalAgentPlugin(
       opts.launcherPath,
     )
     let installState: ExternalAgentPluginInstallState = 'not_installed'
-    if (mcp.present && sk.installedCount === expectedSkillsCount) {
+    if (mcp.present && sk.installedCount > 0) {
       installState =
         sk.allCurrent && mcp.command === opts.launcherPath
           ? 'installed_local'
@@ -598,7 +599,7 @@ export function inspectExternalAgentPlugin(
       opts.launcherPath,
     )
     let installState: ExternalAgentPluginInstallState = 'not_installed'
-    if (mcp.present && sk.installedCount === expectedSkillsCount) {
+    if (mcp.present && sk.installedCount > 0) {
       installState =
         sk.allCurrent && mcp.command === opts.launcherPath
           ? 'installed_local'
@@ -642,7 +643,7 @@ export function inspectExternalAgentPlugin(
     targetPaths: [p.mcpConfig],
     components: [
       'claude_desktop_config.json 中的 cutroom MCP 服务',
-      '通过 initialize.instructions + cutroom_skill 工具动态获取全部 8 项技能',
+      '通过 initialize.instructions + cutroom_skill 工具动态获取全部 10 项技能',
     ],
   }
 }
@@ -683,6 +684,31 @@ export function listExternalAgentPlugins(
   }
 }
 
+// A newly introduced name may already belong to the user. Never adopt it
+// implicitly, even when other roles in this host are managed by Cutroom.
+function skillConflict(
+  id: ExternalAgentPluginId,
+  opts: ExternalPluginInstallerOptions,
+) {
+  const paths = hostPaths(
+    id,
+    opts.homeDir ?? homedir(),
+    opts.platform ?? process.platform,
+  )
+  const dirs =
+    'skillsDir' in paths
+      ? compileExternalSkillsFiles(opts.skillsSourceDir, '').skillNames.map(
+          (name) => join(paths.skillsDir, name),
+        )
+      : 'pluginDir' in paths
+        ? [paths.pluginDir]
+        : []
+  return dirs.find((dir) => {
+    const entry = lstatSync(dir, { throwIfNoEntry: false })
+    return entry && (!entry.isDirectory() || !readManifest(dir))
+  })
+}
+
 export function installExternalAgentPlugins(
   ids: readonly ExternalAgentPluginId[],
   opts: ExternalPluginInstallerOptions,
@@ -697,6 +723,9 @@ export function installExternalAgentPlugins(
     if (current.installState === 'installed_marketplace') {
       continue
     }
+    const conflict = skillConflict(id, opts)
+    if (conflict)
+      throw new Error('保留已有的非托管目录，未安装 Cutroom 插件 ' + conflict)
     if (id === 'antigravity') {
       const p = hostPaths('antigravity', homeDir, platform)
       const compiled = compileExternalPluginBundle({
@@ -736,11 +765,12 @@ export function installExternalAgentPlugins(
         opts.skillsSourceDir,
         '',
       )
-      setJsonMcpServer(
-        p.mcpConfig,
-        true,
-        buildMcpServerEntry('local', opts.launcherPath, false),
-      )
+      if (hasJsonMcpServer(p.mcpConfig).command !== opts.launcherPath)
+        setJsonMcpServer(
+          p.mcpConfig,
+          true,
+          buildMcpServerEntry('local', opts.launcherPath, false),
+        )
       writeManagedSkillsDir(p.skillsDir, opts.skillsSourceDir, {
         managedBy: 'cutroom-desktop',
         version: CUTROOM_PLUGIN_VERSION,
@@ -759,7 +789,8 @@ export function installExternalAgentPlugins(
         opts.skillsSourceDir,
         '',
       )
-      updateCodexToml(p.mcpConfig, true, opts.launcherPath)
+      if (inspectCodexTomlEntry(p.mcpConfig).command !== opts.launcherPath)
+        updateCodexToml(p.mcpConfig, true, opts.launcherPath)
       writeManagedSkillsDir(p.skillsDir, opts.skillsSourceDir, {
         managedBy: 'cutroom-desktop',
         version: CUTROOM_PLUGIN_VERSION,
@@ -778,11 +809,12 @@ export function installExternalAgentPlugins(
         opts.skillsSourceDir,
         '',
       )
-      setJsonMcpServer(
-        p.mcpConfig,
-        true,
-        buildMcpServerEntry('local', opts.launcherPath, false),
-      )
+      if (hasJsonMcpServer(p.mcpConfig).command !== opts.launcherPath)
+        setJsonMcpServer(
+          p.mcpConfig,
+          true,
+          buildMcpServerEntry('local', opts.launcherPath, false),
+        )
       writeManagedSkillsDir(p.skillsDir, opts.skillsSourceDir, {
         managedBy: 'cutroom-desktop',
         version: CUTROOM_PLUGIN_VERSION,
@@ -801,11 +833,12 @@ export function installExternalAgentPlugins(
         opts.skillsSourceDir,
         '',
       )
-      setJsonMcpServer(
-        p.mcpConfig,
-        true,
-        buildMcpServerEntry('local', opts.launcherPath, false),
-      )
+      if (hasJsonMcpServer(p.mcpConfig).command !== opts.launcherPath)
+        setJsonMcpServer(
+          p.mcpConfig,
+          true,
+          buildMcpServerEntry('local', opts.launcherPath, false),
+        )
       auth.authorizedHosts[id] = {
         installedAt: now,
         skillsSha256,
@@ -883,7 +916,10 @@ export function refreshAuthorizedExternalPlugins(
   const stale: ExternalAgentPluginId[] = []
   for (const id of authorizedIds) {
     const status = inspectExternalAgentPlugin(id, opts)
-    if (status.installState === 'update_available') {
+    if (
+      status.installState === 'update_available' &&
+      !skillConflict(id, opts)
+    ) {
       stale.push(id)
     }
   }

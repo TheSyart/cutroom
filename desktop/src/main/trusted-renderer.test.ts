@@ -100,7 +100,7 @@ describe('trusted renderer policy', () => {
     expect(hashOnly.preventDefault).not.toHaveBeenCalled()
   })
 
-  it('blocks every subframe navigation and leaves the main frame to will-navigate', async () => {
+  it('blocks non-gallery subframe navigation and leaves the main frame to will-navigate', async () => {
     const openExternal = vi.fn(async () => undefined)
     const policy = makePolicy({ openExternal })
     const frame = { preventDefault: vi.fn() }

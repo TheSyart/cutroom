@@ -38,7 +38,10 @@ export function statusOf(edition: Edition) {
     r.visual === 'full' &&
     (edition.hasAudio === false || r.audio === 'listened')
   const self = reports.filter((r) => r.role === 'director' && complete(r))
-  const selfChecked = self.length > 0
+  const needsRestaging = self.some((r) =>
+    r.explanations?.some((e) => e.result !== 'visible'),
+  )
+  const selfChecked = self.length > 0 && !needsRestaging
   const conflicts = [
     ...new Set(all.flatMap((r) => r.evidence?.conflicts ?? [])),
   ]
@@ -74,7 +77,11 @@ export function statusOf(edition: Edition) {
     independent,
     required,
     gaps: [
-      ...(!selfChecked ? ['制作 Agent 尚未完成自检'] : []),
+      ...(needsRestaging
+        ? ['概念动效须返修，重渲染后再自检']
+        : !selfChecked
+          ? ['制作 Agent 尚未完成自检']
+          : []),
       ...(!watched ? ['未完整观看成片'] : []),
       ...(!independent ? ['未经过独立完整审片'] : []),
       ...(!independent &&

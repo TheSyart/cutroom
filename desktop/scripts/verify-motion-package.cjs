@@ -39,6 +39,10 @@ function verifyMotionPackage(archive) {
   if (
     !main.includes('dataset.cutroomPort') ||
     !main.includes('motion-ports') ||
+    !renderer.includes('.motion.local') ||
+    !renderer.includes('motion-surface') ||
+    main.includes('galleryPlayer.render') ||
+    !main.includes('motion.local') ||
     ![
       'video-edit-agent:motion-port',
       'video-edit-agent:motion-port-list',

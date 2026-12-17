@@ -1,3 +1,4 @@
+import { motionHostId, motionResponse } from './motion-host'
 import { app, protocol, net } from 'electron'
 import { pathToFileURL } from 'node:url'
 import {
@@ -44,6 +45,8 @@ export function registerAppProtocol(
   const devOrigin = devUrl ? new URL(devUrl).origin : null
   protocol.handle('app', async (request) => {
     const url = new URL(request.url)
+    const motion = motionHostId(url)
+    if (motion) return motionResponse(motion, url, devOrigin)
     const access = appAssetRequestAccess(
       url.host,
       request.headers.get('Origin'),

@@ -36,7 +36,7 @@ const PRODUCTION: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['connect-src', ["'self'", 'app:', 'blob:']],
   ['media-src', ["'self'", 'blob:', 'app:']],
   ['object-src', ["'none'"]],
-  ['frame-src', ["'none'"]],
+  ['frame-src', ['app://*.motion.local']],
   ['base-uri', ["'self'"]],
   ['form-action', ["'none'"]],
 ]

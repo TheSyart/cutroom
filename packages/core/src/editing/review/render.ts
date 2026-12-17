@@ -1,3 +1,4 @@
+import { assessExplanations } from './visual-explanation'
 import { registrations } from './scenes-dependencies'
 import type { TranscriptSegment } from '../analysis/captions'
 import { captureModels } from './runtime-models'
@@ -17,7 +18,7 @@ import { sceneSnapshot } from './scenes'
 import { freezeIntents } from './intent'
 import { requireReceipt } from './receipts'
 import { checkCompletion } from './completion'
-import { statusOf, type Assessment } from './assessment'
+import { assessmentInput, statusOf, type Assessment } from './assessment'
 import { requireSelection } from './creative'
 import { reviewOperation } from './agent'
 import { projectOperation } from '../mcp-operation'
@@ -627,6 +628,23 @@ export async function recordAssessment(
       )
     if (report.issues.some((issue) => issue.at > v.duration))
       fail('问题超出样片时长。')
+    if (
+      report.role === 'director' &&
+      report.visual === 'full' &&
+      !v.reviewRange &&
+      !v.pilotId
+    ) {
+      const fixes = assessExplanations(
+        task.policy.screenplay,
+        v.duration,
+        report.explanations,
+      )
+      if (fixes.length) {
+        if (fixes.length + report.issues.length > 100)
+          fail('动效返修与其他意见合计超过 100 条，请合并重复问题。')
+        report = { ...report, issues: [...report.issues, ...fixes] }
+      }
+    } else if (report.explanations) fail('仅导演整片自检可提交概念观察。')
     const reports = (v.assessments ??= [])
     let externalEvidence: Assessment['evidence']
     const op = projectOperation.getStore()
@@ -682,6 +700,9 @@ export async function recordAssessment(
         fail('独立审片缺少本次独立会话的观察。', 'reviewer_conflict')
       requireReceipt(task, reviewer, v.versionId, v.sha256)
     }
+    // Stored reports are serialized in schema order. Normalize generated fixes
+    // once so reordered JSON on retries does not create duplicate feedback.
+    const reportHash = digest(assessmentInput.parse(report))
     const prior = reports.find(
       ({
         reviewer: id,
@@ -693,7 +714,7 @@ export async function recordAssessment(
       }) =>
         id === reviewer &&
         _e?.scopeKey === evidence?.scopeKey &&
-        digest(stored) === digest(report),
+        digest(stored) === reportHash,
     )
     if (
       !prior &&

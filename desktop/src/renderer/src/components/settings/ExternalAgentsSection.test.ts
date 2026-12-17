@@ -46,7 +46,7 @@ function makeOverview(
         skillsCount: 8,
         supportsBundledSkills: true,
         targetPaths: ['~/.gemini/config/plugins/cutroom/'],
-        components: ['plugin.json', '8 项 cutroom-* 技能'],
+        components: ['plugin.json', '10 项 cutroom-* 技能'],
       },
       {
         id: 'claude_code',
@@ -57,7 +57,7 @@ function makeOverview(
         skillsCount: 8,
         supportsBundledSkills: true,
         targetPaths: ['~/.claude.json', '~/.claude/skills/cutroom-*'],
-        components: ['mcpServers.cutroom', '8 项 cutroom-* 技能'],
+        components: ['mcpServers.cutroom', '10 项 cutroom-* 技能'],
       },
       {
         id: 'codex',

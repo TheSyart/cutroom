@@ -46,6 +46,7 @@ import {
 import { editionPath } from '../review/server'
 import { digest, fail } from '../review/task-schema'
 import { loadTasks, own, update } from '../review/tasks'
+import { explanationPlan } from '../review/visual-explanation'
 import { standards } from '../review/creative-schema'
 import {
   audioTimeline,
@@ -57,28 +58,31 @@ import type { VideoProjectResult } from '../types'
 import { reviewerRequestSchema, type ReviewerRequest } from './reviewer-request'
 export { reviewerRequestSchema } from './reviewer-request'
 
-const critique = assessmentInput.pick({ summary: true, issues: true }).extend({
-  sceneItems: sceneReviewSchema.shape.items.optional(),
-  intentReviews: assessmentInput.shape.hostReview.unwrap().shape.intentReviews,
-  changes: assessmentInput.shape.hostReview.unwrap().shape.changes,
-  playback: assessmentInput.shape.hostReview.unwrap().shape.playback,
-  findings: findingsSchema.optional(),
-  understanding: comprehension.optional(),
-  comparisons: z.array(referenceComparison).max(12).optional(),
-  judgment: z.enum(['meets', 'revise', 'uncertain']).optional(),
-  observations: z
-    .array(
-      z
-        .object({
-          kind: z.enum(['video', 'audio', 'frames']),
-          at: z.number().nonnegative(),
-          detail: z.string().trim().min(1).max(600),
-        })
-        .strict(),
-    )
-    .min(1)
-    .max(2048),
-})
+const critique = assessmentInput
+  .pick({ summary: true, issues: true, explanations: true })
+  .extend({
+    sceneItems: sceneReviewSchema.shape.items.optional(),
+    intentReviews:
+      assessmentInput.shape.hostReview.unwrap().shape.intentReviews,
+    changes: assessmentInput.shape.hostReview.unwrap().shape.changes,
+    playback: assessmentInput.shape.hostReview.unwrap().shape.playback,
+    findings: findingsSchema.optional(),
+    understanding: comprehension.optional(),
+    comparisons: z.array(referenceComparison).max(12).optional(),
+    judgment: z.enum(['meets', 'revise', 'uncertain']).optional(),
+    observations: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['video', 'audio', 'frames']),
+            at: z.number().nonnegative(),
+            detail: z.string().trim().min(1).max(600),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(2048),
+  })
 interface Options {
   llm: LlmClient
   visualReview?: { stateRoot: string; model: string; windowLimit: number }
@@ -771,7 +775,12 @@ export function createReviewer(options: Options) {
             start,
             end,
           })),
-          ...(directorPass && { direction, audience, protectedFacts }),
+          ...(directorPass && {
+            direction,
+            audience,
+            protectedFacts,
+            explanationPlan: explanationPlan(task.policy.screenplay),
+          }),
           ...(phase === 'informed' && {
             direction,
             audience,
@@ -868,9 +877,9 @@ export function createReviewer(options: Options) {
               : system) +
             '\n' +
             (directorPass
-              ? '制作自检，根据委托方向逐幕核对字幕、画面、原声和语义，独立复审将另行进行。'
+              ? '制作自检，根据委托方向逐幕核对字幕、画面、原声和语义，独立复审将另行进行。若有非空 explanationPlan，逐概念给 explanations 数组，每项 {conceptId,start,end,before,after,inference,result}。用片内两个不同时刻秒数和实际画面，说明遮掉字幕还可推断什么。result 选 visible、textOnly、decoration、discontinuous 或 unclear。'
               : instructions) +
-            ' 如有 scenes，逐幕给 sceneItems，每项 {sceneId,fingerprint,at,observation,impact,audio,issues:[{id,at,problem,fix,severity}]}。每项明确标注 severity，与全片一致，影响理解、穿模、遮挡等必须修改的缺陷用 required，非必要润色用 suggestion，无问题留空数组。绝对秒定位，观察、声音、影响独立说明。对 intents 逐条给 intentReviews:[{requestId,at,confirmed,observation}]，仅实际画面符合事先声明才可 confirmed。' +
+            ' 对于讲解片，先按画面复述谁因何发生什么变化，再核对旁白。如果只能复读字幕、装饰运动掩盖了因果或转场丢失关键主体，在出现处标为 required 并给出具体改法。 如有 scenes，逐幕给 sceneItems，每项 {sceneId,fingerprint,at,observation,impact,audio,issues:[{id,at,problem,fix,severity}]}。每项明确标注 severity，与全片一致，影响理解、穿模、遮挡等必须修改的缺陷用 required，非必要润色用 suggestion，无问题留空数组。绝对秒定位，观察、声音、影响独立说明。对 intents 逐条给 intentReviews:[{requestId,at,confirmed,observation}]，仅实际画面符合事先声明才可 confirmed。' +
             (edition.motionReview?.length ? semanticReviewInstruction : '') +
             ' 仅在确实缺少听音能力或未收到声音时说明听音受限，区分听到的声音与对声源身份的推断。局部静止或静音请在句首用“起秒–止秒，画面……”标明范围。对 reviewWindows 逐项返回 changes 数组，每项 {at,before,after}，另给该区间的 video 观察。超过 8 秒的有声片需按实际同步视听返回 playback 数组，每项 {start,end,rate:1,sync}，从 0 连续到片尾，每段至多 8 秒，sync 逐段说明具体音画关系。未实际接收到全部画面或原声时不得声明完整。' +
             (permitted.includes('audio')
@@ -969,6 +978,7 @@ export function createReviewer(options: Options) {
           changes,
           playback,
           intentReviews,
+          explanations,
           sceneItems,
           findings,
           summary,
@@ -1116,6 +1126,7 @@ export function createReviewer(options: Options) {
           versionId,
           sha256,
           role: 'independent',
+          ...(directorPass && explanations?.length && { explanations }),
           hostReview: {
             freshContext: true,
             subagent: true,

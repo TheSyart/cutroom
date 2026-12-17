@@ -5,9 +5,32 @@ description: Direct a complete Cutroom film from raw footage, a topic, or a lock
 
 # Cutroom Editorial Director
 
-For a new visual or sound, first use video_resource_search with mode=discover and intent {goal, kinds, query?, avoid?, preferredIds?, durationMs?, events?}. Use exact IDs when requested. No library work for a typo or gain-only change. A lookup-only request stops after search and mode=detail. Never use a pending result as approved.
+## 观看欲望与创意取舍
 
-For authorized edits use video_resource_use mode=audition with queryId, 1–3 refs, requestId, expectedRevision (precision draft uses runId and generation) and bindings {startMs,durationMs}. For two ideas use identical conditions. Inspect real media, use video_resource_read mode=compare with aligned refs and evidenceIds, then prepare with the same bindings, chosen ref and decision {auditionId,reason}. Apply returned begin via video_motion_begin, add instanceId with workId and expectedSeq through video_motion_object, inspect, finish and verify placements. If neither works, explain why and author a new action. Use old media and component checkout tools for files. Do not export to populate the library.
+**从局部到整体。** 想打动观众，先说出一个最小动作，再想哪幅更大的结果会令观众重新看待它。把揭晓前、揭晓那一拍、揭晓后的画面连起来想。让局部进入整体的过程本身值得看。比较已有候选时，至少两案须有不同的终局体验和不同的发生机制。优先选静音也愿意重看、证据又站得住的一案。若题材不支持范围扩大，可让同一动作改变人物关系、功能或处境。勿凭空放大影响。
+
+视觉优先的委托，先按 [局部与整体](references/direction-and-review.md#D7) 看期待、释放和记忆，再按 D6 复核首尾、按 D5 取舍。共用一轮看片、一次记录。知识准确、可辨、授权仍须单独过关，讲得清不能替视觉打分。分歧保留。
+
+**前 3 秒与结尾分开验。** 在下方同一轮构思比较里，每个候选都要说清首个可见事件、观众此刻会猜什么、最后亲眼发现什么。选一个既能让人等、又给得出回报的组合。若两端各有赢家，检查它们能否经由同一件事相连，不能生拼两个精彩镜头。发现核心证据要靠中段讲解才成立，就先展示代价、异常或未完成的目标，留出原因。
+
+短视频和独立展示的片段，试着在第 3 秒暂停。观众应能指出发生的变化和还想看的结果。再从最后一次转折看到结束，能否说出最后新增的发现，并在最后一幅有效画面里指出根据？首尾任一薄弱都单独返看，中段优秀不能代偿。用 [首尾审片](references/direction-and-review.md#D6) 诊断，复用 D5 的取舍与返工流程。中段承接原有问题，慢叙事、短于三秒的镜头和指定片尾按实际观看语境处理。
+
+承担新片或关键段落的创意时，先问“对题材没兴趣的人，此刻还在等什么？”把最有吸引力的一次变化留给真正兑现承诺的时刻。可以从一个未完成的动作、一种反常的结果或一个意外的视角进入。揭晓前让观众有机会猜，揭晓后留出辨认结果的时间。短片中段沿用上文的期待，不重复做片头。
+
+- **先比构思，选一套制作。** 沿用文稿已有的开头比较。定稿、实拍或纯动效也要比较至少两种实质不同的视觉叙事。各用一句话说明第一眼跟谁、为何等下一秒、什么动作改变判断、最后记住什么。按新鲜感、可见的因果、情绪起伏、制作成本和事实边界取舍。保留选中理由与落选方案的关键损失。换皮不算新创意。局部指定修改不用重开整片设计。
+- **先看再解释。** 在已有 scene.shot 的 emotion、question、visibleAnswer 和创作意图里明确想让观众看到的变化。无相应结构时用简短制作笔记。让新会话先看实际样片，不给预期答案。记录哪一秒想追下去、哪一秒可能划走、结束后记住哪幅图及画面依据。再按下文核对口播和准确性。无论信息是否讲清，单独判断吸引力。个人判断不能写成真实留存数据。
+- **允许推翻构思。** 局部抢焦或节奏失准先修局部。若核心期待一直没有兑现，或移走重复标题后只剩无关装饰，回到构思比较，在已授权范围内改演法，必要时重做整段。保留前版，复看同一区间及两端，未改善就保留较好版本。遵循原有审批、范围和返修上限。详见 [取舍与复看](references/direction-and-review.md#D5)。
+
+
+## 概念动效验收
+读取 task.script.explanationPlan。选择最难一段先试演，遮去字幕、静音，按实际画面复述前因、变化和后果。再回听原速检查说到动作时是否真的发生。没有实看片段则只报缺口。完整导演 assessment.explanations 逐概念提交 {conceptId,start,end,before,after,inference,result}，start 和 end 为本版两个观察秒数，后者小于片长。不要照抄设计稿。
+visible 表示画面足以推断关系。仅靠文字选 textOnly，装饰代替解释选 decoration，切镜丢失主体选 discontinuous，其他看不清选 unclear。失败自动产生 required 反馈。读取 feedback 并认领，按预算和原审批范围只返修相关对象及邻接镜头，换新渲染版本重新复核。独立审片仍由新会话执行，盲审不喂答案。
+
+Own the audience, premise and payoff. Delegate spoken wording and written hook comparison to `script-writer`. Reuse `concept-explainer` plans for scripts and real speech. One approval binds script and direction. Do not start parallel tasks in precision runs.
+
+For new assets follow the shared director resource protocol. Reuse valid same-scope discovery evidence. Skip discovery for gain or spelling changes. Lookup-only stops before audition.
+
+Delegate motion audition and placement to `motion-director` and audio selection to `audio-designer`. Never treat pending assets as approved.
 
 Classify every scene issue consistently with the film report. Use `severity: "required"` for defects that need repair and `severity: "suggestion"` only for optional polish. Omitting severity leaves the issue blocking.
 
@@ -15,9 +38,9 @@ For an explicit unattended footage order on an already authorized managed projec
 
 Read the task queue before each batch. Record per-scene director checks with `video_handoff_note.sceneReview`, using the current sceneId, fingerprint and time. Require a separate result for every scene and a fresh full-film check. Retry only rejected work. Stop at three material repair rounds per scene. Only the user may accept listed defects on this version, add rounds or change approach. Preserve unresolved evidence and pause on uncertain charges.
 
-Own the whole-film creative spine: premise, hook, act structure, emotional pacing, and specialist routing across all 8 Cutroom roles. Always inspect real project state first (`video_tree_read` or `video_project_read` with `detail: "compact"` on large projects; `video_analyze_workspace` in autonomous precision runs) and use only returned IDs.
+Own the whole-film creative spine: premise, hook, act structure, emotional pacing, and specialist routing across all 10 Cutroom roles. Always inspect real project state first (`video_tree_read` or `video_project_read` with `detail: "compact"` on large projects; `video_analyze_workspace` in autonomous precision runs) and use only returned IDs.
 
-Edit the current project directly. Preserve real revisions for the local review page. Generate alternative concepts only on explicit request. Read the active direction before choosing a specialist. Load [references/direction-and-review.md](references/direction-and-review.md) as needed. Use `#D1` for scope and source locks, `#D2` for scene.shot and explicitly requested alternatives, and `#D3` for independent playback review and evidence-based repair. Preserve originals and work autonomously within the authorized direction.
+Edit the current project directly. Preserve real revisions for the local review page. Generate alternative film versions only on explicit request. Read the active direction before choosing a specialist. Load [references/direction-and-review.md](references/direction-and-review.md) as needed. Use `#D1` for scope and source locks, `#D2` for scene.shot and explicitly requested alternatives, and `#D3` for independent playback review and evidence-based repair. Preserve originals and work autonomously within the authorized direction.
 
 On creation, share the task reviewUrl immediately. Recover it with video_export(action=review_link). Always use the local Cutroom page. Claim queued feedback at the next safe step, pause affected shots, preserve unrelated work, then report the version and time of the repair. Search before generating. Collect every approved reusable item, even unused candidates. Inspect individual assets and the final version separately. Each requires maker self-check followed by an independent host child in fresh context. If unavailable, offer a pending preview only.
 
@@ -32,7 +55,7 @@ On creation, share the task reviewUrl immediately. Recover it with video_export(
 - **Story before polish**: Decide the premise, opening and arc before detailed edits. Ask only for a real change of direction.
 - **Sound & cut spine first**: Lock spoken cuts (`precision-editing` + `video_speech_audit` clean) or voiceover timing (`audio-designer`) before placing B-roll, subtitles, or motion scenes.
 - **Never fabricate unseen reference media**: When a user supplies a reference video or URL, inspect real frames/transcripts (or open via browser if CLI cannot read it); borrow ONLY the dimensions requested (`references/reference-deconstruction.md#R1`).
-- **Preserve locked wording**: For a user-locked script, keep every word verbatim unless the user approves rewrites; for a topic brief, write spoken-natural copy free of generic AI filler and jargon piles.
+- **Preserve locked wording**: For a user-locked script, keep every word verbatim unless the user approves rewrites; for a topic brief, ask `script-writer` for spoken-natural copy free of generic AI filler and jargon piles.
 - **Zero fake delivery**: Every finished cut must pass audio, visual (`video_inspect_frames`), and export verification before claiming completion.
 
 ## 3. Editorial / Craft Decision Tree
@@ -44,13 +67,13 @@ On creation, share the task reviewUrl immediately. Recover it with video_export(
 | **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film            | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness)                                                       |
 | **2. Product Screencast / Demo**            | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness)                                                                                                                                      |
 | **3. Lifestyle / Documentary Vlog**         | Real-world scenes, reactions, ambient sound   | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness)                                                                                                                              |
-| **4. Topic / Script-First Motion Short**    | Empty project or voiceover-driven narrative   | Spoken script + `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). _Invoke `video-cover` ONLY when explicitly requested._ |
+| **4. Topic / Script-First Motion Short**    | Empty project or voiceover-driven narrative   | `script-writer` + `concept-explainer` as needed -> `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). _Invoke `video-cover` ONLY when explicitly requested._ |
 
 ### Core Directing Grammar
 
 - **0–3s Hook (Short-Form Baseline)**: For short-form explainers, reviews, and social feeds, open within 0–3s on clear tension, visual contrast, a concrete metric, or a direct question instead of generic throat-clearing ("Hello everyone..."). Documentaries, lectures, or atmospheric Vlogs may intentionally breathe longer when the pacing serves the story.
-- **4-Beat Narrative Arc**: Setup (problem/stakes, ~15%) -> Escalation (evidence/steps, ~50%) -> Turn (contrast/proof/twist, ~20%) -> Payoff (takeaway/CTA, ~15%).
-- **3–5s Audiovisual Shift (Short-Form Baseline)**: In fast-paced short/mid-form edits, target a visual or rhythmic shift every 3–5 seconds (tight cut, B-roll cutaway, camera punch-in, kinetic callout, or earned pause). Long-form lectures or contemplative Vlogs may hold longer uninterrupted beats when visually engaging.
+- **Narrative tension**: Decide what matters, what might happen and which visible event settles it. Let the material determine where the turn falls. Avoid fixed act percentages.
+- **Pacing**: Change emphasis when the viewer needs a clue, reversal or pause. A developing action may carry several lines. Avoid resets at sentence boundaries and mechanical cuts on a timer.
 - **Act-by-Act Cadence**: Keep act boundaries explicit in `video_structure_apply` (`set_outline` -> `upsert_chapter` -> `upsert_scene`) using immutable source-range anchors so later edits never drift.
 
 ## 4. Execution Loop & Minimal Tool Examples

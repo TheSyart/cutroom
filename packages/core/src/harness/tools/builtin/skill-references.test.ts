@@ -49,9 +49,64 @@ async function reader() {
   }
 }
 
+it('keeps creative rework separate from source branch rehearsals in the director handbook', async () => {
+  const skill = await reader()
+  try {
+    const file = 'references/direction-and-review.md'
+    const read = (anchor: string) =>
+      skill.read('editorial-director', file + '#' + anchor)
+    const pilots = await read('D4')
+    const revision = await read('D5')
+    const endings = await read('D6')
+    expect(pilots).toContain('cueVariant')
+    expect(pilots).not.toContain('创意判断与返工')
+    expect(revision).toContain('看懂但想离开')
+    expect(revision).not.toContain('cueVariant')
+    expect(revision).not.toContain('### D6')
+    expect(endings).toContain('首尾审片')
+    expect(endings).not.toContain('### D5')
+    expect(endings).not.toContain('### D7')
+    const director = await skill.read('editorial-director')
+    expect(director).toContain(file + '#D5')
+    expect(director).toContain(file + '#D6')
+  } finally {
+    rmSync(skill.stateRoot, { recursive: true, force: true })
+  }
+})
+
+it('routes visual-first reviews to an independent, topic-neutral D7 section', async () => {
+  const skill = await reader()
+  try {
+    const ref = 'references/direction-and-review.md#D7'
+    const body = await skill.read('editorial-director', ref)
+    expect(await skill.read('editorial-director')).toContain(ref)
+    expect(body).toContain('局部与整体')
+    expect(body).toContain('先封存感受')
+    expect(body).not.toMatch(/### D[1-6]|流匹配|Flow Matching|Skydive|罗盘/)
+    const roles = [
+      ['concept-explainer', '独立样本并列'],
+      ['script-writer', '更大结果|大变化'],
+      ['motion-director', '过程状态'],
+      ['camera-and-transitions', '固定参照'],
+      ['audio-designer', '空间响应'],
+    ] as const
+    for (const [role, signal] of roles) {
+      expect(await skill.read(role)).toMatch(new RegExp(signal))
+    }
+  } finally {
+    rmSync(skill.stateRoot, { recursive: true, force: true })
+  }
+})
+
 it('reads progressive-disclosure reference sections by id across the specialist skills', async () => {
   const skill = await reader()
   try {
+    expect(
+      await skill.read('script-writer', 'references/script.md#W1'),
+    ).toContain('script.spoken')
+    expect(
+      await skill.read('concept-explainer', 'references/demo.md#C1'),
+    ).toContain('桌角')
     expect(
       await skill.read(
         'editorial-director',
@@ -205,10 +260,10 @@ it('PR-04: reports loaded skill source and SHA-256 digest across built-in overri
     expect(typeof builtinRes.meta.sha256).toBe('string')
     expect(String(builtinRes.meta.sha256)).toHaveLength(16)
 
-    // Synced Managed CLI workspace reports matching provenance for all 8 skills
+    // Synced Managed CLI workspace reports matching provenance for all 10 skills
     syncWorkspaceSkills(projectRoot, 'codex_cli', join(root, 'skills'))
     const synced = inspectSyncedWorkspaceSkills(projectRoot, 'codex_cli')
-    expect(synced).toHaveLength(8)
+    expect(synced).toHaveLength(10)
     expect(
       synced.every(
         (s) => s.source === 'synced_builtin' && s.sha256?.length === 16,
