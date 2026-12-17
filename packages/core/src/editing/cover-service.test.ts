@@ -209,7 +209,7 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
         ...binding,
         title,
         subtitle: 'Keep  CASE.',
-        style: 'photo-comic-impact',
+        style: 'cinematic-tech',
         references: [{ assetId, role: 'identity' }],
       },
     ])

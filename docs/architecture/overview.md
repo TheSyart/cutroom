@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：开发者<br>
-> 最后核验：2026-12-17<br>
+> 最后核验：2026-12-18<br>
 > 事实源：[编辑器](../../desktop/src/renderer/src/components/editing/)、[Core operations](../../packages/core/src/api/operations.ts)、[剪辑实现](../../packages/core/src/editing/)
 
 用户从项目首页选择工程目录。工作台按工程绑定成片结构树、素材、单播放器、时间线及持久 Build 会话。渲染进程通过 preload 访问具名 Core 操作；主进程负责系统文件对话框、本机播放、动效/3D 渲染与导出交付。

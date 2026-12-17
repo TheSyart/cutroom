@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户、Skill 作者和工具开发者<br>
-> 最后核验：2026-12-17<br>
+> 最后核验：2026-12-18<br>
 > 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[工程工具定义](../../packages/core/src/editing/tools.ts)、[托管 CLI 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts)、[独立 MCP 会话](../../packages/core/src/bridge/external-mcp-session.ts)、[插件编译](../../packages/core/src/bridge/external-plugin-compiler.ts)、[外部插件安装](../../packages/core/src/bridge/external-plugin-installer.ts)、[内置 Skill](../../skills/)
 
 下表列出 Cutroom 内置 Agent 使用的 **56 个视频、资源库、开放平台与抖音只读领域工具**、**4 个宿主会话工具**（合计 60 个）以及 **10 个随包制作 Skill**。每轮实际可见工具随工程状态、运行模式（普通剪辑 vs 自主精剪）与接入入口（内置 Agent / 托管 CLI / 独立 MCP）变化。
@@ -190,7 +190,7 @@ Cutroom 采用三层解耦结构（宿主规则 → 10 角色业务 Skill → �
 | [camera-and-transitions](../../skills/camera-and-transitions/SKILL.md) | 景别/B-roll、J/L-cut、录屏与 Vlog 运镜 | 录屏「起因→操作→结果」与 `cameraClips` 推拉停稳、Vlog 环境声与反应镜头、B-roll 切入与 `stage_pip` 人物小窗编排                                                       |
 | [motion-director](../../skills/motion-director/SKILL.md)               | 设计、制作、修改和审看 2.5D/3D 动效    | 浮层、全屏舞台与人像小窗；含视觉红线、多画幅分级审计、按需检索风格索引与核心工艺手册                                                                                 |
 | [audio-designer](../../skills/audio-designer/SKILL.md)                 | 配音、音色复刻、音效、混音与响度       | 双云 2026 指定 TTS（豆包复刻 2.0 / 阿里 Qwen-Audio-3.1-TTS-Plus）、显式单位参数与真实词级时序闭环、Seed Audio 1.5 边界、**单次配音绝不入全局资源库**、闪避与响度闭环 |
-| [video-cover](../../skills/video-cover/SKILL.md)                       | 生成、扩比例、改版与整理封面           | 7 套高点击风格矩阵、16:9 主图先行再同集 `expand` 扩四比例、真实 Logo/人像参考隔离、文字白名单与像素复核                                                              |
+| [video-cover](../../skills/video-cover/SKILL.md)                       | 生成、扩比例、改版与整理封面           | 专注电影感真人科技风（5 大视觉支柱 × 3 大构图母型，出镜人物由用户指定）、16:9 主图先行再同集 `expand` 扩全比例、官方 Logo 几何与逐字白名单及像素双尺度复核           |
 | [platform-publish](../../skills/platform-publish/SKILL.md)             | 检查授权、出片与平台发布编排           | 先读 `platform_list` 授权与能力边界，统一走通用 `video_export` 出片；覆盖 B 站/YouTube/小红书/抖音预检，无发布能力时如实返回 `unavailable`                           |
 
 例如问 Cutroom Agent“怎么把品牌 Logo 做成不穿模的 3D 立体雕塑”，它可以查阅[3D 与 Logo 规范](../../skills/motion-director/references/craft-3d-and-logos.md)，给出 20 层 SVG 挤出与离线内联方案；问“镜头切换和 1080p 运镜范式”则查[原生 1080p 镜头范式](../../skills/motion-director/references/motion-patterns-1080p.md)。完整红线、风格索引与参考手册见[动效导演规范](../../skills/motion-director/SKILL.md)。

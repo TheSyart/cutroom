@@ -81,14 +81,8 @@ export type CoverReference = z.infer<typeof coverReferenceSchema>
 export type CoverRetry = z.infer<typeof coverRetrySchema>
 
 const styles: Record<string, string> = {
-  'minecraft-pixel':
-    '主题相关的方块场景，清晰体素和手工材质，避免现成游戏标志或游戏界面。',
-  'chalk-garden':
-    '深板岩黑板、粗糙的白色粉笔线条、淡黄重点色、简明的主题小图和充分留白。',
-  'ink-editorial':
-    '暖象牙色纤维纸张，黑色钢笔线条和交叉排线，近黑、米白和少量朱红。沉着的大号正面笔刷字，画面保留露纸处。',
-  'photo-comic-impact':
-    '保持人物摄影质感、原始表情服装和道具，白色剪影描边，黄白大字与黑边，少量红色爆裂形和方向线，前中后景层次清楚。',
+  'cinematic-tech':
+    '电影感真人科技封面五大视觉支柱：顶部单行极粗紧排微右倾（~9°）白字（顶纯白向底微银灰微渐变配深色柔投影，发梢轻压字底但不遮关键笔画）；用户指定的真实摄影出镜人物特写至半身（保留真实肤质与眼镜，带清晰暖金色发丝轮廓逆光与近景收益动作）；主题强绑定电影景深背景（冷暖高反差、顶部干净衬字）；厚实圆角白色亮釉陶瓷 3D 方砖承载彩色搪瓷立体品牌浮雕（带环境反光与短接触影，禁止扁平贴纸）；高饱和明黄（#FFD800）粗糙干刷笔触微倾斜贴块配极粗纯黑斜体短副标（避开人脸与手指）。',
 }
 const roles: Record<CoverReference['role'], string> = {
   style:
@@ -152,30 +146,31 @@ export function composeCoverPrompt(
   ratio: CanvasAspectRatio,
   instruction?: string,
 ): string {
-  const portrait = ratio === '9:16' || ratio === '3:4'
-  const comic = brief.style === 'photo-comic-impact'
-  const composition = comic
-    ? portrait
-      ? '上部紧凑大字，下方摄影人物和前景，脸部与文字互不遮挡。'
-      : '横向安排大标题与人物，字组占一侧，另一侧容纳完整表情及手势。'
-    : portrait
-      ? '竖向分层，人物和道具为完整居中的标题留空间。'
-      : '为宽画面专门展开环境，水平和垂直居中组织标题字组。'
+  const layoutByRatio: Record<CanvasAspectRatio, string> = {
+    '16:9':
+      '上方约三分之一排满幅（85%–94%宽）大白字，人物居中偏左或偏右且发梢轻压字底，近景展开手势与道具，白瓷 3D 图标错落分布，黄底笔刷小标题贴脸侧负空间。',
+    '4:3':
+      '保持发梢轻压顶部大字，人物与前景道具向画面中心适度聚拢，收紧两侧间距，黄底小标题紧贴脸旁且留足边距。',
+    '1:1':
+      '顶部满幅大标题，人物略偏左或偏右、肩线自然出画，底部三分之一展示近景动作，两侧图标高低错开，黄标占对侧中上空位。',
+    '3:4':
+      '上方约四分之一排顶部大字，中部特写人脸，向下自然延伸胸前动作与前景设备/道具，白瓷图标沿两侧竖向错开，黄标置于脸侧中段或主标下方。',
+    '9:16':
+      '顶部预留状态栏安全区，主标题下接人脸特写，白瓷图标沿脸和肩膀错开，黄底小标题避开操作区与底部平台控件（可落于手势下沿或胸前净区）。',
+  }
+  const composition = layoutByRatio[ratio]
+  const styleKey = brief.style || 'cinematic-tech'
   return [
     `Cutroom 视频封面 · ${ratio}。为该比例单独构图，画面填满原生画布。禁止裁切、补边或拉伸其他画幅。`,
     brief.subject && '主题与场景：' + brief.subject,
-    '风格：' +
-      brief.style +
-      '。' +
-      (styles[brief.style ?? ''] ??
-        '沿用指定的视觉方向，保留同系列的识别特征。'),
+    '风格：' + styleKey + '。' + (styles[styleKey] ?? styles['cinematic-tech']),
     '布局：' +
       composition +
       ' 主体、脸和标题距边至少 5%；在手机缩略图大小下文字清晰。',
     '可读文字白名单（逐字照写，保留换行、标点和大小写）：',
     '主标题：\n' + brief.title,
-    brief.subtitle && '副标题：\n' + brief.subtitle,
-    brief.brand && '品牌：\n' + brief.brand,
+    brief.subtitle && '黄底小标题：\n' + brief.subtitle,
+    brief.brand && '品牌/角标：\n' + brief.brand,
     ...(brief.references ?? []).map(
       (r, i) => `输入图 ${i + 1}（${r.role}）：${roles[r.role]}${r.note ?? ''}`,
     ),

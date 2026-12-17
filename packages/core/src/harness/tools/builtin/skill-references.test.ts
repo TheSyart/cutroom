@@ -155,14 +155,11 @@ it('reads progressive-disclosure reference sections by id across the specialist 
     ).toContain('setNarrationBinding')
 
     expect(
-      await skill.read('video-cover', 'references/style-industrial-tech.md#V2'),
-    ).toContain('industrial-tech')
+      await skill.read('video-cover', 'references/cinematic-tech.md#V1'),
+    ).toContain('五大视觉支柱')
     expect(
-      await skill.read(
-        'video-cover',
-        'references/style-chalk-and-voxel.md#VOXEL',
-      ),
-    ).toContain('voxel-craft')
+      await skill.read('video-cover', 'references/cinematic-tech.md#V2'),
+    ).toContain('cinematic-tech')
 
     expect(
       await skill.read('platform-publish', 'references/platforms-prep.md#PL1'),

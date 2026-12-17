@@ -289,7 +289,7 @@ describe('shipped built-in editing skills validation', () => {
       'camera-and-transitions': 2,
       'motion-director': 13,
       'audio-designer': 1,
-      'video-cover': 6,
+      'video-cover': 1,
       'platform-publish': 2,
     }
     for (const [skillName, minimum] of Object.entries(expectedReferences)) {

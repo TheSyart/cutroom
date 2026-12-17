@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：桌面与 Core 开发者<br>
-> 最后核验：2026-12-17<br>
+> 最后核验：2026-12-18<br>
 > 事实源：[根脚本](../../package.json)、[桌面脚本](../../desktop/package.json)、[Electron 验收](../../desktop/tests/electron/)
 
 ## 运行工程

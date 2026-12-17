@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户<br>
-> 最后核验：2026-12-17<br>
+> 最后核验：2026-12-18<br>
 > 事实源：[项目与素材](../../desktop/src/renderer/src/components/editing/editingStore.ts)、[编辑器界面](../../desktop/src/renderer/src/components/editing/)、[设置](../../desktop/src/renderer/src/components/settings/)、[导出实现](../../packages/core/src/editing/export.ts)、[根目录使用说明](../../README.md)
 
 ## 建立工程并剪第一段
