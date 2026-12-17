@@ -32,11 +32,6 @@ import {
 const desktop: DesktopBridge = {
   /** The running app's version, as main's app.getVersion() reports it. */
   appVersion: () => ipcRenderer.invoke(APP_VERSION_CHANNEL),
-  welcomeLocale: process.argv.includes('--welcome-zh')
-    ? 'zh'
-    : process.argv.includes('--welcome-en')
-      ? 'en'
-      : undefined,
   platform: process.platform,
   sandboxed: process.sandboxed === true,
   selectDirectory: (options?: SelectDirectoryOptions) =>
@@ -46,7 +41,7 @@ const desktop: DesktopBridge = {
   renderMotionFrame: (scene, frame, width, options) =>
     ipcRenderer.invoke(MOTION_FRAME_CHANNEL, { scene, frame, width, options }),
   listMotionPorts: () => ipcRenderer.invoke(PORT_LIST_CHANNEL),
-  motionPort: (id, frame) => ipcRenderer.invoke(PORT_CHANNEL, id, frame),
+  motionPort: (id, asset) => ipcRenderer.invoke(PORT_CHANNEL, id, asset),
   saveDrawSource: (id: string) =>
     ipcRenderer.invoke(SAVE_DRAW_SOURCE_CHANNEL, id),
   exportVideo: (request: VideoExportRequest) =>

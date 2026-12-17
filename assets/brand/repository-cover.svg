@@ -1,0 +1,285 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" width="1600" height="640" role="img" aria-label="Cutroom · AI 原生视频剪辑工作台">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1600" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090B10"/>
+      <stop offset="52%" stop-color="#0D1018"/>
+      <stop offset="100%" stop-color="#0A0C13"/>
+    </linearGradient>
+    <radialGradient id="aiAuraPrimary" cx="1140" cy="300" r="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E6BFF" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#4F46E5" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#090B10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="aiAuraLeft" cx="180" cy="140" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#090B10" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="badgeBg" x1="126" y1="110" x2="126" y2="182" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#202430"/>
+      <stop offset="100%" stop-color="#11131A"/>
+    </linearGradient>
+    <linearGradient id="winBg" x1="1134" y1="74" x2="1134" y2="566" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141822" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0D1017" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="winStroke" x1="758" y1="74" x2="1510" y2="566" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="45%" stop-color="#6E6BFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.07"/>
+    </linearGradient>
+    <linearGradient id="islandBg" x1="1134" y1="96" x2="1134" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#232838" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#161924" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="viewportBg" x1="786" y1="154" x2="1482" y2="366" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A0C12"/>
+      <stop offset="55%" stop-color="#0F1320"/>
+      <stop offset="100%" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="activeCardStroke" x1="1020" y1="382" x2="1244" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.88"/>
+      <stop offset="50%" stop-color="#6E6BFF" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="scanLine" x1="786" y1="266" x2="1482" y2="266" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E6BFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#818CF8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#6E6BFF" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#FFFFFF" stroke-opacity="0.028" stroke-width="1"/>
+    </pattern>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <filter id="activeGlow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#6E6BFF" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Backdrop -->
+  <rect width="1600" height="640" fill="url(#bg)"/>
+  <rect width="1600" height="640" fill="url(#grid)"/>
+  <rect width="1600" height="640" fill="url(#aiAuraPrimary)"/>
+  <rect width="1600" height="640" fill="url(#aiAuraLeft)"/>
+
+  <!-- Subtle outer architectural hairline -->
+  <rect x="1" y="1" width="1598" height="638" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/>
+
+  <!-- ================= LEFT BRAND COLUMN ================= -->
+  <!-- App Icon Badge + Status Pill -->
+  <g>
+    <path d="M 162.00 146.00 C 162.00 152.07 161.90 160.20 161.71 164.22 C 161.52 168.24 161.23 168.47 160.83 170.13 C 160.44 171.79 159.95 173.01 159.34 174.18 C 158.72 175.35 158.02 176.30 157.16 177.16 C 156.30 178.02 155.35 178.72 154.18 179.34 C 153.01 179.95 151.79 180.44 150.13 180.83 C 148.47 181.23 148.24 181.52 144.22 181.71 C 140.20 181.90 132.07 182.00 126.00 182.00 C 119.93 182.00 111.80 181.90 107.78 181.71 C 103.76 181.52 103.53 181.23 101.87 180.83 C 100.21 180.44 98.99 179.95 97.82 179.34 C 96.65 178.72 95.70 178.02 94.84 177.16 C 93.98 176.30 93.28 175.35 92.66 174.18 C 92.05 173.01 91.56 171.79 91.17 170.13 C 90.77 168.47 90.48 168.24 90.29 164.22 C 90.10 160.20 90.00 152.07 90.00 146.00 C 90.00 139.93 90.10 131.80 90.29 127.78 C 90.48 123.76 90.77 123.53 91.17 121.87 C 91.56 120.21 92.05 118.99 92.66 117.82 C 93.28 116.65 93.98 115.70 94.84 114.84 C 95.70 113.98 96.65 113.28 97.82 112.66 C 98.99 112.05 100.21 111.56 101.87 111.17 C 103.53 110.77 103.76 110.48 107.78 110.29 C 111.80 110.10 119.93 110.00 126.00 110.00 C 132.07 110.00 140.20 110.10 144.22 110.29 C 148.24 110.48 148.47 110.77 150.13 111.17 C 151.79 111.56 153.01 112.05 154.18 112.66 C 155.35 113.28 156.30 113.98 157.16 114.84 C 158.02 115.70 158.72 116.65 159.34 117.82 C 159.95 118.99 160.44 120.21 160.83 121.87 C 161.23 123.53 161.52 123.76 161.71 127.78 C 161.90 131.80 162.00 139.93 162.00 146.00 Z" fill="url(#badgeBg)" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.5"/>
+  <g transform="translate(99.00 119.00) scale(0.42188)" fill="#F5F6F8">
+    <path d="M 71.35 72.54 L 97.04 65.66 C 107.03 62.98 113.31 72.98 109.17 84.4 C 105.47 94.54 95.77 102.68 87.14 94.05 L 70.15 77.06 Q 66.84 73.75 71.35 72.54 Z"/>
+    <path d="M 60.28 74.63 L 79.09 93.45 C 86.4 100.76 80.88 111.19 68.92 113.32 C 58.28 115.18 46.39 110.86 49.54 99.06 L 55.76 75.85 Q 56.97 71.33 60.28 74.63 Z"/>
+    <path d="M 52.93 66.09 L 46.04 91.79 C 43.37 101.78 31.57 102.22 23.75 92.92 C 16.82 84.64 14.61 72.18 26.41 69.01 L 49.62 62.79 Q 54.14 61.58 52.93 66.09 Z"/>
+    <path d="M 56.65 55.46 L 30.96 62.34 C 20.97 65.02 14.69 55.02 18.83 43.6 C 22.53 33.46 32.23 25.32 40.86 33.95 L 57.85 50.94 Q 61.16 54.25 56.65 55.46 Z"/>
+    <path d="M 67.72 53.37 L 48.91 34.55 C 41.6 27.24 47.12 16.81 59.08 14.68 C 69.72 12.82 81.61 17.14 78.46 28.94 L 72.24 52.15 Q 71.03 56.67 67.72 53.37 Z"/>
+    <path d="M 75.07 61.91 L 81.96 36.21 C 84.63 26.22 96.43 25.78 104.25 35.08 C 111.18 43.36 113.39 55.82 101.59 58.99 L 78.38 65.21 Q 73.86 66.42 75.07 61.91 Z"/>
+  </g>
+    <rect x="184" y="128" width="186" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+    <circle cx="204" cy="146" r="4" fill="#6E6BFF"/>
+    <text x="218" y="151" fill="#E2E8F0" fill-opacity="0.86" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="13" font-weight="600" letter-spacing="1.4">MACOS · OPEN SOURCE</text>
+  </g>
+
+  <!-- Main Wordmark & Editorial Copy -->
+  <text x="88" y="294" fill="#F5F6F8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif" font-size="94" font-weight="700" letter-spacing="-3.2">Cutroom</text>
+  <text x="92" y="356" fill="#F5F6F8" fill-opacity="0.90" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Display', 'Noto Sans SC', sans-serif" font-size="31" font-weight="500" letter-spacing="0.8">AI 原生视频剪辑工作台</text>
+  <text x="92" y="404" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', 'Noto Sans SC', sans-serif" font-size="18.5" font-weight="400" letter-spacing="0.3">把繁杂剪辑交给 Agent，让人回归导演视角</text>
+
+  <!-- Capability Glass Pills (2 clean balanced rows) -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif" font-size="14" font-weight="500">
+    <!-- Row 1 -->
+    <rect x="92" y="446" width="136" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+    <text x="160" y="469" text-anchor="middle" fill="#E2E8F0">导演 3 层画布</text>
+
+    <rect x="240" y="446" width="150" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+    <text x="315" y="469" text-anchor="middle" fill="#E2E8F0">372 种动效风格</text>
+
+    <rect x="402" y="446" width="144" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+    <text x="474" y="469" text-anchor="middle" fill="#E2E8F0">10 项制作技能</text>
+
+    <!-- Row 2 -->
+    <rect x="92" y="494" width="212" height="36" rx="18" fill="#6E6BFF" fill-opacity="0.12" stroke="#818CF8" stroke-opacity="0.35" stroke-width="1"/>
+    <circle cx="112" cy="512" r="3.5" fill="#818CF8"/>
+    <text x="206" y="517" text-anchor="middle" fill="#E0E7FF">35 工具 · 跨端 MCP 续接</text>
+
+    <rect x="316" y="494" width="230" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+    <text x="431" y="517" text-anchor="middle" fill="#CBD5E1">口播精剪 · 字幕 · 2.5D/3D</text>
+  </g>
+
+  <!-- ================= RIGHT DS-04 STUDIO CANVAS ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="758" y="74" width="752" height="492" rx="24" fill="url(#winBg)" stroke="url(#winStroke)" stroke-width="1.25"/>
+  </g>
+
+  <!-- Top Bar Inside Window -->
+  <g>
+    <!-- Project Brand + Name -->
+    <rect x="786" y="96" width="174" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+  <g transform="translate(793.00 103.00) scale(0.17188)" fill="#F5F6F8">
+    <path d="M 71.35 72.54 L 97.04 65.66 C 107.03 62.98 113.31 72.98 109.17 84.4 C 105.47 94.54 95.77 102.68 87.14 94.05 L 70.15 77.06 Q 66.84 73.75 71.35 72.54 Z"/>
+    <path d="M 60.28 74.63 L 79.09 93.45 C 86.4 100.76 80.88 111.19 68.92 113.32 C 58.28 115.18 46.39 110.86 49.54 99.06 L 55.76 75.85 Q 56.97 71.33 60.28 74.63 Z"/>
+    <path d="M 52.93 66.09 L 46.04 91.79 C 43.37 101.78 31.57 102.22 23.75 92.92 C 16.82 84.64 14.61 72.18 26.41 69.01 L 49.62 62.79 Q 54.14 61.58 52.93 66.09 Z"/>
+    <path d="M 56.65 55.46 L 30.96 62.34 C 20.97 65.02 14.69 55.02 18.83 43.6 C 22.53 33.46 32.23 25.32 40.86 33.95 L 57.85 50.94 Q 61.16 54.25 56.65 55.46 Z"/>
+    <path d="M 67.72 53.37 L 48.91 34.55 C 41.6 27.24 47.12 16.81 59.08 14.68 C 69.72 12.82 81.61 17.14 78.46 28.94 L 72.24 52.15 Q 71.03 56.67 67.72 53.37 Z"/>
+    <path d="M 75.07 61.91 L 81.96 36.21 C 84.63 26.22 96.43 25.78 104.25 35.08 C 111.18 43.36 113.39 55.82 101.59 58.99 L 78.38 65.21 Q 73.86 66.42 75.07 61.91 Z"/>
+  </g>
+    <text x="826" y="119" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" font-weight="600">曝光时间科普</text>
+    <text x="920" y="119" fill="#64748B" font-family="'SF Mono', Menlo, monospace" font-size="11.5">02:18</text>
+
+    <!-- Central Floating Liquid Glass Activity Island -->
+    <rect x="976" y="96" width="322" height="36" rx="18" fill="url(#islandBg)" stroke="#818CF8" stroke-opacity="0.38" stroke-width="1"/>
+    <circle cx="998" cy="114" r="4.5" fill="#6E6BFF"/>
+    <circle cx="998" cy="114" r="9" fill="#6E6BFF" fill-opacity="0.22"/>
+    <text x="1014" y="119" fill="#EEF2FF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" font-weight="500">AI 精剪第 2 幕</text>
+    <rect x="1124.0" y="111.0" width="2.5" height="6" rx="1.25" fill="#818CF8" opacity="0.55"/>
+    <rect x="1129.5" y="108.0" width="2.5" height="12" rx="1.25" fill="#818CF8" opacity="0.70"/>
+    <rect x="1135.0" y="110.0" width="2.5" height="8" rx="1.25" fill="#818CF8" opacity="0.85"/>
+    <rect x="1140.5" y="106.5" width="2.5" height="15" rx="1.25" fill="#818CF8" opacity="0.55"/>
+    <rect x="1146.0" y="109.0" width="2.5" height="10" rx="1.25" fill="#818CF8" opacity="0.70"/>
+    <rect x="1151.5" y="111.0" width="2.5" height="6" rx="1.25" fill="#818CF8" opacity="0.85"/>
+    <text x="1282" y="119" text-anchor="end" fill="#A5B4FC" font-family="'SF Mono', Menlo, monospace" font-size="11.5">r112 · MCP</text>
+
+    <!-- Right Action Pill (Export) -->
+    <rect x="1396" y="96" width="86" height="36" rx="18" fill="#F5F6F8"/>
+    <text x="1439" y="119" text-anchor="middle" fill="#0B0D12" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" font-weight="600">交付导出</text>
+  </g>
+
+  <!-- Main 16:9 Stage Viewport -->
+  <g>
+    <rect x="786" y="150" width="696" height="218" rx="16" fill="url(#viewportBg)" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <!-- Subtle Cinema Frame Corners -->
+    <path d="M 806 180 L 806 168 L 818 168 M 1462 180 L 1462 168 L 1450 168 M 806 338 L 806 350 L 818 350 M 1462 338 L 1462 350 L 1450 350" fill="none" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- Center Optical Stage Visual -->
+    <circle cx="1134" cy="266" r="102" fill="#6E6BFF" fill-opacity="0.07" filter="url(#softGlow)"/>
+    <circle cx="1134" cy="266" r="76" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1" stroke-dasharray="4 6"/>
+    <line x1="786" y1="266" x2="1482" y2="266" stroke="url(#scanLine)" stroke-width="1.2"/>
+  <g transform="translate(1045.00 177.00) scale(1.39062)" fill="#F5F6F8" opacity="0.075">
+    <path d="M 71.35 72.54 L 97.04 65.66 C 107.03 62.98 113.31 72.98 109.17 84.4 C 105.47 94.54 95.77 102.68 87.14 94.05 L 70.15 77.06 Q 66.84 73.75 71.35 72.54 Z"/>
+    <path d="M 60.28 74.63 L 79.09 93.45 C 86.4 100.76 80.88 111.19 68.92 113.32 C 58.28 115.18 46.39 110.86 49.54 99.06 L 55.76 75.85 Q 56.97 71.33 60.28 74.63 Z"/>
+    <path d="M 52.93 66.09 L 46.04 91.79 C 43.37 101.78 31.57 102.22 23.75 92.92 C 16.82 84.64 14.61 72.18 26.41 69.01 L 49.62 62.79 Q 54.14 61.58 52.93 66.09 Z"/>
+    <path d="M 56.65 55.46 L 30.96 62.34 C 20.97 65.02 14.69 55.02 18.83 43.6 C 22.53 33.46 32.23 25.32 40.86 33.95 L 57.85 50.94 Q 61.16 54.25 56.65 55.46 Z"/>
+    <path d="M 67.72 53.37 L 48.91 34.55 C 41.6 27.24 47.12 16.81 59.08 14.68 C 69.72 12.82 81.61 17.14 78.46 28.94 L 72.24 52.15 Q 71.03 56.67 67.72 53.37 Z"/>
+    <path d="M 75.07 61.91 L 81.96 36.21 C 84.63 26.22 96.43 25.78 104.25 35.08 C 111.18 43.36 113.39 55.82 101.59 58.99 L 78.38 65.21 Q 73.86 66.42 75.07 61.91 Z"/>
+  </g>
+  <g transform="translate(1087.00 219.00) scale(0.73438)" fill="#F5F6F8" opacity="0.92">
+    <path d="M 71.35 72.54 L 97.04 65.66 C 107.03 62.98 113.31 72.98 109.17 84.4 C 105.47 94.54 95.77 102.68 87.14 94.05 L 70.15 77.06 Q 66.84 73.75 71.35 72.54 Z"/>
+    <path d="M 60.28 74.63 L 79.09 93.45 C 86.4 100.76 80.88 111.19 68.92 113.32 C 58.28 115.18 46.39 110.86 49.54 99.06 L 55.76 75.85 Q 56.97 71.33 60.28 74.63 Z"/>
+    <path d="M 52.93 66.09 L 46.04 91.79 C 43.37 101.78 31.57 102.22 23.75 92.92 C 16.82 84.64 14.61 72.18 26.41 69.01 L 49.62 62.79 Q 54.14 61.58 52.93 66.09 Z"/>
+    <path d="M 56.65 55.46 L 30.96 62.34 C 20.97 65.02 14.69 55.02 18.83 43.6 C 22.53 33.46 32.23 25.32 40.86 33.95 L 57.85 50.94 Q 61.16 54.25 56.65 55.46 Z"/>
+    <path d="M 67.72 53.37 L 48.91 34.55 C 41.6 27.24 47.12 16.81 59.08 14.68 C 69.72 12.82 81.61 17.14 78.46 28.94 L 72.24 52.15 Q 71.03 56.67 67.72 53.37 Z"/>
+    <path d="M 75.07 61.91 L 81.96 36.21 C 84.63 26.22 96.43 25.78 104.25 35.08 C 111.18 43.36 113.39 55.82 101.59 58.99 L 78.38 65.21 Q 73.86 66.42 75.07 61.91 Z"/>
+  </g>
+
+    <!-- Top-left Stage Label -->
+    <rect x="814" y="174" width="102" height="26" rx="13" fill="#0B0D12" fill-opacity="0.72" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="865" y="191" text-anchor="middle" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="11.5" font-weight="500">成片总览 16:9</text>
+
+    <!-- Top-right Timecode -->
+    <rect x="1370" y="174" width="84" height="26" rx="13" fill="#0B0D12" fill-opacity="0.72" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="1412" y="191" text-anchor="middle" fill="#94A3B8" font-family="'SF Mono', Menlo, monospace" font-size="11.5">00:42.18</text>
+
+    <!-- Live Subtitle Bar Inside Stage -->
+    <rect x="944" y="324" width="380" height="30" rx="8" fill="#090B10" fill-opacity="0.82" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+    <text x="1134" y="344" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" font-weight="500">相机用来接收光的<tspan fill="#A5B4FC" font-weight="600">这段时间</tspan>，就叫曝光时间</text>
+  </g>
+
+  <!-- Director 3-Layer Scene Cards -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif">
+    <!-- Scene 1 -->
+    <rect x="786" y="384" width="222" height="96" rx="14" fill="#131722" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <text x="804" y="408" fill="#E2E8F0" font-size="12.5" font-weight="600">第 1 幕 · 3 秒钩子</text>
+    <text x="990" y="408" text-anchor="end" fill="#64748B" font-family="'SF Mono', Menlo, monospace" font-size="11">00:18</text>
+    <rect x="806" y="433.5" width="2.4" height="5" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="811" y="431.5" width="2.4" height="9" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="816" y="429.5" width="2.4" height="13" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="821" y="432.0" width="2.4" height="8" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="826" y="430.0" width="2.4" height="12" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="831" y="433.0" width="2.4" height="6" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="836" y="431.0" width="2.4" height="10" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="841" y="429.0" width="2.4" height="14" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="846" y="432.5" width="2.4" height="7" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="851" y="431.5" width="2.4" height="9" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="856" y="430.5" width="2.4" height="11" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="861" y="433.5" width="2.4" height="5" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="866" y="432.0" width="2.4" height="8" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="871" y="430.0" width="2.4" height="12" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="876" y="433.0" width="2.4" height="6" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="881" y="431.5" width="2.4" height="9" rx="1.2" fill="#94A3B8" opacity="0.45"/>
+    <rect x="804" y="452" width="44" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.06"/>
+    <text x="826" y="465" text-anchor="middle" fill="#94A3B8" font-size="10">原声</text>
+    <rect x="854" y="452" width="44" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.06"/>
+    <text x="876" y="465" text-anchor="middle" fill="#94A3B8" font-size="10">字幕</text>
+
+    <!-- Scene 2 (AI Active Live Glow Card) -->
+    <g filter="url(#activeGlow)">
+      <rect x="1022" y="384" width="224" height="96" rx="14" fill="#161B2B" stroke="url(#activeCardStroke)" stroke-width="1.5"/>
+    </g>
+    <circle cx="1040" cy="404" r="3.5" fill="#818CF8"/>
+    <text x="1051" y="408" fill="#F8FAFC" font-size="12.5" font-weight="600">第 2 幕 · 概念演示</text>
+    <text x="1228" y="408" text-anchor="end" fill="#A5B4FC" font-family="'SF Mono', Menlo, monospace" font-size="11">01:12</text>
+    <rect x="1038" y="432.5" width="2.4" height="7" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1043" y="429.5" width="2.4" height="13" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1048" y="428.0" width="2.4" height="16" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1053" y="431.0" width="2.4" height="10" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1058" y="428.5" width="2.4" height="15" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1063" y="430.0" width="2.4" height="12" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1068" y="432.0" width="2.4" height="8" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1073" y="428.0" width="2.4" height="16" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1078" y="430.5" width="2.4" height="11" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1083" y="429.0" width="2.4" height="14" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1088" y="431.5" width="2.4" height="9" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1093" y="429.5" width="2.4" height="13" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1098" y="428.5" width="2.4" height="15" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1103" y="432.0" width="2.4" height="8" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1108" y="431.0" width="2.4" height="10" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1113" y="430.0" width="2.4" height="12" rx="1.2" fill="#818CF8" opacity="0.78"/>
+    <rect x="1038" y="452" width="54" height="18" rx="6" fill="#6E6BFF" fill-opacity="0.22"/>
+    <text x="1065" y="465" text-anchor="middle" fill="#C7D2FE" font-size="10" font-weight="600">2.5D 动效</text>
+    <rect x="1098" y="452" width="44" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="1120" y="465" text-anchor="middle" fill="#CBD5E1" font-size="10">运镜</text>
+    <rect x="1148" y="452" width="44" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.08"/>
+    <text x="1170" y="465" text-anchor="middle" fill="#CBD5E1" font-size="10">高亮</text>
+
+    <!-- Scene 3 -->
+    <rect x="1260" y="384" width="222" height="96" rx="14" fill="#131722" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+    <text x="1278" y="408" fill="#E2E8F0" font-size="12.5" font-weight="600">第 3 幕 · 对比收尾</text>
+    <text x="1464" y="408" text-anchor="end" fill="#64748B" font-family="'SF Mono', Menlo, monospace" font-size="11">00:48</text>
+    <rect x="1270" y="433.0" width="2.4" height="6" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1275" y="432.0" width="2.4" height="8" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1280" y="430.5" width="2.4" height="11" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1285" y="432.5" width="2.4" height="7" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1290" y="431.5" width="2.4" height="9" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1295" y="430.0" width="2.4" height="12" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1300" y="433.0" width="2.4" height="6" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1305" y="431.0" width="2.4" height="10" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1310" y="432.0" width="2.4" height="8" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1315" y="430.5" width="2.4" height="11" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1320" y="432.5" width="2.4" height="7" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1325" y="431.5" width="2.4" height="9" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1330" y="433.0" width="2.4" height="6" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1335" y="431.0" width="2.4" height="10" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1340" y="432.0" width="2.4" height="8" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1345" y="433.5" width="2.4" height="5" rx="1.2" fill="#94A3B8" opacity="0.42"/>
+    <rect x="1278" y="452" width="44" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.06"/>
+    <text x="1300" y="465" text-anchor="middle" fill="#94A3B8" font-size="10">配乐</text>
+    <rect x="1328" y="452" width="54" height="18" rx="6" fill="#FFFFFF" fill-opacity="0.06"/>
+    <text x="1355" y="465" text-anchor="middle" fill="#94A3B8" font-size="10">快门音效</text>
+  </g>
+
+  <!-- Floating Bottom Liquid Glass Director Prompt Bar -->
+  <g>
+    <rect x="844" y="498" width="580" height="46" rx="23" fill="#191D2A" fill-opacity="0.92" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+    <rect x="860" y="509" width="58" height="24" rx="12" fill="#6E6BFF" fill-opacity="0.18" stroke="#818CF8" stroke-opacity="0.4" stroke-width="1"/>
+    <text x="889" y="525" text-anchor="middle" fill="#C7D2FE" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="11.5" font-weight="600">@第2幕</text>
+    <text x="930" y="526" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13">剪掉重复试讲，把轨迹动效节奏放缓半拍并高亮术语</text>
+    <circle cx="1400" cy="521" r="15" fill="#F5F6F8"/>
+    <path d="M 1400 527 L 1400 515 M 1395 520 L 1400 515 L 1405 520" fill="none" stroke="#0B0D12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

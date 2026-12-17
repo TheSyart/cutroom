@@ -39,7 +39,6 @@ import { closeWindowMotion } from './motion-preview-ipc'
 import { openUserLink } from './window-commands-ipc'
 
 export function createDesktopWindows(options: {
-  firstProfile?: boolean
   runtime: DesktopRuntime
   mainDir: string
   appIconPath: string
@@ -189,10 +188,7 @@ export function createDesktopWindows(options: {
     return win
   }
 
-  let showWelcome = options.firstProfile
   function createWindow(): void {
-    const welcome = showWelcome
-    showWelcome = false
     const boundsPath = mainBoundsPath()
     mainWindow = new BrowserWindow({
       ...onScreen(readBounds(boundsPath)),
@@ -200,16 +196,9 @@ export function createDesktopWindows(options: {
       icon: appIconPath,
       backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
       show: false,
-      webPreferences: {
-        ...mainWindowWebPreferences(mainDir, { packaged: app.isPackaged }),
-        additionalArguments: welcome
-          ? [
-              app.getPreferredSystemLanguages()[0]?.startsWith('zh')
-                ? '--welcome-zh'
-                : '--welcome-en',
-            ]
-          : [],
-      },
+      webPreferences: mainWindowWebPreferences(mainDir, {
+        packaged: app.isPackaged,
+      }),
     })
     const mainContents = mainWindow.webContents
     coreEventBridge.attach(mainContents)

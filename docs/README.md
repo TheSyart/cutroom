@@ -2,12 +2,13 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户、开发者、维护者<br>
-> 最后核验：2026-12-15<br>
+> 最后核验：2026-12-17<br>
 > 事实源：[产品与安装](../README.md)、[产品设计](../DESIGN.md)
 
 ## 使用与维护
 
 - [剪辑使用手册](user/README.md)与[第一次剪辑](user/getting-started.md)
+- [曝光时间双视图文稿示例](examples/曝光时间-双视图文稿.md)
 - [跨 Agent 续接、剪辑工具与 Skill](user/cutroom-agent-tools-and-skills.md)
 - [常见问题](user/diagnostics-troubleshooting.md)
 - [存储、备份与迁移](architecture/global-state-store.md)

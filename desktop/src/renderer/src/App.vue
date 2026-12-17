@@ -10,9 +10,6 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { CommandDescriptor, CommandSurface } from '@emperor/core/api'
-import { desktopBridge } from './api/desktopBridge'
-import { initialFilm, filmKey, type FilmKind } from './launchFilm'
-import LaunchFilm from './components/LaunchFilm.vue'
 import AppFrame from './components/shell/AppFrame.vue'
 import ImageViewerHost from './components/ui/ImageViewerHost.vue'
 
@@ -345,29 +342,6 @@ const {
 })
 
 const startupDone = ref(false)
-const launch = ref<FilmKind>(null)
-try {
-  launch.value = initialFilm(
-    desktopBridge()?.welcomeLocale,
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    window.localStorage,
-  )
-} catch {
-  /* Unreadable profile: keep the existing bootstrap flow. */
-}
-function finishLaunch(reason: string) {
-  if (launch.value && launch.value !== 'daily') {
-    try {
-      window.localStorage.setItem(filmKey, reason)
-    } catch {
-      /* Best effort. */
-    }
-  }
-  launch.value = null
-}
-watch(error, (value) => {
-  if (value) finishLaunch('error')
-})
 const viewedSessionId = computed(() => editingWorkspace.state.sessionId || '')
 provide('cutroom-editing-session', viewedSessionId)
 watch(
@@ -509,16 +483,7 @@ provideAppContext({
 </script>
 
 <template>
-  <LaunchFilm
-    v-if="!error && launch && (launch !== 'daily' || loading)"
-    :kind="launch"
-    @done="finishLaunch"
-  />
-  <div v-else-if="loading" class="boot-screen">
-    <div class="boot-card" role="status">
-      <span class="boot-dot" />正在连接本地智能体服务
-    </div>
-  </div>
+  <div v-if="loading" class="boot-screen" aria-busy="true" />
 
   <div v-else-if="error" class="boot-screen">
     <div class="boot-card boot-error" role="alert">
@@ -569,18 +534,6 @@ provideAppContext({
   font-size: var(--fs-s);
   line-height: var(--lh-s);
   text-align: center;
-}
-
-.boot-card:not(.boot-error) {
-  flex-direction: row;
-}
-
-.boot-dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: var(--radius-pill);
-  background: rgb(var(--accent));
-  animation: ds-fade-in 1s ease-in-out infinite alternate;
 }
 
 .boot-error strong {

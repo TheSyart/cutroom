@@ -40,22 +40,6 @@ export async function verifyCutroomWindow(
       throw Error('Cutroom UI timed out: ' + query + ' ' + document.body.innerText.slice(0, 220))
     }
     await waitFor('[data-testid="project-switcher-trigger"]')
-    // Decode a frame near the end of every packaged movie, including the
-    // locale that this machine would not automatically play.
-    for (const [movie, duration] of [['Iris-3s',3],['Journey-30s-zh',30],['Journey-30s-en',30]]) {
-      const video = document.createElement('video')
-      video.muted = true
-      const result = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(Error(movie + ' timed out ' + video.readyState + ' at ' + video.currentTime)), 9000)
-        video.onloadedmetadata = () => { video.currentTime = duration - 0.5 }
-        video.onseeked = () => {clearTimeout(timer); resolve([video.duration,video.videoWidth])}
-        video.onerror = () => {clearTimeout(timer);reject(Error(movie + ': ' + video.error?.message))}
-        video.src = '/launch/' + movie + '.mp4'
-      })
-      video.removeAttribute('src')
-      video.load()
-      if (Math.abs(result[0]-duration) > 0.05 || result[1] !== 1920) throw Error('Invalid launch movie ' + movie)
-    }
     const bridge = window.emperor
     const version = await bridge.appVersion()
     const retired = ['openPet','browserOpen','terminalSubscribe','captureScreenshot','vaultUnlock']
@@ -68,7 +52,7 @@ export async function verifyCutroomWindow(
     await verifyPortraitPlayback(win, stateRoot)
   const motion =
     process.env.CUTROOM_VERIFY_MOTION_LIBRARY === '1'
-      ? await verifyMotionLibrary(win)
+      ? await verifyMotionLibrary(win, stateRoot)
       : undefined
   await verifyCanvasCapture()
   const keys = coreOperationKeys()
@@ -161,88 +145,195 @@ async function verifyCanvasCapture() {
   }
 }
 
-// Exercise the actual bundled gallery without editing a project.
-async function verifyMotionLibrary(win: BrowserWindow) {
+// Isolated packaged QA only. Capture the visible compositor output for
+// comparison; no captured pixels are ever returned to a gallery renderer.
+async function verifyMotionLibrary(win: BrowserWindow, root: string) {
+  const { projectCaptureCount } = await import('./motion-port')
+  const before = projectCaptureCount()
+  win.setContentSize(1320, 860)
+  win.webContents.setBackgroundThrottling(false)
+  const { nativeImage } = await import('electron')
+  const { recipes, recipeFrames } =
+    await import('../../../packages/core/src/editing/reuse/recipe')
+  const { portFor } =
+    await import('../../../packages/core/src/editing/reuse/ports')
   const full = process.env.CUTROOM_VERIFY_MOTION_PORTS === '1'
-  return win.webContents.executeJavaScript(`(async () => {
-    const full = ${full}
-    let current = ''
-    const wait = async (read) => {
-      const end = Date.now() + 60000
-      while (Date.now() < end) {
-        const value = read()
-        if (value) return value
-        await new Promise(resolve => setTimeout(resolve, 40))
-      }
-      throw Error('Motion library timed out ' + current + ': ' + document.querySelector('[role=alert]')?.textContent)
-    }
-    const find = selector => wait(() => document.querySelector(selector))
-    const input = (el, value) => {
-      el.value = value
-      el.dispatchEvent(new Event('input', {bubbles:true}))
-    }
-    const skip = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '跳过指引')
-    skip?.click()
-    const trigger = await find('[data-testid="topbar-utility-group"] button')
-    trigger.click()
-    const search = await find('[data-testid="motion-style-search"]')
-    const ports = await window.emperor.listMotionPorts()
-    const all = Object.keys(ports)
-    const checks = []
-    const ids = full ? all : ['A5','L1','V15'].filter(id => ports[id])
-    const sheet = document.createElement('canvas')
-    sheet.width = 1600
-    sheet.height = Math.ceil((ids.length + 2) / 10) * 112
-    const ink = sheet.getContext('2d')
-    ink.fillStyle = '#19191b'
-    ink.fillRect(0, 0, sheet.width, sheet.height)
-    ink.fillStyle = '#fff'
-    ink.font = '13px monospace'
-    for (const [id, keyword, length, samples] of [
-      ['MF1', '剪视频', 900, [15, 525, 885]],
-      ['MF2', '鱼眼', 60, [0, 15, 59]],
-      ...ids.map(id => [id, id, ports[id].frames,
-        // G2 deliberately holds still between short glitches at 1.2–1.7 and 3.1–3.3 seconds.
-        id === 'G2' ? [15,45,96] : [.16,.51,.84].map(t => Math.floor(t * ports[id].frames))])
-    ]) {
-      current = id
-      input(search, keyword)
-      const card = await find('[data-style-option="' + id + '"]')
-      card.click()
-      const canvas = await find('.preview canvas[data-rendered-id="' + id + '"]')
-      document.querySelector('[aria-label="暂停预览"]')?.click()
-      const slider = await find('[aria-label="预览进度"]')
-      if (+slider.max !== length - 1) throw Error('Incorrect duration ' + id)
-      if (ports[id]) {
-        await find('canvas[data-style-id="' + id + '"][data-rendered-id="' + id + '"]')
-        if (ports[id].audio) {
-          const audio = await find('[data-testid="motion-style-detail"] audio')
-          await wait(() => audio.readyState >= 1 && audio.duration > 0)
-        }
-      }
-      const sample = document.createElement('canvas')
-      sample.width = 96
-      sample.height = 54
-      const ctx = sample.getContext('2d')
-      const frames = new Set()
+  const run = (body: string) =>
+    win.webContents.executeJavaScript(`(async()=>{
+ const wait=async fn=>{
+ const until=performance.now()+60000
+ do{const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,16))}while(performance.now()<until)
+ throw Error("预览未就绪 "+document.querySelector('.notice')?.textContent)
+ }
+ const find=s=>wait(()=>document.querySelector(s))
+ const input=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
+ const frame=()=>new Promise(requestAnimationFrame)
+ ${body}
+ })()`)
+  const installed: string[] = await run(`
+ ;[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='跳过指引')?.click()
+ ;(await find('[data-testid="topbar-utility-group"] button')).click()
+ await find('[data-testid=motion-style-search]')
+ await wait(()=>document.querySelectorAll('[data-style-option]').length===335)
+ return Object.entries(await window.emperor.listMotionPorts()).filter(([,r])=>!r.unavailable).map(([id])=>id)
+ `)
+  const ids = full
+    ? [...recipes.keys()]
+    : ['MF1', 'MF2', 'K1', 'M3D2', 'V3', 'L1', 'L6', 'L15']
+  const checks = []
+  const width = 1600,
+    height = Math.ceil(ids.length / 10) * 112
+  const pixels = Buffer.alloc(width * height * 4, 255)
+  const labels: string[] = []
+  for (const id of ids) {
+    const spec = portFor(id),
+      length = recipeFrames(id),
+      index = checks.length
+    const mode = spec ? 'port' : 'native'
+    const start = Date.now()
+    try {
+      const init = `const id=${JSON.stringify(id)},mode='${mode}'
+ const surface=async root=>{
+ const box=await find(root+' .motion-surface[data-rendered-id="'+id+'"]')
+ if(box.dataset.mode!==mode)throw Error('渲染来源错误 '+id)
+ if(mode==='port'&&box.querySelector('iframe')?.src!=='app://'+id.toLowerCase()+'.motion.local/index.html?paused')throw Error('来源不一致 '+id)
+ return box
+ }`
+      await run(
+        init +
+          `
+ input(await find('[data-testid=motion-style-search]'),id)
+ const card=await find('[data-style-option="'+id+'"]')
+ const box=await surface('.cr-detail-scroll')
+ const slider=await find('.cr-detail-scroll [aria-label=预览进度]')
+ if(+slider.max!==${length - 1})throw Error('时长错误')
+ document.querySelector('.cr-detail-scroll [aria-label=播放预览]')?.click()
+ const f=box.dataset.renderedFrame
+ await wait(()=>box.dataset.renderedFrame!==f)
+ ;(await find('.cr-detail-scroll [aria-label=暂停预览]')).click()
+ if(${!!spec?.audio})await wait(()=>document.querySelector('.cr-detail-scroll audio')?.duration>0)
+ if(id==='L1'&&mode==='port'){
+ const audio=await find('.cr-detail-scroll audio')
+ audio.volume=0
+ ;(await find('.cr-detail-scroll [aria-label=开启声音]')).click()
+ ;(await find('.cr-detail-scroll [aria-label=播放预览]')).click()
+ await wait(()=>!audio.muted&&!audio.paused&&audio.currentTime>.2)
+ ;(await find('.cr-detail-scroll [aria-label=静音]')).click()
+ ;(await find('.cr-detail-scroll [aria-label=暂停预览]')).click()
+ await wait(()=>audio.paused)
+ }
+ `,
+      )
+      const opened = Date.now() - start
+      const samples =
+        id === 'G2'
+          ? [15, 45, 96]
+          : [0.16, 0.51, 0.84].map((t) => Math.floor(t * length))
+      const unique = new Set<string>()
       for (const n of samples) {
-        input(slider, n)
-        await wait(() => +canvas.dataset.renderedFrame === n)
-        ctx.drawImage(canvas, 0, 0, 96, 54)
-        frames.add(sample.toDataURL())
-        if (ports[id] && n === samples[2] && frames.size === 1)
-          samples.push(0, Math.floor(length / 3), Math.floor(2 * length / 3))
+        const rect = await run(
+          init +
+            `
+ const box=await surface('.cr-detail-scroll')
+ input(await find('.cr-detail-scroll [aria-label=预览进度]'),${n})
+ await wait(()=>+box.dataset.renderedFrame===${n})
+ await frame();await frame()
+ const {x,y,width,height}=box.getBoundingClientRect()
+ return {x:Math.round(x),y:Math.round(y),width:Math.floor(width),height:Math.floor(height)}
+ `,
+        )
+        if (!rect.width || !rect.height)
+          throw Error('预览不可见 ' + JSON.stringify(rect))
+        const shot = await win.webContents.capturePage(rect)
+        if (shot.isEmpty()) throw Error('窗口采样为空')
+        const img = shot
+          .resize({ width: 160, height: 90 })
+          .toBitmap({ scaleFactor: 1 })
+        if (img.length !== 160 * 90 * 4)
+          throw Error('样本尺寸异常 ' + img.length)
+        unique.add(img.toString('base64'))
         if (n === samples[1]) {
-          const x = (checks.length % 10) * 160, y = Math.floor(checks.length / 10) * 112
-          ink.drawImage(canvas, x, y, 160, 90)
-          ink.fillText(id, x + 4, y + 105)
+          const x = (index % 10) * 160,
+            y = Math.floor(index / 10) * 112
+          for (let row = 0; row < 90; row++)
+            img.copy(
+              pixels,
+              ((row + y) * width + x) * 4,
+              row * 640,
+              (row + 1) * 640,
+            )
+          labels.push(id)
         }
+        if (n === samples[2] && unique.size === 1)
+          samples.push(0, Math.floor(length / 3), Math.floor((2 * length) / 3))
       }
-      if (frames.size < 2 || (!ports[id] && frames.size !== samples.length)) throw Error('Repeated motion frames ' + id)
-      checks.push({id, length, samples, unique: frames.size, audio: !!ports[id]?.audio})
+      if (unique.size < 2) throw Error('重复画面')
+
+      const views = await run(
+        init +
+          `
+ const card=await find('[data-style-option="'+id+'"]')
+ card.dispatchEvent(new MouseEvent('mouseenter'))
+ const hover=await surface('.hover-preview')
+ const before=hover.dataset.renderedFrame
+ await wait(()=>hover.dataset.renderedFrame!==before)
+ card.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))
+ const big=await surface('.motion-full')
+ const slider=await find('.motion-full [aria-label=预览进度]')
+ const target=Math.floor(${length}*.28)
+ input(slider,target)
+ await wait(()=>+big.dataset.renderedFrame===target)
+ ;(await find('.motion-full [aria-label=退出全屏]')).click()
+ const detail=await surface('.cr-detail-scroll')
+ await wait(()=>+detail.dataset.renderedFrame===target&&!document.querySelector('dialog.motion-full'))
+ return ['detail','hover','fullscreen']
+ `,
+      )
+      checks.push({
+        id,
+        mode,
+        length,
+        samples,
+        unique: unique.size,
+        audio: !!spec?.audio,
+        views,
+        opened,
+        ms: Date.now() - start,
+        version: recipes.get(id)?.version,
+        digest: spec?.digest,
+      })
+      if (full && index % 10 === 0)
+        await writeFile(
+          join(root, 'progress.json'),
+          JSON.stringify({ id, count: checks.length }),
+          { mode: 0o600 },
+        )
+    } catch (error) {
+      await writeFile(
+        join(root, 'interrupted.json'),
+        JSON.stringify({ id, checks }),
+        { mode: 0o600 },
+      )
+      throw Error('动效 ' + id + ' ' + String(error))
     }
-    return {installed: all, checks, sheet: sheet.toDataURL('image/jpeg', .9)}
-  })()`)
+  }
+  const source = nativeImage
+    .createFromBitmap(pixels, { width, height })
+    .toJPEG(92)
+  const sheet = await run(`
+ const img=new Image()
+ img.src='data:image/jpeg;base64,${source.toString('base64')}'
+ await img.decode()
+ const c=document.createElement('canvas')
+ c.width=img.width;c.height=img.height
+ const g=c.getContext('2d')
+ g.drawImage(img,0,0);g.font='13px monospace'
+ ;${JSON.stringify(labels)}.forEach((id,i)=>g.fillText(id,(i%10)*160+5,Math.floor(i/10)*112+105))
+ return c.toDataURL('image/jpeg',.93)
+ `)
+  const galleryCaptures = projectCaptureCount() - before
+  if (galleryCaptures) throw Error('动效库错误调用工程截图')
+  return { installed, checks, sheet, galleryCaptures }
 }
 
 // Optional fixture run in the same disposable profile as the packaged smoke.

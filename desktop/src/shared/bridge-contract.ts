@@ -38,7 +38,6 @@ export interface MotionPreviewOptions {
 }
 
 export interface DesktopBridge {
-  welcomeLocale?: 'zh' | 'en'
   appVersion: () => Promise<string>
   platform: string
   sandboxed: boolean
@@ -61,12 +60,12 @@ export interface DesktopBridge {
     options?: MotionPreviewOptions,
   ) => Promise<string | CoreIpcErrorEnvelope>
   listMotionPorts?: () => Promise<
-    Record<string, { frames: number; audio: string | null }>
+    Record<
+      string,
+      { frames: number; audio: string | null; unavailable?: boolean }
+    >
   >
-  motionPort?: (
-    id: string,
-    frame: number | 'audio' | 'poster',
-  ) => Promise<string | Uint8Array>
+  motionPort?: (id: string, asset: 'audio' | 'poster') => Promise<Uint8Array>
   saveDrawSource: (id: string) => Promise<boolean>
   exportVideo: (request: VideoExportRequest) => Promise<VideoExportResponse>
   cancelVideoExport: (owner: VideoExportOwner) => Promise<void>

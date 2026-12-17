@@ -19,6 +19,7 @@ const allowedPrefixes = [
   'docs/development/',
   'docs/release/',
   'docs/design/',
+  'docs/examples/',
   'docs/motion-reference/',
 ]
 
