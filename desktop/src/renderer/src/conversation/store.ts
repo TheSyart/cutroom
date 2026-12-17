@@ -45,10 +45,6 @@ import {
 } from './chatSnapshot'
 import type { PlanSummary } from './planSummary'
 import {
-  inspectRequests,
-  type RequestInspectionSnapshot,
-} from './requestInspection'
-import {
   SessionWindow,
   type SessionWindowApi,
   type SessionWindowState,
@@ -165,8 +161,6 @@ export interface ConversationHandle {
    * target is dropped, unless someone holds it again meanwhile.
    */
   retainTarget(target: string): () => void
-  /** Provider requests of the loaded window (cached per revision). */
-  requests(): RequestInspectionSnapshot
   /** Loaded raw events (seq ascending, wire-sanitized; read-only). */
   rawEvents(): readonly WireSessionEvent[]
   loadOlder(): Promise<void>
@@ -192,7 +186,6 @@ interface Entry {
   retainCount: number
   scheduled: 'none' | 'microtask' | 'frame'
   scheduleGeneration: number
-  requestsCache: { revision: number; value: RequestInspectionSnapshot } | null
   opened: Promise<void> | null
   /** Holders per lazy target, and the pending drop of an idle one. */
   readonly targetHolders: Map<string, number>
@@ -410,15 +403,6 @@ export class ConversationStore {
           )
         }
       },
-      requests: () => {
-        const cache = box.entry?.requestsCache ?? null
-        if (cache !== null && cache.revision === revision.value)
-          return cache.value
-        const value = inspectRequests(window.window)
-        if (box.entry !== null)
-          box.entry.requestsCache = { revision: revision.value, value }
-        return value
-      },
       rawEvents: () => window.window,
       loadOlder: () => window.loadOlder(),
       retry: () => {
@@ -448,7 +432,6 @@ export class ConversationStore {
       retainCount: 0,
       scheduled: 'none',
       scheduleGeneration: 0,
-      requestsCache: null,
       opened: null,
       targetHolders: new Map(),
       targetDrops: new Map(),

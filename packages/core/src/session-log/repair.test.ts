@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMessage, createToolResultMessage } from '../llm'
+import { createMessage, createToolResultMessage } from '../types/messages'
 import {
   interruptedTurnClosers,
   TOOL_NOT_STARTED,

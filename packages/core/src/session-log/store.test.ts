@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createAssistantMessage, userText } from '../llm/message'
+import { createAssistantMessage, userText } from '../types/messages'
 import { SessionForkError, SessionLogStore } from './store'
 
 function store(): SessionLogStore {

@@ -18,18 +18,23 @@ const pricing = {
 const entry = (
   entryId: string,
   overrides: Partial<ModelConfigV2['models'][number]> = {},
-): ModelConfigV2['models'][number] => ({
-  entryId,
-  provider: 'openai',
-  protocol: 'openai',
-  modelId: `${entryId}-model`,
-  apiBase: 'https://api.openai.com/v1',
-  apiKey: 'secret',
-  contextWindowTokens: 128_000,
-  maxTokens: 8_192,
-  reasoningEffort: null,
-  ...overrides,
-})
+): ModelConfigV2['models'][number] => {
+  const modelId = overrides.modelId ?? `${entryId}-model`
+  return {
+    entryId,
+    provider: 'codex_cli',
+    protocol: 'cli-bridge',
+    authMode: 'external_cli',
+    cliBridge: { cli: 'codex_cli', slug: modelId },
+    modelId,
+    apiBase: 'cli://codex',
+    apiKey: null,
+    contextWindowTokens: 1_000_000,
+    maxTokens: 65_536,
+    reasoningEffort: null,
+    ...overrides,
+  }
+}
 
 const configured = (): ModelConfigV2 => ({
   schemaVersion: 2,

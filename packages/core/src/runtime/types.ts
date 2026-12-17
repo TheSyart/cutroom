@@ -10,12 +10,6 @@
  */
 
 import type { UpdateStatus } from '../updates/types'
-import type {
-  ClaudeSignInView,
-  ExecutorProbe,
-  ExecutorUpgradeView,
-  ExecutorVersionsView,
-} from '../harness/delegation/types'
 
 export type RuntimeEventPayload = Record<string, unknown>
 
@@ -312,26 +306,6 @@ export type RuntimeEvent = RuntimeEventEnvelope &
         version: string
         tag: string
         notesUrl: string
-      }
-    | {
-        /**
-         * 登录 Claude Code (FIX-11) started, ended or was cancelled; after a
-         * sign-in, the new probe (what `claude auth status` now says).
-         */
-        event: 'executor_sign_in'
-        signIn: ClaudeSignInView
-        probe?: ExecutorProbe
-      }
-    | {
-        /**
-         * 子智能体 › 版本 (AGT-13): an upgrade changed (waiting, running
-         * with output, ended — then with the probe that followed), or the
-         * versions did (a check, the end of an upgrade, 稍后).
-         */
-        event: 'executor_upgrade'
-        upgrade?: ExecutorUpgradeView
-        probe?: ExecutorProbe
-        versions?: ExecutorVersionsView
       }
     | {
         /**

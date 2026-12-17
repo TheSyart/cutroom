@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createAssistantMessage, userText } from '../types/messages'
 import type { CoreApi } from '../api/core-api'
 import { makeApi } from '../api/test-helpers'
 
@@ -122,15 +123,32 @@ describe('an Emperor Home from 0.1.0-preview.4', () => {
   it('goes on with a preview.4 conversation', async () => {
     const { api } = await makeApi({
       stateRoot: preview4Home(),
-      replies: [{ text: '升级后的第一条回复' }],
     })
     apis.push(api)
     const session = manifest.expect.sessions[0]!
-    const result = await api.chat.submit({
-      content: '升级以后还记得吗？',
-      sessionId: session.id,
+    const handle = api.host.agentFor(session.id)
+    handle.session.append('turn/start', { turn: 99 })
+    handle.session.append('step/start', { turn: 99, step: 1 })
+    handle.session.append('user/message', userText('升级以后还记得吗？'), {
+      surfaceOp: 'append',
     })
-    expect(result).toMatchObject({ content: '升级后的第一条回复' })
+    handle.session.append(
+      'assistant/message',
+      {
+        turn: 99,
+        step: 1,
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '升级后的第一条回复' }],
+          source: { provider: 'codex_cli', model: 'gpt-5.4' },
+        }),
+      },
+      { surfaceOp: 'append' },
+    )
+    handle.session.append('step/end', { turn: 99, step: 1 })
+    handle.session.append('turn/end', {
+      turn: 99,
+      reason: { kind: 'completed' },
+    })
     const { users, replies } = messages(
       api.sessions.history({ sessionId: session.id }).events as Event[],
     )
@@ -139,7 +157,7 @@ describe('an Emperor Home from 0.1.0-preview.4', () => {
     expect(replies.at(-1)).toBe('升级后的第一条回复')
   })
 
-  it('keeps its long-term memory and its model', async () => {
+  it('keeps its long-term memory and strips retired legacy API-key models', async () => {
     const { api } = await makeApi({ stateRoot: preview4Home() })
     apis.push(api)
     const memory = api.memory.get({ sessionId: null }) as { long_term: string }
@@ -148,8 +166,7 @@ describe('an Emperor Home from 0.1.0-preview.4', () => {
       activeModelId: string | null
       models: Array<{ entryId: string; modelId: string; displayName?: string }>
     }
-    expect(
-      config.models.find((entry) => entry.entryId === config.activeModelId),
-    ).toMatchObject(manifest.expect.model)
+    expect(config.models).toEqual([])
+    expect(config.activeModelId).toBeNull()
   })
 })

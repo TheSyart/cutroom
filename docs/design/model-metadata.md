@@ -1,13 +1,11 @@
 # 模型元数据规范
 
-> 文档状态：Active<br>
+> 文档状态：Superseded（已随内置 Agent 与 LLM API Key 移除而退役）<br>
 > 面向读者：开发者、维护者<br>
-> 最后核验：2026-11-20<br>
-> 事实源：`packages/core/src/model/metadata/`（`lookup.ts`、`overrides.ts`、`family-rules.ts`、`providers.ts`、`sync.ts`、`manifest.json`）、`scripts/sync-model-metadata.ts`、`metadata/lookup.test.ts`、`metadata/sync.test.ts`
+> 最后核验：2026-12-18<br>
+> 事实源：[模型服务](../../packages/core/src/api/services/model-service.ts)、[操作参数](../../packages/core/src/api/operations.ts)
 
-Cutroom 随包带一份模型元数据目录：在不联网、不调用厂商接口的情况下，回答某个模型的上下文窗口、输出上限、能力（工具、识图、思考）、思考强度、是否接受温度、美元单价和生命周期。新增模型、手动输入与用量成本计算共用这一份目录与同一套匹配规则。
-
-**当前状态**：目录与 `lookupModelFacts()` 已在 core 中实现并有测试，`ModelFacts` 等类型从 `@emperor/core/api` 导出。新增模型对话框（MOD-04）用它预填上下文、每次输出、能力与思考档位并标注来源，`model.lookupDefaults` 给手动输入的模型 ID 查默认值，`model.refreshMetadata` 用它比对已保存条目（MOD-03）；用量账本（`model/usage-cost.ts`）在条目没写单价时按目录单价计费。保存后的条目把事实写进 `detected` / `metadata`，运行时由 `model/profile.ts` 按「用户覆盖 > detected > 按 ID 推断」使用。
+> **退役说明（2026-12-18）**：Cutroom 已移除内置 LLM Agent 与对话模型 API Key，随包的 `models.dev` 元数据目录（原 `packages/core/src/model/metadata/`、`scripts/sync-model-metadata.ts`）以及历史元数据查询/刷新操作均已停用。当前模型能力与上下文窗口由「设置 › ACP」中各官方本地 CLI 动态提供。以下内容仅作历史归档。
 
 ## 数据来源与许可
 

@@ -7,8 +7,7 @@
  * @module dsh-session/request-header
  */
 
-import { callConfigEquals } from '../llm/call-config'
-import type { ToolSchema } from '../llm/types'
+import { callConfigEquals, type ToolSchema } from '../types/messages'
 import type { EpochHeader, SessionEvent } from './types'
 
 /**

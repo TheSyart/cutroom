@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { createAssistantMessage, createUserMessage } from '../llm/message'
+import { createAssistantMessage, createUserMessage } from '../types/messages'
 import { HarnessHost } from '../harness/host/host'
 import { AntigravityCliAdapter } from './antigravity-adapter'
 import { ClaudeCodeAdapter } from './claude-code-adapter'
@@ -362,16 +362,7 @@ describe('A4 Unicode-safe text utils & delivery-confirmed incremental handoff', 
         targets: [{ kind: 'subtitle', id: 'cue-1' }],
       })
 
-      // Verify built-in Agent's dynamic runtime context includes the committed external receipt!
-      const assembled = host.prompt.assemble({ agent })
-      const receiptCtx = assembled.contexts.find(
-        (c) => c.name === 'external-project-receipts',
-      )
-      expect(receiptCtx?.text).toContain('mcp-op-cue-style-1')
-      expect(receiptCtx?.text).toContain('r18->r19')
-      expect(receiptCtx?.text).toContain('subtitle:cue-1')
-
-      // Built-in Agent adds a conversation turn to the same SessionLog.
+      // Built-in/external turn adds a conversation turn to the same SessionLog.
       session.append(
         'user/message',
         createUserMessage({

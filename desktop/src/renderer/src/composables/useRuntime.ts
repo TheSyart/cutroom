@@ -17,7 +17,6 @@ import type {
   WsEvent,
 } from '../types'
 import { pendingInteractionForSession } from '../components/conversation/takeover/takeoverModel'
-import { applySchedulerEventToBootstrap } from '../runtime/handlers/scheduler'
 import { isGitOperationCompletedEvent } from '../runtime/handlers/git'
 import { sessionLogNotice } from '../runtime/handlers/sessionLog'
 import {
@@ -1428,10 +1427,8 @@ export function useRuntime(options: {
     }
   }
 
-  function updateSchedulerBootstrap(data: WsEvent) {
-    const boot = options.boot.value
-    if (!boot) return
-    applySchedulerEventToBootstrap(boot, data)
+  function updateSchedulerBootstrap(_data: WsEvent) {
+    // Scheduler retired in Cutroom ACP-only architecture.
   }
 
   /**

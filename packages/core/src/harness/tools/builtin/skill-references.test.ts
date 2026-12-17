@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,33 +19,24 @@ import { validCaptionHighlight } from '../../../editing/caption-highlight'
 import { motionBeginSchema } from '../../../editing/motion-authoring'
 import { projectStructureOpSchema } from '../../../editing/types'
 import { FileSkillsLoader } from '../../../skills/file-loader'
-import { createSkillTool } from './skill'
+import {
+  readResolvedSkillReference,
+  renderSkillContent,
+} from '../../../skills/reference-reader'
 
 const root = fileURLToPath(new URL('../../../../../../', import.meta.url))
 
 async function reader() {
   const stateRoot = mkdtempSync(join(tmpdir(), 'cutroom-skill-references-'))
   const loader = new FileSkillsLoader({ runtimeRoot: root, stateRoot })
-  const tool = createSkillTool({ loaderFor: () => loader })
   return {
     stateRoot,
     async read(name: string, reference?: string) {
-      const args = tool.parse({ name, reference })
-      const result = await tool.execute(args, {
-        name: 'skill',
-        callId: 'reference-read',
-        arguments: args,
-        signal: new AbortController().signal,
-        deferContext() {},
-        concludeTurn() {},
-      })
-      if (
-        typeof result !== 'object' ||
-        !('content' in result) ||
-        typeof result.content !== 'string'
-      )
-        throw new Error('Expected published skill text')
-      return result.content
+      const skill = loader.resolve(name)
+      if (!skill) throw new Error(`Expected published skill ${name}`)
+      return reference
+        ? readResolvedSkillReference(skill, reference)
+        : renderSkillContent(skill)
     },
   }
 }
@@ -238,24 +230,22 @@ it('PR-04: reports loaded skill source and SHA-256 digest across built-in overri
       stateRoot,
       projectRoot,
     })
-    const tool = createSkillTool({ loaderFor: () => loader })
-    const call = async (name: string) =>
-      (await tool.execute(
-        { name },
-        {
-          name: 'skill',
-          callId: `pr04-${name}`,
-          arguments: { name },
-          signal: new AbortController().signal,
-          deferContext() {},
-          concludeTurn() {},
-        },
-      )) as { content: string; meta: Record<string, unknown> }
+    const resolveProvenance = (l: FileSkillsLoader, name: string) => {
+      const skill = l.resolve(name)
+      if (!skill) throw new Error(`Missing skill ${name}`)
+      return {
+        source: skill.source,
+        sha256: createHash('sha256')
+          .update(readFileSync(skill.skillFile, 'utf8'))
+          .digest('hex')
+          .slice(0, 16),
+      }
+    }
 
-    const builtinRes = await call('subtitle-craft')
-    expect(builtinRes.meta.source).toBe('builtin')
-    expect(typeof builtinRes.meta.sha256).toBe('string')
-    expect(String(builtinRes.meta.sha256)).toHaveLength(16)
+    const builtinRes = resolveProvenance(loader, 'subtitle-craft')
+    expect(builtinRes.source).toBe('builtin')
+    expect(typeof builtinRes.sha256).toBe('string')
+    expect(builtinRes.sha256).toHaveLength(16)
 
     // Synced Managed CLI workspace reports matching provenance for all 10 skills
     syncWorkspaceSkills(projectRoot, 'codex_cli', join(root, 'skills'))
@@ -284,22 +274,9 @@ it('PR-04: reports loaded skill source and SHA-256 digest across built-in overri
       stateRoot,
       projectRoot,
     })
-    const toolWithOverride = createSkillTool({
-      loaderFor: () => loaderWithOverride,
-    })
-    const overrideRes = (await toolWithOverride.execute(
-      { name: 'subtitle-craft' },
-      {
-        name: 'skill',
-        callId: 'pr04-override',
-        arguments: { name: 'subtitle-craft' },
-        signal: new AbortController().signal,
-        deferContext() {},
-        concludeTurn() {},
-      },
-    )) as { content: string; meta: Record<string, unknown> }
-    expect(overrideRes.meta.source).toBe('project')
-    expect(overrideRes.meta.sha256).not.toBe(builtinRes.meta.sha256)
+    const overrideRes = resolveProvenance(loaderWithOverride, 'subtitle-craft')
+    expect(overrideRes.source).toBe('project')
+    expect(overrideRes.sha256).not.toBe(builtinRes.sha256)
   } finally {
     rmSync(stateRoot, { recursive: true, force: true })
     rmSync(projectRoot, { recursive: true, force: true })

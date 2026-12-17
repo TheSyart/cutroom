@@ -1,8 +1,4 @@
-import type {
-  CliBridgeQuota,
-  CliBridgeQuotaPool,
-  ProviderAccountQuota,
-} from '../types'
+import type { CliBridgeQuota, CliBridgeQuotaPool } from '../types'
 
 export type QuotaTone = 'ok' | 'warn' | 'error' | 'neutral'
 
@@ -14,23 +10,13 @@ export interface DockQuotaWindowItem {
   tone: QuotaTone
 }
 
-export type DockQuotaSummary =
-  | {
-      kind: 'windows'
-      title: '套餐额度'
-      windows: DockQuotaWindowItem[]
-      tooltipTitle: string
-      tooltipLines: string[]
-    }
-  | {
-      kind: 'balance'
-      title: '账户余额'
-      formatted: string
-      currency: 'CNY' | 'USD'
-      tone: QuotaTone
-      tooltipTitle: string
-      tooltipLines: string[]
-    }
+export type DockQuotaSummary = {
+  kind: 'windows'
+  title: '套餐额度'
+  windows: DockQuotaWindowItem[]
+  tooltipTitle: string
+  tooltipLines: string[]
+}
 
 export function percentTone(
   percent: number | null | undefined,
@@ -99,10 +85,6 @@ export function formatWindowShort(quota: CliBridgeQuota): string {
   return quota.mode === 'exact' ? 'week' : '5h'
 }
 
-/**
- * Selects the single quota pool belonging to the active model so Dock never
- * renders stacked multi-pool rows (e.g. Antigravity Gemini vs Claude/GPT).
- */
 export function selectActiveModelPool(
   quota: CliBridgeQuota | null | undefined,
   modelId: string | null | undefined,
@@ -133,116 +115,96 @@ export function selectActiveModelPool(
   return quota.pools[0]!
 }
 
-/**
- * Formats the single-row pinned quota/balance footer inside Dock ModelPicker.
- * Returns `null` when the active provider does not expose quota or balance.
- */
 export function formatDockQuotaSummary(opts: {
   bridgeQuota?: CliBridgeQuota | null
-  providerQuota?: ProviderAccountQuota | null
   modelId?: string | null
   providerLabel?: string
   nowMs?: number
 }): DockQuotaSummary | null {
   const nowMs = opts.nowMs ?? Date.now()
-  if (opts.bridgeQuota) {
-    const q = opts.bridgeQuota
-    const pool = selectActiveModelPool(q, opts.modelId)
-    const windows: DockQuotaWindowItem[] = []
-    if (pool) {
-      if (pool.weeklyUsedPercent !== null) {
-        windows.push({
-          id: 'weekly',
-          shortLabel: 'week',
-          percent: Math.round(pool.weeklyUsedPercent),
-          resetsText: formatResetCountdown(pool.weeklyResetsAt, nowMs),
-          tone: percentTone(pool.weeklyUsedPercent, pool.limited),
-        })
-      }
-      if (pool.fiveHourUsedPercent !== null) {
-        windows.push({
-          id: 'fiveHour',
-          shortLabel: '5h',
-          percent: Math.round(pool.fiveHourUsedPercent),
-          resetsText: formatResetCountdown(pool.fiveHourResetsAt, nowMs),
-          tone: percentTone(pool.fiveHourUsedPercent, pool.limited),
-        })
-      }
-    } else if (q.usedPercent !== null) {
-      const isFiveHour = formatWindowShort(q) === '5h'
+  if (!opts.bridgeQuota) return null
+  const q = opts.bridgeQuota
+  const pool = selectActiveModelPool(q, opts.modelId)
+  const windows: DockQuotaWindowItem[] = []
+  if (pool) {
+    if (pool.weeklyUsedPercent !== null) {
       windows.push({
-        id: isFiveHour ? 'fiveHour' : 'weekly',
-        shortLabel: isFiveHour ? '5h' : 'week',
-        percent: Math.round(q.usedPercent),
-        resetsText: formatResetCountdown(q.resetsAt, nowMs),
-        tone: percentTone(q.usedPercent, q.limited),
+        id: 'weekly',
+        shortLabel: 'week',
+        percent: Math.round(pool.weeklyUsedPercent),
+        resetsText: formatResetCountdown(pool.weeklyResetsAt, nowMs),
+        tone: percentTone(pool.weeklyUsedPercent, pool.limited),
       })
     }
-    if (windows.length === 0) return null
-    const tooltipLines = windows.map(
-      (w) =>
-        `${w.shortLabel} 已用 ${w.percent}%${w.resetsText ? ` · ${w.resetsText}` : ''}`,
-    )
-    if (q.creditsBalance) {
-      tooltipLines.push(`积分余额：${q.creditsBalance}`)
+    if (pool.fiveHourUsedPercent !== null) {
+      windows.push({
+        id: 'fiveHour',
+        shortLabel: '5h',
+        percent: Math.round(pool.fiveHourUsedPercent),
+        resetsText: formatResetCountdown(pool.fiveHourResetsAt, nowMs),
+        tone: percentTone(pool.fiveHourUsedPercent, pool.limited),
+      })
     }
-    const headerParts = [opts.providerLabel, pool?.label, q.planLabel].filter(
-      Boolean,
-    )
-    return {
-      kind: 'windows',
-      title: '套餐额度',
-      windows,
-      tooltipTitle: headerParts.join(' · ') || '套餐额度',
-      tooltipLines,
-    }
+  } else if (q.usedPercent !== null) {
+    const isFiveHour = formatWindowShort(q) === '5h'
+    windows.push({
+      id: isFiveHour ? 'fiveHour' : 'weekly',
+      shortLabel: isFiveHour ? '5h' : 'week',
+      percent: Math.round(q.usedPercent),
+      resetsText: formatResetCountdown(q.resetsAt, nowMs),
+      tone: percentTone(q.usedPercent, q.limited),
+    })
   }
+  if (windows.length === 0) return null
+  const lines: string[] = []
+  if (q.planLabel) lines.push(`套餐：${q.planLabel}`)
+  for (const w of windows) {
+    lines.push(
+      `${w.shortLabel === 'week' ? '7 天周期' : '5 小时窗口'}：已用 ${w.percent}%${w.resetsText ? ` · ${w.resetsText}` : ''}`,
+    )
+  }
+  if (q.creditsBalance) lines.push(`额度点数：${q.creditsBalance}`)
+  if (q.localStats.turnsToday > 0) {
+    lines.push(
+      `今日：${q.localStats.turnsToday} 轮${q.localStats.imagesToday > 0 ? ` · ${q.localStats.imagesToday} 图` : ''}`,
+    )
+  }
+  return {
+    kind: 'windows',
+    title: '套餐额度',
+    windows,
+    tooltipTitle: opts.providerLabel
+      ? `${opts.providerLabel} · ${pool?.shortLabel ?? '套餐额度'}`
+      : 'ACP 套餐额度',
+    tooltipLines: lines,
+  }
+}
 
-  if (opts.providerQuota) {
-    if (opts.providerQuota.kind === 'coding_plan') {
-      const windows: DockQuotaWindowItem[] = opts.providerQuota.windows.map(
-        (w) => ({
-          id: w.id,
-          shortLabel: w.shortLabel,
-          percent: Math.round(w.usedPercent),
-          resetsText: formatResetCountdown(w.resetsAt, nowMs),
-          tone: percentTone(
-            w.usedPercent,
-            opts.providerQuota!.kind === 'coding_plan' &&
-              opts.providerQuota!.limited,
-          ),
-        }),
-      )
-      if (windows.length === 0) return null
-      return {
-        kind: 'windows',
-        title: '套餐额度',
-        windows,
-        tooltipTitle: `${opts.providerQuota.label} · ${opts.providerQuota.planLabel}`,
-        tooltipLines: windows.map(
-          (w) =>
-            `${w.shortLabel} 已用 ${w.percent}%${w.resetsText ? ` · ${w.resetsText}` : ''}`,
-        ),
-      }
-    }
-    if (opts.providerQuota.kind === 'balance') {
-      const b = opts.providerQuota
-      const tone: QuotaTone = b.depleted ? 'error' : b.low ? 'warn' : 'ok'
-      return {
-        kind: 'balance',
-        title: '账户余额',
-        formatted: `${b.formatted} ${b.currency}`,
-        currency: b.currency,
-        tone,
-        tooltipTitle: `${b.label} 账户余额`,
-        tooltipLines:
-          b.details.length > 0
-            ? b.details.map((d) => `${d.label}：${d.value}`)
-            : [`当前可用：${b.formatted} ${b.currency}`],
-      }
-    }
+export function formatQuotaSummary(
+  quota: CliBridgeQuota | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (!quota) return ''
+  if (quota.pools && quota.pools.length > 0) {
+    return quota.pools
+      .map((pool) => {
+        const pct = pool.weeklyUsedPercent ?? pool.fiveHourUsedPercent
+        return pct === null
+          ? `${pool.shortLabel}`
+          : `${pool.shortLabel} ${Math.round(pct)}%`
+      })
+      .join(' · ')
   }
-  return null
+  if (quota.usedPercent !== null) {
+    const win = formatWindowShort(quota)
+    const reset = formatResetCountdown(quota.resetsAt, nowMs)
+    return `${win} 已用 ${Math.round(quota.usedPercent)}%${reset ? ` · ${reset}` : ''}`
+  }
+  if (quota.creditsBalance) return `额度点数 ${quota.creditsBalance}`
+  if (quota.localStats.turnsToday > 0) {
+    return `今日 ${quota.localStats.turnsToday} 轮`
+  }
+  return quota.planLabel ?? ''
 }
 
 export function formatQuotaPillText(
@@ -252,55 +214,42 @@ export function formatQuotaPillText(
   if (quota.pools && quota.pools.length > 0) {
     const primary =
       quota.pools.find((p) => p.id === 'gemini') ?? quota.pools[0]!
-    if (primary.limited || quota.limited) return `${primary.shortLabel} 已限流`
-    if (primary.weeklyUsedPercent !== null) {
-      return `${primary.shortLabel} week ${primary.weeklyUsedPercent}%`
-    }
-    if (primary.fiveHourUsedPercent !== null) {
-      return `${primary.shortLabel} 5h ${primary.fiveHourUsedPercent}%`
-    }
+    const pct = primary.weeklyUsedPercent ?? primary.fiveHourUsedPercent
+    const win = primary.weeklyUsedPercent !== null ? 'week' : '5h'
+    if (pct !== null) return `${primary.shortLabel} ${win} ${Math.round(pct)}%`
+    if (primary.limited || quota.limited) return '429 受限'
+    return primary.shortLabel
   }
-  if (quota.mode === 'managed') {
-    return quota.limited ? '429 受限' : '套餐托管'
+  if (quota.limited && quota.usedPercent === null) return '429 受限'
+  if (quota.usedPercent !== null) {
+    return `${formatWindowShort(quota)} ${Math.round(quota.usedPercent)}%`
   }
-  const win = formatWindowShort(quota)
-  if (quota.limited) return `${win} 已限流`
-  if (quota.usedPercent !== null) return `${win} ${quota.usedPercent}%`
-  return quota.mode === 'passive' ? '对话同步' : '已连接'
+  if (quota.mode === 'passive') return '对话同步'
+  if (quota.mode === 'managed') return '套餐托管'
+  return 'CLI'
 }
 
 export function formatPoolBadges(
   quota: CliBridgeQuota | null | undefined,
 ): Array<{ text: string; tone: QuotaTone }> {
-  if (!quota) return []
-  if (quota.pools && quota.pools.length > 0) {
-    return quota.pools.map((pool) => {
-      const tone = poolTone(pool)
-      if (pool.limited) {
-        return { text: `${pool.shortLabel} 已限流`, tone: 'error' }
-      }
-      if (pool.weeklyUsedPercent !== null) {
-        return {
-          text: `${pool.shortLabel} week ${pool.weeklyUsedPercent}%`,
-          tone,
-        }
-      }
-      if (pool.fiveHourUsedPercent !== null) {
-        return {
-          text: `${pool.shortLabel} 5h ${pool.fiveHourUsedPercent}%`,
-          tone,
-        }
-      }
-      return { text: pool.shortLabel, tone: 'neutral' }
-    })
-  }
-  return [{ text: formatQuotaPillText(quota), tone: quotaTone(quota) }]
+  if (!quota?.pools || quota.pools.length === 0) return []
+  return quota.pools.map((pool) => {
+    const pct = pool.weeklyUsedPercent ?? pool.fiveHourUsedPercent
+    const win = pool.weeklyUsedPercent !== null ? 'week' : '5h'
+    return {
+      text:
+        pct !== null
+          ? `${pool.shortLabel} ${win} ${Math.round(pct)}%`
+          : pool.shortLabel,
+      tone: poolTone(pool),
+    }
+  })
 }
 
 export function formatLocalStatsSummary(
   quota: CliBridgeQuota | null | undefined,
 ): string {
-  if (!quota) return ''
+  if (!quota?.localStats) return ''
   const parts: string[] = []
   if (quota.localStats.turnsToday > 0) {
     parts.push(`今日对话 ${quota.localStats.turnsToday} 次`)
@@ -308,9 +257,18 @@ export function formatLocalStatsSummary(
   if (quota.localStats.imagesToday > 0) {
     parts.push(`生图 ${quota.localStats.imagesToday} 张`)
   }
-  if (quota.localStats.sessionTokens && quota.localStats.sessionTokens > 0) {
-    const k = (quota.localStats.sessionTokens / 1000).toFixed(1)
-    parts.push(`本机累计 ${k}k tokens`)
+  if (
+    typeof quota.localStats.sessionTokens === 'number' &&
+    quota.localStats.sessionTokens > 0
+  ) {
+    const tok = quota.localStats.sessionTokens
+    const formatted =
+      tok >= 1_000_000
+        ? `${(tok / 1_000_000).toFixed(1)}M`
+        : tok >= 1_000
+          ? `${(tok / 1_000).toFixed(1)}k`
+          : String(tok)
+    parts.push(`本机累计 ${formatted} tokens`)
   }
   return parts.join(' · ')
 }

@@ -283,14 +283,9 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     expect(foot.textContent).toContain('week')
     expect(foot.textContent).toContain('1%')
     expect(foot.textContent).not.toContain('5h')
-
-    // Switch left rail to DeepSeek -> footer switches to 账户余额 ¥28.40 CNY
-    document
-      .querySelector<HTMLButtonElement>('[data-rail-vendor="deepseek"]')!
-      .click()
-    await flush()
-    const dsFoot = document.querySelector('[data-testid="dock-quota-footer"]')!
-    expect(dsFoot.textContent).toContain('账户余额')
-    expect(dsFoot.textContent).toContain('¥28.40 CNY')
+    // API-key vendors are excluded from the pure-ACP rail
+    expect(
+      document.querySelector('[data-rail-vendor="deepseek"]'),
+    ).toBeNull()
   })
 })

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { createTestHarness } from '../testing'
+import { SessionLogStore } from '../../session-log/store'
+import { createSessionHandle } from '../session-handle'
 import { defineTool, textOf, type ToolExecutionResult } from './definition'
-import type { ToolCallInfo } from './registry'
+import { ToolRegistry, type ToolCallInfo } from './registry'
 import {
   createSpillMiddleware,
   headTailPreview,
@@ -112,8 +113,9 @@ describe('spill middleware', () => {
 
   it('writes one unique file per call, session-scoped, through the registry', async () => {
     const root = mkdtempSync(join(tmpdir(), 'spill-'))
-    const h = createTestHarness()
-    h.tools.register(
+    const tools = new ToolRegistry()
+    const store = new SessionLogStore({ root: '/tmp/unused', persist: false })
+    tools.register(
       defineTool({
         name: 'big',
         description: 'big',
@@ -121,10 +123,10 @@ describe('spill middleware', () => {
         execute: async () => 'y'.repeat(60_000),
       }),
     )
-    h.tools.postExecute.push(createSpillMiddleware({ root }))
-    const agent = h.agent('spill-session')
+    tools.postExecute.push(createSpillMiddleware({ root }))
+    const agent = createSessionHandle(store.create({ id: 'spill-session' }))
     const exec = (id: string) =>
-      h.tools.execute({
+      tools.execute({
         callId: id,
         name: 'big',
         arguments: {},

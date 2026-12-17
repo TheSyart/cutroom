@@ -8,13 +8,11 @@
 
 import type { RepairContributor } from '../../session-log/store'
 import { approvalRepair } from '../approval/service'
-import { compactionRepair } from '../compaction/events'
 import { questionRepair } from '../questions/service'
 
 export const REPAIR_CONTRIBUTORS: readonly RepairContributor[] = [
   approvalRepair,
   questionRepair,
-  compactionRepair,
 ]
 
 /** Start markers that need no closer, and why. */

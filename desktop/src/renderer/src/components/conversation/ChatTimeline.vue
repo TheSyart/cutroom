@@ -63,7 +63,6 @@ import TurnStatus from './TurnStatus.vue'
 import ProvisionalUserBubble from './nodes/ProvisionalUserBubble.vue'
 import ConversationLoading from './ConversationLoading.vue'
 import ProcessGroup from './nodes/ProcessGroup.vue'
-import SubagentGroup from './nodes/SubagentGroup.vue'
 import GeneratedImageReply from './nodes/GeneratedImageReply.vue'
 import type { ImageProject } from './generatedImages'
 import type { ChatSendPayload } from '../../types'
@@ -659,11 +658,6 @@ defineExpose({ scrollToBottom, scrollToKey, revealCall, revealAgents })
               <template v-if="handle">
                 <ProcessGroup
                   v-if="item.row.kind === 'process'"
-                  :handle="handle"
-                  :row="item.row"
-                />
-                <SubagentGroup
-                  v-else-if="item.row.kind === 'agents'"
                   :handle="handle"
                   :row="item.row"
                 />

@@ -62,12 +62,10 @@ describe('settings paths in the docs (test 2)', () => {
   it('reads the sections and the names in their components', () => {
     expect([...navigation.sections.keys()]).toEqual([
       'ACP',
-      'API Key',
+      '外部 Agent 插件',
       '用量',
       '媒体引擎',
-      '联网搜索',
       'Skills',
-      '外部 Agent 插件',
       '工作区与缓存',
       '语音输入',
       '开放平台',
@@ -82,7 +80,7 @@ describe('settings paths in the docs (test 2)', () => {
       '在「设置 › 工作区与缓存 › 媒体代理与渲染缓存 › 清理缓存」里打开。',
       '「设置 › 开放平台 › 抖音」',
       '「设置 › ACP」',
-      '「设置 › API Key」',
+      '「设置 › 外部 Agent 插件」',
       '「设置 › 媒体引擎」',
       '到「系统设置 › 隐私与安全性」点「仍要打开」。',
       '菜单栏「Cutroom › 偏好设置…」',
@@ -142,7 +140,7 @@ describe('Core operations in the docs (test 3)', () => {
   it('accepts real operations, slash lists and file names', () => {
     const doc = [
       '`chat.submit({ sessionId, text })` 给项目 Agent 发消息。',
-      '`model.getConfig/probeConnection/lookupDefaults`',
+      '`model.getConfig/activate/deleteEntry`',
       '配置在 `config.json` 与 `hooks.json`，旧会话在 `sessions.legacy-<时间戳>/`，发布在 `github.com`。',
       '`sessions.*` 都要求根会话。',
       '旧的 `skills.package` 已从注册表移除。',

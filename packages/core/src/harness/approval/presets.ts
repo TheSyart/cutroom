@@ -10,7 +10,7 @@
 
 import type { Session } from '../../session-log/session'
 import type { SessionEvent } from '../../session-log/types'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import {
   effectiveSandboxMode,
   type SandboxMode,

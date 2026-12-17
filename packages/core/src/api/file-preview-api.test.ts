@@ -10,27 +10,30 @@ afterEach(async () => {
   for (const api of apis.splice(0)) await api.close()
 })
 async function setup() {
-  const { api } = await makeApi({ replies: [{ text: 'ready' }] })
+  const { api } = await makeApi()
   apis.push(api)
   const sessionId = String(api.sessions.create({ title: 'Previews' }).id)
-  await api.chat.submit({ sessionId, content: 'initialize' })
+  api.host.agentFor(sessionId)
   const root = api.host.sessionWorkspaceRoot(sessionId)
   mkdirSync(root, { recursive: true })
   const path = '中文 with spaces.md'
   writeFileSync(join(root, path), '# Current content\n')
-  api.host.sessionLog(sessionId)!.append('turn/files', {
-    turn: 1,
-    mode: 'tools',
-    status: 'recorded',
-    files: [{ path, status: 'added', additions: 1, deletions: 0 }],
-    totals: { files: 1, additions: 1, deletions: 0 },
-  })
   return { api, sessionId, root, path }
 }
 describe('unified file previews', () => {
-  it('previews recorded Chat files, re-reads current content, and never changes logs', async () => {
+  it('re-reads current referenced files without changing logs and rejects retired turn snapshots', async () => {
     const { api, sessionId, root, path } = await setup()
-    const input = { source: 'turn' as const, sessionId, path, turn: 1 }
+    const reference = api.references.resolve({
+      sessionId,
+      sourceMessageId: 'm1',
+      href: path,
+      label: path,
+    })
+    const input = {
+      source: 'reference' as const,
+      sessionId,
+      referenceId: reference.id,
+    }
     const events = api.host.sessionLog(sessionId)!.events.slice()
     const first = await invokeCoreOperation(api, 'files.preview', [input])
     expect(first).toMatchObject({
@@ -45,12 +48,14 @@ describe('unified file previews', () => {
     expect(api.host.sessionLog(sessionId)!.events).toEqual(events)
     await expect(
       invokeCoreOperation(api, 'files.preview', [
-        { ...input, path: '../outside.txt' },
+        { source: 'turn', sessionId, path: '../outside.txt', turn: 1 },
       ]),
     ).rejects.toThrow()
     await expect(
-      invokeCoreOperation(api, 'files.preview', [{ ...input, turn: 2 }]),
-    ).rejects.toThrow()
+      invokeCoreOperation(api, 'files.preview', [
+        { source: 'turn', sessionId, path, turn: 2 },
+      ]),
+    ).rejects.toMatchObject({ code: 'turn_file_not_recorded' })
   })
   it('reads project file references but never reads a file outside the session root', async () => {
     const { api, sessionId, root, path } = await setup()

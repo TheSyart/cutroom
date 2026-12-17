@@ -1,4 +1,3 @@
-import { historicalChild } from './test-helpers'
 import { realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -109,72 +108,6 @@ describe('reference preview application boundary', () => {
     expect(
       await api.references.preview({ sessionId, referenceId: reference.id }),
     ).toMatchObject({ state: 'unavailable', reason: 'reference_unavailable' })
-  })
-})
-
-describe('readable child reference ownership', () => {
-  it('previews child references while the lineage root is readable and refuses archived roots', async () => {
-    const { api } = await makeApi({
-      replies: [
-        {
-          tools: [
-            {
-              id: 'd1',
-              name: 'subagent',
-              args: {
-                description: 'research',
-                prompt: 'find x',
-                run_in_background: false,
-              },
-            },
-          ],
-        },
-        { text: 'child found x' },
-        { text: 'parent done' },
-      ],
-    })
-    apis.push(api)
-    const rootId = String(api.sessions.create({ title: 'Parent' }).id)
-    historicalChild(api, rootId)
-    const childId = api.sessions.children({ sessionId: rootId })[0]!.subagentId
-    expect(api.sessions.history({ sessionId: childId }).header.id).toBe(childId)
-    const rootRef = api.references.resolve({
-      sessionId: rootId,
-      sourceMessageId: 'm1',
-      href: 'https://example.com/root',
-      label: 'Root',
-    })
-    const childRef = api.references.resolve({
-      sessionId: childId,
-      sourceMessageId: 'm2',
-      href: 'https://example.com/child',
-      label: 'Child',
-    })
-    expect(
-      await api.references.preview({
-        sessionId: rootId,
-        referenceId: rootRef.id,
-      }),
-    ).toMatchObject({ reason: 'network_unavailable' })
-    expect(
-      await api.references.preview({
-        sessionId: childId,
-        referenceId: childRef.id,
-      }),
-    ).toMatchObject({ reason: 'network_unavailable' })
-    expect(
-      await api.references.preview({
-        sessionId: rootId,
-        referenceId: childRef.id,
-      }),
-    ).toMatchObject({ reason: 'reference_unavailable' })
-    await api.sessions.rename(rootId, { archived: true })
-    expect(
-      await api.references.preview({
-        sessionId: childId,
-        referenceId: childRef.id,
-      }),
-    ).toMatchObject({ reason: 'reference_unavailable' })
   })
 })
 

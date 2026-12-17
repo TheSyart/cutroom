@@ -21,7 +21,7 @@ import {
   UserQuestionError,
 } from './protocol'
 import type { RepairContributor, RepairStep } from '../../session-log/store'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 
 export type {
   UserAnswerItem,

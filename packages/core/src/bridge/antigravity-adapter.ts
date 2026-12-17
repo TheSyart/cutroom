@@ -35,7 +35,7 @@ import {
   groupAgyModels,
   selectAcpModel,
 } from './antigravity-models'
-import type { CliModelSelection } from '../llm/types'
+import type { CliModelSelection } from '../types/messages'
 import { cliModelSelection } from './types'
 import type {
   CliBridgeAdapter,

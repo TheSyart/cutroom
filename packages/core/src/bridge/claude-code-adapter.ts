@@ -1312,9 +1312,24 @@ export class ClaudeCodeAdapter implements CliBridgeAdapter {
               typeof usage.input_tokens === 'number' ? usage.input_tokens : 0
             const outTok =
               typeof usage.output_tokens === 'number' ? usage.output_tokens : 0
-            if (inTok + outTok > 0) {
+            const cacheRead =
+              typeof usage.cache_read_input_tokens === 'number'
+                ? usage.cache_read_input_tokens
+                : 0
+            const cacheWrite =
+              typeof usage.cache_creation_input_tokens === 'number'
+                ? usage.cache_creation_input_tokens
+                : 0
+            if (inTok + outTok + cacheRead + cacheWrite > 0) {
               this.bumpDateCounters()
               this.sessionTokens += inTok + outTok
+              input.onEvent({
+                type: 'usage',
+                inputTokens: inTok,
+                outputTokens: outTok,
+                ...(cacheRead > 0 ? { cacheReadTokens: cacheRead } : {}),
+                ...(cacheWrite > 0 ? { cacheWriteTokens: cacheWrite } : {}),
+              })
             }
           }
           const isError = msg.is_error === true || msg.subtype === 'error'

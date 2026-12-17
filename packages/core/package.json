@@ -33,12 +33,9 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "^0.82.1",
     "@modelcontextprotocol/sdk": "1.29.0",
     "acorn": "^8.17.0",
     "chokidar": "^4.0.3",
-    "eventsource-parser": "^3.1.1",
-    "jsonrepair": "^3.14.1",
     "parse5": "8.0.1",
     "smol-toml": "^1.7.0",
     "typescript": "5.9.3",

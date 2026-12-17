@@ -1,24 +1,15 @@
 import type { SessionAccess } from './session-access'
-import type { SessionContextBreakdown } from '../harness/compaction/context-breakdown'
 import { editingProcessTree } from '../editing/process-tree'
 import type { SubmittedReference } from '../harness/host/message-references'
-import type { HarnessHost } from '../harness/host/host'
-import {
-  SessionRequiredError,
-  type BackgroundTurnOptions,
-  type BackgroundTurnOutcome,
-  type ViewScope,
-} from '../harness/host/scope'
+import type { HarnessHost, SessionLineage } from '../harness/host/host'
+import { SessionRequiredError, type ViewScope } from '../harness/host/scope'
 import type { UiAnswers } from '../harness/host/interactions'
 import type { SessionEvent } from '../session-log/types'
 import {
   sanitizeForWire,
   type SessionHistoryPage,
 } from '../session-log/history'
-import type {
-  SessionLineage,
-  SubagentChildView,
-} from '../harness/host/session-views'
+import { activeEntry } from '../config/model-config'
 import { CoreMutationGuardError } from './mutation-guard'
 import {
   type ChatService,
@@ -125,28 +116,6 @@ export class SessionHandlers {
       const stoppedCli = this.deps.cliBridge.stop(sessionId) ? 1 : 0
       const cancelled = stoppedHost + stoppedCli
       return { cancelled, active: this.activeTaskInfos() }
-    },
-    /**
-     * In-process adapters (ACP): one background turn in the named session,
-     * which keeps its own scope and never moves the session in view.
-     */
-    runBackground: async (
-      input: { sessionId: string; content: string } & BackgroundTurnOptions,
-    ): Promise<BackgroundTurnOutcome> => {
-      const session = this.deps.access.requireReadableSession(
-        String(input.sessionId ?? '').trim(),
-        `${input.source}.runBackground`,
-      ) as { id: string; transitioned_to_session_id?: string | null }
-      if (session.transitioned_to_session_id)
-        throw new InvalidSessionError(
-          `${input.source}.runBackground cannot append to transitioned session ${session.id}`,
-          session.id,
-        )
-      return await this.deps.host.runBackgroundTurn(
-        this.deps.host.scopeFor(session.id),
-        String(input.content ?? ''),
-        input,
-      )
     },
   }
 
@@ -260,17 +229,28 @@ export class SessionHandlers {
       this.deps.sessionApplicationService.purgeExpiredDeleted(now),
     activate: (sessionId: string) =>
       this.deps.sessionApplicationService.activate(sessionId),
-    /** Live calibrated per-category context breakdown for composer tooltip & compact CTA. */
-    contextBreakdown: (input: {
-      sessionId: string
-    }): SessionContextBreakdown => {
+    /** ACP session context summary (compaction retired; ACP CLIs manage context natively). */
+    contextBreakdown: (input: { sessionId: string }) => {
       const sessionId = this.deps.access.requireReadableLogSession(
         input.sessionId,
         'sessions.contextBreakdown',
       )
-      return this.deps.host.measureContextBreakdown(sessionId, {
-        isBusyExtra: this.deps.cliBridge.isRunning(sessionId),
-      })
+      const active = activeEntry(this.deps.host.kept.modelConfig)
+      const contextWindow =
+        active?.contextWindowTokens ??
+        this.deps.host.kept.modelConfig.defaults.contextWindowTokens
+      return {
+        sessionId,
+        source: 'external_cli' as const,
+        model: active?.modelId ?? null,
+        provider: active?.entryId ?? active?.provider ?? null,
+        usedTokens: 0,
+        contextWindow,
+        ratio: 0,
+        isBusy: this.deps.cliBridge.isRunning(sessionId),
+        canCompact: false,
+        categories: [],
+      }
     },
     editingProcess: async (input: {
       sessionId: string
@@ -381,15 +361,19 @@ export class SessionHandlers {
         input.sessionId,
         'sessions.lineage',
       )
-      return this.deps.host.lineage(sessionId) ?? { chain: [{ sessionId }] }
+      return (
+        this.deps.host.lineage(sessionId) ?? {
+          sessionId,
+          chain: [{ sessionId }],
+        }
+      )
     },
-    /** Delegated children of a session with their live status. */
-    children: (input: { sessionId: string }): SubagentChildView[] => {
-      const sessionId = this.deps.access.requireReadableLogSession(
+    children: (input: { sessionId: string }): [] => {
+      this.deps.access.requireReadableLogSession(
         input.sessionId,
         'sessions.children',
       )
-      return this.deps.host.children(sessionId)
+      return []
     },
     /**
      * Replace the set of sessions whose raw log events the desktop bridge
@@ -421,11 +405,12 @@ export class SessionHandlers {
         this.requireControlSession(sessionId, 'control.setPermissionMode'),
         preset,
       ),
-    /** `plan` enters plan mode, anything else leaves it. */
-    setMode: (mode: string, sessionId: string) => {
+    setMode: (_mode: string, sessionId: string) => {
       const id = this.requireControlSession(sessionId, 'control.setMode')
-      const outcome = this.deps.host.setPlanMode(id, mode === 'plan')
-      return { outcome, control: this.deps.host.controlPayload(id) }
+      return {
+        outcome: 'unchanged' as const,
+        control: this.deps.host.controlPayload(id),
+      }
     },
     answerInteraction: async (
       id: string,

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { logger } from '../../util/log'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import type { SessionLogStore } from '../../session-log/store'
 import type { KeptServices } from './services'
 
@@ -54,17 +54,14 @@ export class HostLifecycle {
   }
 
   async close(
-    agents: Iterable<Agent>,
+    _agents: Iterable<Agent>,
     subscriptions: Iterable<() => void>,
     sessions: Pick<SessionLogStore, 'closeAll'>,
   ): Promise<void> {
     if (this.closed) return
     this.stopped = true
     for (const teardown of this.extensionTeardown.splice(0)) teardown()
-    const stopping = [...agents]
-    for (const agent of stopping) agent.dispose()
     for (const unsubscribe of subscriptions) unsubscribe()
-    await Promise.all(stopping.map((agent) => agent.whenIdle()))
     sessions.closeAll()
     this.unwatchSkillRoots?.()
     await this.kept.skillChangeDetector.close().catch(() => {})

@@ -183,11 +183,6 @@ describe('workflow lint: which job runs which script, and only on macOS', () => 
       'echo no issue',
     )
     edit(
-      'weekly-model-metadata.yml',
-      'node scripts/ci/weekly-model-metadata.mjs',
-      'npm run models:check',
-    )
-    edit(
       'release-preview.yml',
       'node scripts/ci/require-green-nightly.mjs',
       'echo skip',
@@ -198,7 +193,6 @@ describe('workflow lint: which job runs which script, and only on macOS', () => 
       'ci.yml: no macOS arm64 job runs scripts/ci/pr-gate.sh',
       'nightly.yml: has no schedule',
       'nightly.yml: no step opens an issue on failure (scripts/ci/open-failure-issue.mjs)',
-      'weekly-model-metadata.yml: no job runs scripts/ci/weekly-model-metadata.mjs',
       'release-preview.yml: releases are not blocked on the nightly (scripts/ci/require-green-nightly.mjs)',
     ])
       expect(result.stderr).toContain(problem)

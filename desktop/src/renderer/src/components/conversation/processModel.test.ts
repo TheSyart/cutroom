@@ -122,7 +122,7 @@ describe('process rows (DSH-22)', () => {
     expect(rows.reduce((sum, row) => sum + row.steps, 0)).toBe(10)
   })
 
-  it('lists context and hooks only with 显示系统步骤', () => {
+  it('lists context only with 显示系统步骤', () => {
     const scenario = showcaseScenario(1_800_000_000_000)
     const snapshot = snapshotOf(scenario.sessions[0]!.events)
     expect(describeRows(snapshot).join('\n')).not.toContain('context')
@@ -134,11 +134,10 @@ describe('process rows (DSH-22)', () => {
       noticesScenario(1_800_000_000_000).sessions[0]!.events,
     )
     const hidden = describeRows(notices).join('\n')
-    expect(hidden).not.toContain('hook')
     expect(hidden).not.toContain('context')
     expect(
       describeRows(notices, { showSystemSteps: true }).join('\n'),
-    ).toContain('hook')
+    ).toContain('context')
   })
 
   it('keeps a turn without tool calls as plain rows', () => {
@@ -184,7 +183,6 @@ describe('process rows (DSH-22)', () => {
       'user',
       'process[done] steps=1: tool:write',
       'assistant(closing)',
-      'turnFiles',
       'turnTail',
       'user',
     ])
@@ -305,25 +303,23 @@ describe('process rows (DSH-22)', () => {
     const snapshot = snapshotOf(loadKernelLog().root.events)
     expect(describeRows(snapshot)).toEqual([
       'user',
-      'process[done] steps=2: retry assistant(reasoning)',
+      'process[done] steps=1: assistant(reasoning)',
       'assistant(answer)',
       'process[done] steps=2: tool:bash tool:bash',
       'tool:ask_user_question',
       'agents: tool:subagent',
       'assistant(closing)',
       'turnTail',
-      'compaction',
     ])
     expect(describeRows(snapshot, { showSystemSteps: true })).toEqual([
       'user',
-      'process[done] steps=4: context context retry assistant(reasoning)',
+      'process[done] steps=3: context context assistant(reasoning)',
       'assistant(answer)',
       'process[done] steps=2: tool:bash tool:bash',
       'tool:ask_user_question',
       'agents: tool:subagent',
       'assistant(closing)',
       'turnTail',
-      'compaction',
     ])
   })
 
@@ -735,35 +731,6 @@ describe('turns a result woke (UI-S15)', () => {
     openers.forEach((opener, index) => turn(log, index + 1, opener))
     return processRows(snapshotOf(log.events)).map((row) => row.continued)
   }
-
-  it('marks the process row of a turn a subagent’s result woke', () => {
-    expect(continued(['user', { producer: 'subagent' }])).toEqual([
-      undefined,
-      'subagent',
-    ])
-    // A message the user inserts into the turn changes nothing, even one
-    // that lands in its first step.
-    expect(
-      continued([
-        { producer: 'subagent', steer: true },
-        { producer: 'subagent', steerFirst: true },
-      ]),
-    ).toEqual(['subagent', 'subagent'])
-    // A background subagent's report, Claude Code's or Codex's settlement.
-    expect(
-      continued([
-        { producer: 'subagent', form: 'relay' },
-        { producer: 'delegation' },
-      ]),
-    ).toEqual(['subagent', 'subagent'])
-  })
-
-  it('marks a turn a background job’s result woke', () => {
-    expect(continued(['user', { producer: 'jobs' }])).toEqual([
-      undefined,
-      'job',
-    ])
-  })
 
   it('leaves a turn the user opened, a goal round and a steered turn unmarked', () => {
     expect(

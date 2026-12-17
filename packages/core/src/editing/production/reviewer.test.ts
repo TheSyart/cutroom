@@ -10,11 +10,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProjectMediaGrants } from '../../harness/approval/project-media'
-import { replyChunks, testRoute } from '../../harness/testing'
-import type { LlmAdapter } from '../../llm/adapter'
-import { LlmClient } from '../../llm/client'
-import { routeRecipientScope } from '../../llm/route'
-import type { GenerateOptions } from '../../llm/types'
 import { portableDigest } from '../project-layout'
 import { recordAssessment } from '../review/render'
 import { editionPath } from '../review/server'
@@ -165,49 +160,6 @@ function transport(
     ...override,
   }
 }
-function client(receive = true, continuous = false) {
-  const requests: GenerateOptions[] = []
-  const decoded: Uint8Array[] = []
-  const adapter: LlmAdapter = {
-    async *stream(_route, options, context) {
-      requests.push(options)
-      for (const block of options.messages[0]!.content) {
-        if (receive && block.type === 'image')
-          decoded.push((await context.images!(block.attachment)).data)
-      }
-      yield* replyChunks({
-        text: continuous
-          ? options.messages[0]!.content.some((b) => b.type === 'image')
-            ? JSON.stringify({ video: 'moving', start: 0, end: 1 })
-            : response(['video'])
-          : response(['frames']),
-        usage: { inputTokens: 100, outputTokens: 100 },
-      })
-    },
-  }
-  const llm = new LlmClient({
-    adapterFor: () => adapter,
-    imageAvailable: () => false,
-  })
-  const route = testRoute({
-    vision: true,
-    ...(continuous
-      ? {
-          catalogProvider: 'deepseek' as const,
-          modelId: 'deepseek-flash',
-          baseURL: 'https://api.deepseek.com',
-        }
-      : {}),
-  })
-  llm.setRoutes([route], route.id)
-  return {
-    llm,
-    route,
-    requests,
-    decoded,
-    recipient: routeRecipientScope(route),
-  }
-}
 
 describe.runIf(hasFfmpeg)(
   'independent reviews on synthetic render bytes',
@@ -220,7 +172,6 @@ describe.runIf(hasFfmpeg)(
         await x.grant(route.recipient, 'video')
         const review = createReviewer({
           ...x,
-          ...client(),
           mediaRoutes: () => [route],
         })
         const timeout = vi.spyOn(AbortSignal, 'timeout')
@@ -248,7 +199,6 @@ describe.runIf(hasFfmpeg)(
       })
       const review = createReviewer({
         ...x,
-        ...client(),
         mediaRoutes: () => [route],
       })
       const result = await review(x.ctx, x.request, signal)
@@ -276,7 +226,6 @@ describe.runIf(hasFfmpeg)(
       await x.grant(route.recipient, 'video')
       const review = createReviewer({
         ...x,
-        ...client(),
         mediaRoutes: () => [route],
       })
       const result = await review(x.ctx, { ...x.request, maxCalls: 1 }, signal)
@@ -292,29 +241,18 @@ describe.runIf(hasFfmpeg)(
       'never falls back to an authorized %s model, CLI or media analyzer',
       async (source) => {
         const x = await setup()
-        const model = client(true, true)
         const route = transport({ source })
         const send = vi.spyOn(route, 'send')
         await x.grant(route.recipient, 'video')
-        await x.grant(model.recipient, 'frames')
-        await x.grant(model.recipient, 'video')
         const review = createReviewer({
           ...x,
-          ...model,
           mediaRoutes: () => [route],
-          prices: () => ({ input: 1, output: 2 }),
-          visualReview: {
-            model: model.route.modelId,
-            windowLimit: 2,
-            stateRoot: x.ctx.projectPath,
-          },
         })
         expect(await review(x.ctx, x.request, signal)).toMatchObject({
           unavailable: true,
           attempts: [],
         })
         expect(send).not.toHaveBeenCalled()
-        expect(model.requests).toHaveLength(0)
       },
     )
     it.each([
@@ -331,7 +269,6 @@ describe.runIf(hasFfmpeg)(
         if (audioGrant) await x.grant(route.recipient, 'audio')
         const result = await createReviewer({
           ...x,
-          ...client(),
           mediaRoutes: () => [route],
         })(x.ctx, x.request, signal)
         expect(result.report).toMatchObject({ visual: 'full', audio: expected })
@@ -355,7 +292,7 @@ describe.runIf(hasFfmpeg)(
     it('cannot promote audio-only, partial or non-received bytes to a full viewing', async () => {
       const x = await setup()
       const route = transport()
-      const options = { ...x, ...client(), mediaRoutes: () => [route] }
+      const options = { ...x, mediaRoutes: () => [route] }
       await x.grant(route.recipient, 'audio')
       const review = createReviewer(options)
       expect((await review(x.ctx, x.request, signal)).report).toMatchObject({
@@ -374,40 +311,22 @@ describe.runIf(hasFfmpeg)(
         unavailable: true,
       })
     })
-    it('rejects mismatched recipients, text models, text-only completions and unknown costs without sending private media', async () => {
+    it('rejects non-independent routes without sending private media', async () => {
       const x = await setup()
-      const model = client(false)
       const route = transport({ independent: false })
+      const send = vi.spyOn(route, 'send')
       const review = createReviewer({
         ...x,
-        ...model,
         mediaRoutes: () => [route],
       })
       await x.grant(route.recipient, 'video')
-      await x.grant(
-        routeRecipientScope({
-          ...model.route,
-          baseURL: 'http://localhost:8888',
-        }),
-        'frames',
-      )
       expect(await review(x.ctx, x.request, signal)).toMatchObject({
         unavailable: true,
       })
-      await x.grant(model.recipient, 'frames')
       expect(
         await review(x.ctx, { ...x.request, maxCostUsd: 0.5 }, signal),
       ).toMatchObject({ unavailable: true })
-      expect(model.requests).toHaveLength(0)
-      expect(await review(x.ctx, x.request, signal)).toMatchObject({
-        unavailable: true,
-      })
-      expect(model.requests).toHaveLength(0)
-      model.llm.setRoutes([testRoute({ vision: false })], null)
-      expect(await review(x.ctx, x.request, signal)).toMatchObject({
-        unavailable: true,
-      })
-      expect(model.requests).toHaveLength(0)
+      expect(send).not.toHaveBeenCalled()
     })
     it('does not resend a paid window after losing the host reply and recreating the reviewer', async () => {
       const x = await setup()
@@ -417,7 +336,7 @@ describe.runIf(hasFfmpeg)(
       const route = transport({ send })
       await x.grant(route.recipient, 'video')
       const run = () =>
-        createReviewer({ ...x, ...client(), mediaRoutes: () => [route] })(
+        createReviewer({ ...x, mediaRoutes: () => [route] })(
           x.ctx,
           x.request,
           signal,
@@ -431,17 +350,13 @@ describe.runIf(hasFfmpeg)(
     })
     it('stops after a failed host review even with remaining budget', async () => {
       const x = await setup()
-      const model = client()
       const route = transport({
         send: vi.fn(async () => ({ text: 'OK', consumed: [] })),
       })
       await x.grant(route.recipient, 'video')
-      await x.grant(model.recipient, 'frames')
       const review = createReviewer({
         ...x,
-        ...model,
         mediaRoutes: () => [route],
-        prices: () => ({ input: 1, output: 1 }),
       })
       expect(
         await review(x.ctx, { ...x.request, maxCostUsd: 0.15 }, signal),
@@ -449,7 +364,6 @@ describe.runIf(hasFfmpeg)(
       expect(
         await review(x.ctx, { ...x.request, maxCalls: 1 }, signal),
       ).toMatchObject({ unavailable: true })
-      expect(model.requests).toHaveLength(0)
       const result = await review(
         x.ctx,
         { ...x.request, maxCostUsd: 0.21 },
@@ -457,13 +371,10 @@ describe.runIf(hasFfmpeg)(
       )
       expect(result.attempts.map((a) => a.status)).toEqual(['failed'])
       expect(result.unavailable).toBe(true)
-      expect(model.requests).toHaveLength(0)
     })
     it('detects stale, rejected, replaced and aborted editions before sending anything', async () => {
       const x = await setup()
-      const model = client()
-      await x.grant(model.recipient, 'frames')
-      const review = createReviewer({ ...x, ...model })
+      const review = createReviewer({ ...x })
       await expect(
         review(x.ctx, { ...x.request, end: 2 }, signal),
       ).rejects.toMatchObject({ code: 'analysis_range_invalid' })
@@ -474,7 +385,6 @@ describe.runIf(hasFfmpeg)(
       await expect(review(x.ctx, x.request, signal)).rejects.toMatchObject({
         code: 'review_unavailable',
       })
-      expect(model.requests).toHaveLength(0)
     })
   },
 )
@@ -494,7 +404,6 @@ it.runIf(hasFfmpeg)(
       await x.grant(route.recipient, k)
     const review = createReviewer({
       ...x,
-      ...client(),
       mediaRoutes: () => [route],
     })
     const req = { ...x.request, phase: 'informed' as const }
@@ -538,7 +447,6 @@ it.runIf(hasFfmpeg)(
     })
     const review = createReviewer({
       ...x,
-      ...client(),
       mediaRoutes: () => [route],
     })
     const bad = await review(x.ctx, x.request, signal)
@@ -689,7 +597,6 @@ it.runIf(hasFfmpeg)(
       await x.grant(route.recipient, k)
     const review = createReviewer({
       ...x,
-      ...client(),
       mediaRoutes: () => [route],
     })
     await expect(
@@ -863,7 +770,6 @@ it.runIf(hasFfmpeg).each(['host'] as const)(
       await x.grant(route.recipient, k)
     const review = createReviewer({
       ...x,
-      ...client(),
       mediaRoutes: () => [route],
     })
     {

@@ -39,9 +39,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
-import { modelApiKeyContext } from '../config/model-config'
 import { EmperorError } from '../errors'
-import { sealMcpSecrets } from '../mcp/config'
 import {
   appendMigrationLog,
   createBackupFolder,
@@ -278,24 +276,19 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
 }
 
-/** Plain secrets in the copied configs: sealed, or dropped when it cannot. */
-function sealCopies(home: string, sealer: SecretSealer | null): void {
-  const usable = sealer?.available ? sealer : null
-  const sealModelEntries = (entries: unknown[]) =>
-    entries.map((entry: unknown) => {
-      const record = entry as Record<string, unknown>
-      const key = record?.apiKey
-      if (typeof key !== 'string' || !key || isSealedSecret(key)) return entry
-      let sealed: string | null = null
-      try {
-        sealed = usable
-          ? usable.seal(key, modelApiKeyContext(String(record.entryId)))
-          : null
-      } catch {
-        sealed = null
-      }
-      return { ...record, apiKey: sealed }
-    })
+/** Plain secrets in the copied configs: strip legacy LLM API keys and redact unsealed secrets. */
+function sealCopies(home: string, _sealer: SecretSealer | null): void {
+  const stripLegacyModelKeys = (entries: unknown[]) =>
+    entries
+      .filter((entry: unknown) => {
+        const record = entry as Record<string, unknown> | null
+        return record?.authMode === 'external_cli'
+      })
+      .map((entry: unknown) => {
+        const record = { ...(entry as Record<string, unknown>) }
+        delete record.apiKey
+        return record
+      })
   const cutroom = readJson(join(home, 'cutroom.config.json'))
   if (
     cutroom &&
@@ -305,23 +298,19 @@ function sealCopies(home: string, sealer: SecretSealer | null): void {
     Array.isArray((cutroom.models as Record<string, unknown>).entries)
   ) {
     const modelsSection = cutroom.models as Record<string, unknown>
-    modelsSection.entries = sealModelEntries(modelsSection.entries as unknown[])
+    modelsSection.entries = stripLegacyModelKeys(
+      modelsSection.entries as unknown[],
+    )
     writeJson(join(home, 'cutroom.config.json'), cutroom)
   }
   const models = readJson(join(home, 'model_config.json'))
   if (models && Array.isArray(models.models)) {
-    models.models = sealModelEntries(models.models)
+    models.models = stripLegacyModelKeys(models.models)
     writeJson(join(home, 'model_config.json'), models)
   }
   const mcp = readJson(join(home, 'mcp_config.json'))
   if (!mcp) return
-  let raw = mcp
-  if (usable)
-    try {
-      raw = sealMcpSecrets(mcp, usable).raw
-    } catch {
-      raw = mcp
-    }
+  const raw = mcp
   for (const config of Object.values(
     (raw.servers as Record<string, Record<string, unknown>>) ?? {},
   ))

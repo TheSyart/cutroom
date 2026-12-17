@@ -57,53 +57,16 @@ interface InboxIdentity {
   readonly id: string
 }
 
-/** Cumulative state after one durable inbox splice. */
+/** Cumulative state after one durable inbox splice (retired; always empty in ACP mode). */
 export interface InboxState {
   readonly pending: readonly InboxIdentity[]
-  /** Message ids admitted from the next-step inbox (steering). */
   readonly claimed: ReadonlySet<string>
 }
 
-function applySplice(
-  previous: InboxState | undefined,
-  splice: SessionEventMap['agent/inbox/spliced'],
-): InboxState {
-  const pending = [...(previous?.pending ?? [])]
-  const claimed = new Set(previous?.claimed ?? [])
-  const removed = pending.splice(
-    splice.start,
-    splice.removedCount ?? 0,
-    ...splice.inserted.map((message) => ({ id: message.id })),
-  )
-  for (const message of splice.inserted) claimed.delete(message.id)
-  if (splice.target === 'next-step' && splice.outcome !== 'canceled') {
-    for (const identity of removed) claimed.add(identity.id)
-  }
-  return { pending, claimed }
+export const nextStepInboxDefinition: ConversationDefinition<InboxState> = {
+  kind: 'inbox-next-step',
+  match: () => null,
+  start: () => ({ pending: [], claimed: new Set() }),
+  update: (context) => context.state,
+  publication: () => 'none',
 }
-
-function inboxDefinition(
-  target: 'next-turn' | 'next-step',
-): ConversationDefinition<InboxState> {
-  const kind = `inbox-${target}`
-  return {
-    kind,
-    match: (event: WireSessionEvent) =>
-      isEvent(event, 'agent/inbox/spliced') && event.data.target === target
-        ? { id: String(event.seq), role: 'start' }
-        : null,
-    start: (_context, match, reader) => {
-      if (!isEvent(match.event, 'agent/inbox/spliced'))
-        throw new Error(`${kind} start requires agent/inbox/spliced`)
-      return applySplice(
-        reader.previous<InboxState>(kind)?.state,
-        match.event.data,
-      )
-    },
-    update: (context) => context.state,
-    publication: () => 'none',
-  }
-}
-
-/** Cumulative next-step inbox; classifies admitted user messages as steering. */
-export const nextStepInboxDefinition = inboxDefinition('next-step')

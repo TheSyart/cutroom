@@ -1,10 +1,3 @@
-import type { VersionFailureContext } from '@emperor/core/runtime-contract'
-// Chat target contract: the node union the M4 conversation UI renders.
-//
-// Every node is produced by one Definition in `nodes/*` from raw session-log
-// events. Nodes are immutable: a changed node is a new object, an unchanged
-// node keeps its identity across flushes (see `ConversationAssembler`). The
-// renderer keys rows by `key` and dispatches on `kind`.
 import type {
   AttachmentDeliveryItem,
   ContentBlock,
@@ -14,15 +7,37 @@ import type {
   ProviderDispatchReason,
   ProviderSessionDriver,
   SessionEventMap,
-  SubagentMode,
-  SubagentStopReason,
   TodoBoardPayload,
   TodoItem,
   TokenUsage,
-  TurnBudgetReason,
-  TurnFileEntry,
-  TurnFilesReverted,
 } from '@emperor/core/runtime-contract'
+
+export interface VersionFailureContext {
+  readonly backend: 'claude-code' | 'codex'
+  readonly profileId: string
+  readonly current: string
+  readonly lastGood?: string
+  readonly verifiedMax?: string
+  readonly reason: string
+  readonly actions: readonly string[]
+}
+
+export type SubagentMode = string
+export type SubagentStopReason = string
+export type TurnBudgetReason = {
+  readonly kind: 'budget'
+  readonly limit?: string
+  readonly detail?: string
+}
+export interface TurnFileEntry {
+  readonly path: string
+  readonly status?: string
+  readonly additions?: number
+  readonly deletions?: number
+}
+export interface TurnFilesReverted {
+  readonly skipped: readonly { readonly path: string; readonly reason: string }[]
+}
 import type { ConversationTimeline } from './locationIndex'
 import type { MessageReference } from '../types'
 import type { PlanSummary } from './planSummary'
@@ -157,8 +172,8 @@ export interface ToolGrantView {
   /** Full URL(s) or the app shown on the card. */
   readonly target: string
   readonly highImpact?: boolean
-  readonly decision?: SessionEventMap['ui/grant-decided']['decision']
-  readonly cause?: SessionEventMap['ui/grant-decided']['cause']
+  readonly decision?: string
+  readonly cause?: string
 }
 
 /** ask_user_question interaction attached to its call. */
@@ -178,7 +193,7 @@ export interface WorkflowMemberView {
   readonly seq: number
   readonly label: string
   readonly childId: string
-  readonly outcome?: SessionEventMap['tool-workflow/agent-end']['outcome']
+  readonly outcome?: string
 }
 
 /** One workflow phase with the members started while it was current. */
@@ -284,7 +299,7 @@ export interface FallbackChatData {
   readonly step: number
   readonly from: string
   readonly to: string
-  readonly trigger: SessionEventMap['llm/fallback']['trigger']
+  readonly trigger: string
   readonly message: string
   readonly code: string
   readonly time: number
@@ -371,7 +386,7 @@ export type ContextChatData =
 export interface HookChatData {
   readonly turn: number
   readonly point: string
-  readonly dialect: SessionEventMap['hook/invoked']['dialect']
+  readonly dialect: string
   readonly matcher?: string
   readonly handlerId: string
   readonly status: 'running' | 'done'

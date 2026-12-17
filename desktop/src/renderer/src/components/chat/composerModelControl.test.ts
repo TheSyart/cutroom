@@ -23,27 +23,17 @@ function control(current: Partial<CurrentModelConfig>) {
 }
 
 describe('composer effort options', () => {
-  it('notes that Medium is sent as High on DeepSeek', () => {
-    const options = control({}).reasoningOptions.value
+  it('lists configured reasoning efforts cleanly with default first', () => {
+    const options = control({
+      provider: 'codex_cli',
+      reasoningEfforts: ['low', 'medium', 'high'],
+    }).reasoningOptions.value
     expect(options.map((option) => option.value)).toEqual([
       null,
       'low',
+      'medium',
       'high',
-      'max',
     ])
-    expect(options.find((option) => option.value === 'high')).toMatchObject({
-      description: '选「中」时也按「高」发送',
-    })
-    expect(
-      options.filter((option) => 'description' in option && option.description),
-    ).toHaveLength(1)
-  })
-
-  it('adds no note for other providers', () => {
-    const options = control({
-      provider: 'openai',
-      reasoningEfforts: ['low', 'medium', 'high'],
-    }).reasoningOptions.value
     expect(options.some((option) => 'description' in option)).toBe(false)
   })
 })

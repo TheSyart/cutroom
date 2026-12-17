@@ -13,11 +13,15 @@
 // more; a step that only sends out subagents shows its words above them.
 // The first process row of a turn a subagent's or background job's result
 // woke says so (UI-S15: such a turn continues the task, see `turnOpener`).
-import {
-  turnOpener,
-  type TurnOpenerSource,
-} from '@emperor/core/runtime-contract'
 import type { ProcessDisplay } from '../../composables/useUiPreferences'
+
+type TurnOpenerSource =
+  | { kind: 'user'; steering: boolean }
+  | { kind: 'context'; producer: string }
+
+function turnOpener(_events: readonly TurnOpenerSource[]): 'subagent' | 'job' | null {
+  return null
+}
 import { conversationContextKey, deepEqual } from '../../conversation/assembler'
 import type { ConversationTimeline } from '../../conversation/locationIndex'
 import type {

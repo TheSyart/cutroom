@@ -31,10 +31,6 @@ import {
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ProjectMediaGrants } from '../../harness/approval/project-media'
-import type { LlmClient } from '../../llm/client'
-import { type RouteSpec } from '../../llm/route'
-import type { TokenUsage } from '../../llm/types'
-import type { TokenPrices } from '../../model/usage-cost'
 import { runMedia, streamInput, strictDecode } from '../analysis/media-process'
 import { portableDigest } from '../project-layout'
 import { referenceFile } from '../review/references'
@@ -84,19 +80,10 @@ const critique = assessmentInput
       .max(2048),
   })
 interface Options {
-  llm: LlmClient
-  visualReview?: { stateRoot: string; model: string; windowLimit: number }
   grants: Pick<ProjectMediaGrants, 'has'>
   ffmpegPath(): Promise<string | null>
   mediaRoutes?(): readonly IndependentMediaRoute[]
-  prices?(routeId: string): TokenPrices | null
   remainingUsd?(sessionId: string): number | undefined
-  recordUsage?(
-    sessionId: string,
-    route: RouteSpec,
-    usage: TokenUsage,
-    pilot: boolean,
-  ): void
   chargeUsd?(sessionId: string, cost: number): void
 }
 

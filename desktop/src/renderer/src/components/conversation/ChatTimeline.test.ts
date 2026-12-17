@@ -206,26 +206,21 @@ describe('ChatTimeline over the recorded kernel log', () => {
       'assistant',
       'process',
       'tool',
-      'agents',
       'assistant',
       'turnTail',
-      'compaction',
     ])
     await openProcess(root)
     expect(kinds()).toEqual([
       'user',
       'process',
-      'retry',
       'assistant',
       'assistant',
       'process',
       'tool',
       'tool',
       'tool',
-      'agents',
       'assistant',
       'turnTail',
-      'compaction',
     ])
     expect(root.querySelector('.user-bubble')?.textContent).toBe(
       'pick a color (shown)',
@@ -236,12 +231,8 @@ describe('ChatTimeline over the recorded kernel log', () => {
     expect(tools[0]).toContain('bash')
     expect(tools[2]).toContain('blue')
     expect(
-      root.querySelector('[data-tool="subagent"]')?.getAttribute('data-state'),
-    ).toBe('archived')
-    expect(
       root.querySelector('[data-agent-entry], [data-agent-details]'),
     ).toBeNull()
-    expect(root.textContent).toContain('已压缩 10 条消息')
     expect(root.querySelector('.turn-status')).toBeNull()
   })
 

@@ -11,16 +11,21 @@ import { masterAudioReceipt } from './master-audio-receipt'
 import { z } from 'zod'
 import { imageDimensions } from '../attachments/image-dimensions'
 import type { AttachmentStore } from '../attachments/store'
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import {
   defineTool,
   ToolError,
   type ToolDefinition,
   type ToolRunContext,
 } from '../harness/tools/definition'
-import type { ContentBlock } from '../llm/types'
-import { messageText } from '../llm/message'
-import type { PlanReviewOutcome } from '../harness/plan/plan-mode'
+import type { ContentBlock } from '../types/messages'
+import { messageText } from '../types/messages'
+
+export type PlanReviewOutcome =
+  | { kind: 'approved' }
+  | { kind: 'keep-planning'; feedback?: string }
+  | { kind: 'cancelled' }
+  | { kind: 'unavailable' }
 import type { FrameResult, VideoAnalysisService } from './analysis/service'
 import {
   buildEvidenceSheets,

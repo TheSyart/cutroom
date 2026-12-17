@@ -5,8 +5,6 @@ import {
   ChartNoAxesCombined,
   Clapperboard,
   FolderOpen,
-  Globe,
-  KeyRound,
   Layers,
   Plug,
   Terminal,
@@ -23,12 +21,10 @@ const emit = defineEmits<{ select: [section: SettingsModalSection] }>()
 
 const icons = {
   acp: Terminal,
-  api_key: KeyRound,
+  external_agents: Layers,
   tokens: ChartNoAxesCombined,
   media_engine: Clapperboard,
-  search: Globe,
   skills: BookOpen,
-  external_agents: Layers,
   workspace: FolderOpen,
   voice: Activity,
   platforms: Plug,

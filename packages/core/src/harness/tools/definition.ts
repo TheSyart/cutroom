@@ -5,11 +5,11 @@
  */
 
 import { z } from 'zod'
-import { HarnessError } from '../../llm/error'
-import type { UserMessage } from '../../llm/message'
-import type { ContentBlock } from '../../llm/types'
+import { HarnessError } from '../../types/messages'
+import type { UserMessage } from '../../types/messages'
+import type { ContentBlock } from '../../types/messages'
 import type { JsonValue } from '../../session-log/json'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 
 /** Per-call context handed to a tool body. */
 export interface ToolRunContext {

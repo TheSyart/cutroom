@@ -15,7 +15,7 @@ import {
   createToolResultMessage,
   createUserMessage,
   freezeMessage,
-} from '../llm'
+} from '../types/messages'
 
 /** Build a minimal session with turn boundaries and a single user message. */
 function surfaceSession(): Session {

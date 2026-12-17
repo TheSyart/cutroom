@@ -193,6 +193,8 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   operation_retired: '这个操作在当前版本中已停用。',
   context_overflow: '对话超出了模型的上下文长度，请压缩或开始新对话。',
   model_configuration_required: '还没有可用模型，请先配置模型。',
+  acp_required:
+    '当前版本仅支持通过 ACP 本地官方 CLI（Claude Code / Codex / Antigravity / Grok）执行，请先在设置 › ACP 中配置。',
   model_cost_cap_exceeded: '本轮模型费用上限已用尽，请提高上限或开始新一轮。',
   model_provider_auth: '模型认证失败：API Key 无效或没有权限。',
   model_provider_rate_limit: '模型服务触发限流，请稍后重试。',

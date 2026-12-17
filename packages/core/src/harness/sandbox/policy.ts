@@ -14,10 +14,9 @@
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve as resolvePath } from 'node:path'
-import { HarnessError } from '../../llm/error'
+import { HarnessError } from '../../types/messages'
 import type { Session } from '../../session-log/session'
 import type { SessionEvent } from '../../session-log/types'
-import type { SystemPromptAssembler } from '../prompt/assembler'
 
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 export type ConfinedSandboxMode = Exclude<SandboxMode, 'danger-full-access'>
@@ -201,18 +200,6 @@ export class SandboxPolicyService {
     this.workspaceRoot = resolvePath(
       canonicalPath(options.workspaceRoot ?? process.cwd()),
     )
-  }
-
-  /** Contribute the `sandbox:policy` runtime context (order 110). */
-  install(prompt: SystemPromptAssembler): () => void {
-    return prompt.context({
-      name: 'sandbox:policy',
-      order: 110,
-      text: ({ agent }) =>
-        agent === undefined
-          ? ''
-          : renderPolicyContext(this.resolve({ session: agent.session })),
-    })
   }
 
   /** Approved escalation > session override > host default; root = session cwd. */

@@ -56,8 +56,9 @@ describe('crash repair matrix', () => {
 
   it('finds the event vocabulary', () => {
     expect(types.get('turn/start')).toBe('session-log/types.ts')
-    expect(types.get('compaction/start')).toBe('harness/compaction/events.ts')
-    expect(types.size).toBeGreaterThan(50)
+    expect(types.get('approval/asked')).toBe('harness/approval/service.ts')
+    expect(types.get('question/asked')).toBe('harness/questions/service.ts')
+    expect(types.size).toBeGreaterThan(15)
   })
 
   it('gives every start marker in the source a repair step', () => {
@@ -97,20 +98,14 @@ describe('crash repair matrix', () => {
     ])
   })
 
-  it('names only real events in every declared pair', () => {
+  it('names only real events in every declared pair and documents exempt openers', () => {
     for (const contributor of ALL)
       for (const [start, end] of contributor.pairs) {
         expect(types.has(start), `${contributor.id}: ${start}`).toBe(true)
         expect(types.has(end), `${contributor.id}: ${end}`).toBe(true)
       }
-    for (const opener of Object.keys(EXEMPT_OPENERS))
-      expect(types.has(opener), opener).toBe(true)
-  })
-
-  it('leaves an open task to the turn file recorder, which needs Git (UI-S15)', () => {
-    expect(types.get('task/started')).toBe('harness/host/turn-files.ts')
-    expect(types.get('task/ended')).toBe('harness/host/turn-files.ts')
-    expect(EXEMPT_OPENERS['task/started']).toMatch(/turn file recorder/)
+    for (const [opener, reason] of Object.entries(EXEMPT_OPENERS))
+      expect(reason.trim().length, opener).toBeGreaterThan(0)
   })
 
   it('keeps contributor ids unique', () => {

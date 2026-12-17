@@ -1,16 +1,74 @@
 import { expect, it, vi } from 'vitest'
 import { ToolRegistry } from './registry'
-import { DelegationResources } from '../delegation/resources'
-import { JobRegistry, type JobOutcome } from '../jobs/registry'
+
+/** Minimal shared/exclusive lease pool for testing ToolRegistry lease semantics. */
+class TestLeasePool {
+  private sharedCount = 0
+  private exclusiveHeld = false
+  private waiters: Array<{
+    mode: 'shared' | 'exclusive'
+    resolve: (lease: { release(): void }) => void
+  }> = []
+
+  hasActive(): boolean {
+    return this.sharedCount > 0 || this.exclusiveHeld
+  }
+
+  acquire(mode: 'shared' | 'exclusive'): Promise<{ release(): void }> {
+    if (mode === 'shared' && !this.exclusiveHeld && this.waiters.length === 0) {
+      this.sharedCount += 1
+      return Promise.resolve(this.makeLease('shared'))
+    }
+    if (mode === 'exclusive' && !this.exclusiveHeld && this.sharedCount === 0) {
+      this.exclusiveHeld = true
+      return Promise.resolve(this.makeLease('exclusive'))
+    }
+    return new Promise((resolve) => {
+      this.waiters.push({ mode, resolve })
+    })
+  }
+
+  private makeLease(mode: 'shared' | 'exclusive'): { release(): void } {
+    let released = false
+    return {
+      release: () => {
+        if (released) return
+        released = true
+        if (mode === 'shared') this.sharedCount -= 1
+        else this.exclusiveHeld = false
+        this.drain()
+      },
+    }
+  }
+
+  private drain(): void {
+    while (this.waiters.length > 0) {
+      const next = this.waiters[0]!
+      if (next.mode === 'shared' && !this.exclusiveHeld) {
+        this.waiters.shift()
+        this.sharedCount += 1
+        next.resolve(this.makeLease('shared'))
+      } else if (
+        next.mode === 'exclusive' &&
+        !this.exclusiveHeld &&
+        this.sharedCount === 0
+      ) {
+        this.waiters.shift()
+        this.exclusiveHeld = true
+        next.resolve(this.makeLease('exclusive'))
+        return
+      } else {
+        return
+      }
+    }
+  }
+}
+
 function registry() {
-  const resources = new DelegationResources()
+  const resources = new TestLeasePool()
   const tools = new ToolRegistry()
   tools.setWorkspaceAccessLeaseProvider({
-    acquire: (call) =>
-      resources.acquire(
-        { keys: ['ws'], owner: call.callId, mode: 'shared' },
-        call.signal,
-      ),
+    acquire: () => resources.acquire('shared'),
   })
   return { tools, resources }
 }
@@ -36,40 +94,29 @@ it('keeps actual tool body under its lease and releases after failure', async ()
     arguments: {},
     signal: new AbortController().signal,
   })
-  await vi.waitFor(() => expect(resources.hasActive('ws')).toBe(true))
+  await vi.waitFor(() => expect(resources.hasActive()).toBe(true))
   const acquired = vi.fn()
-  const exclusive = resources
-    .acquire({ keys: ['ws'], mode: 'exclusive', owner: 'external' })
-    .then((l) => {
-      acquired()
-      return l
-    })
+  const exclusive = resources.acquire('exclusive').then((l) => {
+    acquired()
+    return l
+  })
   await new Promise((r) => setImmediate(r))
   expect(acquired).not.toHaveBeenCalled()
   finish()
   expect((await run).isError).toBe(true)
   ;(await exclusive).release()
-  expect(resources.hasActive('ws')).toBe(false)
+  expect(resources.hasActive()).toBe(false)
 })
-it('background job keeps the write lease after the shell tool returned until terminal', async () => {
+it('retained lease stays held after the tool returns until released', async () => {
   const { tools, resources } = registry()
-  const jobs = new JobRegistry()
-  let finish!: (outcome: JobOutcome) => void
-  const done = new Promise<JobOutcome>((r) => {
-    finish = r
-  })
+  let retainedLease: { release(): void } | undefined
   tools.register({
     name: 'bash',
     description: 'fixture',
     parameters: {},
     parse: (r) => r,
     execute: async (_args, ctx) => {
-      jobs.start({
-        kind: 'bash',
-        label: 'background',
-        retainExecutionLease: ctx.retainWorkspaceLease,
-        run: () => ({ done, cancel: () => undefined }),
-      })
+      retainedLease = ctx.retainWorkspaceLease?.()
       return 'started'
     },
   })
@@ -79,19 +126,17 @@ it('background job keeps the write lease after the shell tool returned until ter
     arguments: {},
     signal: new AbortController().signal,
   })
-  expect(resources.hasActive('ws')).toBe(true)
+  expect(resources.hasActive()).toBe(true)
   const acquired = vi.fn()
-  const pending = resources
-    .acquire({ keys: ['ws'], mode: 'exclusive', owner: 'external' })
-    .then((l) => {
-      acquired()
-      return l
-    })
+  const pending = resources.acquire('exclusive').then((l) => {
+    acquired()
+    return l
+  })
   await new Promise((r) => setImmediate(r))
   expect(acquired).not.toHaveBeenCalled()
-  finish({ status: 'completed' })
+  retainedLease?.release()
   ;(await pending).release()
-  await jobs.dispose()
+  expect(resources.hasActive()).toBe(false)
 })
 it('a timeout does not release ownership while an uncooperative body still writes', async () => {
   const { tools, resources } = registry()
@@ -120,9 +165,9 @@ it('a timeout does not release ownership while an uncooperative body still write
       })
     ).isError,
   ).toBe(true)
-  expect(resources.hasActive('ws')).toBe(true)
+  expect(resources.hasActive()).toBe(true)
   finish()
-  await vi.waitFor(() => expect(resources.hasActive('ws')).toBe(false))
+  await vi.waitFor(() => expect(resources.hasActive()).toBe(false))
 })
 it('a stop answers a body that ignores its signal and has no timeout, keeping the lease until it settles', async () => {
   const { tools, resources } = registry()
@@ -147,7 +192,7 @@ it('a stop answers a body that ignores its signal and has no timeout, keeping th
     arguments: {},
     signal: controller.signal,
   })
-  await vi.waitFor(() => expect(resources.hasActive('ws')).toBe(true))
+  await vi.waitFor(() => expect(resources.hasActive()).toBe(true))
   controller.abort({ kind: 'user' })
   const result = await Promise.race([
     run,
@@ -156,7 +201,7 @@ it('a stop answers a body that ignores its signal and has no timeout, keeping th
   expect(result).not.toBe('hung')
   expect(result !== 'hung' && result.error?.info?.code).toBe('ABORTED')
   // The body may still be writing: ownership stays until it really ends.
-  expect(resources.hasActive('ws')).toBe(true)
+  expect(resources.hasActive()).toBe(true)
   finish()
-  await vi.waitFor(() => expect(resources.hasActive('ws')).toBe(false))
+  await vi.waitFor(() => expect(resources.hasActive()).toBe(false))
 })

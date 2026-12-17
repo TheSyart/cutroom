@@ -16,20 +16,17 @@ import CliModelReceipt from '../editing/CliModelReceipt.vue'
  * zero double-stacked Antigravity pools.
  */
 import { computed, nextTick, ref, watch } from 'vue'
-import { Brain, Check, Plug } from 'lucide-vue-next'
+import { Brain, Check } from 'lucide-vue-next'
 import type {
   CliBridgeStatus,
   ModelEntry,
-  ProviderAccountQuota,
   ProviderOption,
 } from '../../types'
 import {
   groupEntriesByProvider,
   isOfficialCliGroup,
-  providerBillingCategory,
   type ProviderGroup,
 } from '../../model/providerGroups'
-import { isBuiltInKnownVendor } from '../../model/providerIcons'
 import {
   formatDockQuotaSummary,
   type DockQuotaSummary,
@@ -56,7 +53,6 @@ const props = defineProps<{
   }>
   providerOptions: readonly ProviderOption[]
   cliBridges?: readonly CliBridgeStatus[]
-  providerQuotas?: Readonly<Record<string, ProviderAccountQuota>>
   disabled?: boolean
   title?: string
   brandOverride?: { iconId: string; label: string } | null
@@ -108,66 +104,30 @@ const showTriggerEffort = computed(
 
 const triggerDisabled = computed(() => Boolean(props.disabled))
 
-const allGroups = computed<ProviderGroup[]>(() => {
-  const grouped = groupEntriesByProvider(entries.value, props.providerOptions)
-  const acp = grouped.filter((g) => isOfficialCliGroup(g))
-  const codingPlan = grouped.filter(
-    (g) =>
-      !isOfficialCliGroup(g) &&
-      providerBillingCategory(g.provider, g.option) === 'coding_plan',
-  )
-  const knownApi = grouped.filter(
-    (g) =>
-      !isOfficialCliGroup(g) &&
-      providerBillingCategory(g.provider, g.option) === 'api_key' &&
-      isBuiltInKnownVendor(g.provider),
-  )
-  const custom = grouped.filter(
-    (g) =>
-      !isOfficialCliGroup(g) &&
-      providerBillingCategory(g.provider, g.option) === 'api_key' &&
-      !isBuiltInKnownVendor(g.provider),
-  )
-  return [...acp, ...codingPlan, ...knownApi, ...custom]
-})
+const allGroups = computed<ProviderGroup[]>(() =>
+  groupEntriesByProvider(entries.value, props.providerOptions).filter((g) =>
+    isOfficialCliGroup(g),
+  ),
+)
 
 interface RailVendorItem {
   key: string
   label: string
   iconId: string
-  isCustomBucket?: boolean
 }
 
 const acpRailItems = computed<RailVendorItem[]>(() =>
-  allGroups.value
-    .filter((g) => isOfficialCliGroup(g))
-    .map((g) => ({ key: g.provider, label: g.label, iconId: g.iconId })),
+  allGroups.value.map((g) => ({
+    key: g.provider,
+    label: g.label,
+    iconId: g.iconId,
+  })),
 )
-
-const vendorRailItems = computed<RailVendorItem[]>(() => {
-  const known: RailVendorItem[] = allGroups.value
-    .filter((g) => !isOfficialCliGroup(g) && isBuiltInKnownVendor(g.provider))
-    .map((g) => ({ key: g.provider, label: g.label, iconId: g.iconId }))
-  const hasCustom = allGroups.value.some(
-    (g) => !isOfficialCliGroup(g) && !isBuiltInKnownVendor(g.provider),
-  )
-  if (hasCustom) {
-    known.push({
-      key: '__custom__',
-      label: '自定义',
-      iconId: 'custom',
-      isCustomBucket: true,
-    })
-  }
-  return known
-})
 
 const isSearching = computed(() => query.value.trim().length > 0)
 
 const showLeftRail = computed(
-  () =>
-    !isSearching.value &&
-    acpRailItems.value.length + vendorRailItems.value.length > 0,
+  () => !isSearching.value && acpRailItems.value.length > 0,
 )
 
 const popoverWidth = computed(() => (showRightColumn.value ? 484 : 316))
@@ -183,27 +143,13 @@ const visibleModels = computed<ModelEntry[]>(() => {
   }
   const rail = selectedRailKey.value
   if (!rail) return entries.value
-  if (rail === '__custom__') {
-    return entries.value.filter(
-      (e) =>
-        !allGroups.value.some(
-          (g) =>
-            g.provider === e.provider &&
-            (isOfficialCliGroup(g) || isBuiltInKnownVendor(g.provider)),
-        ),
-    )
-  }
   return entries.value.filter((e) => e.provider === rail)
 })
 
 const dockQuotaSummary = computed<DockQuotaSummary | null>(() => {
-  const targetProvider =
-    selectedRailKey.value && selectedRailKey.value !== '__custom__'
-      ? selectedRailKey.value
-      : activeEntry.value?.provider
+  const targetProvider = selectedRailKey.value || activeEntry.value?.provider
   if (!targetProvider) return null
   const bridge = props.cliBridges?.find((b) => b.id === targetProvider)
-  const providerQuota = props.providerQuotas?.[targetProvider] ?? null
   const targetModelId =
     activeEntry.value?.provider === targetProvider
       ? activeEntry.value.modelId
@@ -214,7 +160,6 @@ const dockQuotaSummary = computed<DockQuotaSummary | null>(() => {
     targetProvider
   return formatDockQuotaSummary({
     bridgeQuota: bridge?.quota ?? null,
-    providerQuota,
     modelId: targetModelId,
     providerLabel: groupLabel,
   })
@@ -231,12 +176,7 @@ function entryLabel(entry: ModelEntry): string {
 }
 
 function railKeyForEntry(entry: ModelEntry | undefined): string {
-  if (!entry)
-    return acpRailItems.value[0]?.key ?? vendorRailItems.value[0]?.key ?? ''
-  const grp = allGroups.value.find((g) => g.provider === entry.provider)
-  if (grp && !isOfficialCliGroup(grp) && !isBuiltInKnownVendor(grp.provider)) {
-    return '__custom__'
-  }
+  if (!entry) return acpRailItems.value[0]?.key ?? ''
   return entry.provider
 }
 
@@ -364,33 +304,6 @@ function selectReasoning(value: string | null): void {
             :size="16"
           />
         </IconButton>
-
-        <div
-          v-if="acpRailItems.length && vendorRailItems.length"
-          class="rail-divider"
-          aria-hidden="true"
-        />
-
-        <IconButton
-          v-for="item in vendorRailItems"
-          :key="item.key"
-          size="sm"
-          :variant="selectedRailKey === item.key ? 'tonal' : 'ghost'"
-          :label="item.label"
-          :tooltip="item.label"
-          :aria-selected="selectedRailKey === item.key"
-          :data-rail-vendor="item.key"
-          @click="selectedRailKey = item.key"
-        >
-          <Plug v-if="item.isCustomBucket" :size="16" aria-hidden="true" />
-          <Avatar
-            v-else
-            kind="logo"
-            :icon-id="item.iconId"
-            :label="item.label"
-            :size="16"
-          />
-        </IconButton>
       </div>
 
       <!-- Column 2: Search + Model List + Pinned Single-Row Quota/Balance Footer -->
@@ -427,9 +340,27 @@ function selectReasoning(value: string | null): void {
           </template>
           <div v-else class="mid-empty">
             <EmptyState
-              :title="entries.length ? '没有匹配的模型' : '还没有配置模型'"
+              :title="
+                entries.length
+                  ? '没有匹配的 ACP 模型'
+                  : '尚未配置内部 ACP 模型'
+              "
+              description="前往「设置 › 智能体 › ACP」接入官方 CLI，或直接使用外部 Agent（MCP）操控工程。"
               variant="inline"
             />
+            <Button
+              v-if="!entries.length"
+              size="sm"
+              variant="primary"
+              @click="
+                () => {
+                  open = false
+                  emit('add-model')
+                }
+              "
+            >
+              前往设置 › ACP
+            </Button>
           </div>
         </div>
 
@@ -447,7 +378,7 @@ function selectReasoning(value: string | null): void {
         >
           <span class="foot-title">{{ dockQuotaSummary.title }}</span>
 
-          <div v-if="dockQuotaSummary.kind === 'windows'" class="foot-metrics">
+          <div class="foot-metrics">
             <template
               v-for="(win, idx) in dockQuotaSummary.windows"
               :key="win.id"
@@ -486,12 +417,6 @@ function selectReasoning(value: string | null): void {
                 <span class="win-pct">{{ win.percent }}%</span>
               </span>
             </template>
-          </div>
-
-          <div v-else class="foot-metrics" data-testid="dock-balance-value">
-            <span class="balance-val" :data-tone="dockQuotaSummary.tone">
-              {{ dockQuotaSummary.formatted }}
-            </span>
           </div>
 
           <!-- Opaque Upward Tooltip -->

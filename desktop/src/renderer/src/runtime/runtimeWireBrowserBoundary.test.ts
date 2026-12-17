@@ -71,7 +71,6 @@ describe('runtime wire browser boundary', () => {
       'ToolSchema',
       'SessionHistoryPage',
       'SessionLineage',
-      'SubagentChildView',
     ])
       expect(contract).toContain(name)
 

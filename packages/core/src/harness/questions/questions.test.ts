@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { userText } from '../../llm/message'
+import { SessionLogStore } from '../../session-log/store'
 import type { SessionEvent } from '../../session-log/types'
-import { createTestHarness } from '../testing'
+import { createSessionHandle, type SessionHandle } from '../session-handle'
 import { textOf } from '../tools/definition'
+import { ToolRegistry } from '../tools/registry'
 import {
   createAskUserQuestionTool,
   DELEGATED_CALLER_MESSAGE,
@@ -19,13 +20,15 @@ const QUESTIONS = [
   },
 ]
 
-function openAgent(
-  options?: Parameters<ReturnType<typeof createTestHarness>['agent']>[1],
-) {
-  const h = createTestHarness()
-  const agent = h.agent(undefined, options)
+let nextId = 0
+function openAgent(options?: { id?: string; owner?: string }) {
+  const store = new SessionLogStore({ root: '/tmp/unused', persist: false })
+  const session = store.create({ id: options?.id ?? `s-${++nextId}` })
+  const base = createSessionHandle(session)
+  const agent: SessionHandle =
+    options?.owner === undefined ? base : { ...base, owner: options.owner }
   agent.session.append('turn/start', { turn: 1 })
-  return { h, agent }
+  return { store, agent }
 }
 
 function questionEvents(events: readonly SessionEvent[]) {
@@ -108,9 +111,8 @@ describe('UserQuestionService', () => {
   it('refuses delegated child agents before logging', async () => {
     const service = new UserQuestionService()
     service.setAnswerer(async () => ({}))
-    const { h, agent: parent } = openAgent()
-    const child = h.agent('child', { owner: parent })
-    child.session.append('turn/start', { turn: 1 })
+    const { agent: parent } = openAgent()
+    const { agent: child } = openAgent({ id: 'child', owner: parent.id })
     await expect(
       service.ask({ agent: child, questions: QUESTIONS }),
     ).rejects.toMatchObject({
@@ -192,41 +194,33 @@ describe('ask_user_question tool', () => {
     ])
   })
 
-  it('runs end to end: model asks, answerer replies, model sees the answers', async () => {
+  it('runs end to end: tool asks, answerer replies, tool returns the answers', async () => {
     const service = new UserQuestionService()
     let asked: UserQuestionRequest | undefined
     service.setAnswerer(async (request) => {
       asked = request
       return { mode: { selected: ['fast'], custom: 'but careful' } }
     })
-    const h = createTestHarness({
-      replies: [
-        {
-          tools: [
-            {
-              id: 'ask1',
-              name: 'ask_user_question',
-              args: {
-                questions: [
-                  {
-                    id: 'mode',
-                    question: 'Which mode?',
-                    header: 'Mode',
-                    options: [{ id: 'keep-fast', label: 'fast' }],
-                    multi_select: true,
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { text: 'thanks' },
-      ],
+    const tools = new ToolRegistry()
+    tools.register(createAskUserQuestionTool(service))
+    const { agent } = openAgent()
+    const result = await tools.execute({
+      callId: 'ask1',
+      name: 'ask_user_question',
+      arguments: {
+        questions: [
+          {
+            id: 'mode',
+            question: 'Which mode?',
+            header: 'Mode',
+            options: [{ id: 'keep-fast', label: 'fast' }],
+            multi_select: true,
+          },
+        ],
+      },
+      agent,
+      signal: new AbortController().signal,
     })
-    h.tools.register(createAskUserQuestionTool(service))
-    const agent = h.agent()
-    agent.followup(userText('go'))
-    await agent.whenIdle()
     expect(asked?.callId).toBe('ask1')
     expect(asked?.questions).toEqual([
       {
@@ -238,10 +232,8 @@ describe('ask_user_question tool', () => {
         selectionMode: 'decision',
       },
     ])
-    const result = agent.session.lastOf('tool/result')!
-    const block = result.data.message.content[0]
-    expect(block.isError).toBe(false)
-    expect(textOf(block.content)).toBe(
+    expect(result.isError).toBe(false)
+    expect(textOf(result.content)).toBe(
       JSON.stringify({
         answers: [
           {
@@ -253,7 +245,7 @@ describe('ask_user_question tool', () => {
         ],
       }),
     )
-    expect(result.data.meta).toEqual({
+    expect(result.meta).toEqual({
       answers: {
         mode: {
           selected: ['fast'],
@@ -262,33 +254,21 @@ describe('ask_user_question tool', () => {
         },
       },
     })
-    expect(agent.session.lastOf('turn/end')?.data.reason).toEqual({
-      kind: 'completed',
-    })
   })
 
   it('reports unavailable as a tool error', async () => {
-    const h = createTestHarness({
-      replies: [
-        {
-          tools: [
-            {
-              id: 'a',
-              name: 'ask_user_question',
-              args: { questions: QUESTIONS },
-            },
-          ],
-        },
-        { text: 'ok' },
-      ],
+    const tools = new ToolRegistry()
+    tools.register(createAskUserQuestionTool(new UserQuestionService()))
+    const { agent } = openAgent()
+    const result = await tools.execute({
+      callId: 'a',
+      name: 'ask_user_question',
+      arguments: { questions: QUESTIONS },
+      agent,
+      signal: new AbortController().signal,
     })
-    h.tools.register(createAskUserQuestionTool(new UserQuestionService()))
-    const agent = h.agent()
-    agent.followup(userText('go'))
-    await agent.whenIdle()
-    const block = agent.session.lastOf('tool/result')!.data.message.content[0]
-    expect(block.isError).toBe(true)
-    expect(textOf(block.content)).toBe(
+    expect(result.isError).toBe(true)
+    expect(textOf(result.content)).toBe(
       'Error: no user-questions answerer is available',
     )
   })

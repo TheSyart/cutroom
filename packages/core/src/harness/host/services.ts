@@ -8,14 +8,17 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { loadLocalConfig } from '../../config/local-config'
-import { loadModelConfig, type ModelConfig } from '../../config/model-config'
+import {
+  loadModelConfig,
+  purgeDeprecatedLlmFiles,
+  type ModelConfig,
+} from '../../config/model-config'
 import {
   ensureCutroomConfig,
   readCutroomCompactionSettings,
   type CutroomCompactionSettings,
 } from '../../config/cutroom-config'
 import { ImageGenerationConfigStore } from '../../config/image-generation-config'
-import { WebSearchConfigStore } from '../../config/web-search-config'
 
 import { MemoryStore } from '../../memory/store'
 import { TokenTracker } from '../../memory/token-tracker'
@@ -88,14 +91,8 @@ export interface KeptServicesOptions {
   legacyRuntimeSkillsHandled?: boolean
   /** Host public-HTTPS client (Skill URL imports). */
   webFetchClient?: WebFetchClient | null
-  /** Test hook: override fetch used by DeepSeek web_search. */
-  webSearchFetch?: typeof fetch
-  /** Test hook: override endpoint used by DeepSeek web_search. */
-  webSearchEndpoint?: string
   /**
-   * Seals model API keys at rest (SEC-06). The desktop main
-   * process passes one over its `LocalSecretStore`; when absent,
-   * Core uses its own implementation over the same key file.
+   * Seals dual-cloud media credentials (Aliyun Bailian / Volcengine) at rest.
    */
   secretSealer?: SecretSealer | null
 }
@@ -113,7 +110,6 @@ export interface KeptServices {
   secretSealer: SecretSealer
   modelConfig: ModelConfig
   imageGenerationConfig: ImageGenerationConfigStore
-  webSearchConfig: WebSearchConfigStore
   sessionStore: SessionStore
   projectStore: ProjectStore
   tokenTracker: TokenTracker
@@ -194,6 +190,7 @@ export async function createKeptServices(
     create: true,
     sealer: secretSealer,
   })
+  await purgeDeprecatedLlmFiles(paths.stateRoot)
   const archivedLegacySessions = archiveLegacySessions(paths.sessionsRoot)
   const sessionStore = new SessionStore(paths.stateRoot)
   const projectStore = new ProjectStore(paths.stateRoot, {
@@ -245,7 +242,6 @@ export async function createKeptServices(
         kept.localConfig = config
       },
     }),
-    webSearchConfig: undefined as unknown as WebSearchConfigStore,
     sessionStore,
     sharedMemory,
     projectStore,
@@ -257,18 +253,6 @@ export async function createKeptServices(
     skillLibrary,
     skillChangeDetector,
   }
-  const webSearchConfig = new WebSearchConfigStore({
-    stateRoot: paths.stateRoot,
-    sealer: secretSealer,
-    getLocalConfig: () => kept.localConfig,
-    setLocalConfig: (next) => {
-      kept.localConfig = next
-    },
-    getModelConfig: () => kept.modelConfig,
-    ...(opts.webSearchFetch ? { fetch: opts.webSearchFetch } : {}),
-    ...(opts.webSearchEndpoint ? { endpoint: opts.webSearchEndpoint } : {}),
-  })
-  await Promise.all([webSearchConfig.load(), kept.imageGenerationConfig.load()])
-  kept.webSearchConfig = webSearchConfig
+  await kept.imageGenerationConfig.load()
   return kept
 }

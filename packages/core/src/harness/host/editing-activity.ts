@@ -1,4 +1,4 @@
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import type {
   ToolRegistry,
   PreExecuteMiddleware,

@@ -6,7 +6,11 @@
  */
 import { shallowRef, type Component, type Ref } from 'vue'
 import type { FilePreviewInput } from '@emperor/core/api'
-import type { TurnFileEntry } from '@emperor/core/runtime-contract'
+
+export interface TurnFileEntry {
+  readonly path: string
+  readonly status?: string
+}
 import {
   frameActions,
   useFrameState,

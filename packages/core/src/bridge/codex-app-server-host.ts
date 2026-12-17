@@ -21,7 +21,7 @@ import {
   resolveCodexExecutable,
   terminateChildProcess,
 } from './cli-executable'
-import type { CliModelSelection } from '../llm/types'
+import type { CliModelSelection } from '../types/messages'
 import { cliModelSelection } from './types'
 import type {
   CliBridgeModel,

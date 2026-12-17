@@ -15,20 +15,16 @@
  */
 
 import type {
+  AssistantMessage,
   LlmCallConfig,
   LlmCallConfigAdapterDefaults,
-} from '../llm/call-config'
-import type {
-  AssistantMessage,
-  ToolResultMessage,
-  UserMessage,
-} from '../llm/message'
-import type {
   LlmFailure,
   StreamChunk,
   TokenUsage,
+  ToolResultMessage,
   ToolSchema,
-} from '../llm/types'
+  UserMessage,
+} from '../types/messages'
 import type { JsonValue } from './json'
 
 export type { JsonValue } from './json'

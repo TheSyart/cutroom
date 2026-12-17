@@ -8,12 +8,10 @@ describe('editing settings', () => {
   it('contains the editing sections and normalizes old selections', () => {
     expect(Object.keys(EDITOR_SETTINGS_SECTIONS)).toEqual([
       'acp',
-      'api_key',
+      'external_agents',
       'tokens',
       'media_engine',
-      'search',
       'skills',
-      'external_agents',
       'workspace',
       'voice',
       'platforms',
@@ -21,7 +19,9 @@ describe('editing settings', () => {
     expect(editorSettingsSection('mcp')).toBe('acp')
     expect(editorSettingsSection('plans')).toBe('acp')
     expect(editorSettingsSection('model')).toBe('acp')
-    expect(editorSettingsSection('coding_plan')).toBe('api_key')
+    expect(editorSettingsSection('api_key')).toBe('acp')
+    expect(editorSettingsSection('coding_plan')).toBe('acp')
+    expect(editorSettingsSection('search')).toBe('acp')
     expect(editorSettingsSection('douyin')).toBe('platforms')
     expect(editorSettingsSection('images')).toBe('media_engine')
     expect(editorSettingsSection('video')).toBe('media_engine')

@@ -59,10 +59,7 @@ export interface CoreTaskRecord {
   delegation_id?: string
   backend?: string
   model?: string
-  capabilities?: import('../harness/delegation/types').ExecutorCapabilities
-  acceptance?: import('../harness/delegation/types').DelegationRunRecord['acceptance']
   receipt_id?: string
-  usage?: import('../harness/delegation/types').DelegationRunRecord['usage']
   workspace_summary?: string
   recoverable?: boolean
   revision?: number

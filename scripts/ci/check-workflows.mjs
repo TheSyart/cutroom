@@ -29,7 +29,7 @@ const NON_MACOS_JOBS = {
   // Checks the tag and the nightly, attests and publishes (REL-05).
   'release.yml': ['release-policy', 'release-aggregate', 'publish-release'],
 }
-const REQUIRED = ['ci.yml', 'nightly.yml', 'weekly-model-metadata.yml']
+const REQUIRED = ['ci.yml', 'nightly.yml']
 const RELEASES = ['release-preview.yml', 'release.yml']
 
 const isMacos = (runner) => /^macos-/.test(runner)
@@ -172,34 +172,6 @@ export function lintWorkflows(files, root = repoRoot) {
     else if (permission(nightly, issueJob, 'issues') !== 'write')
       problems.push(
         'nightly.yml: the issue step has no issues: write permission',
-      )
-  }
-
-  const weekly = parsed.get('weekly-model-metadata.yml')
-  if (weekly) {
-    const on = triggers(weekly)
-    const cron = Array.isArray(on.schedule)
-      ? on.schedule.map((entry) => String(entry?.cron ?? '')).filter(Boolean)
-      : []
-    if (!cron.length)
-      problems.push('weekly-model-metadata.yml: has no schedule')
-    else if (!cron.some((value) => /^\S+ \S+ \* \* [0-7]$/.test(value)))
-      problems.push('weekly-model-metadata.yml: its schedule is not weekly')
-    const job = Object.values(weekly.jobs ?? {}).find((candidate) =>
-      runs(candidate).some((run) =>
-        run.includes('node scripts/ci/weekly-model-metadata.mjs'),
-      ),
-    )
-    if (!job)
-      problems.push(
-        'weekly-model-metadata.yml: no job runs scripts/ci/weekly-model-metadata.mjs',
-      )
-    else if (
-      permission(weekly, job, 'contents') !== 'write' ||
-      permission(weekly, job, 'pull-requests') !== 'write'
-    )
-      problems.push(
-        'weekly-model-metadata.yml: needs contents: write and pull-requests: write to open its pull request',
       )
   }
 

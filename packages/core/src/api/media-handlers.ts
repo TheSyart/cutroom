@@ -683,32 +683,10 @@ export class MediaHandlers {
     ): Promise<WorkspaceFileReadResult> => {
       if (input.turn === undefined)
         return this.deps.workspaceFilesService.read(input)
-      const sessionId = this.deps.access.requireReadableLogSession(
-        input.sessionId,
-        'files.read',
+      throw new WorkspaceOperationError(
+        'turn_file_not_recorded',
+        '这份改动记录里没有这个文件。',
       )
-      const recorded = this.deps.host
-        .sessionLog(sessionId)
-        ?.events.some(
-          (event) =>
-            event.type === 'turn/files' &&
-            event.data.turn === input.turn &&
-            event.data.status === 'recorded' &&
-            event.data.files.some((file) => file.path === input.relativePath),
-        )
-      if (!recorded)
-        throw new WorkspaceOperationError(
-          'turn_file_not_recorded',
-          '这份改动记录里没有这个文件。',
-        )
-      // The persisted record authorizes this exact path, not the whole Chat workspace.
-      // Reuse the existing bounded reader and canonical path / symlink checks.
-      return new WorkspaceFilesService({
-        resolveProject: () => ({
-          sessionId,
-          projectRoot: this.deps.host.sessionWorkspaceRoot(sessionId),
-        }),
-      }).read({ sessionId, relativePath: input.relativePath })
     },
   }
 

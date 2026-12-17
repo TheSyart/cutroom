@@ -3,14 +3,13 @@ import { coreOperationKeys, invokeCoreOperation } from './operations'
 import { makeApi } from './test-helpers'
 
 it('boots only the editing runtime and rejects retired operations before dispatch', async () => {
-  const { api } = await makeApi({ replies: [{ text: 'Ready' }] })
+  const { api } = await makeApi()
   try {
     const names = api.host.tools.names()
     expect(names).toEqual(
       expect.arrayContaining([
-        'skill',
         'ask_user_question',
-        'exit_plan_mode',
+        'todo_write',
         'video_project_read',
       ]),
     )
@@ -23,6 +22,7 @@ it('boots only the editing runtime and rejects retired operations before dispatc
       'web_fetch',
       'mcp_config',
       'scheduler',
+      'exit_plan_mode',
     ]) {
       expect(names).not.toContain(name)
     }
@@ -65,19 +65,25 @@ it('boots only the editing runtime and rejects retired operations before dispatc
 })
 
 it('keeps an unanswered grant from an old log readable without taking over the editor', async () => {
-  const { api } = await makeApi({ replies: [] })
+  const { api } = await makeApi()
   try {
     const id = String(api.sessions.create({ title: 'Archived grant' }).id)
     const agent = api.host.agentFor(id)
-    agent.session.append('ui/grant-requested', {
-      requestId: 'archived-grant',
-      subject: 'old-call',
-      driver: 'desktop',
-      targetScope: { kind: 'desktop', appId: 'old-app' },
-      actions: ['observe'],
-      allowedScopes: ['once'],
-    })
-    expect(agent.session.events.at(-1)?.type).toBe('ui/grant-requested')
+    ;(agent.session.append as (type: string, data: unknown) => void).call(
+      agent.session,
+      'ui/grant-requested',
+      {
+        requestId: 'archived-grant',
+        subject: 'old-call',
+        driver: 'desktop',
+        targetScope: { kind: 'desktop', appId: 'old-app' },
+        actions: ['observe'],
+        allowedScopes: ['once'],
+      },
+    )
+    expect((agent.session.events.at(-1)?.type as string)).toBe(
+      'ui/grant-requested',
+    )
     expect(api.host.controlPayload(id).pending).toBeNull()
   } finally {
     await api.close()

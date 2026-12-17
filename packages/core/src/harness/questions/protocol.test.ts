@@ -4,7 +4,7 @@ import { makeApi, waitFor } from '../../api/test-helpers'
 import { SessionProjector } from '../projection/projector'
 import type { SessionEvent } from '../../session-log/types'
 import { PendingInteractions } from '../host/interactions'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import {
   normalizeQuestions,
   questionOptionId,
@@ -254,30 +254,30 @@ describe('pending question replies', () => {
   })
 })
 
-it('runs both caption questions from model input through IPC and reopens their persisted receipts', async () => {
+it('runs both caption questions through IPC and reopens their persisted receipts', async () => {
   const templates = [first, final]
-  const { api, root, events } = await makeApi({
-    replies: [
-      ...templates.map(({ id, question, options, multiSelect }) => ({
-        tools: [
-          {
-            id: id + '_call',
-            name: 'ask_user_question',
-            args: {
-              questions: [{ id, question, options, multi_select: multiSelect }],
-            },
-          },
-        ],
-      })),
-      { text: '两处均保留原文。' },
-    ],
-  })
+  const { api, root, events } = await makeApi()
   const owner = api.sessions.create({ title: '字幕确认' }).id
   try {
-    const turn = api.chat.submit({
-      sessionId: owner,
-      content: '请核对两处字幕。',
-    })
+    const agent = api.host.agentFor(owner)
+    agent.session.append('turn/start', { turn: 1 })
+    const toolResults: Array<Awaited<ReturnType<typeof api.host.tools.execute>>> =
+      []
+    const run = (async () => {
+      for (const { id, question, options, multiSelect } of templates) {
+        toolResults.push(
+          await api.host.tools.execute({
+            callId: id + '_call',
+            name: 'ask_user_question',
+            arguments: {
+              questions: [{ id, question, options, multi_select: multiSelect }],
+            },
+            agent,
+            signal: new AbortController().signal,
+          }),
+        )
+      }
+    })()
     for (const [index, template] of templates.entries()) {
       const requests = () =>
         events.filter((event) => event.event === 'ask_request')
@@ -320,13 +320,10 @@ it('runs both caption questions from model input through IPC and reopens their p
           { view: { sessionId: owner } },
         )
     }
-    expect((await turn).content).toBe('两处均保留原文。')
-    const toolResults = api.host
-      .sessionLog(owner)!
-      .events.filter((event) => event.type === 'tool/result')
+    await run
+    agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     for (const [i, template] of templates.entries()) {
-      const meta = toolResults[i]!.data.meta
-      expect(meta).toMatchObject({
+      expect(toolResults[i]!.meta).toMatchObject({
         answers: {
           [template.id]: {
             selected: [template.options![0]!.label],

@@ -19,7 +19,7 @@ import type {
   SubmitResult,
   TurnResult,
 } from '../harness/host/host'
-import type { HoldReason } from '../harness/agent/inbox'
+import type { HoldReason } from '../harness/host/scope'
 import { isSkillName } from '../skills/name'
 import {
   hasSkillGesture,
@@ -202,6 +202,13 @@ export class ChatService {
         Boolean(currentEntry) &&
         resolveModelAuthMode(currentEntry!) === 'external_cli'
 
+      if (!useCliBridge) {
+        throw new EmperorError(
+          '尚未接入可用的内部 ACP 模型。请先在「设置 › 智能体 › ACP」接入官方 CLI，或改由外部 Agent（MCP）操控本工程。',
+          'acp_required',
+        )
+      }
+
       const submitPayload = {
         sessionId,
         content: modelContent,
@@ -221,11 +228,6 @@ export class ChatService {
         unconsumed: input.unconsumed ?? null,
       }
 
-      if (!useCliBridge && this.cliBridge) {
-        // Switching back to a local Agent model: cleanly reclaim any idle CLI worker.
-        this.cliBridge.disposeSession(sessionId)
-      }
-
       const managed =
         source === 'chat'
           ? await this.prepareManaged?.(sessionId, content)
@@ -236,9 +238,7 @@ export class ChatService {
       }
       let result: SubmitResult
       try {
-        result = useCliBridge
-          ? await this.cliBridge!.submitTurn(submitPayload, currentEntry!)
-          : await this.host.submit(submitPayload)
+        result = await this.cliBridge!.submitTurn(submitPayload, currentEntry!)
       } catch (cause) {
         await managed?.settle(false)
         throw cause
@@ -346,7 +346,6 @@ export class ChatService {
     draft: Pick<DraftSessionInput, 'plan' | 'preset'>,
   ): void {
     if (draft.preset) this.host.pinPermissionPreset(sessionId, draft.preset)
-    if (draft.plan === true) this.host.setPlanMode(sessionId, true)
   }
 
   /** Queued user prompts in the renderer's queue-record shape. */

@@ -95,8 +95,6 @@ function applyMatch(
       usage: event.data.usage ?? state.usage,
     }
   }
-  if (isEvent(event, 'llm/retry') || isEvent(event, 'llm/fallback'))
-    return resetForRetry(state)
   return state
 }
 
@@ -194,9 +192,7 @@ export const assistantDefinition: ConversationDefinition<AssistantState> = {
       return { id: `${event.data.turn}:${event.data.step}`, role: 'start' }
     if (
       isEvent(event, 'assistant/chunk') ||
-      (isEvent(event, 'assistant/message') && isAppendSurfaceEvent(event)) ||
-      isEvent(event, 'llm/retry') ||
-      isEvent(event, 'llm/fallback')
+      (isEvent(event, 'assistant/message') && isAppendSurfaceEvent(event))
     ) {
       const data = event.data as { turn: number; step: number }
       return { id: `${data.turn}:${data.step}`, role: 'update' }

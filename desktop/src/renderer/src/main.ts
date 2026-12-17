@@ -57,15 +57,6 @@ if (
   void import('./components/conversation/gallery/ChatGallery.vue').then(
     ({ default: ChatGallery }) => createApp(ChatGallery).mount('#app'),
   )
-} else if (
-  import.meta.env.DEV &&
-  new URLSearchParams(location.search).has('trajectory-gallery')
-) {
-  // Dev-only trajectory gallery over in-memory fixture sessions (M7).
-  void import('./components/trajectory/gallery/TrajectoryGallery.vue').then(
-    ({ default: TrajectoryGallery }) =>
-      createApp(TrajectoryGallery).mount('#app'),
-  )
 } else {
   const app = createApp(App).use(router)
   // Mount once the first navigation (a lazily loaded route) settles: a

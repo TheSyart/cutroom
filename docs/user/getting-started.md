@@ -24,7 +24,7 @@
 
 ## 使用项目 Agent
 
-在「设置 › API Key」点「添加模型」，或点击已配置模型名称切换当前模型。「执行策略 › 备用模型」可选择遇到限流或服务故障时切换的模型。
+在「设置 › ACP」中检测并同步本机官方 CLI（Claude Code、Codex、Antigravity、Grok），或在底部输入框的模型菜单中直接切换当前 ACP 模型。Cutroom 不再提供内置 LLM Agent 与对话模型 API Key 配置；音视频转写、配音、生图与视频生成能力统一在「设置 › 媒体引擎」管理。
 
 底部 Agent 对话属于当前工程。在场景卡上点「发给 Agent」，或在动效部件上点「添加到对话」，输入框会显示引用的目标。再说明要改什么，例如「把这一幕的原声音量调到 60%」。切换 Codex、Claude Code、agy 后可继续同一工程对话。需要确认发送素材关键帧时，授权提示会列出接收模型和素材源时间。
 
@@ -38,10 +38,10 @@
 
 导出时可在顶栏查看进度。如提示原片离线，点「重新链接」，按[常见问题](diagnostics-troubleshooting.md)恢复素材。需要继续原剪辑任务时，让 Agent 先打包工程、核验归档，再明确选择迁移或另存副本。迁移会转交原任务，另存会保留旧批注供参考并新建工程身份。仅做文件级备份时，复制整个工程文件夹，包括 `assets/` 和隐藏的 `.cutroom/`，并另存已链接的视频原片。使用过本机资源库时也要备份资源库目录。原件、会话与密钥的保存位置见[存储与迁移](../architecture/global-state-store.md)。
 
-## 连接官方 Agent、搜索与生图
+## 连接官方 Agent 与媒体引擎
 
-「设置 › ACP」统一检测本机已安装的 Claude Code、Codex（`codex`）、Antigravity（`agy`）与 Grok（`grok`）官方运行时，默认通过 `cutroom-mcp` 操控工程，复用本机登录态后勾选需要的模型并点「同步并启用」。额度信息按各官方运行时提供的数据展示。
+「设置 › ACP」统一检测本机已安装的 Claude Code、Codex（`codex`）、Antigravity（`agy`）与 Grok（`grok`）官方运行时，默认通过 `cutroom-mcp` 操控工程，复用本机登录态后勾选需要的模型并点「同步并启用」。实时额度可在「设置 › 用量」及底部模型菜单中查看。
 
-「设置 › 外部 Agent 插件」（以及首次启动弹出的一次性授权卡与工作台初始化检查卡第 4 项）面向**在外部客户端反向操控 Cutroom 画布**的场景：自动探测本机 Antigravity、Claude Code、Codex、Cursor 与 Claude Desktop，用户授权后一键装载完整 Cutroom 插件包（含 `cutroom-mcp` 本地桥接与 10 项 `cutroom-*` 独立命名空间创作技能，覆盖文稿写作与概念讲解），自动识别并跳过已通过官方商店安装的同名插件，绝不覆盖用户自有技能，随时支持一键热更新与零残留卸载；底部同时提供标准 `npx -y cutroom-mcp --stdio --launch --bootstrap` 配置 JSON 供 Windsurf、OpenClaw 等任意客户端接入。
+「设置 › 外部 Agent 插件」（以及首次启动弹出的一次性授权卡与工作台初始化检查卡）面向**在外部客户端反向操控 Cutroom 画布**的场景：自动探测本机 Antigravity、Claude Code、Codex、Cursor 与 Claude Desktop，用户授权后一键装载完整 Cutroom 插件包（含 `cutroom-mcp` 本地桥接与 10 项 `cutroom-*` 独立命名空间创作技能，覆盖文稿写作与概念讲解），自动识别并跳过已通过官方商店安装的同名插件，绝不覆盖用户自有技能，随时支持一键热更新与零残留卸载；底部同时提供标准 `npx -y cutroom-mcp --stdio --launch --bootstrap` 配置 JSON 供 Windsurf、OpenClaw 等任意客户端接入。
 
-「设置 › 联网搜索」列出各 ACP 原生联网搜索授权状态，并为本地 API Key 模型提供 DeepSeek 联网搜索配置与测试。需要封面、插画、视频或配音时，在「设置 › 媒体引擎」配置首选生图/视频/音频路由和默认画质。至少一个生图引擎（ACP 原生或云端 Seedream / 千问图像）就绪后，可点「试跑一张」预览实际结果。在打开的工程内测试会将图片存入素材库，未打开工程时仅显示预览。
+需要封面、插画、视频、转写或配音时，在「设置 › 媒体引擎」配置阿里云百炼（DashScope）、火山引擎（方舟 Ark / 豆包语音 OpenSpeech）与 ACP 原生生图路由及默认画质。至少一个生图引擎就绪后，可点「试跑一张」预览实际结果。在打开的工程内测试会将图片存入素材库，未打开工程时仅显示预览。

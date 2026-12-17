@@ -1,20 +1,20 @@
 # 厂商模型列表接口规范
 
-> 文档状态：Active<br>
+> 文档状态：Superseded（已随内置 Agent 与对话模型 API Key 移除而退役；对话由「设置 › ACP」托管，音视频与生图由「设置 › 媒体引擎」管理）<br>
 > 面向读者：开发者、维护者<br>
-> 最后核验：2026-12-03<br>
-> 事实源：[解析器、传输、合并与测试夹具](../../packages/core/src/model/discovery/)、[模型服务](../../packages/core/src/api/services/model-service.ts)、[操作参数](../../packages/core/src/api/operations.ts)、[供应商与协议预设](../../packages/core/src/llm/catalog.ts)、[桌面模型设置](../../desktop/src/renderer/src/components/settings/model/)
+> 最后核验：2026-12-18<br>
+> 事实源：[模型服务](../../packages/core/src/api/services/model-service.ts)、[操作参数](../../packages/core/src/api/operations.ts)、[桌面 ACP 设置](../../desktop/src/renderer/src/components/settings/model/SubscriptionAndBridgeGroup.vue)
 
-在「设置 › API Key」中添加 API 模型时，Cutroom 先测试连接，再读取供应商列表。选择模型时可以查看上下文与输出上限、工具、识图与思考能力、资料来源及生命周期标记，最后确认参数并保存。厂商缺少的字段由[随包模型目录](model-metadata.md)补充。已保存模型的行内编辑器通过 `model.resolveProfile` 预览参数，通过 `model.saveEntry` 保存；重新选择同一连接上的模型时，管理对话框直接读取列表。
+> **退役说明（2026-12-18）**：Cutroom 已全面切换为「内部 ACP（Claude Code / Codex / Antigravity / Grok）+ 外部 MCP」架构，移除了内置 LLM Agent、LLM API Key 目录（原 `packages/core/src/llm/catalog.ts`、`packages/core/src/model/discovery/`）以及历史 API-Key 模型发现、连接探测、配置预览、条目保存与 Codex 直连同步操作。阿里云百炼与火山引擎等音视频/图像媒体引擎保留在「设置 › 媒体引擎」。以下内容仅作历史接口参考。
 
-## 两个 operation
+## 历史已移除的接口
 
-| operation               | 作用                                                                                                                                                                                                                  |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model.discoverModels`  | 分页读取厂商列表并与目录合并。使用目录推荐时返回 `source: 'catalog'`。传 `refresh: true` 可跳过已完成请求的缓存。                                                                                                     |
-| `model.probeConnection` | 检查连接，成功返回 `{ ok: true, latencyMs, modelCount?, method }`，失败返回 `{ ok: false, code, message, fix?, status? }`。`method: 'list'` 表示读取了列表，`'auth_check'` 表示查询了密钥接口或用空模型请求检查认证。 |
+| 历史接口（已移除） | 原作用 |
+| --- | --- |
+| 模型列表发现接口 | 原分页读取厂商列表并与目录合并。 |
+| API Key 连接探测接口 | 原检查 API Key 连接与认证。 |
 
-两者读取同一份连接草稿，支持 `provider`、`protocol`、`apiBase`、`apiKey`、`extraHeaders`、百炼的 `workspaceId`，也可用 `entryId` 或 `connectionId` 指定已保存的连接。支持列表发现的协议为 `openai`、`anthropic` 和 `google-genai`。Codex 订阅使用 `model.syncCodexModels`，CLI 桥接使用 `model.refreshCliBridges`。测试和读取列表都不保存模型条目。
+历史 Codex 直连 OAuth 同步操作也已移除；当前官方 CLI 桥接统一使用 `model.refreshCliBridges` 与 `model.saveCliModels`。
 
 **草稿凭据。** 表单填写的 Key 优先。草稿 Key 缺省、为空或以 `***` 开头时，仅在已保存条目的供应商、协议和规范化后的 API 地址都匹配时复用其 Key。`apiKey: null` 明确表示本次不带 Key。提供 `entryId` 时按条目查找，否则按 `connectionId` 取首个匹配条目。同一连接批量保存的模型共享连接 ID。缺省的额外请求头也只从匹配的条目读取，显式传入的请求头覆盖这组旧值。
 
@@ -82,7 +82,7 @@
 
 ## 各厂商接口
 
-以下「核对」日期保留当时的外部资料记录。**文档**指官方文档或 SDK 类型，**录制**指 model-center 曾使用有效 Key 录下的响应，**实测**指记录日期的真实请求，其中无效 Key 仅能核对错误响应。2026-11-28 核验的是工作区实现与本地测试。仓库中的 [14 份模型列表夹具](../../packages/core/src/model/discovery/fixtures/model-lists/)按文档或录制样例构造，其 `source` 字段说明了样例来源。
+以下「核对」日期保留当时的外部资料记录。历史夹具目录（原 `packages/core/src/model/discovery/fixtures/model-lists/`）已随模型发现模块一起移除。
 
 ### Anthropic
 

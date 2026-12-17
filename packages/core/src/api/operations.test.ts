@@ -99,36 +99,37 @@ describe('Core operation registry', () => {
       expect(() => args.parse([bad]), JSON.stringify(bad)).toThrow()
   })
 
-  it('validates the simplified model editor and the replacement (MOD-05)', () => {
-    const save = CORE_OPERATION_REGISTRY['model.saveEntry'].args
+  it('validates ACP model saving, context window updates, and reasoning effort', () => {
+    const saveCli = CORE_OPERATION_REGISTRY['model.saveCliModels'].args
     expect(
-      save.parse([
+      saveCli.parse([
         {
-          entryId: 'pro',
-          sampling: { temperature: 0.7 },
-          lockFields: ['contextWindowTokens', 'maxTokens'],
+          cli: 'codex_cli',
+          models: [
+            {
+              slug: 'gpt-5.4',
+              name: 'GPT-5.4',
+              reasoningEffort: 'high',
+              reasoningEfforts: ['medium', 'high'],
+            },
+          ],
+          activateSlug: 'gpt-5.4',
         },
       ]),
-    ).toEqual([
-      {
-        entryId: 'pro',
-        sampling: { temperature: 0.7 },
-        lockFields: ['contextWindowTokens', 'maxTokens'],
-      },
-    ])
-    expect(
-      save.parse([{ entryId: 'pro', sampling: { temperature: null } }]),
-    ).toEqual([{ entryId: 'pro', sampling: { temperature: null } }])
+    ).toHaveLength(1)
     for (const bad of [
-      { entryId: 'pro', sampling: { temperature: 3 } },
-      { entryId: 'pro', lockFields: ['apiKey'] },
+      { cli: 'openai', models: [] },
+      { cli: 'codex_cli', models: [{ slug: 'x', extra: true }] },
     ])
-      expect(() => save.parse([bad]), JSON.stringify(bad)).toThrow()
-    const replace = CORE_OPERATION_REGISTRY['model.replaceEntry'].args
+      expect(() => saveCli.parse([bad]), JSON.stringify(bad)).toThrow()
+
+    const updateCtx = CORE_OPERATION_REGISTRY['model.updateCliContextWindow'].args
     expect(
-      replace.parse([{ entryId: 'chat', modelId: 'deepseek-flash' }]),
-    ).toEqual([{ entryId: 'chat', modelId: 'deepseek-flash' }])
-    expect(() => replace.parse([{ entryId: 'chat' }])).toThrow()
+      updateCtx.parse([{ entryId: 'pro', contextWindowTokens: 1_000_000 }]),
+    ).toEqual([{ entryId: 'pro', contextWindowTokens: 1_000_000 }])
+    expect(() =>
+      updateCtx.parse([{ entryId: 'pro', contextWindowTokens: 100 }]),
+    ).toThrow()
   })
 
   it('accepts the three permission presets and Plan mode', () => {
@@ -327,83 +328,57 @@ describe('Core operation registry', () => {
   it('exposes only typed schema-v2 model mutations', () => {
     expect(coreOperationKeys()).toEqual(
       expect.arrayContaining([
-        'model.saveEntry',
+        'model.saveCliModels',
         'model.deleteEntry',
         'model.activate',
-        'model.resolveProfile',
+        'model.getAccessOverview',
         'model.setReasoningEffort',
+        'model.updateCliContextWindow',
       ]),
     )
-    expect(coreOperationKeys()).not.toContain('model.saveConfig')
-    expect(coreOperationKeys()).not.toContain('model.saveOnboardingConfig')
+    for (const retired of [
+      'model.saveConfig',
+      'model.saveOnboardingConfig',
+      'model.saveEntry',
+      'model.replaceEntry',
+      'model.test',
+      'model.resolveProfile',
+      'model.probeConnection',
+      'model.discoverModels',
+    ]) {
+      expect(coreOperationKeys()).not.toContain(retired)
+    }
 
     expect(
-      CORE_OPERATION_REGISTRY['model.saveEntry'].args.parse([
-        {
-          provider: 'openai',
-          protocol: 'openai',
-          modelId: 'gpt-5.2',
-          apiBase: 'https://api.openai.com/v1',
-          apiKey: null,
-          contextWindowTokens: 128_000,
-          maxTokens: 16_000,
-          reasoningEffort: 'high',
-          capabilityOverrides: { vision: false },
-        },
+      CORE_OPERATION_REGISTRY['model.getAccessOverview'].args.parse([
+        { mode: 'fast', forceRefresh: false },
       ]),
-    ).toHaveLength(1)
-    expect(() =>
-      CORE_OPERATION_REGISTRY['model.saveEntry'].args.parse([
-        { config: { arbitrary: true } },
+    ).toEqual([{ mode: 'fast', forceRefresh: false }])
+    expect(
+      CORE_OPERATION_REGISTRY['model.setReasoningEffort'].args.parse([
+        { entryId: 'entry-1', reasoningEffort: 'high' },
       ]),
-    ).toThrow()
+    ).toEqual([{ entryId: 'entry-1', reasoningEffort: 'high' }])
     expect(() =>
-      CORE_OPERATION_REGISTRY['model.test'].args.parse([
-        { entryId: 'entry-1', kind: 'text', role: 'secondary' },
+      CORE_OPERATION_REGISTRY['model.setReasoningEffort'].args.parse([
+        { entryId: 'entry-1', reasoningEffort: '' },
       ]),
     ).toThrow()
     expect(
-      CORE_OPERATION_REGISTRY['model.resolveProfile'].args.parse([
-        {
-          provider: 'openai',
-          protocol: 'openai',
-          modelId: 'gpt-5.2',
-          capabilityOverrides: { vision: false },
-          contextWindowTokens: 128_000,
-          maxTokens: 16_000,
-        },
+      CORE_OPERATION_REGISTRY['model.setExternalCliMcp'].args.parse([
+        { id: 'claude_code', enabled: true },
       ]),
-    ).toHaveLength(1)
+    ).toEqual([{ id: 'claude_code', enabled: true }])
     expect(
-      CORE_OPERATION_REGISTRY['model.test'].args.parse([
-        { entryId: 'entry-1', kind: 'vision' },
+      CORE_OPERATION_REGISTRY['model.installExternalAgentPlugins'].args.parse([
+        { ids: ['claude_code', 'codex'] },
       ]),
-    ).toEqual([{ entryId: 'entry-1', kind: 'vision' }])
-    // MOD-02: listing and probing take the form's draft connection.
-    const draft = {
-      provider: 'moonshot',
-      protocol: 'openai',
-      apiBase: 'https://api.moonshot.cn/v1',
-      apiKey: 'sk-draft',
-      connectionId: 'conn-1',
-      workspaceId: 'llm-ws01',
-    }
-    expect(
-      CORE_OPERATION_REGISTRY['model.probeConnection'].args.parse([draft]),
-    ).toEqual([draft])
-    expect(
-      CORE_OPERATION_REGISTRY['model.discoverModels'].args.parse([
-        { ...draft, refresh: true },
+    ).toEqual([{ ids: ['claude_code', 'codex'] }])
+    expect(() =>
+      CORE_OPERATION_REGISTRY['model.installExternalAgentPlugins'].args.parse([
+        { ids: [] },
       ]),
-    ).toEqual([{ ...draft, refresh: true }])
-    for (const bad of [
-      { ...draft, refresh: true },
-      { ...draft, apiKey: 42 },
-      { ...draft, workspaceId: 'x'.repeat(64) },
-    ])
-      expect(() =>
-        CORE_OPERATION_REGISTRY['model.probeConnection'].args.parse([bad]),
-      ).toThrow()
+    ).toThrow()
   })
 
   it('rejects malformed security-sensitive payloads before invoking CoreApi', () => {

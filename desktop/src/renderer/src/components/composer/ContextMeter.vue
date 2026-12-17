@@ -134,29 +134,15 @@ const cliLocalStats = computed(() =>
 
 const categories = computed(() => props.breakdown?.categories ?? [])
 
-const thresholdPercent = computed<number | null>(() => {
-  const at = props.breakdown?.autoCompactAtTokens
-  if (!at || effectiveMax.value <= 0) return null
-  return Math.min(98, Math.max(2, Math.round((at / effectiveMax.value) * 100)))
-})
+const thresholdPercent = computed<number | null>(() => null)
 
 const remainingTokens = computed(() =>
-  props.breakdown
-    ? props.breakdown.remainingTokens
-    : Math.max(0, effectiveMax.value - effectiveUsed.value),
+  Math.max(0, effectiveMax.value - effectiveUsed.value),
 )
 
 const leftMeta = computed(() => {
   if (isCompacting.value) return '正在压缩上下文…'
   if (isExternalCli.value) return '外部 CLI 托管'
-  const hit = props.breakdown?.lastUsage?.cacheHitRate
-  if (typeof hit === 'number' && Number.isFinite(hit))
-    return `缓存命中 ${Math.round(hit * 100)}%`
-  if (
-    props.breakdown?.autoCompactEnabled &&
-    props.breakdown.autoCompactAtTokens
-  )
-    return `自动压缩线 ${fmt(props.breakdown.autoCompactAtTokens)}`
   return effectiveUsed.value > 0 ? '就绪' : '空闲'
 })
 
@@ -269,6 +255,10 @@ function onTriggerBlur(): void {
 }
 
 function onTriggerClick(): void {
+  if (isExternalCli.value) {
+    open.value = !open.value
+    return
+  }
   if (isCompacting.value) return
   emit('compact')
 }
@@ -471,13 +461,10 @@ onBeforeUnmount(clearTimers)
             <span class="cat-dot" :data-cat="categoryKey(item.key)" />
             <span class="cat-name">
               <span>{{ item.label }}</span>
-              <span v-if="item.detail" class="cat-detail">
-                · {{ item.detail }}
-              </span>
             </span>
             <span class="cat-val">{{ fmt(item.tokens) }}</span>
             <span class="cat-share">
-              {{ sharePercent(item.tokens, item.shareOfUsed) }}%
+              {{ sharePercent(item.tokens) }}%
             </span>
           </li>
         </ul>

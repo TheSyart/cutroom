@@ -1,4 +1,4 @@
-import { createUserMessage, createMessage } from '../llm'
+import { createUserMessage, createMessage } from '../types/messages'
 /**
  * Derived-message cache contract against a scratch oracle: project new nodes
  * once, rebuild on surface replacements, return fresh arrays over shared

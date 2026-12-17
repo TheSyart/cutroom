@@ -1,4 +1,4 @@
-import type { ContentBlock } from '../llm/types'
+import type { ContentBlock } from '../types/messages'
 import type { Session } from '../session-log/session'
 import type { SessionEvent } from '../session-log/types'
 import { MOTION_FPS } from './motion-constants'

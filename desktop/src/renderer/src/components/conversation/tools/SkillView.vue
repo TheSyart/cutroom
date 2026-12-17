@@ -5,7 +5,7 @@ import { useUiPreferences } from '../../../composables/useUiPreferences'
 import type { ToolChatData } from '../../../conversation/types'
 import Badge from '../../ui/Badge.vue'
 import Button from '../../ui/Button.vue'
-import InspectorMarkdown from '../../trajectory/inspector/InspectorMarkdown.vue'
+import ConversationMarkdown from '../parts/ConversationMarkdown.vue'
 import { skillGuide } from '../../settings/skills/skillGuide'
 import IoBlock from '../../ui/IoBlock.vue'
 import { metaOf, resultText } from './toolModel'
@@ -40,7 +40,7 @@ const guide = computed(() =>
       @click="expanded = !expanded"
       >{{ expanded ? '收起说明' : '查看技能说明' }}</Button
     >
-    <InspectorMarkdown
+    <ConversationMarkdown
       v-if="expanded && data.result && !data.result.isError"
       :text="resultText(data)"
     />

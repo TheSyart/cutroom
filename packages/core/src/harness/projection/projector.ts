@@ -9,33 +9,20 @@
  * `turn_id = <sessionId>:<turn>` while a turn is open.
  */
 
-import { messageText, type UserMessage } from '../../llm/message'
+import { messageText, type UserMessage } from '../../types/messages'
 import type { SessionEvent, SessionEventMap } from '../../session-log/types'
 import type { MessageReference } from '../host/message-references'
 import {
   answeredQuestionInteraction,
   approvalInteraction,
   decidedApprovalInteraction,
-  decidedGrantInteraction,
-  grantInteraction,
   questionInteraction,
   type InteractionPayload,
 } from './interactions'
-import '../computer-use/events'
-import '../delegation/events'
-import '../subagent/manager'
-import '../compaction/events'
-import '../plan/plan-mode'
 import '../sandbox/policy'
 import '../approval/service'
 import '../approval/presets'
-import '../agent/inbox'
-import '../agent/retry'
-import '../agent/model-policy'
 import '../questions/service'
-import '../jobs/registry'
-import '../hooks/types'
-import { WorkflowRunFold, workflowTaskView } from '../workflow/records'
 
 export type UiEvent = Record<string, unknown> & {
   event: string
@@ -104,13 +91,11 @@ export class SessionProjector {
   private readonly toolArguments = new Map<string, Record<string, unknown>>()
   private readonly approvals = new Map<string, InteractionPayload>()
   private readonly questions = new Map<string, InteractionPayload>()
-  private readonly grants = new Map<string, InteractionPayload>()
   private stepText = ''
   private contextWindow: number | undefined
   private model: string | undefined
   private provider: string | undefined
   private reasoning = new Map<number, string>()
-  private readonly workflows = new WorkflowRunFold()
 
   constructor(private readonly options: ProjectorOptions) {}
 
@@ -151,11 +136,6 @@ export class SessionProjector {
       k += 1
     }
     switch (event.type) {
-      case 'delegation/projection': {
-        const { event: name, ...payload } = event.data
-        emit(name, payload)
-        break
-      }
       case 'host/user-meta':
         this.userMeta.set(event.data.messageId, event.data)
         break
@@ -345,29 +325,6 @@ export class SessionProjector {
         )
         break
       }
-      case 'ui/grant-requested': {
-        const interaction = grantInteraction(event.data, event.time)
-        this.grants.set(event.data.requestId, interaction)
-        emit('ask_request', { interaction })
-        break
-      }
-      case 'ui/grant-decided': {
-        const base = this.grants.get(event.data.requestId)
-        if (base === undefined) break
-        const interaction = decidedGrantInteraction(
-          base,
-          event.data,
-          event.time,
-        )
-        this.grants.set(event.data.requestId, interaction)
-        emit(
-          interaction.status === 'cancelled'
-            ? 'interaction_cancelled'
-            : 'ask_answered',
-          { interaction },
-        )
-        break
-      }
       case 'question/asked': {
         const interaction = questionInteraction(event.data, event.time)
         this.questions.set(event.data.id, interaction)
@@ -401,7 +358,6 @@ export class SessionProjector {
         })
         break
       }
-      case 'plan/mode':
       case 'sandbox/mode':
       case 'approval/policy':
       case 'permission/preset':
@@ -410,208 +366,6 @@ export class SessionProjector {
             control: this.options.controlPayload(),
           })
         break
-      case 'compaction/start':
-        emit('agent_thought', {
-          thought_id: `compaction:${event.data.compactionId}`,
-          stage: 'compaction',
-          label: '压缩上下文',
-          status: 'running',
-          source: 'core',
-        })
-        break
-      case 'compaction/end':
-        emit('agent_thought', {
-          thought_id: `compaction:${event.data.compactionId}`,
-          stage: 'compaction',
-          label: '压缩上下文',
-          status: event.data.error === undefined ? 'done' : 'error',
-          source: 'core',
-          ...(event.data.error === undefined
-            ? { summary: '已压缩较早的对话' }
-            : event.data.repaired === true
-              ? { summary: '应用中断，压缩未完成' }
-              : { summary: event.data.error }),
-        })
-        if (
-          event.data.error === undefined &&
-          this.options.measureContext !== undefined
-        ) {
-          const measured = this.options.measureContext()
-          if (measured !== null) {
-            emit('context_usage', {
-              used: measured.totalTokens,
-              ...(measured.contextWindow !== undefined
-                ? { max: measured.contextWindow }
-                : this.contextWindow !== undefined
-                  ? { max: this.contextWindow }
-                  : {}),
-              ...(this.model === undefined ? {} : { model: this.model }),
-              ...(this.provider === undefined
-                ? {}
-                : { model_entry_id: this.provider }),
-            })
-          }
-        }
-        break
-      case 'compaction/warning':
-        emit('agent_thought', {
-          thought_id: `compaction-warning:${event.seq}`,
-          stage: 'compaction',
-          label: '上下文接近上限',
-          status: 'error',
-          source: 'core',
-          summary: `自动压缩已连续失败 ${event.data.failures} 次。上下文接近上限，建议 /compact 或新开会话。`,
-        })
-        break
-      case 'llm/retry':
-        this.discardAttempt(emit)
-        emit('agent_thought', {
-          thought_id: `retry:${event.data.retryId}`,
-          stage: 'retry',
-          label: '模型请求重试',
-          status: 'running',
-          source: 'core',
-          summary: `${event.data.failure.message}（第 ${event.data.retry}${event.data.maxRetries === undefined ? '' : `/${event.data.maxRetries}`} 次，${Math.round(event.data.delayMs)}ms 后）`,
-        })
-        break
-      case 'llm/retry-started':
-        emit('agent_thought', {
-          thought_id: `retry:${event.data.retryId}`,
-          stage: 'retry',
-          label: '模型请求重试',
-          status: 'done',
-          source: 'core',
-        })
-        break
-      case 'llm/fallback':
-        this.discardAttempt(emit)
-        emit('agent_thought', {
-          thought_id: `fallback:${event.data.fallbackId}`,
-          stage: 'retry',
-          label: '切换备用模型',
-          status: 'done',
-          source: 'core',
-          summary: `${event.data.from} 请求失败（${event.data.failure.message}），本轮改用 ${event.data.to}`,
-        })
-        break
-      case 'llm/cost-cap':
-        emit('agent_thought', {
-          thought_id: `cost-cap:${event.data.turn}`,
-          stage: 'retry',
-          label: '达到本轮成本上限',
-          status: 'error',
-          source: 'core',
-          summary:
-            event.data.unpricedRoutes === undefined
-              ? `本轮已用 $${(event.data.spentUsdNanos / 1e9).toFixed(4)}，上限 $${(event.data.capUsdNanos / 1e9).toFixed(4)}，已停止`
-              : `模型 ${event.data.unpricedRoutes.join(', ')} 缺少 pricing，无法执行成本上限，已停止`,
-        })
-        break
-      case 'hook/invoked':
-        emit('hook_run_started', {
-          hook_id: event.data.handlerId,
-          event_name: event.data.point,
-          status: 'running',
-        })
-        break
-      case 'hook/result':
-        emit(
-          event.data.decision === 'deny' || event.data.decision === 'block'
-            ? 'hook_decision_applied'
-            : 'hook_run_completed',
-          {
-            hook_id: event.data.handlerId,
-            event_name: event.data.point,
-            decision: event.data.decision,
-            duration_ms: event.data.durationMs,
-            status: 'completed',
-          },
-        )
-        break
-      case 'agent/inbox/spliced': {
-        if (event.data.target !== 'next-step' || this.turn === undefined) break
-        for (const message of event.data.inserted) {
-          if (message.source.kind !== 'user') continue
-          emit('prompt_interjected', {
-            prompt_id: message.id,
-            delivery: 'interject',
-            target_turn_id: this.turnId() ?? null,
-            content: messageText(message),
-          })
-        }
-        break
-      }
-      case 'job/started':
-        emit('task_started', {
-          task: {
-            id: event.data.jobId,
-            kind: event.data.kind,
-            label: event.data.description ?? event.data.command,
-            command: event.data.command,
-            status: 'running',
-            session_id: this.options.sessionId,
-          },
-        })
-        break
-      case 'job/finished': {
-        const task = {
-          id: event.data.jobId,
-          kind: event.data.kind,
-          label: event.data.command,
-          command: event.data.command,
-          status: event.data.status,
-          exit_code: event.data.exitCode ?? null,
-          detail: event.data.detail ?? null,
-          session_id: this.options.sessionId,
-        }
-        emit(
-          event.data.status === 'completed'
-            ? 'task_done'
-            : event.data.status === 'killed'
-              ? 'task_cancelled'
-              : 'task_error',
-          { task },
-        )
-        break
-      }
-      case 'subagent/started':
-        this.subagentParents.set(event.data.subagentId, event.data.callId)
-        emit('subagent_start', {
-          subagent_id: event.data.subagentId,
-          purpose: event.data.description,
-          mode: event.data.mode,
-          background: event.data.background,
-          ...(event.data.callId === undefined
-            ? {}
-            : { parent_id: event.data.callId }),
-        })
-        break
-      case 'subagent/settled': {
-        const parentId = this.subagentParents.get(event.data.subagentId)
-        emit('subagent_done', {
-          subagent_id: event.data.subagentId,
-          summary: event.data.text ?? '',
-          status: event.data.stopReason,
-          ...(parentId === undefined ? {} : { parent_id: parentId }),
-        })
-        break
-      }
-      case 'tool-workflow/run-start':
-      case 'tool-workflow/phase':
-      case 'tool-workflow/log':
-      case 'tool-workflow/agent-start':
-      case 'tool-workflow/agent-end':
-      case 'tool-workflow/run-end': {
-        const record = this.workflows.apply(event)
-        if (record === undefined) break
-        const task = workflowTaskView(record, this.options.sessionId)
-        if (event.type === 'tool-workflow/run-start')
-          emit('workflow_started', { task })
-        else if (event.type === 'tool-workflow/run-end')
-          emit('workflow_finished', { task })
-        else emit('workflow_progress', { task })
-        break
-      }
       case 'turn/end': {
         const reason = event.data.reason
         if (reason.kind === 'aborted') {
@@ -675,7 +429,6 @@ export class SessionProjector {
     for (const interaction of [
       ...this.approvals.values(),
       ...this.questions.values(),
-      ...this.grants.values(),
     ]) {
       if (
         interaction.status !== 'waiting' ||

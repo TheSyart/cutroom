@@ -13,7 +13,7 @@ describe('Cutroom routes', () => {
       { settings: 'media_engine', projectSession: 's' },
     ],
     ['/settings/plans', '/editor', { settings: 'acp' }],
-    ['/settings/search', '/editor', { settings: 'search' }],
+    ['/settings/search', '/editor', { settings: 'acp' }],
     ['/model', '/editor', { settings: 'acp' }],
     ['/settings/appearance', '/editor', { settings: 'acp' }],
     ['/skills/字幕', '/editor', { settings: 'skills', skill: '字幕' }],

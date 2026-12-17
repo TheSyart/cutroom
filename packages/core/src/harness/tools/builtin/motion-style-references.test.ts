@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { FileSkillsLoader } from '../../../skills/file-loader'
-import { createSkillTool } from './skill'
+import {
+  readResolvedSkillReference,
+  renderSkillContent,
+} from '../../../skills/reference-reader'
 
 const EXPECTED_STYLE_FAMILIES = [
   'references/styles/industrial-hardware.md',
@@ -31,24 +34,12 @@ it('serves the master style index, all 10 Cutroom-native style families, and all
   const stateRoot = mkdtempSync(join(tmpdir(), 'cutroom-style-references-'))
   try {
     const loader = new FileSkillsLoader({ runtimeRoot: root, stateRoot })
-    const tool = createSkillTool({ loaderFor: () => loader })
     async function read(reference?: string) {
-      const args = tool.parse({ name: 'motion-director', reference })
-      const result = await tool.execute(args, {
-        name: 'skill',
-        callId: 'style-reference',
-        arguments: args,
-        signal: new AbortController().signal,
-        deferContext() {},
-        concludeTurn() {},
-      })
-      if (
-        typeof result !== 'object' ||
-        !('content' in result) ||
-        typeof result.content !== 'string'
-      )
-        throw new Error('Expected published skill text')
-      return result.content
+      const skill = loader.resolve('motion-director')
+      if (!skill) throw new Error('Expected motion-director skill')
+      return reference
+        ? readResolvedSkillReference(skill, reference)
+        : renderSkillContent(skill)
     }
 
     const main = await read()

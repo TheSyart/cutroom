@@ -13,8 +13,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   refreshCliBridges,
   saveCliModels,
-  saveModelEntry,
   startCliSignIn,
+  updateCliContextWindow,
 } from '../../../api/model'
 import { openExternal } from '../../../api/backend'
 import { useModelAccess } from '../../../composables/useModelAccess'
@@ -292,11 +292,7 @@ async function handleContextChange(
   contextSaving.value = { ...contextSaving.value, [key]: true }
   localError.value = ''
   try {
-    const updated = await saveModelEntry({
-      entryId: saved.entryId,
-      contextWindowTokens: nextVal,
-      lockFields: ['contextWindowTokens'],
-    })
+    const updated = await updateCliContextWindow(saved.entryId, nextVal)
     const label =
       CONTEXT_PRESET_OPTIONS.find((o) => o.value === nextVal)?.label ?? '1M'
     feedback.value = `已将 ${model.name} 上下文设为 ${label}。`

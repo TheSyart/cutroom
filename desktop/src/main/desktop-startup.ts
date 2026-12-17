@@ -193,10 +193,6 @@ export function createDesktopStartup(options: {
               : '../../src/renderer/public/review',
           ),
           brandOutroDirectory: brandOutroDirectory(mainDir),
-          // Development builds check every model request against its session
-          // log (KRN-13); production leaves it to EMPEROR_ASSERT_INVARIANT=1.
-          assertRequestInvariant:
-            !app.isPackaged || process.env.EMPEROR_ASSERT_INVARIANT === '1',
           renderMotionFrame: exportMotionFrame,
           renderPipAssets,
           openExternal: (url) => {

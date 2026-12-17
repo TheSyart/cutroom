@@ -334,19 +334,18 @@ export function installPrecisionEditing({
       }
     },
     inventory: discoverWorkspaceMedia,
-    turn: async (sessionId, prompt, signal, displayContent) =>
-      (await externalTurn?.(sessionId, prompt, signal, displayContent)) ??
-      (
-        await host.runBackgroundTurn(host.scopeFor(sessionId), prompt, {
-          source: 'video-precision-edit',
-          interactionPolicy: 'wait',
-          signal,
-          uiHidden: !displayContent,
-          displayContent,
-          unconsumed: 'withdraw',
-          continueTask: !displayContent,
-        })
-      ).result,
+    turn: async (sessionId, prompt, signal, displayContent) => {
+      const reply = await externalTurn?.(
+        sessionId,
+        prompt,
+        signal,
+        displayContent,
+      )
+      if (reply !== undefined) return reply
+      throw new Error(
+        '尚未接入可用的内部 ACP 模型。请先在「设置 › ACP」接入官方 CLI，或改由外部 Agent（MCP）操控本工程。',
+      )
+    },
     emit: (snapshot) =>
       host.emitHost({
         event: 'video_project_changed',

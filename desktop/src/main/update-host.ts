@@ -21,7 +21,6 @@
  */
 import {
   feedOverrideUrl,
-  registryOverrideUrl,
   type UpdateHostOptions,
   type UpdateTransport,
 } from '@emperor/core/host-capabilities'
@@ -113,8 +112,17 @@ export function executorVersionHostOptions(
   const raw = input.env.EMPEROR_EXECUTOR_REGISTRY_URL
   if (raw) {
     try {
-      registry = registryOverrideUrl(raw)?.href ?? null
-      if (registry) input.log(`test executor registry in effect: ${registry}`)
+      const parsed = new URL(raw)
+      const isLoopback =
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === '127.0.0.1' ||
+          parsed.hostname === 'localhost' ||
+          parsed.hostname === '[::1]')
+      if (!isLoopback) {
+        throw new Error('non-loopback registry')
+      }
+      registry = parsed.href
+      input.log(`test executor registry in effect: ${registry}`)
     } catch {
       input.log(
         'EMPEROR_EXECUTOR_REGISTRY_URL ignored: only a registry on this Mac',

@@ -26,20 +26,6 @@ function makeOverview(
   overrides: Partial<ModelAccessOverviewPayload> = {},
 ): ModelAccessOverviewPayload {
   return {
-    codex: {
-      provider: 'openai_codex',
-      state: 'signed_in',
-      source: 'codex_cli',
-      accountLabel: 'plus@cutroom.dev',
-      accountId: null,
-      expiresAt: null,
-      localCodexAvailable: true,
-      authUrl: null,
-      deviceCode: null,
-      error: null,
-    },
-    codexModels: [],
-    codexModelsSource: 'codex_cli',
     cliBridges: [
       {
         id: 'claude_code',

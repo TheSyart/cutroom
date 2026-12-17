@@ -18,6 +18,8 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CoreApi } from '../api/core-api'
 import { makeApi, tmp } from '../api/test-helpers'
+import { saveModelEntry } from '../config/model-config'
+import { createAssistantMessage, userText } from '../types/messages'
 import {
   BACKUP_MANIFEST,
   applyPendingRestore,
@@ -35,11 +37,10 @@ afterEach(async () => {
   await Promise.all(apis.splice(0).map((api) => api.close()))
 })
 
-async function open(home: string, replies = [] as { text: string }[]) {
+async function open(home: string) {
   const fixture = await makeApi({
     root: dirname(home),
     stateRoot: home,
-    replies,
   })
   apis.push(fixture.api)
   return fixture.api
@@ -52,27 +53,44 @@ async function closeAll(): Promise<void> {
 /** A home with a conversation, memory, settings, a model and an MCP server. */
 async function populated(): Promise<{ home: string; sessionId: string }> {
   const home = join(tmp('emperor-rel03-backup-a-'), 'home')
-  const api = await open(home, [{ text: 'REL03 restored reply' }])
+  const api = await open(home)
   const sessionId = String(api.sessions.create({ title: 'REL03 kept' }).id)
-  await api.chat.submit({ content: 'REL03 question', sessionId })
+  const agent = api.host.agentFor(sessionId)
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('step/start', { turn: 1, step: 1 })
+  agent.session.append('user/message', userText('REL03 question'), {
+    surfaceOp: 'append',
+  })
+  agent.session.append(
+    'assistant/message',
+    {
+      turn: 1,
+      step: 1,
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'REL03 restored reply' }],
+        source: { provider: 'codex_cli', model: 'gpt-5.4' },
+      }),
+    },
+    { surfaceOp: 'append' },
+  )
+  agent.session.append('step/end', { turn: 1, step: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   await api.memory.save(
     '# Memory\n\n## Open Questions\n\nREL03 long-term note\n',
   )
   await api.sessions.setDefaults({ permission: 'read-only' }, VIEW)
-  await api.model.saveEntry(
-    {
-      provider: 'openai',
-      protocol: 'openai',
-      modelId: 'gpt-5.2',
-      displayName: 'REL03 model',
-      apiKey: 'sk-rel03-backup',
-      apiBase: 'https://api.openai.com/v1',
-      maxTokens: 8192,
-      reasoningEffort: 'high',
-      contextWindowTokens: 128000,
-    } as never,
-    VIEW,
-  )
+  await saveModelEntry(home, {
+    provider: 'codex_cli',
+    protocol: 'cli-bridge',
+    authMode: 'external_cli',
+    modelId: 'gpt-5.4',
+    displayName: 'REL03 model',
+    apiKey: null,
+    apiBase: 'cli://codex',
+    maxTokens: 65536,
+    reasoningEffort: 'high',
+    contextWindowTokens: 1_000_000,
+  })
   writeFileSync(
     join(home, 'mcp_config.json'),
     JSON.stringify({

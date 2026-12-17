@@ -46,7 +46,6 @@ import {
   DsSkill,
   DsStopSquare,
 } from '../icons/ds'
-import { requestAddModel } from '../settings/model/addModelRequest'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import Button from '../ui/Button.vue'
 import Chip from '../ui/Chip.vue'
@@ -73,9 +72,6 @@ const props = defineProps<
     captureFrame?: () => Promise<File>
     hasContextChips?: boolean
     cliBridges?: readonly import('../../types').CliBridgeStatus[]
-    providerQuotas?: Readonly<
-      Record<string, import('../../types').ProviderAccountQuota>
-    >
     cliQuota?: import('../../types').CliBridgeQuota | null
     cliTitle?: string | null
     cliProtocol?: string | null
@@ -246,10 +242,9 @@ defineExpose(controller.expose)
 
 const settingsRoute = useSettingsRoute()
 
-/** 添加模型… in the model menu: open 设置 › 模型 with the add dialog. */
+/** Open 设置 › 智能体 › ACP when no ACP model is configured. */
 function addModel(): void {
-  requestAddModel()
-  void settingsRoute.openSettings('model')
+  void settingsRoute.openSettings('acp')
 }
 </script>
 
@@ -475,7 +470,6 @@ function addModel(): void {
           :reasoning-options="reasoningOptions"
           :provider-options="props.providerOptions"
           :cli-bridges="props.cliBridges"
-          :provider-quotas="props.providerQuotas"
           :disabled="unavailable || props.busy"
           :title="modelTitle"
           @select-model="selectModel"

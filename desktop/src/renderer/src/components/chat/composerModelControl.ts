@@ -95,10 +95,6 @@ export function useComposerModelControl(
     ...(props.currentModel?.reasoningEfforts || []).map((option) => ({
       value: option,
       label: reasoningLabel(option),
-      // KRN-07: DeepSeek has low / high / max; Emperor's medium is sent as high.
-      ...(props.currentModel?.provider === 'deepseek' && option === 'high'
-        ? { description: DEEPSEEK_HIGH_NOTE }
-        : {}),
     })),
   ])
 

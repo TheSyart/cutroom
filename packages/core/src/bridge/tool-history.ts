@@ -1,4 +1,4 @@
-import { createAssistantMessage, createToolResultMessage } from '../llm/message'
+import { createAssistantMessage, createToolResultMessage } from '../types/messages'
 import type { VideoProject } from '../editing/types'
 import type { ToolExecutionResult } from '../harness/tools/definition'
 import type { Session } from '../session-log/session'

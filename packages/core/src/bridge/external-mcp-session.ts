@@ -12,10 +12,10 @@ import {
 } from '../editing/review/director-prompt.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
-import type { ToolSchema } from '../llm/types'
+import type { ToolSchema } from '../types/messages'
 import { FileSkillsLoader, type ResolvedSkill } from '../skills/file-loader'
 import { referencedPaths } from '../skills/validate'
-import { readResolvedSkillReference } from '../harness/tools/builtin/skill'
+import { readResolvedSkillReference } from '../skills/reference-reader'
 import { defaultCutroomSkillsSourceDir } from './workspace-skills-sync'
 import type {
   CutroomMcpHostDelegate,

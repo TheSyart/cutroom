@@ -1,4 +1,4 @@
-import type { VersionFailureContext } from '@emperor/core/runtime-contract'
+import type { VersionFailureContext } from '../../conversation/types'
 // UI-S14: one row per subagent in the conversation. A subagent's row says
 // who it is (portrait, or the Claude Code / Codex logo), where it runs, its
 // status with how long it has run or took, and, once it has ended, one line

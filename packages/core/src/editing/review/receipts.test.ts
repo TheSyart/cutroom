@@ -28,7 +28,6 @@ import {
 } from './receipts'
 import { createReviewer } from '../production/reviewer'
 import type { VideoProjectResult } from '../types'
-import type { LlmClient } from '../../llm/client'
 const ffmpeg = findExecutable('ffmpeg')
 const roots: string[] = []
 afterEach(async () => {
@@ -218,7 +217,6 @@ it.runIf(
         'video_handoff_note:review-' + kind,
       )
     const result = await createReviewer({
-      llm: {} as LlmClient,
       grants,
       ffmpegPath: async () => ffmpeg,
     })(ctx, { versionId: subjectId, sha256, maxCostUsd: 0 }, signal)

@@ -5,7 +5,7 @@ import {
   createAssistantMessage,
   createToolResultMessage,
   userText,
-} from '../llm/message'
+} from '../types/messages'
 import {
   historyFloor,
   historyPage,
@@ -129,15 +129,10 @@ describe('historyPage', () => {
     expect(historyFloor(child.header, child.events)).toBe(
       parent.events.length + 1,
     )
-    child.append('subagent/descriptor', {
-      parentSession: 'parent',
-      description: 'd',
-      mode: 'fork',
-    })
     runTurn(child, 2, 'child turn')
     const page = historyPage(child.header, child.events)
     expect(page.hasMore).toBe(false)
-    expect(page.events[0]?.type).toBe('subagent/descriptor')
+    expect(page.events[0]?.type).toBe('turn/start')
     expect(
       page.events.some(
         (event) =>

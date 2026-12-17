@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：Cutroom 开发者、测试人员<br>
-> 最后核验：2026-12-15<br>
+> 最后核验：2026-12-18<br>
 > 事实源：[剪辑工具](../../packages/core/src/editing/)、[宿主注册与门控](../../packages/core/src/harness/host/host.ts)、[订阅生图服务](../../packages/core/src/media/image-gen/)及[桌面设置](../../desktop/src/renderer/src/components/settings/)
 
 - **文档日期**：2026-11-25
@@ -308,7 +308,7 @@ flowchart LR
 ### 1. Core 单元测试（`npm test --workspace @emperor/core`）
 
 - **权限与签字**。交互式完全访问、三项媒体工具授权、历史 `never` 映射和工程级授权作用域见 [approval/service.test.ts](../../packages/core/src/harness/approval/service.test.ts)。签字参数、作用域和回合有效期见 [approved-plan.test.ts](../../packages/core/src/editing/approved-plan.test.ts)。
-- **视觉帧与传输**。同路由四步窗口、跨路由占位、预算卸载见 [llm.test.ts](../../packages/core/src/llm/llm.test.ts)。分页取证用例依赖 FFmpeg；WebSocket 分类与按会话切至 SSE 有独立测试。[evidence-tool.test.ts](../../packages/core/src/editing/evidence-tool.test.ts) · [codex-transport.test.ts](../../packages/core/src/llm/adapters/pi-ai/codex-transport.test.ts)
+- **视觉帧与传输**。历史内置 LLM 路由的四步窗口、WebSocket 分类与 Codex 直连测试（原 `packages/core/src/llm/llm.test.ts` 与 `packages/core/src/llm/adapters/pi-ai/codex-transport.test.ts`）已随内置 Agent 移除而退役；分页取证用例保留在 [evidence-tool.test.ts](../../packages/core/src/editing/evidence-tool.test.ts)。
 - **动效与原声**。对象报错原位重试、终态取消回执见 [motion-authoring.test.ts](../../packages/core/src/editing/motion-authoring.test.ts)。原声锚点和短片段审查分别见 [speech-audit.test.ts](../../packages/core/src/editing/speech-audit.test.ts) 和 [speech-cleanup.test.ts](../../packages/core/src/editing/speech-cleanup.test.ts)。
 - **订阅生图**。四个 Core 操作均在 [operations.ts](../../packages/core/src/api/operations.ts) 注册。配置和工具显隐用例见 [image-generation-config.test.ts](../../packages/core/src/config/image-generation-config.test.ts)。[service.test.ts](../../packages/core/src/media/image-gen/service.test.ts) 覆盖测试图、重绘新素材、授权、回落和工程登记。两条后端分别使用模拟响应或 CLI 夹具。[GPT 后端测试](../../packages/core/src/media/image-gen/gpt-subscription-backend.test.ts) · [Gemini 后端测试](../../packages/core/src/media/image-gen/gemini-subscription-backend.test.ts)
 

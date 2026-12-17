@@ -1,5 +1,5 @@
 import { agyVariant, agyFamilyName } from '../model/antigravity-model-id'
-import type { CliModelSelection } from '../llm/types'
+import type { CliModelSelection } from '../types/messages'
 import type { CliBridgeModel } from './types'
 
 interface ModelOption {

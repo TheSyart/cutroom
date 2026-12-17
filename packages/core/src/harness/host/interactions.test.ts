@@ -1,7 +1,7 @@
 // SEC-11 (PLAN-V020, finding CORE-40): an approval answer counts as allowed
 // only when it carries the allow option id. 「不允许」 matched /允许/ before.
 import { describe, expect, it } from 'vitest'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import { PendingInteractions } from './interactions'
 
 function pendingApproval(offerProjectGrant = false) {

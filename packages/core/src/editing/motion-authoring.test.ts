@@ -1297,7 +1297,7 @@ it('reads boolean motion consent through ordinary and precision tools without ex
           { type: 'user/message', data: { id: 'a' } },
         ],
       },
-    } as unknown as import('../harness/agent/agent').Agent
+    } as unknown as import('../harness/session-handle').SessionHandle
     return JSON.parse(
       (await tool.execute(tool.parse(args) as never, {
         agent,

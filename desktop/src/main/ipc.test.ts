@@ -221,17 +221,15 @@ describe('core IPC bridge (MIG-IPC-002)', () => {
       ipc,
       asCoreApi({
         model: {
-          test: () => {
+          getConfig: () => {
             throw new Error('secret stack details')
           },
         },
       }),
-      ['model.test'],
+      ['model.getConfig'],
     )
 
-    const payload = await ipc.invoke('emperor:core:model:test', {
-      entryId: 'main',
-    })
+    const payload = await ipc.invoke('emperor:core:model:getConfig')
 
     expect(payload).toMatchObject({
       ok: false,
@@ -241,7 +239,7 @@ describe('core IPC bridge (MIG-IPC-002)', () => {
     expect(JSON.stringify(payload)).not.toContain('secret stack details')
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^\[core-ipc\] model\.test failed \(ipc_[a-z0-9]+\)$/,
+        /^\[core-ipc\] model\.getConfig failed \(ipc_[a-z0-9]+\)$/,
       ),
       expect.any(Error),
     )
@@ -300,17 +298,15 @@ describe('core IPC bridge (MIG-IPC-002)', () => {
       ipc,
       asCoreApi({
         model: {
-          test: () => {
+          getConfig: () => {
             throw unsafeError
           },
         },
       }),
-      ['model.test'],
+      ['model.getConfig'],
     )
 
-    const payload = await ipc.invoke('emperor:core:model:test', {
-      entryId: 'main',
-    })
+    const payload = await ipc.invoke('emperor:core:model:getConfig')
 
     expect(payload).toMatchObject({
       ok: false,
@@ -344,17 +340,15 @@ describe('core IPC bridge (MIG-IPC-002)', () => {
       ipc,
       asCoreApi({
         model: {
-          test: () => {
+          getConfig: () => {
             throw hostileError
           },
         },
       }),
-      ['model.test'],
+      ['model.getConfig'],
     )
 
-    const payload = await ipc.invoke('emperor:core:model:test', {
-      entryId: 'main',
-    })
+    const payload = await ipc.invoke('emperor:core:model:getConfig')
 
     expect(payload).toMatchObject({
       ok: false,

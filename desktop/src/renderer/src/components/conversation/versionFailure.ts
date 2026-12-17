@@ -4,10 +4,12 @@
  * 打开设置, 重新检查. Everything comes from the run's VersionFailureContext
  * (Core's health record and probe), never from an error string.
  */
-import type {
-  ExecutorUpgradeView,
-  VersionFailureContext,
-} from '@emperor/core/runtime-contract'
+import type { VersionFailureContext } from '../../conversation/types'
+
+export interface ExecutorUpgradeView {
+  state?: 'waiting' | 'running' | 'done' | 'failed'
+  kind?: 'rollback' | 'install' | 'upgrade'
+}
 
 export interface VersionFailureButton {
   action: VersionFailureContext['actions'][number]

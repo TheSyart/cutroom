@@ -103,7 +103,6 @@ export function useWorkspaceReadiness() {
     if (bootModel?.current && bootModel.availability?.usable !== false)
       return true
     const overview = modelAccess.overview.value
-    if (overview?.codex?.state === 'signed_in') return true
     if (
       overview?.cliBridges?.some(
         (bridge) => bridge.installed && bridge.accountState === 'signed_in',
@@ -116,14 +115,12 @@ export function useWorkspaceReadiness() {
   const modelSummary = computed(() => {
     const current = ctx?.boot.value?.modelConfig?.current
     if (current && ctx?.boot.value?.modelConfig?.availability?.usable !== false)
-      return `当前已启用：${current.effectiveDisplayName || current.displayName || current.modelId}`
+      return `当前已启用：${current.effectiveDisplayName || current.displayName || current.modelId}（如需外部操控也可直接用 MCP）`
     const readyBridge = modelAccess.overview.value?.cliBridges?.find(
       (bridge) => bridge.installed && bridge.accountState === 'signed_in',
     )
     if (readyBridge) return `已就绪：${readyBridge.title}`
-    if (modelAccess.overview.value?.codex?.state === 'signed_in')
-      return '已接入 Codex 套餐'
-    return '支持一键接入本机 Codex / Claude Code / Antigravity 或配置 API Key'
+    return '前往「设置 › 智能体 › ACP」接入本机官方 CLI，或直接使用已装载的外部 Agent（MCP）操控工程'
   })
 
   const speechReady = computed(() => {

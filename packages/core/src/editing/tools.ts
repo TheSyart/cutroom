@@ -45,7 +45,7 @@ import {
 import { createStructureTools } from './structure-tools'
 import { findResolvedScene, resolveFilmStructureTree } from './structure-tree'
 import { resolveFilmStructureTreeWithFacts } from './structure-facts'
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import {
   ToolError,
   defineTool,
@@ -53,7 +53,7 @@ import {
   type ToolRunContext,
 } from '../harness/tools/definition'
 import { imageDimensions } from '../attachments/image-dimensions'
-import type { ContentBlock } from '../llm/types'
+import type { ContentBlock } from '../types/messages'
 import {
   applyVideoProjectCommand,
   type VideoProjectCommandResult,

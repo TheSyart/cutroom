@@ -18,15 +18,13 @@ describe('chat assembly over the recorded kernel log', () => {
       'user: pick a color (shown)',
       'context: runtime-context',
       'context: memory',
-      'retry: 1:started',
       'assistant[settled]: reasoning=I should look first. | text=Checking. | call=bash | call=bash',
       'tool[settled]: bash',
       'tool[settled]: bash',
       'tool[settled]: ask_user_question question=answered',
-      'tool[settled]: subagent subagent=settled',
+      'tool[settled]: subagent',
       'assistant[settled]: text=Blue it is.',
       'turnTail: turn 1 steps=4',
-      'compaction[done]: Summary: the user picked blue.',
     ])
     expect(snapshot.running).toBe(false)
     expect(snapshot.turnStatus).toBeNull()
@@ -64,37 +62,10 @@ describe('chat assembly over the recorded kernel log', () => {
       outcome: 'answered',
       answers: { color: { selected: ['blue'] } },
     })
-    const delegate = nodeOf(snapshot, 'tool', 3)
-    expect(delegate.data.subagent).toMatchObject({
-      description: 'research',
-      mode: 'spawn',
-      background: false,
-      status: 'settled',
-      stopReason: 'completed',
-      text: 'child found x',
-    })
-    expect(delegate.data.subagent?.subagentId).toMatch(/^sub-/)
   })
 
-  it('records the retry chain, compaction facts and turn metrics', () => {
+  it('records turn metrics and context usage', () => {
     const { snapshot } = replay(log.root.events)
-    const retry = nodeOf(snapshot, 'retry')
-    expect(retry.data.current).toMatchObject({
-      retry: 1,
-      maxRetries: 2,
-      state: 'started',
-      code: 'SERVER',
-      message: 'upstream exploded',
-    })
-    const compaction = nodeOf(snapshot, 'compaction')
-    expect(compaction.data).toMatchObject({
-      turn: null,
-      status: 'done',
-      shadowedItemCount: 10,
-      // The golden normalizes this estimate: it depends on the length of
-      // the machine's temporary path.
-      shadowedTokenCount: 0,
-    })
     const tail = nodeOf(snapshot, 'turnTail')
     expect(tail.data).toMatchObject({
       turn: 1,

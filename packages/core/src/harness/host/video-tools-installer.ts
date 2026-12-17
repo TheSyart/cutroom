@@ -1,18 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import {
   activeEntry,
-  findEntry,
   resolveModelAuthMode,
 } from '../../config/model-config'
-import { entryPrices, ledgerUsage, usageCostUsd } from '../../model/usage-cost'
 import { ProjectMediaGrants } from '../approval/project-media'
 import {
   createReviewer,
   type IndependentMediaRoute,
 } from '../../editing/production/reviewer'
-import { routeRecipientScope } from '../../llm/route'
-import { directionSnapshot } from '../../editing/review/tasks'
+import {
+  PLAN_APPROVE_LABEL,
+  PLAN_KEEP_LABEL,
+} from '../projection/interactions'
+import { askNarrative } from '../../editing/narrative-review'
 import { withDirectionScope } from '../../editing/review/agent'
 import { projectOperation } from '../../editing/mcp-operation'
 import { createMotionTools } from '../../editing/motion-tools'
@@ -29,10 +28,10 @@ import type {
   PrecisionToolOptions,
 } from '../../editing/precision-tools'
 import type { ToolGuard } from '../tools/registry'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import { currentTurnSource } from './turn-source'
 import { installEditingActivity } from './editing-activity'
-import { HarnessHostCore, VIDEO_EDITING_PROMPT } from './host-core'
+import { HarnessHostCore } from './host-core'
 
 export abstract class VideoToolsInstallerHost extends HarnessHostCore {
   installVideoProjectTools(
@@ -83,7 +82,6 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
           !model ||
           !tool.agent ||
           resources?.reviewRoutes ||
-          this.taskBudget().maxCostUsd !== undefined ||
           projectOperation.getStore()?.source === 'external_mcp'
         )
           return
@@ -126,7 +124,6 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
           current: async () =>
             !tool.signal.aborted &&
             configured() === model &&
-            this.taskBudget().maxCostUsd === undefined &&
             (
               await Promise.all(
                 persistent.map((name) => grants.has(scope, name)),
@@ -135,52 +132,9 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         }
       },
       requestAssessment: createReviewer({
-        llm: this.llm,
         grants: new ProjectMediaGrants(this.kept.paths.stateRoot),
         ffmpegPath: async () => (await service.analysisStatus()).ffmpegPath,
         mediaRoutes: resources?.reviewRoutes,
-        ...(process.env.CUTROOM_DEEPSEEK_REVIEW_MODEL && {
-          visualReview: {
-            stateRoot: this.kept.paths.stateRoot,
-            model: process.env.CUTROOM_DEEPSEEK_REVIEW_MODEL,
-            windowLimit: Number(
-              process.env.CUTROOM_DEEPSEEK_REVIEW_WINDOWS ?? 12,
-            ),
-          },
-        }),
-        prices: (routeId) => {
-          const entry = findEntry(this.kept.modelConfig, routeId)
-          return entry ? entryPrices(entry) : null
-        },
-        remainingUsd: (sessionId) => {
-          const cap = this.taskBudget().maxCostUsd
-          return cap === undefined
-            ? undefined
-            : Math.max(
-                0,
-                cap - this.taskTree(sessionId).verdict().spentUsdNanos / 1e9,
-              )
-        },
-        chargeUsd: (sessionId, cost) =>
-          this.taskTree(sessionId).chargeUsd(cost),
-        recordUsage: (sessionId, route, usage, pilot) => {
-          const entry = findEntry(this.kept.modelConfig, route.id)
-          const counts = ledgerUsage(usage)
-          const costUsd = entry
-            ? usageCostUsd(counts, entryPrices(entry))
-            : null
-          if (costUsd !== null) this.taskTree(sessionId).chargeUsd(costUsd)
-          this.kept.tokenTracker.record(
-            route.modelId,
-            { ...counts },
-            {
-              provider: entry?.provider ?? null,
-              usageType: pilot ? 'pilot_review' : 'independent_review',
-              modelEntryId: route.id,
-              costUsd,
-            },
-          )
-        },
       }),
       onMediaStage: (context, stage) => this.recordMediaStage(context, stage),
       activeExternalMediaCalls: (sessionId) =>
@@ -225,10 +179,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         ? {
             imageGenerator: {
               service: images,
-              currentProvider: (agent: Agent) => {
-                const route = this.requestRoute(agent)
-                if (route?.catalogProvider === 'gemini')
-                  return 'gemini_subscription' as const
+              currentProvider: () => {
                 const entry = activeEntry(this.kept.modelConfig)
                 if (entry && resolveModelAuthMode(entry) === 'external_cli') {
                   if (entry.provider === 'codex_cli')
@@ -266,10 +217,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       const operation = projectOperation.getStore()
       if (operation?.sessionId === agent.id)
         return operation.externalScope ?? this.visionRecipientFor(agent)?.scope
-      const route = this.requestRoute(agent)
-      return route
-        ? routeRecipientScope(route)
-        : this.visionRecipientFor(agent)?.scope
+      return this.visionRecipientFor(agent)?.scope
     }
     const motionTools = createMotionTools(service, motionScope, {
       agentExport: resources?.agentExport,
@@ -347,91 +295,67 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
         }),
       )
     }
-    const taskContexts = new WeakMap<Agent, string>()
-    const refreshDirection = async ({ agent }: { agent: Agent }) => {
-      if (!this.isEditingAgent(agent)) return
-      const snapshot = await service
-        .inspect(agent.session.id)
-        .then(directionSnapshot)
-        .catch(
-          () =>
-            'Task unavailable. Read video_handoff_read(view=task) before any edit.',
-        )
-      taskContexts.set(agent, snapshot)
-    }
-    this.middleware.preAssemble.push(refreshDirection)
-    this.lifecycle.addTeardown(() => {
-      const index = this.middleware.preAssemble.indexOf(refreshDirection)
-      if (index >= 0) this.middleware.preAssemble.splice(index, 1)
-    })
-    this.lifecycle.addTeardown(
-      this.prompt.context({
-        name: 'cutroom-direction',
-        order: 119,
-        text: ({ agent }) => (agent ? (taskContexts.get(agent) ?? '') : ''),
-      }),
-    )
-    const motionSkillPath = join(
-      this.kept.templatesDir,
-      'agent',
-      'motion',
-      'SKILL.md',
-    )
-    const motionGuidance = existsSync(motionSkillPath)
-      ? readFileSync(motionSkillPath, 'utf8')
-      : ''
-    this.lifecycle.addTeardown(
-      this.prompt.context({
-        name: 'project-motion-authoring',
-        order: 122,
-        text: ({ agent }) => (this.isEditingAgent(agent) ? motionGuidance : ''),
-      }),
-    )
-    this.lifecycle.addTeardown(
-      this.prompt.context({
-        name: 'video-editing',
-        order: 120,
-        text: ({ agent }) =>
-          this.isEditingAgent(agent) ? VIDEO_EDITING_PROMPT : '',
-      }),
-    )
   }
 
   installPrecisionTools(
     precision: Pick<PrecisionToolOptions, 'runs' | 'analysis' | 'start'>,
     factory: typeof createPrecisionTools,
-    instructions: string,
+    _instructions: string,
   ): void {
     if (this.precisionRuns) return
     this.precisionRuns = precision.runs
-    this.lifecycle.addTeardown(
-      this.prompt.context({
-        name: 'precision-editing',
-        order: 121,
-        text: ({ agent }) => {
-          if (
-            !agent ||
-            !this.isEditingAgent(agent) ||
-            !precision.runs.isRunning(agent.id)
-          )
-            return ''
-          return instructions
-        },
-      }),
-    )
     const tools = factory({
       ...precision,
       onMediaStage: (context, stage) => this.recordMediaStage(context, stage),
       narrativeQuestions: this.questions,
-      reviewPlan: (agent, context, plan, narrativeReview) =>
-        this.planMode.review({
+      reviewPlan: async (agent, context, plan, narrativeReview) => {
+        if (narrativeReview) {
+          return askNarrative(
+            this.questions,
+            { agent, callId: context.callId, signal: context.signal },
+            narrativeReview,
+            plan,
+          )
+        }
+        const outcome = await this.questions.ask({
           agent,
           callId: context.callId,
-          plan,
-          title: '精剪方案',
-          narrativeReview,
           signal: context.signal,
-        }),
+          intent: { kind: 'plan-review', approve: PLAN_APPROVE_LABEL },
+          questions: [
+            {
+              id: 'plan-review',
+              header: 'Plan review',
+              question: 'Approve "精剪方案"?',
+              detail: plan,
+              options: [
+                {
+                  label: PLAN_APPROVE_LABEL,
+                  description: 'Carry out the proposed treatment.',
+                },
+                {
+                  label: PLAN_KEEP_LABEL,
+                  description:
+                    'Return feedback and revise the proposed treatment.',
+                },
+              ],
+            },
+          ],
+        })
+        if (outcome.outcome !== 'answered') return { kind: outcome.outcome }
+        const review = outcome.answers['plan-review']
+        if (
+          review?.selected.length === 1 &&
+          review.selected[0] === PLAN_APPROVE_LABEL &&
+          review.custom === undefined
+        ) {
+          return { kind: 'approved' }
+        }
+        return {
+          kind: 'keep-planning',
+          ...(review?.custom === undefined ? {} : { feedback: review.custom }),
+        }
+      },
       attachments: this.attachments,
       recipient: (agent) =>
         projectOperation.getStore()?.sessionId === agent.id

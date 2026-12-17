@@ -1,4 +1,4 @@
-import { messageText } from '../llm/message'
+import { messageText } from '../types/messages'
 import type { SessionEvent } from '../session-log/types'
 import type { JsonValue } from '../session-log/json'
 import { quoteSlashCommands, truncateHeadSafe } from './text-utils'

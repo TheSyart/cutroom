@@ -10,7 +10,7 @@ import {
   createAssistantMessage,
   createToolResultMessage,
   userText,
-} from '../llm/message'
+} from '../types/messages'
 import { SessionLogStore } from '../session-log/store'
 import { searchSessionLogs } from './search'
 

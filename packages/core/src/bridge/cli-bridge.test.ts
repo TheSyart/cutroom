@@ -318,7 +318,7 @@ describe('Official CLI bridge adapters & MCP host', () => {
       // Only host-owned capabilities stay outside the Cutroom MCP surface.
       expect(
         native.filter((name) => !CUTROOM_CLI_TURN_TOOLS.has(name)).sort(),
-      ).toEqual(['skill'])
+      ).toEqual([])
     } finally {
       await api.close()
     }

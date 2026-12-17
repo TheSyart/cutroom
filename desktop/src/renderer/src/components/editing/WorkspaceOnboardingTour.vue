@@ -41,7 +41,7 @@ const TOUR_STEPS: readonly TourStep[] = [
     selector: '[data-testid="topbar-tools-group"]',
     title: '动效库、资源库、设置与主题',
     description:
-      '顶栏右侧集成 372 种动效风格库与全局资源库，并独立提供设置（接入本地 Codex / Claude Code / Antigravity 或 API Key）与明暗主题切换。',
+      '顶栏右侧集成 372 种动效风格库与全局资源库，并独立提供设置（接入本机 ACP CLI、外部 Agent 插件与阿里百炼/火山媒体引擎）与明暗主题切换。',
   },
 ]
 

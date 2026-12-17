@@ -637,7 +637,7 @@ async function refreshContextBreakdown(): Promise<void> {
       isContextBreakdown(result)
     ) {
       contextBreakdown.value = result
-      if (!result.isCompacting && compactPollTimer === undefined) {
+      if (compactPollTimer === undefined) {
         compacting.value = false
       }
     }
@@ -698,8 +698,8 @@ async function triggerCompact(rawInput = '/compact'): Promise<void> {
     notifyToast('当前尚无对话内容，暂无需压缩')
     return
   }
-  if (disabled === 'too_short') {
-    notifyToast('当前对话较短，暂无需压缩')
+  if (disabled === 'busy') {
+    notifyToast('当前任务执行中，暂不可压缩')
     return
   }
 
@@ -1294,7 +1294,6 @@ defineExpose({
         :model-entries="modelEntries"
         :provider-options="providerOptions"
         :cli-bridges="access.overview.value?.cliBridges ?? []"
-        :provider-quotas="access.providerQuotas.value"
         :cli-quota="activeCliBridge?.quota ?? null"
         :cli-title="activeCliBridge?.title ?? null"
         :cli-protocol="activeCliBridge?.protocol ?? null"

@@ -104,12 +104,10 @@ describe('Cutroom settings', () => {
     ]
     expect(buttons.map((b) => b.dataset.section)).toEqual([
       'acp',
-      'api_key',
+      'external_agents',
       'tokens',
       'media_engine',
-      'search',
       'skills',
-      'external_agents',
       'workspace',
       'voice',
       'platforms',

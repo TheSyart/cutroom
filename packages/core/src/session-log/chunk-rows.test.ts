@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import type { StreamChunk } from '../llm'
+import type { StreamChunk } from '../types/messages'
 import { decodeStorageRecord, packChunkRuns } from './index'
 import type { ChunkRow, SessionEvent, StorageRecord } from './index'
 

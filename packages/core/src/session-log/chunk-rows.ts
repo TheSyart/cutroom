@@ -18,8 +18,8 @@
  * @module @deepseek-ai/dsh-session/chunk-rows
  */
 
-import { assertNever } from '../llm/never'
-import type { StreamChunk } from '../llm/types'
+import { assertNever } from '../types/messages'
+import type { StreamChunk } from '../types/messages'
 import type { SessionEvent } from './types'
 
 /** The chunk kinds that may pack; block boundaries, usage, and finish chunks always stay one event per line. */

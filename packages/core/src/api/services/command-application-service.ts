@@ -134,8 +134,12 @@ export class CoreCommandApplicationService {
     if (name === 'reasoning') {
       const config = await this.deps.models.getConfig()
       return (config.current?.reasoningEfforts ?? [])
-        .filter((value) => value.toLowerCase().includes(query))
-        .map((value) => ({ value, label: value, kind: 'reasoning_effort' }))
+        .filter((value: string) => value.toLowerCase().includes(query))
+        .map((value: string) => ({
+          value,
+          label: value,
+          kind: 'reasoning_effort',
+        }))
     }
     if (name === 'permissions') {
       return this.permissionPresets()

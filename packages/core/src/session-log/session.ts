@@ -10,9 +10,9 @@
  */
 
 import { isAbsolute } from 'node:path'
-import { offloadMessageImages } from '../llm/content'
-import { deepFreeze } from '../llm/freeze'
-import type { Message } from '../llm/message'
+import { offloadMessageImages } from '../types/messages'
+import { deepFreeze } from '../types/messages'
+import type { Message } from '../types/messages'
 import { logger as log } from '../util/log'
 import { snapshotJsonValue } from './json'
 import { foldRequestHeader } from './request-header'

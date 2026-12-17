@@ -24,7 +24,7 @@ import type {
   SubmitInput,
   SubmitResult,
 } from '../harness/host/host'
-import { createAssistantMessage } from '../llm/message'
+import { createAssistantMessage } from '../types/messages'
 import {
   planIncrementalHandoff,
   projectHandoffDeliveries,
@@ -943,6 +943,32 @@ export class CliBridgeCoordinator {
                 event.summary ?? '',
                 Boolean(event.isError),
               )
+            } else if (event.type === 'usage') {
+              try {
+                this.options.host.kept.tokenTracker.record(
+                  entry.modelId || cliId,
+                  {
+                    prompt_tokens:
+                      event.inputTokens +
+                      (event.cacheReadTokens ?? 0) +
+                      (event.cacheWriteTokens ?? 0),
+                    completion_tokens: event.outputTokens,
+                    ...(event.cacheReadTokens
+                      ? { cache_read_input_tokens: event.cacheReadTokens }
+                      : {}),
+                    ...(event.cacheWriteTokens
+                      ? { cache_creation_input_tokens: event.cacheWriteTokens }
+                      : {}),
+                  },
+                  {
+                    provider: cliId,
+                    usageType: 'acp_turn',
+                    modelEntryId: entry.entryId,
+                  },
+                )
+              } catch {
+                // usage accounting never breaks a turn
+              }
             }
           },
         })

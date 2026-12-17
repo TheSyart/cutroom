@@ -69,40 +69,15 @@ export type {
 } from '../commands/types'
 export type { MemoryScope } from '../memory/patch'
 export type {
-  ModelFacts,
-  ModelFactsSource,
-  ModelKind,
-  ReasoningControl,
-} from '../model/metadata/lookup'
-export type {
-  ConnectionFix,
-  DiscoveredFactField,
-  DiscoveredModel,
-  DiscoveryErrorCode,
-  ParserId,
-  ProbeErrorCode,
-  ProbeResult,
-} from '../model/discovery'
-export type {
   ModelAccessOverviewOptions,
   ModelAccessOverviewPayload,
-  ModelConnectionInput,
-  ModelDefaultsInput,
-  ModelDiscoveryInput,
-  ModelDiscoveryPayload,
-  ModelEntriesSaveInput,
-  ModelEntryLifecycle,
-  ModelEntryReplaceInput,
-  ModelMetadataChange,
-  ModelMetadataDiff,
-  ModelMetadataRefreshInput,
+  ModelAvailability,
+  ModelConfigPayload,
+  ModelEntryPayload,
+  ProviderOption,
   RejectedModelEntryPayload,
+  ResolvedModelProfile,
 } from '../api/services/model-service'
-export type {
-  CodexCatalogModel,
-  CodexLoginMethod,
-  CodexSubscriptionStatus,
-} from '../auth/codex-subscription-auth'
 export type {
   CliBridgeId,
   CliBridgeModel,
@@ -117,13 +92,6 @@ export type {
   ExternalAgentPluginStatus,
   ExternalAgentPluginsOverview,
 } from '../bridge/external-plugin-installer'
-export type { ProviderBillingCategory } from '../llm/catalog'
-export type {
-  ProviderAccountQuota,
-  ProviderBalanceQuota,
-  ProviderCodingPlanQuota,
-  ProviderQuotaWindow,
-} from '../model/provider-quota'
 export type {
   VideoGenConfigPatch,
   VideoGenConfigPublic,
@@ -138,7 +106,6 @@ export type {
   AudioGenTestOutcome,
   AudioGenTestRequest,
 } from '../media-gen/audio-gen-service'
-export type { ModelTestRecord } from '../api/services/model-test-log'
 export type {
   CliBridgeProviderId,
   ModelAuthMode,
@@ -155,13 +122,6 @@ export type {
   CompactionDecision,
   DiscardedItem,
 } from '../memory/compaction-models'
-export type {
-  ContextBreakdownCategory,
-  ContextBreakdownCategoryKey,
-  ContextCompactDisabledReason,
-  ContextLastUsageSummary,
-  SessionContextBreakdown,
-} from '../harness/compaction/context-breakdown'
 export type {
   CutroomCompactionSettings,
   CutroomConfigMigrationReceipt,
@@ -212,16 +172,6 @@ export type {
 } from '../workspace/file-preview'
 export type { TerminalEvent, TerminalSummary } from '../workspace/terminal'
 export type {
-  CoreHookAuditRecordPayload,
-  CoreHookMatchItemPayload,
-  CoreHooksAuditPayload,
-  CoreHooksConfigPayload,
-  CoreHooksMatchPayload,
-  CoreHooksMetadataPayload,
-  CoreHooksTestRunPayload,
-  CoreHooksValidationPayload,
-} from '../api/services/hooks-service'
-export type {
   InvalidSkillPayload,
   SkillDeletePayload,
   SkillDetailPayload,
@@ -243,10 +193,7 @@ export type {
   SessionHistoryPage,
   WireSessionEvent,
 } from './session-event-types'
-export type {
-  SessionLineage,
-  SubagentChildView,
-} from '../harness/host/session-views'
+export type { SessionLineage } from '../harness/host/host'
 
 export type { ReferencePreview } from '../workspace/reference-preview'
 export type { ReferenceSiteIcon } from '../workspace/reference-site-icon'
@@ -259,6 +206,6 @@ export {
 } from '../runtime/agent-view'
 export type { AgentView, AgentBackend, AgentPhase } from '../runtime/agent-view'
 
-export type { CliModelSelection } from '../llm/types'
+export type { CliModelSelection } from '../types/messages'
 
 export { parseByteRange, type ByteRange } from '../editing/review/byte-range'

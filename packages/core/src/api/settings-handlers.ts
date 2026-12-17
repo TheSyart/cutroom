@@ -18,30 +18,14 @@ import type {
   UserConfigPayload,
 } from './services/config-service'
 import { loadLocalConfig } from '../config/local-config'
-import type {
-  WebSearchConfigPayload,
-  WebSearchConfigUpdateInput,
-  WebSearchTestResult,
-} from '../config/web-search-config'
-import type {
-  CoreModelService,
-  ModelConnectionInput,
-  ModelDiscoveryInput,
-} from './services/model-service'
+import type { CoreModelService } from './services/model-service'
 import type { CliBridgeProviderId } from '../config/model-config'
-import { loadModelConfig } from '../config/model-config'
-import type {
-  ProviderQuotaService,
-  ProviderAccountQuota,
-} from '../model/provider-quota'
 import type { DataVersionsReport } from '../storage/data-files'
-type Dict = Record<string, unknown>
 
 interface SettingsHandlersOptions {
   host: HarnessHost
   configService: CoreConfigService
   modelService: CoreModelService
-  providerQuotaService: ProviderQuotaService
   paths: RuntimePaths
   root: string
   appVersion: string
@@ -70,52 +54,6 @@ export class SettingsHandlers {
 
   readonly model = {
     getConfig: async () => this.deps.modelService.getConfig(),
-    resolveProfile: (
-      input: Parameters<CoreModelService['resolveProfile']>[0],
-    ) => this.deps.modelService.resolveProfile(input),
-    saveEntry: async (
-      entry: Parameters<CoreModelService['saveEntry']>[0],
-      _view: ViewScope,
-    ) => {
-      return this.deps.modelService.saveEntry(entry)
-    },
-    saveEntries: async (
-      input: Parameters<CoreModelService['saveEntries']>[0],
-      _view: ViewScope,
-    ) => {
-      return this.deps.modelService.saveEntries(input)
-    },
-    updateConnection: async (
-      input: Parameters<CoreModelService['updateConnection']>[0],
-      _view: ViewScope,
-    ) => {
-      return this.deps.modelService.updateConnection(input)
-    },
-    refreshMetadata: async (
-      input: Parameters<CoreModelService['refreshMetadata']>[0],
-      _view: ViewScope,
-    ) => {
-      // A preview only reads; applying writes the file.
-      return this.deps.modelService.refreshMetadata(input)
-    },
-    replaceEntry: async (
-      input: Parameters<CoreModelService['replaceEntry']>[0],
-      _view: ViewScope,
-    ) => {
-      return this.deps.modelService.replaceEntry(input)
-    },
-    lookupDefaults: (
-      input: Parameters<CoreModelService['lookupDefaults']>[0],
-    ) => this.deps.modelService.lookupDefaults(input),
-    discardRejected: async ({ key }: { key: string }, _view: ViewScope) => {
-      return this.deps.modelService.discardRejected(key)
-    },
-    savePolicy: async (
-      policy: Parameters<CoreModelService['savePolicy']>[0],
-      _view: ViewScope,
-    ) => {
-      return this.deps.modelService.savePolicy(policy)
-    },
     deleteEntry: async ({ entryId }: { entryId: string }, _view: ViewScope) => {
       return this.deps.modelService.deleteEntry(entryId)
     },
@@ -134,22 +72,26 @@ export class SettingsHandlers {
     ) => {
       return this.deps.modelService.setReasoningEffort(entryId, reasoningEffort)
     },
-    /** Read-only: the vendor's model list for a draft connection. */
-    discoverModels: async (body: ModelDiscoveryInput) =>
-      this.deps.modelService.discoverModels(body),
-    /** Read-only: check a draft connection's key and address (UI-29). */
-    probeConnection: async (body: ModelConnectionInput) =>
-      this.deps.modelService.probeConnection(body),
-    test: async (body: Dict): Promise<Dict> =>
-      this.deps.modelService.test(body),
-    // ── Tri-mode access: GPT Codex subscription & Official CLI bridge ──
-    getCodexStatus: () => this.deps.modelService.getCodexStatus(),
+    updateCliContextWindow: async (
+      {
+        entryId,
+        contextWindowTokens,
+      }: {
+        entryId: string
+        contextWindowTokens: number
+      },
+      _view: ViewScope,
+    ) => {
+      return this.deps.modelService.updateCliContextWindow(
+        entryId,
+        contextWindowTokens,
+      )
+    },
     getAccessOverview: async (opts?: {
       forceRefresh?: boolean
       mode?: 'fast' | 'full'
     }) => {
       const overview = await this.deps.modelService.getAccessOverview(opts)
-      // Keep image generation accounts in sync without blocking Settings › 套餐.
       if (opts?.mode !== 'fast') {
         void this.updateImageAccounts(
           overview.cliBridges,
@@ -158,24 +100,6 @@ export class SettingsHandlers {
       }
       return overview
     },
-    startCodexLogin: async (
-      input: { method?: 'browser' | 'device_code' } = {},
-    ) => this.deps.modelService.startCodexLogin(input.method ?? 'browser'),
-    cancelCodexLogin: async () => this.deps.modelService.cancelCodexLogin(),
-    useLocalCodex: async () => {
-      const result = await this.deps.modelService.useLocalCodex()
-      void this.updateImageAccounts([], true).catch(() => undefined)
-      return result
-    },
-    disconnectCodex: async () => {
-      const result = await this.deps.modelService.disconnectCodex()
-      void this.updateImageAccounts([], true).catch(() => undefined)
-      return result
-    },
-    syncCodexModels: async (input: {
-      modelIds?: string[]
-      activateModelId?: string | null
-    }) => this.deps.modelService.syncCodexModels(input),
     refreshCliBridges: async () => {
       const result = await this.deps.modelService.refreshCliBridges()
       void this.updateImageAccounts(result, true).catch(() => undefined)
@@ -193,14 +117,6 @@ export class SettingsHandlers {
       }>
       activateSlug?: string | null
     }) => this.deps.modelService.saveCliModels(input),
-    getProviderQuotas: async (opts?: {
-      forceRefresh?: boolean
-    }): Promise<Record<string, ProviderAccountQuota>> => {
-      const config = await loadModelConfig(this.deps.paths.stateRoot, {
-        sealer: this.deps.host.kept.secretSealer,
-      })
-      return this.deps.providerQuotaService.queryForEntries(config.models, opts)
-    },
     setExternalCliMcp: async (input: {
       id: CliBridgeProviderId
       enabled: boolean
@@ -226,32 +142,12 @@ export class SettingsHandlers {
         patch,
         this.deps.root,
       )
-      if (patch.compaction) {
-        this.deps.host.refreshCompactionConfig(next.compaction)
-      }
       if (patch.editing?.defaultProjectsDir !== undefined) {
         const local = await loadLocalConfig(this.deps.paths.stateRoot)
         this.deps.host.kept.localConfig = local
       }
       return next
     },
-  }
-
-  get webSearch(): {
-    getConfig: () => WebSearchConfigPayload
-    setConfig: (
-      input: WebSearchConfigUpdateInput,
-    ) => Promise<WebSearchConfigPayload>
-    test: (input?: {
-      apiKey?: string | null
-      query?: string
-    }) => Promise<WebSearchTestResult>
-  } {
-    return {
-      getConfig: () => this.deps.host.kept.webSearchConfig.describe(),
-      setConfig: (input) => this.deps.host.kept.webSearchConfig.update(input),
-      test: (input) => this.deps.host.kept.webSearchConfig.test(input),
-    }
   }
 
   readonly storage = {

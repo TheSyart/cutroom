@@ -45,8 +45,8 @@ const extensions: ReadonlyArray<{
   section: SettingsRouteTarget
 }> = [
   { label: '媒体引擎', section: 'media_engine' },
+  { label: '用量与额度', section: 'tokens' },
   { label: '工作区与缓存', section: 'workspace' },
-  { label: '联网搜索', section: 'search' },
   { label: '外部 Agent 插件', section: 'external_agents' },
 ]
 </script>
@@ -108,12 +108,12 @@ const extensions: ReadonlyArray<{
               </span>
               <div class="check-copy">
                 <div class="check-title">
-                  <span>AI 模型与 Agent 通道</span>
+                  <span>应用内 ACP 智能体</span>
                   <span
                     class="status-pill"
                     :data-state="readiness.modelReady ? 'ok' : 'warn'"
                   >
-                    {{ readiness.modelReady ? '已就绪' : '必选 · 待接入' }}
+                    {{ readiness.modelReady ? '已就绪' : '可选 · 待接入' }}
                   </span>
                 </div>
                 <p class="check-sub">{{ readiness.modelSummary }}</p>
@@ -125,7 +125,7 @@ const extensions: ReadonlyArray<{
               data-testid="readiness-configure-model"
               @click="emit('openSettings', 'acp')"
             >
-              {{ readiness.modelReady ? '调整模型' : '去配置模型' }}
+              {{ readiness.modelReady ? '调整 ACP' : '去配置 ACP' }}
             </Button>
           </div>
 

@@ -5,9 +5,10 @@ import type {
   SessionHistoryPage,
   WireSessionEvent,
   SessionLineage,
-  SubagentChildView,
 } from '@emperor/core/runtime-contract'
 import { core } from './http'
+
+export type SubagentChildView = Record<string, unknown>
 
 export { onSessionEvents, type SessionEventBatch } from './backend'
 

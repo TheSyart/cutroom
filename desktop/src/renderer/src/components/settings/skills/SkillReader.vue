@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import InspectorMarkdown from '../../trajectory/inspector/InspectorMarkdown.vue'
+import ConversationMarkdown from '../../conversation/parts/ConversationMarkdown.vue'
 import SearchField from '../../ui/SearchField.vue'
 import Button from '../../ui/Button.vue'
 const props = defineProps<{ text: string }>()
@@ -94,7 +94,7 @@ function next() {
       >
     </nav>
     <div v-show="!outline" ref="article" class="doc">
-      <InspectorMarkdown :text="body" />
+      <ConversationMarkdown :text="body" />
     </div>
   </div>
 </template>
@@ -129,7 +129,7 @@ nav :deep(button) {
   justify-content: flex-start;
   overflow: hidden;
 }
-.doc :deep(.traj-md) {
+.doc :deep(.ds-md) {
   font-size: var(--fs-s);
   line-height: var(--lh-s);
 }

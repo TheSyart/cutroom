@@ -7,8 +7,8 @@
  * @module @deepseek-ai/dsh-session/repair
  */
 
-import { freezeMessage } from '../llm/message'
-import type { ToolResultMessage } from '../llm/message'
+import { freezeMessage } from '../types/messages'
+import type { ToolResultMessage } from '../types/messages'
 import type { SessionEvent } from './types'
 
 /** Recovery code for an assistant tool request that never reached a recorded call start. */

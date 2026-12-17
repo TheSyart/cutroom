@@ -21,8 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import '../../harness/compaction/events'
-import type { ContentBlock } from '../../llm/types'
+import type { ContentBlock } from '../../types/messages'
 import { buildMemoryArtifacts } from '../../memory/artifacts'
 import { applyMemoryPatchToFile, memoryContentHash } from '../../memory/patch'
 import type { MemoryStore } from '../../memory/store'
@@ -634,82 +633,25 @@ interface LatestCompaction {
   error: { message: string } | null
 }
 
-function latestCompaction(session: Session): LatestCompaction | null {
-  const start = session.lastOf('compaction/start')
-  if (!start) return null
-  const id = start.data.compactionId
-  let summary: SessionEvent<'compaction/summary'> | undefined
-  let end: SessionEvent<'compaction/end'> | undefined
-  for (const event of session.events.slice(start.seq)) {
-    if (event.type === 'compaction/summary' && event.data.compactionId === id)
-      summary = event
-    else if (event.type === 'compaction/end' && event.data.compactionId === id)
-      end = event
-  }
-  const seqs = summary?.data.shadowedSeqs ?? []
-  const error = end?.data.error
-  return {
-    compactionId: id,
-    status: !end ? 'running' : error ? 'failed' : 'applied',
-    mode: 'session_log',
-    projectId: null,
-    trigger: {
-      kind: start.data.turn === null ? 'manual' : 'turn',
-      turn: start.data.turn,
-    },
-    range: {
-      fromSeq: seqs.length ? Math.min(...seqs) : null,
-      toSeq: seqs.length ? Math.max(...seqs) : null,
-    },
-    shadowedTokenCount: summary?.data.shadowedTokenCount ?? 0,
-    provider: summary?.data.provider ?? null,
-    model: summary?.data.model ?? null,
-    patchTargets: [],
-    discardedCount: 0,
-    discarded: [],
-    decisions: [],
-    error: error ? { message: error } : null,
-  }
+function latestCompaction(_session: Session): LatestCompaction | null {
+  return null
 }
 
-function countCompactions(session: Session): number {
-  let count = 0
-  for (const event of session.events) {
-    if (event.type === 'compaction/end' && !event.data.error) count += 1
-  }
-  return count
+function countCompactions(_session: Session): number {
+  return 0
 }
 
-/** Legacy cursor shape: `compactedUntilSeq` = last event seq shadowed by an applied compaction. */
+/** Legacy cursor shape (built-in compaction retired; ACP CLIs manage context natively). */
 function compactionCursor(
   sessionId: string,
-  session: Session | undefined,
+  _session: Session | undefined,
 ): CoreCompactionCursor {
-  let compactedUntilSeq = 0
-  let lastCompactionId: string | null = null
-  const applied = new Set<string>()
-  if (session) {
-    for (const event of session.events) {
-      if (event.type === 'compaction/end' && !event.data.error)
-        applied.add(event.data.compactionId)
-    }
-    for (const event of session.events) {
-      if (
-        event.type !== 'compaction/summary' ||
-        !applied.has(event.data.compactionId)
-      )
-        continue
-      lastCompactionId = event.data.compactionId
-      for (const seq of event.data.shadowedSeqs)
-        compactedUntilSeq = Math.max(compactedUntilSeq, seq)
-    }
-  }
   return {
     sessionId,
-    compactedUntilSeq,
+    compactedUntilSeq: 0,
     archivedUntilSeq: 0,
     status: 'active',
-    lastCompactionId,
+    lastCompactionId: null,
   }
 }
 
@@ -798,23 +740,12 @@ function headerSections(header: ReturnType<Session['requestHeader']>): Dict[] {
   return sections
 }
 
-function pruneSummary(session: Session): {
+function pruneSummary(_session: Session): {
   records: Dict[]
   omittedChars: number
   omittedTokens: number
 } {
-  const records: Dict[] = []
-  let omittedTokens = 0
-  for (const event of session.events) {
-    if (event.type !== 'compaction/prune') continue
-    records.push({
-      seq: event.seq,
-      shadowedSeqs: [...event.data.shadowedSeqs],
-      shadowedTokenCount: event.data.shadowedTokenCount,
-    })
-    omittedTokens += event.data.shadowedTokenCount
-  }
-  return { records, omittedChars: 0, omittedTokens }
+  return { records: [], omittedChars: 0, omittedTokens: 0 }
 }
 
 function retiredCheckpoint(): Dict {

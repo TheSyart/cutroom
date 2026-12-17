@@ -10,12 +10,11 @@ import { projectOperation } from '../../editing/mcp-operation'
  */
 
 import { randomUUID } from 'node:crypto'
-import { contextMessage } from '../../llm/message'
+import { contextMessage } from '../../types/messages'
 import type { Session } from '../../session-log/session'
 import type { RepairContributor, RepairStep } from '../../session-log/store'
 import type { SessionEvent } from '../../session-log/types'
-import type { Agent } from '../agent/agent'
-import type { SystemPromptAssembler } from '../prompt/assembler'
+import type { SessionHandle as Agent } from '../session-handle'
 import type { ApprovalOutcome } from '../tools/registry'
 import { effectiveSandboxMode, type SandboxMode } from '../sandbox/policy'
 import type { ProjectMediaGrants, ProjectMediaScope } from './project-media'
@@ -133,17 +132,6 @@ export class ApprovalService {
     private readonly projectGrants?: ProjectMediaGrants,
     private readonly rejectUnattended?: (request: ApprovalRequest) => boolean,
   ) {}
-
-  install(prompt: SystemPromptAssembler): () => void {
-    return prompt.context({
-      name: 'approval:policy',
-      order: 115,
-      text: ({ agent }) =>
-        agent === undefined
-          ? ''
-          : POLICY_TEXT[this.effectivePolicy(agent.session)],
-    })
-  }
 
   setAnswerer(answerer: ApprovalAnswerer | undefined): void {
     this.answerer = answerer

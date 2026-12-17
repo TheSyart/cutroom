@@ -916,7 +916,7 @@ it('keeps the original direction question and start link instead of asking for a
       id: s.sessionId,
       position: { turn: 1 },
       session: { events: [] },
-    } as unknown as import('../../harness/agent/agent').Agent,
+    } as unknown as import('../../harness/session-handle').SessionHandle,
     callId: 'call',
     name: tool.name,
     arguments: args,

@@ -1,11 +1,9 @@
 export const EDITOR_SETTINGS_SECTIONS = {
   acp: 'ACP',
-  api_key: 'API Key',
+  external_agents: '外部 Agent 插件',
   tokens: '用量',
   media_engine: '媒体引擎',
-  search: '联网搜索',
   skills: 'Skills',
-  external_agents: '外部 Agent 插件',
   workspace: '工作区与缓存',
   voice: '语音输入',
   platforms: '开放平台',
@@ -15,26 +13,26 @@ export type SettingsModalSection = keyof typeof EDITOR_SETTINGS_SECTIONS
 export type SettingsSectionKey = SettingsModalSection
 
 export interface SettingsNavGroup {
-  id: 'models' | 'creative' | 'environment'
+  id: 'agents' | 'creative' | 'environment'
   label: string
   sections: readonly SettingsModalSection[]
 }
 
 export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
-    id: 'models',
-    label: '模型',
-    sections: ['acp', 'api_key', 'tokens'],
+    id: 'agents',
+    label: '智能体',
+    sections: ['acp', 'external_agents', 'tokens'],
   },
   {
     id: 'creative',
     label: '创作能力',
-    sections: ['media_engine', 'search', 'skills'],
+    sections: ['media_engine', 'skills'],
   },
   {
     id: 'environment',
     label: '剪辑环境',
-    sections: ['external_agents', 'workspace', 'voice', 'platforms'],
+    sections: ['workspace', 'voice', 'platforms'],
   },
 ]
 
@@ -42,7 +40,9 @@ const LEGACY_SECTION_REDIRECTS: Readonly<Record<string, SettingsModalSection>> =
   {
     plans: 'acp',
     model: 'acp',
-    coding_plan: 'api_key',
+    api_key: 'acp',
+    coding_plan: 'acp',
+    search: 'acp',
     douyin: 'platforms',
     images: 'media_engine',
     video: 'media_engine',

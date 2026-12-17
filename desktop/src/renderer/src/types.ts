@@ -10,26 +10,11 @@ import type {
   CliBridgeQuota,
   CliBridgeQuotaPool,
   CliBridgeStatus,
-  CodexCatalogModel,
-  CodexLoginMethod,
-  CodexSubscriptionStatus,
   CompactionDecision as CoreCompactionDecision,
-  ContextBreakdownCategory,
-  ContextBreakdownCategoryKey,
-  ContextCompactDisabledReason,
-  ContextLastUsageSummary,
   CutroomCompactionSettings,
   CutroomConfigPatch,
   CutroomConfigSummary,
   CutroomModelDefaults,
-  CoreHookAuditRecordPayload,
-  CoreHookMatchItemPayload,
-  CoreHooksAuditPayload,
-  CoreHooksConfigPayload,
-  CoreHooksMatchPayload,
-  CoreHooksMetadataPayload,
-  CoreHooksTestRunPayload,
-  CoreHooksValidationPayload,
   CoreTaskRecord,
   DiscardedItem as CoreDiscardedItem,
   ExternalCliMcpState,
@@ -40,20 +25,12 @@ import type {
   ModelAuthMode,
   ModelCliBridgeConfig,
   ModelEntryDetected,
-  ModelEntryLifecycle,
   ModelEntryLimits,
   ModelEntryMetadata,
   ModelEntrySampling,
   ModelMetadataField,
   ModelProtocol,
-  ModelTestRecord,
-  ProviderAccountQuota,
-  ProviderBalanceQuota,
-  ProviderBillingCategory,
-  ProviderCodingPlanQuota,
-  ProviderQuotaWindow,
   RejectedModelEntryPayload,
-  SessionContextBreakdown,
   SubscriptionProviderId,
   VideoGenConfigPatch,
   VideoGenConfigPublic,
@@ -62,17 +39,54 @@ import type {
   VideoGenTestRequest,
 } from '@emperor/core/api'
 
+export type ProviderBillingCategory = 'acp' | 'coding_plan' | 'api_key'
+
+export type ContextBreakdownCategoryKey =
+  | 'system'
+  | 'tools'
+  | 'messages'
+  | 'tool_results'
+  | 'thinking'
+  | 'other'
+
+export interface ContextBreakdownCategory {
+  key: ContextBreakdownCategoryKey
+  label: string
+  tokens: number
+}
+
+export type ContextCompactDisabledReason = 'external_cli' | 'busy' | 'empty'
+
+export interface ContextLastUsageSummary {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+}
+
+export interface SessionContextBreakdown {
+  sessionId: string
+  source: 'external_cli' | 'local'
+  model: string | null
+  provider: string | null
+  usedTokens: number
+  contextWindow: number
+  ratio: number
+  isBusy: boolean
+  isCompacting?: boolean
+  canCompact: boolean
+  compactDisabledReason?: ContextCompactDisabledReason | null
+  categories: ContextBreakdownCategory[]
+  lastUsage?: ContextLastUsageSummary | null
+  autoCompactThresholdTokens?: number | null
+}
+
 export type {
-  ContextBreakdownCategory,
-  ContextBreakdownCategoryKey,
-  ContextCompactDisabledReason,
-  ContextLastUsageSummary,
   CutroomCompactionSettings,
   CutroomConfigPatch,
   CutroomConfigSummary,
   CutroomModelDefaults,
   ModelAccessOverviewOptions,
-  SessionContextBreakdown,
 }
 import type {
   RuntimeEvent as CoreRuntimeEvent,
@@ -172,7 +186,6 @@ export interface McpStatusPayload {
   }>
 }
 
-// Hooks: Claude Code `hooks.json` payloads owned by Core `hooks.*`.
 export type {
   AudioGenConfigPatch,
   AudioGenConfigPublic,
@@ -185,26 +198,16 @@ export type {
   CliBridgeQuota,
   CliBridgeQuotaPool,
   CliBridgeStatus,
-  CodexCatalogModel,
-  CodexLoginMethod,
-  CodexSubscriptionStatus,
   ExternalCliMcpState,
   ModelAccessOverviewPayload,
   ModelAuthMode,
   ModelCliBridgeConfig,
   ModelEntryDetected,
-  ModelEntryLifecycle,
   ModelEntryLimits,
   ModelEntryMetadata,
   ModelEntrySampling,
   ModelMetadataField,
   ModelProtocol,
-  ModelTestRecord,
-  ProviderAccountQuota,
-  ProviderBalanceQuota,
-  ProviderBillingCategory,
-  ProviderCodingPlanQuota,
-  ProviderQuotaWindow,
   RejectedModelEntryPayload,
   SubscriptionProviderId,
   VideoGenConfigPatch,
@@ -213,14 +216,6 @@ export type {
   VideoGenTestOutcome,
   VideoGenTestRequest,
 }
-export type HooksConfigPayload = CoreHooksConfigPayload
-export type HooksValidationPayload = CoreHooksValidationPayload
-export type HooksMetadataPayload = CoreHooksMetadataPayload
-export type HooksMatchPayload = CoreHooksMatchPayload
-export type HookMatchItemPayload = CoreHookMatchItemPayload
-export type HooksTestRunPayload = CoreHooksTestRunPayload
-export type HooksAuditPayload = CoreHooksAuditPayload
-export type HookAuditRecordPayload = CoreHookAuditRecordPayload
 
 export interface SkillInfo {
   name: string
@@ -554,10 +549,6 @@ export interface ModelEntry {
   /** Where the facts came from; old entries read as manual and locked. */
   metadata?: ModelEntryMetadata
   sampling?: ModelEntrySampling
-  /** Saved or catalog lifecycle: a retired model offers its replacement. */
-  lifecycle?: ModelEntryLifecycle
-  /** The last connection test of this entry (MOD-05). */
-  lastTest?: ModelTestRecord
 }
 
 export interface ModelPricing {
@@ -1178,7 +1169,6 @@ export interface BootstrapPayload {
   profileOnboarding?: ProfileOnboardingPayload
   scheduler?: SchedulerPayload
   control?: ControlPayload
-  hooks?: HooksConfigPayload
   desktopPet?: DesktopPetPayload
   runtime?: RuntimeReplayPayload
   mcp?: McpStatusPayload
@@ -1342,7 +1332,14 @@ export interface QueuedPromptItem {
   /** `failed-previous`: not run (the turn before it failed or was stopped); waits for 发送 / 丢弃. */
   status: 'queued' | 'interjecting' | 'failed-previous'
   /** Why a `failed-previous` prompt waits (Core `QueuedPromptRecord.reason`). */
-  holdReason?: 'previous-turn-failed' | 'previous-turn-stopped' | 'interrupted'
+  holdReason?:
+    | 'previous-turn-failed'
+    | 'previous-turn-stopped'
+    | 'interrupted'
+    | 'question'
+    | 'approval'
+    | 'plan'
+    | string
   supportsInterjection: boolean
   createdOrder: number
   attachmentCount: number

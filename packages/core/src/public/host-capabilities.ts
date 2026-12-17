@@ -77,55 +77,10 @@ export type {
   RuntimeManifest,
 } from '../runtime/resources'
 export type { PtyHandle, PtyHost } from '../workspace/terminal'
-export type {
-  ActHooks,
-  ActOutcome,
-  ActRequest,
-  BrowserDriver,
-  BrowserProfileSpec,
-  ComputerUseHostPort,
-  CredentialVaultPort,
-  CredentialFillRequest,
-  DesktopCredentialFillRequest,
-  DesktopAppInfo,
-  DesktopMenuItem,
-  DesktopMenuListing,
-  DesktopWindowInfo,
-  DriverEvent,
-  DriverEventListener,
-  DriverObservation,
-  NativeDesktopDriver,
-  NavigationPolicy,
-  NavigationRequest,
-  ObserveBudget,
-  ObserveQuery,
-  ObserveRequest,
-  ScreenshotCapture,
-  ScreenshotRequest,
-  TargetCloseReason,
-  TargetDriver,
-  TargetSnapshot,
-  WaitOutcome,
-  WaitRequest,
-  DownloadRequest,
-  UploadRequest,
-  SitePermissionPolicy,
-  SitePermissionRequest,
-} from '../harness/computer-use/port'
-export { UiError, UI_ERROR_CODES } from '../harness/computer-use/errors'
-export { looksSensitive, maskedValue } from '../harness/computer-use/sensitive'
-export {
-  downloadBucket,
-  isExecutableDownload,
-  safeDownloadName,
-} from '../harness/computer-use/downloads'
 export {
   defaultBrowserPreferences,
   normalizeBrowserPreferences,
 } from '../config/local-config'
-export type { UiErrorCode } from '../harness/computer-use/errors'
-export { searchProbe } from './search-probe'
-export type { SearchProbeRequest } from './search-probe'
 export { writeJsonAtomic } from '../store/atomic-json'
 export { LocalSandbox } from '../harness/sandbox/backend'
 export {
@@ -147,20 +102,10 @@ export {
 export type { SecretSealer, SecretStoreLike } from '../security/secret-sealer'
 export { loadBundledToolCatalog } from '../environment/catalog'
 export type { LoadedToolCatalog } from '../environment/catalog'
-export type {
-  ExternalDriverEvent,
-  ExternalHistoryEntry,
-  ExternalSiteDecider,
-  ExternalSiteVerdict,
-} from '../harness/computer-use/port'
 export { redactLogText } from '../util/redaction'
 export { setCoreLogSink } from '../util/log'
 export type { LogLevel, LogLine, LogSink } from '../util/log'
-// REL-02 检查更新: the desktop host checks the test-feed variable and
-// hands Core its transport, Finder and Downloads folder.
 export { feedOverrideUrl, GITHUB_RELEASE_HOSTS } from '../updates/http'
-// AGT-13: a test npm registry for 设置 › 子智能体 › 版本 (loopback only).
-export { registryOverrideUrl } from '../harness/delegation/published-versions'
 export type {
   UpdateHostOptions,
   UpdateTransport,

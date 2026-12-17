@@ -16,6 +16,7 @@ describe('child navigation owner', () => {
       routeOwnerFromLineage(
         'sub-a',
         {
+          sessionId: 'sub-a',
           chain: [
             { sessionId: 'root' },
             { sessionId: 'sub-parent' },
@@ -28,21 +29,30 @@ describe('child navigation owner', () => {
     expect(
       routeOwnerFromLineage(
         'sub-a',
-        { chain: [{ sessionId: 'foreign' }, { sessionId: 'sub-a' }] },
+        {
+          sessionId: 'sub-a',
+          chain: [{ sessionId: 'foreign' }, { sessionId: 'sub-a' }],
+        },
         known,
       ),
     ).toBeUndefined()
     expect(
       routeOwnerFromLineage(
         'sub-a',
-        { chain: [{ sessionId: 'root' }, { sessionId: 'sub-other' }] },
+        {
+          sessionId: 'sub-a',
+          chain: [{ sessionId: 'root' }, { sessionId: 'sub-other' }],
+        },
         known,
       ),
     ).toBeUndefined()
     expect(
       routeOwnerFromLineage(
         'dlg-a',
-        { chain: [{ sessionId: 'root' }, { sessionId: 'dlg-a' }] },
+        {
+          sessionId: 'dlg-a',
+          chain: [{ sessionId: 'root' }, { sessionId: 'dlg-a' }],
+        },
         known,
       ),
     ).toBeUndefined()

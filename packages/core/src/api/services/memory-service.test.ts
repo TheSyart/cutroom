@@ -8,12 +8,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import '../../harness/compaction/events'
 import {
   contextMessage,
   createAssistantMessage,
   userText,
-} from '../../llm/message'
+} from '../../types/messages'
 import { MemoryStore } from '../../memory/store'
 import { TokenTracker } from '../../memory/token-tracker'
 import { ProjectStore } from '../../projects/store'
@@ -48,31 +47,6 @@ function runTurn(session: Session, turn: number, text: string): void {
   )
   session.append('step/end', { turn, step: 1 })
   session.append('turn/end', { turn, reason: { kind: 'completed' } })
-}
-
-function appendCompaction(
-  session: Session,
-  id: string,
-  seqs: number[],
-  error?: string,
-): void {
-  session.append('compaction/start', { compactionId: id, turn: null })
-  if (!error) {
-    session.append('compaction/summary', {
-      compactionId: id,
-      summary: [{ type: 'text', text: 'summary' }],
-      shadowedRange: { start: 0, end: seqs.length },
-      shadowedSeqs: seqs,
-      shadowedTokenCount: 120,
-      provider: 'openai',
-      model: 'gpt-4.1-mini',
-    })
-  }
-  session.append('compaction/end', {
-    compactionId: id,
-    turn: null,
-    ...(error ? { error } : {}),
-  })
 }
 
 interface Harness {
@@ -407,48 +381,6 @@ describe('CoreMemoryService (harness kernel)', () => {
     expect(h.compactCalls).toEqual([])
   })
 
-  it('manual compact delegates to the harness and reports the session-log compaction', async () => {
-    const h = makeService()
-    const session = chatSession(h, 3)
-    const shadowed = session.surface.nodes.slice(0, 2)
-    h.setCompact(async () => {
-      appendCompaction(session, 'cmp_1', [...shadowed])
-      return { compacted: true, shadowedTokenCount: 120 }
-    })
-
-    const payload = await h.service.compact({
-      force: true,
-      sessionId: h.active(),
-    })
-
-    expect(h.compactCalls).toEqual([session.id])
-    expect(payload).toMatchObject({
-      status: 'compacted',
-      count: 6,
-      unarchivedHistory: [],
-      runtime: { events: session.seq },
-      compaction: {
-        compactionId: 'cmp_1',
-        range: { fromSeq: shadowed[0], toSeq: shadowed[1] },
-        shadowedTokenCount: 120,
-        provider: 'openai',
-        model: 'gpt-4.1-mini',
-        cursor: { compactedUntilSeq: shadowed[1], lastCompactionId: 'cmp_1' },
-        applied: [],
-        discarded: [],
-      },
-    })
-    expect(payload.message).toContain('120 tokens')
-    expect(payload.memory.compaction).toMatchObject({
-      cursor: { compactedUntilSeq: shadowed[1] },
-      omittedRanges: [
-        { compactionId: 'cmp_1', fromSeq: shadowed[0], toSeq: shadowed[1] },
-      ],
-      latest: { compactionId: 'cmp_1', status: 'applied' },
-      count: 1,
-    })
-  })
-
   it('reports skipped and degraded compaction without touching the session log', async () => {
     const h = makeService()
     const session = chatSession(h, 2)
@@ -511,12 +443,6 @@ describe('CoreMemoryService (harness kernel)', () => {
       form: 'instructions',
     })
     session.append('user/message', ctx, { surfaceOp: 'append' })
-    session.append('compaction/prune', {
-      shadowedRange: { start: 0, end: 1 },
-      shadowedSeqs: [3],
-      shadowedTokenCount: 40,
-    })
-    appendCompaction(session, 'cmp_fail', [], 'not smaller')
     h.setMeasure({ totalTokens: 2048, contextWindow: 128000 })
 
     const explained = h.service.explainContext({ sessionId: h.active() })
@@ -558,17 +484,13 @@ describe('CoreMemoryService (harness kernel)', () => {
       },
       checkpoint: { exists: false, status: 'retired' },
       microcompact: {
-        records: [expect.objectContaining({ shadowedTokenCount: 40 })],
-        omittedTokens: 40,
+        records: [],
+        omittedTokens: 0,
       },
       compaction: {
         cursor: { compactedUntilSeq: 0 },
         omittedRanges: [],
-        latest: {
-          compactionId: 'cmp_fail',
-          status: 'failed',
-          error: { message: 'not smaller' },
-        },
+        latest: null,
         count: 0,
       },
       snapshot: {

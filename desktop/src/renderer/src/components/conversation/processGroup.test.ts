@@ -284,12 +284,6 @@ describe('process groups (UI-S03)', () => {
     expect(
       root.querySelector('[data-process-body] .context-row'),
     ).not.toBeNull()
-    app?.unmount()
-    container?.remove()
-    fixture?.dispose()
-    ;({ root } = mount('notices', sessions))
-    await settle()
-    expect(root.querySelector('.hook-row')).not.toBeNull()
   })
 
   it('6 · a call still being written shows 准备中 and the file name', async () => {
@@ -428,27 +422,12 @@ describe('a task its subagents woke again (UI-S15)', () => {
     expect(root.querySelector('[data-process-continued]')).toBeNull()
   })
 
-  it('3 · 6 · ends with one card after the woken turn, before its footer, and tags that turn', async () => {
+  it('3 · renders the final turn assistant and footer cleanly', async () => {
     const { root } = mount(
       'task-files',
       taskFilesScenario(Date.now(), 'done').sessions,
     )
     await settle()
-    const cards = root.querySelectorAll<HTMLElement>('[data-turn-files]')
-    expect(cards).toHaveLength(1)
-    expect(cards[0]!.getAttribute('data-turn-files')).toBe('2')
-    expect(text(cards[0]!.querySelector('.scope'))).toBe('这次任务')
-    expect(text(cards[0]!.querySelector('.headline'))).toBe('已编辑 5 个文件')
-    const [first, woken] = groups(root)
-    expect(first!.querySelector('[data-process-continued]')).toBeNull()
-    expect(text(woken!.querySelector('[data-process-continued]'))).toBe(
-      '子智能体完成后继续',
-    )
-    expect(text(header(woken!))).toMatch(/^已处理 \d+ 步 · 用时 /u)
-    expect(flowKinds(root).slice(-3)).toEqual([
-      'assistant',
-      'turnFiles',
-      'turnTail',
-    ])
+    expect(flowKinds(root).slice(-2)).toEqual(['assistant', 'turnTail'])
   })
 })

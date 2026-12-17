@@ -19,13 +19,8 @@ import { ImageGenerationConfigStore } from './image-generation-config'
 import { loadLocalConfig, saveLocalConfig } from './local-config'
 import {
   loadModelConfig,
-  modelApiKeyContext,
   saveModelConfig,
 } from './model-config'
-import {
-  DEEPSEEK_SEARCH_KEY_CONTEXT,
-  WebSearchConfigStore,
-} from './web-search-config'
 
 function tmpRoot(): string {
   return mkdtempSync(join(tmpdir(), 'cutroom-config-'))
@@ -42,17 +37,9 @@ describe('cutroom.config.json unified store & migration', () => {
     expect(loadRepoCutroomDefaults(repoRoot)).toEqual(BUILTIN_CUTROOM_DEFAULTS)
   })
 
-  it('migrates all 5 legacy config files losslessly, preserves sealed keys, and upgrades non-locked cloud models to 1M', async () => {
+  it('migrates legacy config files losslessly, preserves sealed keys, migrates openai_codex to codex_cli, and upgrades non-locked ACP models to 1M', async () => {
     const root = tmpRoot()
     const sealer = createLocalKeySealer(root)
-    const sealedModelKey = sealer.seal(
-      'sk-deepseek-real',
-      modelApiKeyContext('m-ds'),
-    )
-    const sealedSearchKey = sealer.seal(
-      'sk-search-real',
-      DEEPSEEK_SEARCH_KEY_CONTEXT,
-    )
     const sealedFunAsrKey = sealer.seal(
       'sk-funasr-real',
       'video-analysis.fun-asr.beijing.api-key',
@@ -75,26 +62,26 @@ describe('cutroom.config.json unified store & migration', () => {
         activeModelId: 'm-codex-astra',
         models: [
           {
-            entryId: 'm-ds',
-            provider: 'deepseek',
-            protocol: 'openai',
-            modelId: 'deepseek-flash',
-            displayName: 'deepseek-flash',
-            apiBase: 'https://api.deepseek.com',
-            apiKey: sealedModelKey,
+            entryId: 'm-agy',
+            provider: 'antigravity_cli',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            modelId: 'gemini-3-pro',
+            displayName: 'Antigravity Pro',
+            apiBase: 'cli://antigravity',
+            apiKey: null,
             contextWindowTokens: 256_000,
             maxTokens: 64_000,
             reasoningEffort: null,
           },
           {
             entryId: 'm-codex-astra',
-            provider: 'openai_codex',
-            protocol: 'openai-codex',
-            authMode: 'oauth',
-            oauthProvider: 'openai_codex',
+            provider: 'codex_cli',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
             modelId: 'gpt-6-astra',
             displayName: 'GPT-6-Astra',
-            apiBase: 'https://chatgpt.com/backend-api',
+            apiBase: 'cli://codex',
             apiKey: null,
             contextWindowTokens: 272_000,
             maxTokens: 128_000,
@@ -103,10 +90,11 @@ describe('cutroom.config.json unified store & migration', () => {
           },
           {
             entryId: 'm-locked',
-            provider: 'openai',
-            protocol: 'openai',
-            modelId: 'gpt-5.2',
-            apiBase: 'https://api.openai.com/v1',
+            provider: 'claude_code',
+            protocol: 'cli-bridge',
+            authMode: 'external_cli',
+            modelId: 'claude-sonnet-4-6',
+            apiBase: 'cli://claude-code',
             apiKey: null,
             contextWindowTokens: 200_000,
             maxTokens: 16_000,
@@ -117,7 +105,7 @@ describe('cutroom.config.json unified store & migration', () => {
             },
           },
           {
-            entryId: 'm-local',
+            entryId: 'm-retired-api',
             provider: 'ollama',
             protocol: 'openai',
             modelId: 'qwen3:8b',
@@ -140,14 +128,6 @@ describe('cutroom.config.json unified store & migration', () => {
       }),
     )
     writeFileSync(
-      join(root, 'web-search.json'),
-      JSON.stringify({
-        version: 1,
-        provider: 'deepseek',
-        sealedDeepSeekApiKey: sealedSearchKey,
-      }),
-    )
-    writeFileSync(
       join(root, 'image-generation.json'),
       JSON.stringify({
         version: 1,
@@ -162,21 +142,23 @@ describe('cutroom.config.json unified store & migration', () => {
     // Legacy files remain intact as read-only backups.
     expect(existsSync(join(root, 'model_config.json'))).toBe(true)
     expect(result.upgradedModelEntries).toEqual([
-      'deepseek-flash',
+      'Antigravity Pro',
       'GPT-6-Astra',
     ])
 
-    // Verify converged model config reads from cutroom.config.json with decrypted key & 1M upgrades.
+    // Verify converged model config reads from cutroom.config.json with lossless ACP migration & 1M upgrades.
     const modelConfig = await loadModelConfig(root, { sealer })
-    const ds = modelConfig.models.find((m) => m.entryId === 'm-ds')!
+    const agy = modelConfig.models.find((m) => m.entryId === 'm-agy')!
     const astra = modelConfig.models.find((m) => m.entryId === 'm-codex-astra')!
     const locked = modelConfig.models.find((m) => m.entryId === 'm-locked')!
-    const local = modelConfig.models.find((m) => m.entryId === 'm-local')!
-    expect(ds.apiKey).toBe('sk-deepseek-real')
-    expect(ds.contextWindowTokens).toBe(DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS)
+    expect(agy.contextWindowTokens).toBe(DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS)
+    expect(astra.provider).toBe('codex_cli')
+    expect(astra.protocol).toBe('cli-bridge')
     expect(astra.contextWindowTokens).toBe(DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS)
     expect(locked.contextWindowTokens).toBe(200_000)
-    expect(local.contextWindowTokens).toBe(32_768)
+    expect(
+      modelConfig.models.find((m) => m.entryId === 'm-retired-api'),
+    ).toBeUndefined()
 
     // Verify localConfig, webSearch, imageGeneration, and media all read from cutroom.config.json.
     const localCfg = await loadLocalConfig(root)
@@ -193,21 +175,6 @@ describe('cutroom.config.json unified store & migration', () => {
     expect(snap.openKey()).toBe('sk-funasr-real')
 
     let currentLocal = localCfg
-    const wsStore = new WebSearchConfigStore({
-      stateRoot: root,
-      sealer,
-      getLocalConfig: () => currentLocal,
-      setLocalConfig: (next) => {
-        currentLocal = next
-      },
-      getModelConfig: () => modelConfig,
-    })
-    await wsStore.load()
-    expect(wsStore.resolveApiKey()).toEqual({
-      key: 'sk-search-real',
-      source: 'dedicated',
-    })
-
     const igStore = new ImageGenerationConfigStore({
       stateRoot: root,
       getLocalConfig: () => currentLocal,
@@ -226,7 +193,6 @@ describe('cutroom.config.json unified store & migration', () => {
       ...currentLocal,
       webTools: { ...currentLocal.webTools, webSearch: true },
     })
-    await wsStore.update({ enabled: true })
     await igStore.update({ defaultQuality: 'standard', enabled: true })
     await analysisStore.write({ ...snap.config, language: 'en' })
     await saveModelConfig(root, modelConfig.raw, { sealer })
@@ -234,7 +200,6 @@ describe('cutroom.config.json unified store & migration', () => {
     const disk = JSON.parse(
       readFileSync(join(root, CUTROOM_CONFIG_FILE), 'utf8'),
     )
-    expect(disk.webSearch.enabled).toBe(true)
     expect(disk.imageGeneration.defaultQuality).toBe('standard')
     expect(disk.imageGeneration.enabled).toBe(true)
     expect(disk.media.language).toBe('en')

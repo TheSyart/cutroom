@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import { loadLocalConfig } from '../config/local-config'
 import { activeEntry, loadModelConfig } from '../config/model-config'
 import { MemoryStore } from '../memory/store'
-import { loadMcpConfig } from '../mcp/config'
 import { SessionStore } from '../sessions/store'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,24 +47,11 @@ describe('Python runtime data compatibility (MIG-REL-003)', () => {
       askWhereToSave: false,
     })
 
+    // Legacy API-key model providers (e.g. deepseek) are retired in ACP-only mode;
+    // loading the old model_config tolerates and strips them without prompting.
     const model = await loadModelConfig(root, { create: false })
-    expect(activeEntry(model)).toMatchObject({
-      displayName: 'Python DeepSeek',
-      provider: 'deepseek',
-      protocol: 'openai',
-      modelId: 'deepseek-chat',
-    })
-    expect(activeEntry(model)?.entryId).toMatch(/^model-/)
-    expect(model.activeModelId).toBe(activeEntry(model)?.entryId)
-
-    const mcp = await loadMcpConfig(root, { PY_TOOL: '/usr/bin/python3' })
-    expect(mcp.defaults).toMatchObject({ read_only: true, exclusive: false })
-    expect(mcp.servers.legacy_reader).toMatchObject({
-      enabled: true,
-      transport: 'stdio',
-      command: '/usr/bin/python3',
-      args: ['-m', 'legacy_reader'],
-    })
+    expect(model.schemaVersion).toBe(2)
+    expect(activeEntry(model)).toBeUndefined()
 
     const memory = new MemoryStore(
       join(root, 'memory'),

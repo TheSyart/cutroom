@@ -178,12 +178,11 @@ describe('Core error messages (UI-S10)', () => {
       'download_failed',
       'SESSION_REQUIRED',
       'invalid_core_arguments',
-      'INTEGRATION_CONFLICT',
-      'EXTERNAL_OPERATION_FAILED',
+      'acp_required',
       'turn_busy',
     ])
       expect(codes, code).toContain(code)
-    expect(codes.size).toBeGreaterThan(120)
+    expect(codes.size).toBeGreaterThan(100)
   })
 
   it('4 · every public Core error code has Chinese text', () => {

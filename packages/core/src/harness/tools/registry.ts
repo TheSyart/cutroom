@@ -10,13 +10,13 @@
  * the model can read; nothing thrown by a tool reaches the loop.
  */
 
-import { deepFreeze } from '../../llm/freeze'
-import type { UserMessage } from '../../llm/message'
-import type { ContentBlock, ToolSchema } from '../../llm/types'
+import { deepFreeze } from '../../types/messages'
+import type { UserMessage } from '../../types/messages'
+import type { ContentBlock, ToolSchema } from '../../types/messages'
 import { snapshotJsonValue } from '../../session-log/json'
 import type { JsonValue } from '../../session-log/json'
 import { deadline, raceAbort, timeoutOf } from '../../util/timeout'
-import type { Agent } from '../agent/agent'
+import type { SessionHandle as Agent } from '../session-handle'
 import {
   normalizeToolReturn,
   TOOL_TIMEOUT,
@@ -196,10 +196,7 @@ export class ToolRegistry {
       ![...this.visibilityPolicies].every((policy) => policy(name, agent))
     )
       return false
-    const filter = agent?.toolFilter
-    if (filter === undefined) return true
-    if (filter.allow !== undefined && !filter.allow.includes(name)) return false
-    return filter.deny?.includes(name) !== true
+    return true
   }
 
   get(name: string, agent?: Agent): ToolDefinition | undefined {

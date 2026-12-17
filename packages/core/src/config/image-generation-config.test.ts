@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { invokeCoreOperation } from '../api/operations'
 import type { CoreApi } from '../api/core-api'
-import { makeApi } from '../api/test-helpers'
+import { makeApi, tmp } from '../api/test-helpers'
+import { saveModelEntry } from './model-config'
 import type {
   ImageGenerationBackend,
   ImageProviderStatus,
@@ -111,7 +112,6 @@ it('only exposes generation in a ready editing project and requires an active tu
   const imageTool = () => api.host.tools.get('video_generate_image', agent)
   expect(imageTool()).toBeDefined()
   expect(api.host.tools.get('video_generate_image', chat)).toBeUndefined()
-  api.host.setPlanMode(project.sessionId, true)
   const call = await api.host.tools.execute({
     name: 'video_generate_image',
     agent,
@@ -120,7 +120,6 @@ it('only exposes generation in a ready editing project and requires an active tu
     signal: new AbortController().signal,
   })
   expect(call.isError).toBe(true)
-  expect(api.host.controlPayload(project.sessionId).plan).toBe(false)
   expect(JSON.stringify(call.content)).toContain('outside an open turn')
   expect(backends.gpt_subscription.generate).not.toHaveBeenCalled()
   await api.imageGeneration.setConfig({ enabled: false })
@@ -161,20 +160,28 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       source: 'cutroom_oauth' as const,
       revisedPrompt: '剪辑台',
     }))
+    const stateRoot = join(tmp('image-gen-acp-'), 'home')
+    mkdirSync(stateRoot, { recursive: true })
+    await saveModelEntry(stateRoot, {
+      provider: 'codex_cli',
+      protocol: 'cli-bridge',
+      authMode: 'external_cli',
+      modelId: 'gpt-5.4',
+      displayName: 'Codex CLI',
+      apiBase: 'cli://codex',
+      apiKey: null,
+      contextWindowTokens: 1_000_000,
+      maxTokens: 65_536,
+      reasoningEffort: 'high',
+    })
     const { api, root, events } = await makeApi({
-      route: { vision: true },
+      stateRoot,
       extra: {
         imageGenerationBackends: {
           gpt_subscription: gpt,
           gemini_subscription: backend('gemini_subscription', false),
         },
       },
-      replies: [
-        {
-          tools: [{ name: 'video_generate_image', args: { prompt: '剪辑台' } }],
-        },
-        { text: '已生成。' },
-      ],
     })
     opened.push(api)
     const folder = join(root, 'generated')
@@ -184,7 +191,18 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       initialize: true,
     })
     api.host.setPermissionPreset(sessionId, 'danger-full-access')
-    await api.chat.submit({ sessionId, content: '生成一张剪辑台的配图。' })
+    await api.imageGeneration.getConfig()
+    const agent = api.host.agentFor(sessionId)
+    agent.session.append('turn/start', { turn: 1 })
+    const callId = 'img-gen-call-1'
+    const result = await api.host.tools.execute({
+      callId,
+      name: 'video_generate_image',
+      arguments: { prompt: '剪辑台' },
+      agent,
+      signal: new AbortController().signal,
+    })
+    agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(gpt.generate).toHaveBeenCalledTimes(1)
     const loaded = await api.videoProject.inspect(sessionId)
     expect(loaded.project.assets).toHaveLength(1)
@@ -198,43 +216,34 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
           e.event === 'video_project_changed' && e.session_id === sessionId,
       ),
     ).toBe(true)
-    const log = api.host.agentFor(sessionId).session.events
+    const log = agent.session.events
     const asked = log.filter((e) => e.type === 'approval/asked')
     expect(asked).toHaveLength(1)
     expect(asked[0]?.data).toMatchObject({
       automatic: true,
       toolName: 'video_generate_image',
     })
-    const result = log.find((e) => e.type === 'tool/result')
-    const call = log.find((e) => e.type === 'tool/call')
     expect(loaded.project.assets[0]?.generation?.chatCall).toEqual({
       sessionId,
-      callId: call?.data.callId,
+      callId,
     })
-    expect(result?.data).toMatchObject({
+    expect(result).toMatchObject({
+      isError: false,
       meta: {
         projectId: loaded.project.projectId,
         generatedAssetIds: [loaded.project.assets[0]!.id],
       },
-      message: {
-        content: expect.arrayContaining([
-          expect.objectContaining({
-            type: 'tool-result',
-            isError: false,
-            content: expect.arrayContaining([
-              expect.objectContaining({
-                type: 'image',
-                recipientScope: expect.any(String),
-                attachment: expect.objectContaining({
-                  width: 640,
-                  height: 360,
-                }),
-              }),
-            ]),
+      content: expect.arrayContaining([
+        expect.objectContaining({
+          type: 'image',
+          recipientScope: expect.any(String),
+          attachment: expect.objectContaining({
+            width: 640,
+            height: 360,
           }),
-        ]),
-      },
+        }),
+      ]),
     })
-    expect(JSON.stringify(result?.data)).not.toContain('base64')
+    expect(JSON.stringify(result)).not.toContain('base64')
   },
 )

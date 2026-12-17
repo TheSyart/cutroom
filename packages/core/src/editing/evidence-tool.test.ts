@@ -9,7 +9,7 @@ import {
   type ToolDefinition,
   type ToolRunContext,
 } from '../harness/tools/definition'
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import { VideoAnalysisService } from './analysis/service'
 import type { EditRunService } from './edit-run'
 import { createPrecisionTools } from './precision-tools'

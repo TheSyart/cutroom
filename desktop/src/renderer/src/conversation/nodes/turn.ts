@@ -1,5 +1,5 @@
-// Compaction runs, completed-turn tails, and session facts (todos, request
-// context) consumed by the chat snapshot builder.
+// Completed-turn tails and session facts (todos, request context, bridge continuity)
+// consumed by the chat snapshot builder.
 import type {
   HandoffDeliveryRecord,
   ProviderDispatch,
@@ -19,88 +19,8 @@ import {
   isEvent,
   isTokenDelta,
 } from '../events'
-import type { CompactionChatData, TurnTailChatData, TurnUsage } from '../types'
+import type { TurnTailChatData, TurnUsage } from '../types'
 import { chatNode } from './common'
-
-interface CompactionState {
-  readonly data: CompactionChatData
-}
-
-/** One compaction run: start → summary → end (or error). */
-export const compactionDefinition: ConversationDefinition<CompactionState> = {
-  kind: 'compaction',
-  target: 'chat',
-  match: (event) => {
-    if (
-      isEvent(event, 'compaction/start') ||
-      isEvent(event, 'compaction/summary') ||
-      isEvent(event, 'compaction/end')
-    ) {
-      const id = event.data.compactionId
-      if (typeof id !== 'string' || id === '') return null
-      return {
-        id,
-        role: event.type === 'compaction/start' ? 'start' : 'update',
-      }
-    }
-    return null
-  },
-  start: (_context, match) => {
-    if (!isEvent(match.event, 'compaction/start'))
-      throw new Error('compaction start requires compaction/start')
-    const data = match.event.data
-    return {
-      data: {
-        compactionId: data.compactionId,
-        turn: data.turn,
-        status: 'running',
-        time: match.event.time,
-        summary: null,
-        shadowedItemCount: null,
-        shadowedTokenCount: null,
-        ...(data.sourceCommandId === undefined
-          ? {}
-          : { sourceCommandId: data.sourceCommandId }),
-      },
-    }
-  },
-  update: (context, match) => {
-    const event = match.event
-    const data = context.state.data
-    if (isEvent(event, 'compaction/summary')) {
-      const text = contentText(event.data.summary).trim()
-      return {
-        data: {
-          ...data,
-          summary: text === '' ? null : text,
-          shadowedItemCount: event.data.shadowedSeqs.length,
-          shadowedTokenCount: event.data.shadowedTokenCount,
-        },
-      }
-    }
-    if (isEvent(event, 'compaction/end')) {
-      return {
-        data: {
-          ...data,
-          status: event.data.error === undefined ? 'done' : 'error',
-          ...(event.data.error === undefined
-            ? {}
-            : { error: event.data.error }),
-        },
-      }
-    }
-    return context.state
-  },
-  buildViewNode: (context) =>
-    context.state === undefined || context.start === undefined
-      ? null
-      : chatNode(
-          context,
-          'compaction',
-          context.start.event.seq,
-          context.state.data,
-        ),
-}
 
 interface StepReading {
   readonly startTime: number | null

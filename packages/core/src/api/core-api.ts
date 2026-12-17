@@ -31,18 +31,11 @@ import { CoreMutationGuardError } from './mutation-guard'
 import { ChatService, InvalidSessionError } from './chat-service'
 import { CoreConfigService } from './services/config-service'
 import { CoreSessionDefaultsService } from './services/session-defaults-service'
-import type {
-  WebSearchConfigPayload,
-  WebSearchConfigUpdateInput,
-  WebSearchTestResult,
-} from '../config/web-search-config'
 import { CoreMemoryService } from './services/memory-service'
 import { CoreModelService } from './services/model-service'
-import { CodexSubscriptionAuth } from '../auth/codex-subscription-auth'
 import { externalMcpProjects } from '../bridge/external-mcp-projects'
 import { CliBridgeCoordinator } from '../bridge/cli-bridge-coordinator'
 import { GrokSubscriptionImageBackend } from '../media/image-gen/grok-subscription-backend'
-import { ProviderQuotaService } from '../model/provider-quota'
 import { VideoGenService } from '../media-gen/video-gen-service'
 import { AudioGenService } from '../media-gen/audio-gen-service'
 import { MediaSuiteConfigService } from '../media-gen/media-suite-config'
@@ -66,7 +59,6 @@ import { DouyinPlatform } from '../platforms/douyin'
 import { PlatformRegistry } from '../platforms/registry'
 import { VideoProjectService } from '../editing/project-store'
 import { VideoAnalysisService } from '../editing/analysis/service'
-import { importLegacyDeepSeek } from './services/legacy-model-import'
 import { WorkspaceOperationError } from '../workspace/common'
 import { WorkspaceReferenceService } from '../workspace/references'
 import {
@@ -108,8 +100,6 @@ export class CoreApi {
 
   readonly chatService: ChatService
 
-  readonly codexAuth: CodexSubscriptionAuth
-
   readonly cliBridge: CliBridgeCoordinator
 
   readonly configService: CoreConfigService
@@ -119,8 +109,6 @@ export class CoreApi {
   readonly memoryService: CoreMemoryService
 
   readonly modelService: CoreModelService
-
-  readonly providerQuotaService: ProviderQuotaService
 
   readonly resourceCandidates: ResourceCandidates
 
@@ -209,10 +197,6 @@ export class CoreApi {
       this.resourceLibrary,
     )
     this.attachmentStore = host.attachments
-    this.codexAuth = new CodexSubscriptionAuth(this.paths.stateRoot, {
-      sealer: kept.secretSealer,
-      openExternal: opts.openExternal,
-    })
     this.cliBridge = new CliBridgeCoordinator({
       skillsSourceDir: kept.skillLoaders.builtinDir,
       externalProjects: externalMcpProjects(
@@ -290,10 +274,8 @@ export class CoreApi {
     this.modelService = new CoreModelService(this.paths.stateRoot, {
       sealer: kept.secretSealer,
       refreshModelConfig: () => host.refreshModelConfig(),
-      codexAuth: this.codexAuth,
       cliBridge: this.cliBridge,
     })
-    this.providerQuotaService = new ProviderQuotaService()
     this.mediaSuiteConfig = new MediaSuiteConfigService(
       this.paths.stateRoot,
       kept.secretSealer,
@@ -319,8 +301,8 @@ export class CoreApi {
       tokenTracker: kept.tokenTracker,
       sessionStore: kept.sessionStore,
       sessionLog: (sessionId) => host.sessionLog(sessionId),
-      compactNow: (sessionId) => host.compactNow(sessionId),
-      measureContext: (sessionId) => host.measureContext(sessionId),
+      compactNow: async () => ({ compacted: false }),
+      measureContext: () => null,
     })
     this.skillService = new CoreSkillService(this.paths.stateRoot, {
       runtimeRoot: this.paths.runtimeRoot,
@@ -330,8 +312,9 @@ export class CoreApi {
         host
           .toolSchemasFor(sessionId ? host.scopeFor(sessionId) : null)
           .map((schema) => ({
-            ...schema,
-            category: host.toolCategory(schema.name),
+            name: schema.name,
+            description: schema.description,
+            parameters: schema.parameters,
           })),
       library: kept.skillLibrary,
       // `null` = chat (no project Skills); callers always name the session.
@@ -686,13 +669,10 @@ export class CoreApi {
       // Prompts held after a failed or stopped turn wait for the user; they
       // do not make the session busy.
       sessionBusy: (sessionId) =>
-        host.isBusy(sessionId) ||
-        host
-          .queuedPrompts(sessionId)
-          .some((prompt) => prompt.state === 'queued'),
-      compact: (sessionId, sourceCommandId) =>
-        host.compactNow(sessionId, sourceCommandId),
-      stop: (sessionId) => host.stop(sessionId),
+        this.cliBridge.isRunning(sessionId) || host.isBusy(sessionId),
+      compact: async () => ({ compacted: false }),
+      stop: (sessionId) =>
+        this.cliBridge.stop(sessionId) || host.stop(sessionId),
       activateModel: async (entryId, sessionId) =>
         await this.model.activate({ entryId }, { sessionId }),
       setReasoningEffort: async (entryId, reasoningEffort, sessionId) =>
@@ -704,8 +684,7 @@ export class CoreApi {
         host.setPermissionPreset(sessionId, preset),
       presets: () => host.presets.options(),
       controlPayload: (sessionId) => host.controlPayload(sessionId),
-      setPlanMode: (sessionId, active) =>
-        host.setPlanMode(sessionId, active) as CommandPlanSwitchOutcome,
+      setPlanMode: () => 'unchanged' as CommandPlanSwitchOutcome,
       submitPrompt: async (input) =>
         await this.chat.submit({ ...input, attachments: input.attachmentIds }),
     })
@@ -723,13 +702,8 @@ export class CoreApi {
         await this.commandApplicationService.executeBuiltin(context),
       submitSkill: async (context) =>
         await this.commandApplicationService.submitSkill(context),
-      queueAfterTurn: async ({ sessionId, requestId, run }) => {
-        // After-turn commands wait for the session's agent to go idle.
-        const agent = host.agentFor(sessionId)
-        void agent
-          .whenIdle()
-          .then(run)
-          .catch(() => undefined)
+      queueAfterTurn: async ({ requestId, run }) => {
+        void Promise.resolve().then(run).catch(() => undefined)
         return requestId
       },
       completeDynamic: async (descriptor, rawArgs, cursor, sessionId) =>
@@ -790,7 +764,6 @@ export class CoreApi {
       host: this.host,
       configService: this.configService,
       modelService: this.modelService,
-      providerQuotaService: this.providerQuotaService,
       paths: this.paths,
       root: this.root,
       appVersion: this.appVersion,
@@ -824,20 +797,6 @@ export class CoreApi {
     let api: CoreApi | null = null
     try {
       api = new CoreApi(root, host, opts)
-      if (opts.legacyModelHome) {
-        try {
-          const imported = await importLegacyDeepSeek({
-            legacyHome: opts.legacyModelHome,
-            stateRoot: api.paths.stateRoot,
-            sealer: api.host.kept.secretSealer,
-          })
-          if (imported.imported.length > 0) await host.refreshModelConfig()
-        } catch (error) {
-          logger.warn('legacy DeepSeek import failed', {
-            error: String(error),
-          })
-        }
-      }
       await api.sessionTransitionService.recover()
       if (process.versions.electron) {
         const bridge = api.cliBridge
@@ -920,19 +879,6 @@ export class CoreApi {
 
   readonly audioGen: MediaHandlers['audioGen']
 
-  get webSearch(): {
-    getConfig: () => WebSearchConfigPayload
-    setConfig: (
-      input: WebSearchConfigUpdateInput,
-    ) => Promise<WebSearchConfigPayload>
-    test: (input?: {
-      apiKey?: string | null
-      query?: string
-    }) => Promise<WebSearchTestResult>
-  } {
-    return this.settingsHandlers.webSearch
-  }
-
   async isEditingProjectBusy(projectPath: string): Promise<boolean> {
     return this.editingHandlers.isEditingProjectBusy(projectPath)
   }
@@ -961,7 +907,6 @@ export class CoreApi {
         clearTimeout(this.prewarmTimer)
         this.prewarmTimer = undefined
       }
-      this.codexAuth.cancelLogin()
       await this.resourceScan.settle().catch(() => {})
       await this.cliBridge.close().catch(() => {})
       await this.editingHandlers.dispose()
@@ -987,7 +932,6 @@ export class CoreApi {
       focused !== null && kept.sessionStore.get(focused) ? focused : null
     const view: ViewScope = { sessionId: activeSessionId }
     const sessionDiagnostics = kept.sessionStore.diagnostics()
-    const route = this.host.llm.activeRoute()
     const modelConfig = await this.model.getConfig()
     const currentModel = modelConfig.current
     const replay =
@@ -1001,10 +945,9 @@ export class CoreApi {
       sessionId: activeSessionId,
       sessionIndexSource: sessionDiagnostics.sessionIndexSource,
       repairedSessions: sessionDiagnostics.repairedSessions,
-      model: route?.modelId ?? currentModel?.modelId ?? '',
-      provider: route?.catalogProvider ?? currentModel?.provider ?? '',
-      providerLabel:
-        route?.displayName ?? currentModel?.effectiveDisplayName ?? '',
+      model: currentModel?.modelId ?? '',
+      provider: currentModel?.provider ?? '',
+      providerLabel: currentModel?.effectiveDisplayName ?? '',
       tools: this.skills.tools(view),
       ...(() => {
         const catalog = this.skills.list({ sessionId: activeSessionId })

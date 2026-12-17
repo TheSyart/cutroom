@@ -9,60 +9,30 @@ let host: HTMLDivElement | null = null
 
 const SAMPLE_BREAKDOWN: SessionContextBreakdown = {
   sessionId: 'session-1',
-  source: 'api_calibrated',
+  source: 'local',
   usedTokens: 242_600,
   contextWindow: 1_000_000,
   ratio: 0.2426,
-  remainingTokens: 757_400,
-  autoCompactEnabled: true,
-  autoCompactAtTokens: 850_000,
   categories: [
     {
       key: 'system',
       label: '系统提示词',
       tokens: 12_400,
-      ratio: 0.0124,
-      shareOfUsed: 12_400 / 242_600,
     },
     {
       key: 'tools',
       label: '工具定义',
       tokens: 28_600,
-      ratio: 0.0286,
-      shareOfUsed: 28_600 / 242_600,
-      detail: '42 个工具',
     },
     {
-      key: 'instructions',
-      label: '规则与技能',
-      tokens: 18_200,
-      ratio: 0.0182,
-      shareOfUsed: 18_200 / 242_600,
-      detail: '3 段注入',
-    },
-    {
-      key: 'compactionSummary',
-      label: '历史压缩摘要',
-      tokens: 10_000,
-      ratio: 0.01,
-      shareOfUsed: 10_000 / 242_600,
-      detail: '已保留摘要',
-    },
-    {
-      key: 'conversation',
+      key: 'messages',
       label: '对话消息',
-      tokens: 46_800,
-      ratio: 0.0468,
-      shareOfUsed: 46_800 / 242_600,
-      detail: '6 轮对话',
+      tokens: 75_000,
     },
     {
-      key: 'toolResults',
+      key: 'tool_results',
       label: '工具结果与画面帧',
       tokens: 126_600,
-      ratio: 0.1266,
-      shareOfUsed: 126_600 / 242_600,
-      detail: '14 次 · 3 帧',
     },
   ],
   lastUsage: {
@@ -70,14 +40,13 @@ const SAMPLE_BREAKDOWN: SessionContextBreakdown = {
     cacheReadTokens: 182_600,
     cacheWriteTokens: 0,
     outputTokens: 1_200,
-    cacheHitRate: 0.75,
   },
-  canCompact: true,
+  canCompact: false,
   isBusy: false,
   isCompacting: false,
-  compactDisabledReason: null,
-  model: 'GPT-6.2-Sol',
-  provider: 'openai_codex',
+  compactDisabledReason: 'external_cli',
+  model: 'gpt-5.4',
+  provider: 'codex_cli',
 }
 
 function mountMeter(overrides: Record<string, unknown> = {}) {
@@ -113,8 +82,13 @@ afterEach(() => {
 })
 
 describe('ContextMeter', () => {
-  it('shows calibrated 6-category breakdown on hover without any bottom footer row', async () => {
-    const { root, onHover } = mountMeter()
+  it('shows local breakdown on hover without any bottom footer row', async () => {
+    const { root, onHover } = mountMeter({
+      breakdown: {
+        ...SAMPLE_BREAKDOWN,
+        compactDisabledReason: null,
+      },
+    })
     const wrap = root.querySelector<HTMLElement>('.context-meter')!
     expect(root.querySelector('.trigger-pct')?.textContent?.trim()).toBe('24%')
 
@@ -131,15 +105,9 @@ describe('ContextMeter', () => {
     expect(pop).not.toBeNull()
     expect(pop!.textContent).toContain('242.6K / 1.0M')
     expect(pop!.textContent).toContain('24.3%')
-    expect(pop!.querySelectorAll('.breakdown-item')).toHaveLength(6)
+    expect(pop!.querySelectorAll('.breakdown-item')).toHaveLength(4)
     expect(pop!.textContent).toContain('工具结果与画面帧')
-    expect(pop!.textContent).toContain('14 次 · 3 帧')
-    expect(pop!.textContent).toContain('缓存命中 75%')
     expect(pop!.textContent).toContain('剩余可用 757.4K')
-    expect(pop!.querySelector<HTMLElement>('.threshold-tick')?.style.left).toBe(
-      '85%',
-    )
-    // User explicitly requested removing the bottom compact hint/footer row.
     expect(pop!.textContent).not.toContain('点击圆环直接触发')
     expect(pop!.querySelector('button')).toBeNull()
 
@@ -149,20 +117,12 @@ describe('ContextMeter', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('triggers compact immediately on click without secondary confirmation and ignores clicks while compacting', async () => {
-    const { root, props, onCompact } = mountMeter()
+  it('toggles popover on click for external CLI sessions without emitting compact', async () => {
+    const { root, onCompact } = mountMeter()
     const trigger = root.querySelector<HTMLButtonElement>('.trigger')!
     trigger.click()
-    expect(onCompact).toHaveBeenCalledOnce()
-
-    props.compacting = true
     await nextTick()
-    expect(trigger.getAttribute('data-tone')).toBe('compacting')
-    expect(root.querySelector('.trigger-pct')?.textContent?.trim()).toBe(
-      '压缩中',
-    )
-    trigger.click()
-    expect(onCompact).toHaveBeenCalledOnce()
+    expect(onCompact).not.toHaveBeenCalled()
   })
 
   it('renders readonly CLI state cleanly for external CLI sessions', async () => {
@@ -174,9 +134,6 @@ describe('ContextMeter', () => {
         source: 'external_cli',
         usedTokens: 0,
         ratio: 0,
-        remainingTokens: 1_000_000,
-        autoCompactEnabled: false,
-        autoCompactAtTokens: null,
         categories: [],
         lastUsage: null,
         canCompact: false,
@@ -206,9 +163,6 @@ describe('ContextMeter', () => {
         source: 'external_cli',
         usedTokens: 0,
         ratio: 0,
-        remainingTokens: 272_000,
-        autoCompactEnabled: false,
-        autoCompactAtTokens: null,
         categories: [],
         lastUsage: null,
         canCompact: false,
@@ -255,9 +209,6 @@ describe('ContextMeter', () => {
         source: 'external_cli',
         usedTokens: 0,
         ratio: 0,
-        remainingTokens: 1_000_000,
-        autoCompactEnabled: false,
-        autoCompactAtTokens: null,
         categories: [],
         lastUsage: null,
         canCompact: false,

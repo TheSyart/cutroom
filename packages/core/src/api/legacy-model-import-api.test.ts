@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 describe('Core startup legacy DeepSeek import', () => {
-  it('imports and activates the original Agent’s DeepSeek entry in an empty profile', async () => {
+  it('strips retired legacy DeepSeek API-key entries instead of importing them in ACP-only mode', async () => {
     const legacy = mkdtempSync(join(tmpdir(), 'legacy-api-home-'))
     roots.push(legacy)
     writeFileSync(
@@ -47,12 +47,8 @@ describe('Core startup legacy DeepSeek import', () => {
     })
     fixtures.push(fixture)
     const config = await fixture.api.model.getConfig()
-    expect(config.models).toHaveLength(1)
-    expect(config.models[0]).toMatchObject({
-      provider: 'deepseek',
-      modelId: 'deepseek-chat',
-      displayName: 'DeepSeek',
-    })
-    expect(config.current?.modelId).toBe('deepseek-chat')
+    expect(config.models).toEqual([])
+    expect(config.activeModelId).toBeNull()
+    expect(config.current).toBeNull()
   })
 })

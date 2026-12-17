@@ -26,7 +26,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { ContentBlock } from '../../llm/types'
+import type { ContentBlock } from '../../types/messages'
 import type { PostExecuteMiddleware } from './registry'
 
 /** Retrieval guidance appended after a spill locator (dsh-spill-local wording). */

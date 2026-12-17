@@ -8,7 +8,7 @@ import {
 } from './generation-location'
 import { imageGenerationInputSchema } from '../media/image-gen/service'
 import { defineTool, ToolError } from '../harness/tools/definition'
-import type { ContentBlock } from '../llm/types'
+import type { ContentBlock } from '../types/messages'
 import type {
   VideoProjectToolDeps,
   EditingImageGenerator,

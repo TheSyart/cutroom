@@ -34,7 +34,6 @@ import {
   loadModelConfig,
   type ModelExecutionPolicy,
 } from './model-config'
-import { WEB_SEARCH_CONFIG_FILE } from './web-search-config'
 
 export {
   BUILTIN_CUTROOM_DEFAULTS,
@@ -359,18 +358,7 @@ export async function ensureCutroomConfig(
       }
     }
 
-    // 4. Legacy web-search.json
-    const webSearchPath = join(stateRoot, WEB_SEARCH_CONFIG_FILE)
-    const rawWebSearch = await readOptionalJson(webSearchPath)
-    if (rawWebSearch) {
-      migratedFiles.push(WEB_SEARCH_CONFIG_FILE)
-      const ws = asRecord(doc.webSearch)
-      if (rawWebSearch.provider === 'deepseek') ws.provider = 'deepseek'
-      if (typeof rawWebSearch.sealedDeepSeekApiKey === 'string') {
-        ws.sealedDeepSeekApiKey = rawWebSearch.sealedDeepSeekApiKey
-      }
-      doc.webSearch = ws
-    }
+    // 4. Legacy web-search.json retired (ACP CLIs use native web search).
 
     // 5. Legacy image-generation.json
     const imageGenPath = join(stateRoot, 'image-generation.json')

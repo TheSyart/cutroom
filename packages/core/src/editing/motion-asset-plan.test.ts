@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import type { VideoProjectService } from './project-store'
 import { createMotionTools } from './motion-tools'
 import { ApprovedEditingPlans } from './approved-plan'

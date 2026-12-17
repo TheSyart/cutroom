@@ -20,32 +20,4 @@ export const settingsOperations = {
     z.tuple([cutroomConfigUpdateSchema]),
     (api, [patch]) => api.cutroomConfig.update(patch),
   ),
-  'webSearch.getConfig': operation(z.tuple([]), (api) =>
-    api.webSearch.getConfig(),
-  ),
-  'webSearch.setConfig': operation(
-    z.tuple([
-      z
-        .object({
-          enabled: z.boolean().optional(),
-          apiKey: z.string().trim().max(4096).nullable().optional(),
-        })
-        .strict(),
-    ]),
-    (api, [input]) => api.webSearch.setConfig(input),
-  ),
-  'webSearch.test': operation(
-    z.union([
-      z.tuple([]),
-      z.tuple([
-        z
-          .object({
-            apiKey: z.string().trim().max(4096).nullable().optional(),
-            query: z.string().trim().min(1).max(200).optional(),
-          })
-          .strict(),
-      ]),
-    ]),
-    (api, args) => api.webSearch.test(args[0]),
-  ),
 } as const

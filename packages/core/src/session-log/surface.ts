@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-session/surface
  */
 
-import type { Message, MessageSource } from '../llm/message'
+import type { Message, MessageSource } from '../types/messages'
 import type {
   SessionEvent,
   SurfaceEvent,

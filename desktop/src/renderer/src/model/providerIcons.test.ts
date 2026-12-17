@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   providerIconAsset,
@@ -47,21 +45,20 @@ describe('providerIcons', () => {
     expect(providerIconAsset(null)).toBeNull()
   })
 
-  it('gives every catalog provider a logo or a generic glyph', () => {
-    const catalog = readFileSync(
-      resolve(__dirname, '../../../../../packages/core/src/llm/catalog.ts'),
-      'utf8',
-    )
-    const block = catalog.slice(catalog.indexOf('export const PROVIDERS'))
-    const names = [...block.matchAll(/^\s{4}name: '([a-z0-9_]+)',$/gm)].map(
-      (match) => match[1]!,
-    )
-    expect(names.length).toBeGreaterThan(20)
-    for (const name of names)
+  it('gives every active ACP and media provider a logo or a generic glyph', () => {
+    for (const name of [
+      'claude_code',
+      'codex_cli',
+      'antigravity_cli',
+      'grok_cli',
+      'dashscope',
+      'volcengine',
+    ]) {
       expect(
         providerIconAsset(name) ?? providerIconGlyph(name),
         name,
       ).toBeTruthy()
+    }
     expect(providerIconGlyph('ovms')).toBe('server')
     expect(providerIconGlyph('custom')).toBe('custom')
     expect(providerIconGlyph('openai')).toBeNull()

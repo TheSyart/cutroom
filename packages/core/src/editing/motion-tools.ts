@@ -9,14 +9,14 @@ import { z } from 'zod'
 import { MOTION_FPS } from './motion-constants'
 import { projectOperation } from './mcp-operation'
 import { currentTurnSource } from '../harness/host/turn-source'
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import {
   UserQuestionDismissed,
   type UserQuestionService,
 } from '../harness/questions/service'
 import type { AttachmentStore } from '../attachments/store'
 import { imageDimensions } from '../attachments/image-dimensions'
-import type { ContentBlock } from '../llm/types'
+import type { ContentBlock } from '../types/messages'
 import {
   defineTool,
   ToolError,

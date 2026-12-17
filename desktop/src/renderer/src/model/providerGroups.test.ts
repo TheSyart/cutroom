@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { formatTokenCount } from '../components/settings/model/modelFormModel'
 import type { ModelEntry, ProviderOption } from '../types'
 import {
   accessModeLabel,
@@ -235,15 +234,5 @@ describe('provider groups', () => {
     expect(providerEndpointSummary(claudeGroup!)).toContain(
       'Claude Code (claude) · stream-json',
     )
-  })
-})
-
-describe('token counts', () => {
-  it('formats token counts compactly', () => {
-    expect(formatTokenCount(8_000)).toBe('8K')
-    expect(formatTokenCount(131_072)).toBe('131K')
-    expect(formatTokenCount(1_000_000)).toBe('1M')
-    expect(formatTokenCount(1_048_576)).toBe('1.05M')
-    expect(formatTokenCount(0)).toBe('')
   })
 })

@@ -8,7 +8,8 @@
 import { resolve } from 'node:path'
 import { EmperorError } from '../../errors'
 import type { SessionEntry } from '../../sessions/store'
-import type { HoldReason } from '../agent/inbox'
+
+export type HoldReason = 'approval' | 'question' | 'paused' | 'stopped'
 
 /** One conversation's scope: its project and where its tools work. */
 export interface SessionScope {

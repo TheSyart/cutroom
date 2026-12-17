@@ -5,7 +5,7 @@
 > 最后核验：2026-12-18<br>
 > 事实源：[工具注册与模式切换](../../packages/core/src/harness/host/host.ts)、[工程工具定义](../../packages/core/src/editing/tools.ts)、[托管 CLI 清单](../../packages/core/src/bridge/cutroom-mcp-host.ts)、[独立 MCP 会话](../../packages/core/src/bridge/external-mcp-session.ts)、[插件编译](../../packages/core/src/bridge/external-plugin-compiler.ts)、[外部插件安装](../../packages/core/src/bridge/external-plugin-installer.ts)、[内置 Skill](../../skills/)
 
-下表列出 Cutroom 内置 Agent 使用的 **56 个视频、资源库、开放平台与抖音只读领域工具**、**4 个宿主会话工具**（合计 60 个）以及 **10 个随包制作 Skill**。每轮实际可见工具随工程状态、运行模式（普通剪辑 vs 自主精剪）与接入入口（内置 Agent / 托管 CLI / 独立 MCP）变化。
+下表列出 Cutroom 面向应用内 ACP 托管 CLI（Claude Code / Codex / Antigravity / Grok）与外部独立 MCP 暴露的视频、资源库、开放平台与抖音只读领域工具以及 **10 个随包制作 Skill**。每轮实际可见工具随工程状态、运行模式（普通剪辑 vs 自主精剪）与接入入口（内部 ACP / 外部 MCP）变化。
 
 ## 在工程里修改、审片和移交
 
@@ -22,11 +22,7 @@ Cutroom 采用三层解耦结构（宿主规则 → 10 角色业务 Skill → �
 
 | 入口文件 / 模块                                                                                       | 实际运行时角色                                       | 注入时机与对象                                                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `templates/agent/persona.md`                                                                          | **静态 `system` 人格层**                             | 内置 Agent 会话启动时写入固定 system prefix（[assembler.ts](../../packages/core/src/harness/prompt/assembler.ts)）。                                                 |
-| `VIDEO_EDITING_PROMPT`（`host-core.ts`）                                                              | **运行时动态上下文快照**（`order: 120`）             | 绑定视频工程时随会话上下文注入（[video-tools-installer.ts](../../packages/core/src/harness/host/video-tools-installer.ts)）。                                        |
-| `templates/agent/motion/SKILL.md`                                                                     | **宿主注入动效触发指引**（`order: 122`）             | 随绑定编辑上下文注入，仅作轻量触发索引；完整动效正文仍由 `skill("motion-director")` 按需加载。                                                                       |
-| `PRECISION_EDITING_PROMPT`（`precision-runtime.ts`）                                                  | **精剪运行期动态快照**（`order: 121`）               | 仅在自主精剪任务运行中注入，控制阶段门禁与草稿回读。                                                                                                                 |
-| `cutroomCliTurnPrompt`（`cli-bridge-coordinator.ts`）                                                 | **托管 CLI 每轮前置指令**                            | 应用内选择 Codex / Claude Code / Antigravity CLI 时注入每轮前缀，并同步 10 个内置 Skill 到工作目录。                                                                 |
+| `cutroomCliTurnPrompt`（`cli-bridge-coordinator.ts`）                                                 | **内部 ACP 每轮前置指令**                            | 应用内选择 Claude Code / Codex / Antigravity / Grok CLI 时注入每轮前缀，并同步 10 个内置 Skill 到工作目录。                                                           |
 | `direct-project` / `make-topic-film`（`external-mcp-session.ts`）                                     | **独立 MCP 提示词模板**（`role: "user"`）            | 外部客户端连接 `cutroom-mcp` 并调用 `prompts/get` 时返回的用户消息模板，不直接改写外部宿主 system prompt。                                                           |
 | `EXTERNAL_CUTROOM_MCP_INSTRUCTIONS`（`external-mcp-http.ts`）                                         | **独立 MCP 握手总路由**（`initialize.instructions`） | 任意外部 MCP 客户端握手即自动获得 Step 0 工程绑定契约、10 角色技能速查与 4 条防坑红线。                                                                              |
 | `cutroom-*` 外部插件包 + `cutroom_skill`（`external-plugin-compiler.ts` / `external-mcp-session.ts`） | **跨宿主命名空间技能与 `#ID` 切片自举**              | 通过「设置 › 外部 Agent 插件」或官方商店把 10 套 `cutroom-*` 技能装入外部宿主；需要具体工艺配方或绑定工程 `.cutroom/skills` 时调用免绑工程只读工具 `cutroom_skill`。 |

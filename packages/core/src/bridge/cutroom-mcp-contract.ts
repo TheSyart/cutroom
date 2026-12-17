@@ -1,5 +1,5 @@
 import type { ToolExecutionResult } from '../harness/tools/definition'
-import type { ToolSchema } from '../llm/types'
+import type { ToolSchema } from '../types/messages'
 import type { ResolvedSkill } from '../skills/file-loader'
 
 export interface ProjectBinding {

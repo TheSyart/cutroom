@@ -5,7 +5,7 @@
  * Strictly isolated from `LlmClient` / `PiAiAdapter` and never stores or reads
  * external CLI account secrets or OAuth tokens.
  */
-import type { CliModelSelection, ContentBlock } from '../llm/types'
+import type { CliModelSelection, ContentBlock } from '../types/messages'
 import type { CliBridgeProviderId } from '../config/model-config'
 import type {
   AttachmentDeliveryItem,
@@ -133,6 +133,13 @@ export type CliBridgeStreamEvent =
       verifiedInstanceKey?: string | null
     }
   | { type: 'done'; reply: string }
+  | {
+      type: 'usage'
+      inputTokens: number
+      outputTokens: number
+      cacheReadTokens?: number
+      cacheWriteTokens?: number
+    }
   | { type: 'error'; message: string }
 
 export type CliBridgeResumeOutcomeKind =

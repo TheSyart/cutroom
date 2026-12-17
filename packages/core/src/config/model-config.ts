@@ -1,13 +1,98 @@
 import { agyVariant, agyFamilyName } from '../model/antigravity-model-id'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync } from 'node:fs'
-import { open, readFile } from 'node:fs/promises'
+import { open, readFile, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname, extname, join, resolve } from 'node:path'
 import { ValidationError } from '../errors'
-import { PROVIDERS, findByName, normalizeApiBase } from '../llm/catalog'
 import { isSealedSecret, type SecretSealer } from '../security/secret-sealer'
 import { logger } from '../util/log'
+
+interface AcpProviderSpec {
+  readonly name: CliBridgeProviderId
+  readonly displayName: string
+  readonly defaultProtocol: 'cli-bridge'
+  readonly protocols: readonly ['cli-bridge']
+  readonly apiBases: Readonly<Record<string, string>>
+  readonly aliases?: readonly string[]
+}
+
+const PROVIDERS: readonly AcpProviderSpec[] = [
+  {
+    name: 'claude_code',
+    displayName: 'Claude Code',
+    defaultProtocol: 'cli-bridge',
+    protocols: ['cli-bridge'],
+    apiBases: { 'cli-bridge': '' },
+    aliases: ['claude'],
+  },
+  {
+    name: 'codex_cli',
+    displayName: 'Codex CLI',
+    defaultProtocol: 'cli-bridge',
+    protocols: ['cli-bridge'],
+    apiBases: { 'cli-bridge': '' },
+    aliases: ['codex'],
+  },
+  {
+    name: 'antigravity_cli',
+    displayName: 'Antigravity',
+    defaultProtocol: 'cli-bridge',
+    protocols: ['cli-bridge'],
+    apiBases: { 'cli-bridge': '' },
+    aliases: ['antigravity', 'agy'],
+  },
+  {
+    name: 'grok_cli',
+    displayName: 'Grok CLI',
+    defaultProtocol: 'cli-bridge',
+    protocols: ['cli-bridge'],
+    apiBases: { 'cli-bridge': '' },
+    aliases: ['grok'],
+  },
+]
+
+function findByName(name: string): AcpProviderSpec | undefined {
+  const key = name.trim().toLowerCase()
+  return PROVIDERS.find(
+    (spec) =>
+      spec.name === key || spec.aliases?.some((alias) => alias === key),
+  )
+}
+
+function normalizeApiBase(_protocol: string, raw: string): string {
+  return raw.trim().replace(/\/+$/, '')
+}
+
+/** Files from the retired built-in LLM / OAuth / DeepSeek search modes. */
+const DEPRECATED_LLM_FILES = [
+  'oauth_credentials.json',
+  'web-search.json',
+] as const
+
+/**
+ * Remove retired built-in LLM credential files without touching media cloud
+ * configs (`media_suite_config.json`, `video-analysis.json`, etc.).
+ */
+export async function purgeDeprecatedLlmFiles(
+  dataDir: string,
+): Promise<string[]> {
+  const removed: string[] = []
+  for (const filename of DEPRECATED_LLM_FILES) {
+    const target = join(dataDir, filename)
+    if (!existsSync(target)) continue
+    try {
+      await rm(target, { force: true })
+      removed.push(filename)
+    } catch (error) {
+      logger.warn('failed to remove deprecated LLM file', {
+        file: target,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+  return removed
+}
 import {
   AtomicSnapshot,
   type PersistenceAdapter,
@@ -766,7 +851,7 @@ function normalizeEntry(
   const validProtocol = protocol as ModelProtocol
   if (transport !== null && transport !== 'chat-completions')
     throw new ValidationError(`transport 无效: ${transport}`)
-  const protocols = findByName(provider)?.protocols ?? []
+  const protocols: readonly string[] = findByName(provider)?.protocols ?? []
   if (!protocols.includes(validProtocol))
     throw new ValidationError(
       `provider ${provider} 不支持 protocol: ${validProtocol}`,
@@ -958,14 +1043,32 @@ function normalizeV2(raw: RawRecord): ModelConfigV2 {
 interface LenientV2 {
   config: ModelConfigV2
   rejected: RejectedModelEntry[]
-  /** The file's models in order: normalized entries and rejected raw ones. */
+  /** The file's models in order: normalized ACP entries and rejected raw ones. */
   diskModels: unknown[]
+  /** Count of retired non-ACP (API Key / OAuth / Coding Plan / local LLM) entries stripped on load. */
+  strippedNonAcp: number
+}
+
+function isRawExternalCliEntry(record: RawRecord): boolean {
+  const authMode = optionalString(record.authMode)
+  const protocol = optionalString(record.protocol)
+  const provider = optionalString(record.provider)?.toLowerCase()
+  if (authMode === 'external_cli' || protocol === 'cli-bridge') return true
+  if (
+    provider === 'claude_code' ||
+    provider === 'codex_cli' ||
+    provider === 'antigravity_cli' ||
+    provider === 'grok_cli'
+  ) {
+    return true
+  }
+  return false
 }
 
 /**
- * Read a v2 file entry by entry (CORE-30): a bad entry goes to `rejected`
- * and stays in `diskModels` at its place; the others load normally. A
- * policy that no longer validates (its fallback was rejected) is dropped.
+ * Read a v2 file entry by entry: automatically strips retired non-ACP entries
+ * (API Key / Coding Plan / Codex OAuth / local LLM) and ensures zero LLM keys
+ * remain while preserving all official ACP entries.
  */
 function normalizeV2Lenient(raw: RawRecord): LenientV2 {
   if (raw.schemaVersion !== 2)
@@ -976,12 +1079,22 @@ function normalizeV2Lenient(raw: RawRecord): LenientV2 {
   const rejected: RejectedModelEntry[] = []
   const diskModels: unknown[] = []
   const ids = new Set<string>()
+  let strippedNonAcp = 0
   raw.models.forEach((item: unknown, index: number) => {
     const record = isRecord(item) ? item : {}
+    if (!isRawExternalCliEntry(record)) {
+      strippedNonAcp += 1
+      return
+    }
     try {
       if (!isRecord(item))
         throw new ValidationError(`第 ${index + 1} 个模型条目格式无效`)
       const entry = normalizeEntry(item, { allowMissingEntryId: true })
+      if (resolveModelAuthMode(entry) !== 'external_cli') {
+        strippedNonAcp += 1
+        return
+      }
+      entry.apiKey = null
       if (ids.has(entry.entryId))
         throw new ValidationError(`entryId 重复: ${entry.entryId}`)
       ids.add(entry.entryId)
@@ -998,26 +1111,17 @@ function normalizeV2Lenient(raw: RawRecord): LenientV2 {
       diskModels.push(item)
     }
   })
-  const activeModelId = optionalString(raw.activeModelId)
+  const requestedActive = optionalString(raw.activeModelId)
+  const resolvedActive =
+    requestedActive && models.some((m) => m.entryId === requestedActive)
+      ? requestedActive
+      : (models[0]?.entryId ?? null)
   const config: ModelConfigV2 = {
     schemaVersion: 2,
-    activeModelId: models.length ? activeModelId : null,
+    activeModelId: resolvedActive,
     models,
   }
-  if (raw.policy !== undefined) {
-    try {
-      config.policy = normalizeExecutionPolicy(
-        raw.policy,
-        models,
-        config.activeModelId,
-      )
-    } catch (error) {
-      logger.warn('model_config policy dropped; it no longer validates', {
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
-  return { config, rejected, diskModels }
+  return { config, rejected, diskModels, strippedNonAcp }
 }
 
 /** The rejected entries in a stored file (raw), or none. */
@@ -1631,8 +1735,27 @@ async function loadModelConfigLocked(
     const rawDoc = await readCutroomConfigRaw(rootOrFile)
     const loaded = cutroomModelsSectionToRawV2(rawDoc)
     const lenient = normalizeV2Lenient(loaded)
-    const opened = openStoredKeys(lenient.config, opts.sealer)
-    return runtimeConfig(opened.config, opened.unreadable, lenient.rejected)
+    const rawSection = isRecord(rawDoc?.models) ? rawDoc.models : {}
+    const needsPersist =
+      lenient.strippedNonAcp > 0 ||
+      rawSection.policy !== undefined ||
+      optionalString(rawSection.activeModelId) !== lenient.config.activeModelId
+    if (needsPersist) {
+      try {
+        await mutateCutroomConfigRaw(rootOrFile, (doc) => {
+          const modelsSection = isRecord(doc.models) ? { ...doc.models } : {}
+          delete modelsSection.policy
+          modelsSection.activeModelId = lenient.config.activeModelId
+          modelsSection.entries = lenient.diskModels
+          return { ...doc, models: modelsSection }
+        })
+      } catch (error) {
+        logger.warn('failed to persist cleaned ACP-only cutroom.config.json', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return runtimeConfig(lenient.config, new Map(), lenient.rejected)
   }
   const path = configPath(rootOrFile)
   if (opts.create !== false && !existsSync(path))

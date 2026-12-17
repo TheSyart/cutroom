@@ -18,7 +18,6 @@ it('projects old tool and delegated turns for the conversation history', () => {
       'assistant_done',
       'tool_call',
       'tool_result',
-      'subagent_start',
     ]),
   )
   expect(events.every((event) => event.session_id === root.header.id)).toBe(

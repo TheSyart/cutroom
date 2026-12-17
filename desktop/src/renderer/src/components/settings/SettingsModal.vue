@@ -28,16 +28,14 @@ import { settingsPageKey, useSettingsRoute } from './useSettingsRoute'
 const SECTION_BODIES: Record<keyof typeof EDITOR_SETTINGS_SECTIONS, Component> =
   {
     acp: defineAsyncComponent(() => import('./PlansSection.vue')),
-    api_key: defineAsyncComponent(() => import('./ModelSection.vue')),
+    external_agents: defineAsyncComponent(
+      () => import('./ExternalAgentsSection.vue'),
+    ),
     tokens: defineAsyncComponent(() => import('./TokensSection.vue')),
     media_engine: defineAsyncComponent(
       () => import('./MediaEngineSection.vue'),
     ),
-    search: defineAsyncComponent(() => import('./WebSearchSection.vue')),
     skills: defineAsyncComponent(() => import('./SkillsSection.vue')),
-    external_agents: defineAsyncComponent(
-      () => import('./ExternalAgentsSection.vue'),
-    ),
     workspace: defineAsyncComponent(
       () => import('./WorkspaceStorageSection.vue'),
     ),

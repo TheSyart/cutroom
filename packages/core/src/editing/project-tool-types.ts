@@ -1,4 +1,4 @@
-import type { Agent } from '../harness/agent/agent'
+import type { SessionHandle as Agent } from '../harness/session-handle'
 import type { ApprovalService } from '../harness/approval/service'
 import type { AttachmentStore } from '../attachments/store'
 import type { VideoProjectService } from './project-store'

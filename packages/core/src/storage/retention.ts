@@ -26,10 +26,11 @@
 import { lstat, readdir, rm } from 'node:fs/promises'
 import { existsSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { PROBE_RUNTIME_ID } from '../harness/delegation/runtime'
 import { spillSessionDir } from '../harness/tools/spill'
 import { SESSION_TRASH_DIR } from '../session-log/store'
 import type { RuntimePaths } from '../runtime/paths'
+
+const PROBE_RUNTIME_ID = 'dlg-probe'
 
 const DAY = 24 * 60 * 60 * 1000
 /** Orphan spill, and a delegation home nothing knows, after this. */

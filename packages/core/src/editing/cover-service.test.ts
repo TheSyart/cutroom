@@ -96,20 +96,10 @@ function backends() {
     generate,
   }
 }
-async function fixture(brief?: { title: string; ratios: string[] }) {
+async function fixture() {
   const b = backends()
-  const { api, root, stateRoot, adapter, events } = await makeApi({
+  const { api, root, stateRoot, events } = await makeApi({
     extra: { imageGenerationBackends: b.providers },
-    replies: brief
-      ? [
-          {
-            tools: [
-              { name: 'video_cover', args: { action: 'generate', brief } },
-            ],
-          },
-          { text: '已生成。' },
-        ]
-      : [],
   })
   apis.add(api)
   roots.add(root)
@@ -123,7 +113,6 @@ async function fixture(brief?: { title: string; ratios: string[] }) {
     ...b,
     events,
     api,
-    adapter,
     root,
     stateRoot,
     folder: opened.projectPath,
@@ -135,10 +124,7 @@ async function fixture(brief?: { title: string; ratios: string[] }) {
 }
 describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
   it('attributes the first imported original to its running chat call before the second provider response', async () => {
-    const { api, binding, generate } = await fixture({
-      title: '分批出图',
-      ratios: ['16:9', '3:4'],
-    })
+    const { api, binding, generate } = await fixture()
     let release!: () => void
     const gate = new Promise<void>((resolve) => {
       release = resolve
@@ -152,31 +138,36 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
       return { bytes: png('120x160'), source: 'cutroom_oauth' }
     })
     api.host.setPermissionPreset(binding.sessionId, 'danger-full-access')
-    const turn = api.chat.submit({
-      sessionId: binding.sessionId,
-      content: '制作两张封面。',
+    const agent = api.host.agentFor(binding.sessionId)
+    agent.session.append('turn/start', { turn: 1 })
+    const callId = 'cover-call-1'
+    const turn = api.host.tools.execute({
+      callId,
+      name: 'video_cover',
+      arguments: {
+        action: 'generate',
+        brief: { title: '分批出图', ratios: ['16:9', '3:4'] },
+      },
+      agent,
+      signal: new AbortController().signal,
     })
+    let receipt: Awaited<typeof turn>
     try {
       await waitFor(() => generate.mock.calls.length === 2)
-      const log = api.host.agentFor(binding.sessionId).session.events
-      const call = log.find((event) => event.type === 'tool/call')
-      expect(log.some((event) => event.type === 'tool/result')).toBe(false)
       const { project } = await api.videoProject.inspect(binding.sessionId)
       expect(project.assets).toHaveLength(1)
       expect(project.assets[0]?.generation?.chatCall).toEqual({
         sessionId: binding.sessionId,
-        callId: call?.data.callId,
+        callId,
       })
     } finally {
       release()
-      await turn
+      receipt = await turn
+      agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     }
     const { project } = await api.videoProject.inspect(binding.sessionId)
     expect(project.assets).toHaveLength(2)
-    const receipt = api.host
-      .agentFor(binding.sessionId)
-      .session.events.find((e) => e.type === 'tool/result')
-    expect(receipt?.data.meta).toMatchObject({
+    expect(receipt.meta).toMatchObject({
       generatedAssetIds: project.assets.map((a) => a.id),
     })
   })
@@ -318,7 +309,7 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
     expect((await again.videoCover.get(binding)).mainAssetId).toBe(main.assetId)
   }, 30_000)
   it('uses the selected historical PNG through chat, preserves identity, and recovers a failed ratio using its latest available original', async () => {
-    const { api, adapter, binding, generate, root, folder } = await fixture()
+    const { api, binding, generate, root, folder } = await fixture()
     const identityBytes = png('120x120', 'green'),
       firstBytes = png('160x90', 'blue'),
       secondBytes = png('160x90', 'yellow'),
@@ -372,27 +363,22 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
       bytes: thirdBytes,
       source: 'cutroom_oauth',
     })
-    adapter.push(
-      {
-        tools: [
-          {
-            name: 'video_cover',
-            args: { action: 'retry', setId: set.id, baseVariantId: first.id },
-          },
-        ],
-      },
-      { text: '已重做。' },
-    )
     api.host.setPermissionPreset(binding.sessionId, 'danger-full-access')
-    await api.chat.submit({
-      sessionId: binding.sessionId,
-      content: '从第一版重做。',
+    const retryAgent = api.host.agentFor(binding.sessionId)
+    retryAgent.session.append('turn/start', { turn: 1 })
+    const receipt = await api.host.tools.execute({
+      callId: 'cover-retry-1',
+      name: 'video_cover',
+      arguments: { action: 'retry', setId: set.id, baseVariantId: first.id },
+      agent: retryAgent,
+      signal: new AbortController().signal,
+    })
+    retryAgent.session.append('turn/end', {
+      turn: 1,
+      reason: { kind: 'completed' },
     })
     const third = (await api.videoCover.get(binding)).sets[0]!.variants[2]!
-    const receipt = api.host
-      .agentFor(binding.sessionId)
-      .session.events.find((e) => e.type === 'tool/result')
-    expect(receipt?.data.meta).toMatchObject({
+    expect(receipt.meta).toMatchObject({
       generatedAssetIds: [third.assetId],
       failedRatios: [],
     })
@@ -471,23 +457,26 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
   }, 10_000)
 
   it('shares the same tool and UI state, rejects stale project IDs, exports through contained directories, and follows project imagery by default', async () => {
-    const { api, folder, binding, generate, root, events } = await fixture({
-      title: 'One!',
-      ratios: ['16:9'],
-    })
+    const { api, folder, binding, generate, root, events } = await fixture()
     const agent = api.host.agentFor(binding.sessionId)
     expect(api.host.tools.get('video_cover', agent)).toBeDefined()
     const chat = api.host.agentFor(
       api.host.kept.sessionStore.create('chat', { mode: 'chat' }).id,
     )
     expect(api.host.tools.get('video_cover', chat)).toBeUndefined()
-    api.host.setPlanMode(binding.sessionId, true)
-    expect(api.host.controlPayload(binding.sessionId).plan).toBe(false)
     api.host.setPermissionPreset(binding.sessionId, 'danger-full-access')
-    await api.chat.submit({
-      sessionId: binding.sessionId,
-      content: '做一张横版封面。',
+    agent.session.append('turn/start', { turn: 1 })
+    const receipt = await api.host.tools.execute({
+      callId: 'cover-one-1',
+      name: 'video_cover',
+      arguments: {
+        action: 'generate',
+        brief: { title: 'One!', ratios: ['16:9'] },
+      },
+      agent,
+      signal: new AbortController().signal,
     })
+    agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     const set = (await api.videoCover.get(binding)).sets[0]!
     expect(events).toContainEqual(
       expect.objectContaining({
@@ -496,19 +485,12 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
         project_id: binding.projectId,
       }),
     )
-    expect(agent.session.events).toContainEqual(
-      expect.objectContaining({
-        type: 'tool/result',
-        data: expect.objectContaining({
-          meta: {
-            coverSetId: set.id,
-            projectId: binding.projectId,
-            generatedAssetIds: [set.variants[0]?.assetId],
-            failedRatios: [],
-          },
-        }),
-      }),
-    )
+    expect(receipt.meta).toEqual({
+      coverSetId: set.id,
+      projectId: binding.projectId,
+      generatedAssetIds: [set.variants[0]?.assetId],
+      failedRatios: [],
+    })
     expect(set.variants).toHaveLength(1)
     expect(set.variants[0]).toMatchObject({ ratio: '16:9', status: 'ready' })
     await expect(

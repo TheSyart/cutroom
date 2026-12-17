@@ -101,20 +101,10 @@ export const contextDefinition: ConversationDefinition<ContextChatData> = {
       event.data.source.kind === 'context'
     )
       return { id: String(event.seq), role: 'start' }
-    if (isEvent(event, 'instructions/baseline') && event.data.files.length > 0)
-      return { id: String(event.seq), role: 'start' }
     return null
   },
   start: (_context, match) => {
     const event = match.event
-    if (isEvent(event, 'instructions/baseline')) {
-      return {
-        origin: 'instructions',
-        seq: event.seq,
-        time: event.time,
-        files: event.data.files,
-      }
-    }
     if (!isEvent(event, 'user/message') || event.data.source.kind !== 'context')
       throw new Error('context start requires a context message')
     const source = event.data.source

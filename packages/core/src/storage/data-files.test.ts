@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CoreApi } from '../api/core-api'
 import { makeApi } from '../api/test-helpers'
+import { saveModelEntry } from '../config/model-config'
 import { runDataMigrations } from '../migrations/runner'
 import { declaredVersion } from '../store/persistence'
 
@@ -74,20 +75,18 @@ describe('the data file inventory', () => {
     const { api, stateRoot } = fixture
 
     await api.sessions.setDefaults({ permission: 'read-only' }, VIEW)
-    await api.model.saveEntry(
-      {
-        provider: 'openai',
-        protocol: 'openai',
-        modelId: 'gpt-5.2',
-        displayName: 'Scan',
-        apiKey: 'sk-rel03-scan',
-        apiBase: 'https://api.openai.com/v1',
-        maxTokens: 8192,
-        reasoningEffort: 'high',
-        contextWindowTokens: 128000,
-      } as never,
-      VIEW,
-    )
+    await saveModelEntry(stateRoot, {
+      provider: 'codex_cli',
+      protocol: 'cli-bridge',
+      authMode: 'external_cli',
+      modelId: 'gpt-5.4',
+      displayName: 'Scan',
+      apiKey: null,
+      apiBase: 'cli://codex',
+      maxTokens: 65536,
+      reasoningEffort: 'high',
+      contextWindowTokens: 1_000_000,
+    })
     api.sessions.create({ title: 'scan' })
     api.sessions.list()
     const states = inspectDataFiles(stateRoot)
