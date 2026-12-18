@@ -16,55 +16,94 @@ export type Hit = Omit<Entry, 'terms' | 'actions'> & {
   scoreParts: Record<string, number>
   evidence: string[]
   reasonCodes: string[]
+  usageMode?: 'direct_or_reference' | 'reference_adapt'
 }
 export function rank(
   intent: Intent,
   entries: Entry[],
   history = new Map<string, { used: number; shown: number }>(),
 ) {
-  const q = norm(intent.query ?? intent.goal)
-  const ids = new Set(
-    [...intent.preferredIds, ...(q.match(/\b[a-z]+\d[a-z0-9]*\b/g) ?? [])].map(
-      (x) => x.toUpperCase(),
-    ),
-  )
+  const qRaw = intent.query
+    ? `${intent.query} ${intent.goal}`
+    : intent.goal
+  const q = norm(qRaw)
+  const knownIds = new Set(entries.map((e) => e.ref.id.toUpperCase()))
+  const matchedKnownIds = (q.match(/\b[a-z]+\d[a-z0-9]*\b/g) ?? [])
+    .map((x) => x.toUpperCase())
+    .filter((x) => knownIds.has(x))
+  const ids = new Set([
+    ...intent.preferredIds.map((x) => x.toUpperCase()),
+    ...matchedKnownIds,
+  ])
   const avoid = intent.avoid.map(norm)
   const terms = words(q)
   const actions = words(intent.events.map((x) => x.action).join(' '))
   const concepts = groups.filter((g) => g.some((t) => q.includes(t)))
+  const nonStandardStage =
+    intent.mode !== 'stage' ||
+    (intent.width !== undefined &&
+      intent.height !== undefined &&
+      intent.width * 9 !== intent.height * 16)
   const results: Hit[] = []
   for (const x of entries) {
     if (x.access === 'blocked' || !intent.kinds.includes(x.ref.kind)) continue
     const exact = ids.has(x.ref.id.toUpperCase())
     if (ids.size && !exact) continue
     const title = norm(x.label),
+      meta = norm(
+        [
+          x.category ?? '',
+          ...(x.scenes ?? []),
+          ...(x.tags ?? []),
+          x.fit ?? '',
+        ].join(' '),
+      ),
       data = norm(x.label + ' ' + x.actions + ' ' + x.terms)
     if (avoid.some((t) => data.includes(t))) continue
     const matches = terms.filter((t) => data.includes(t))
+    const metaMatches = matches.filter(
+      (t) => title.includes(t) || meta.includes(t),
+    )
     const synonyms = concepts
       .map(
         (g) =>
-          g.find((t) => title.includes(t)) ?? g.find((t) => data.includes(t)),
+          g.find((t) => title.includes(t)) ??
+          g.find((t) => meta.includes(t)) ??
+          g.find((t) => data.includes(t)),
+      )
+      .filter((t): t is string => !!t)
+    const metaSynonyms = concepts
+      .map(
+        (g) =>
+          g.find((t) => title.includes(t)) ?? g.find((t) => meta.includes(t)),
       )
       .filter((t): t is string => !!t)
     if (!exact && !matches.length && !synonyms.length) continue
-    const task = exact
-      ? 1
-      : Math.min(
-          1,
-          (matches.length +
-            matches.filter((t) => title.includes(t)).length +
-            synonyms.length * 2) /
-            (terms.length + concepts.length || 1),
-        )
+    // Weight direct term & concept coverage smoothly so multi-keyword matches always outrank single-keyword ties.
+    const termCoverage = terms.length
+      ? (matches.length * 0.65 + metaMatches.length * 0.35) /
+        Math.min(terms.length, 10)
+      : 0
+    const conceptCoverage = concepts.length
+      ? (synonyms.length * 0.6 + metaSynonyms.length * 0.4) /
+        Math.min(concepts.length, 6)
+      : 0
+    const rawTask =
+      concepts.length > 0
+        ? termCoverage * 0.55 + conceptCoverage * 0.65
+        : termCoverage * 1.1
+    const task = exact ? 1 : Math.min(1, rawTask)
     const action = actions.length
       ? actions.filter((t) => data.includes(t)).length / actions.length
       : Math.min(
           1,
-          (synonyms.length +
-            matches.filter((t) => title.includes(t) || x.actions.includes(t))
-              .length) /
-            (concepts.length + 1),
+          (metaSynonyms.length * 1.2 +
+            synonyms.length * 0.6 +
+            matches.filter(
+              (t) => title.includes(t) || meta.includes(t) || x.actions.includes(t),
+            ).length *
+              0.7) /
+            (Math.min(concepts.length, 6) * 1.6 + Math.min(terms.length, 8) * 0.4 + 1),
         )
     const fit =
       intent.durationMs && x.durationMs
@@ -83,15 +122,26 @@ export function rank(
       history: (5 * ((prior?.used ?? 0) + 2)) / ((prior?.shown ?? 0) + 4),
     }
     const { terms: _terms, actions: _actions, ...summary } = x
+    const evidenceList = exact
+      ? [x.ref.id]
+      : [...new Set([...metaSynonyms, ...synonyms, ...metaMatches, ...matches])].slice(
+          0,
+          8,
+        )
     results.push({
       ...summary,
+      ...(x.ref.kind === 'recipe'
+        ? {
+            usageMode: nonStandardStage
+              ? 'reference_adapt'
+              : 'direct_or_reference',
+          }
+        : {}),
       scoreParts,
       score:
         Math.round(Object.values(scoreParts).reduce((a, b) => a + b, 0) * 100) /
         100,
-      evidence: exact
-        ? [x.ref.id]
-        : [...new Set([...matches, ...synonyms])].slice(0, 8),
+      evidence: evidenceList,
       reasonCodes: [
         exact ? 'exact_id' : 'keyword',
         x.access,

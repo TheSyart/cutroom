@@ -215,6 +215,57 @@ describe('MotionStylePicker & 374-style catalog', () => {
     expect(selected.value).toEqual(['MF1', 'K1'])
   })
 
+  it('filters by scene preset and craft tier, and renders enriched detail fields', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const selected = ref<string[]>([])
+    app = createApp(() =>
+      h(MotionStylePicker, {
+        open: true,
+        selectedIds: selected.value,
+        'onUpdate:selectedIds': (ids: string[]) => {
+          selected.value = ids
+        },
+      }),
+    )
+    app.mount(host)
+    await flush()
+
+    // Filter by CRAFTED tier (>= 30 native flagship styles)
+    document
+      .querySelector<HTMLButtonElement>('[data-tier-tab="CRAFTED"]')!
+      .click()
+    await flush()
+    expect(
+      document.querySelector('[data-style-option="IH1"]'),
+    ).not.toBeNull()
+    expect(document.querySelector('[data-style-option="L1"]')).toBeNull()
+
+    // Filter by scene preset 机械与3D within CRAFTED
+    document
+      .querySelector<HTMLButtonElement>('[data-scene-tab="机械与3D"]')!
+      .click()
+    await flush()
+    const ih1 = document.querySelector<HTMLButtonElement>(
+      '[data-style-option="IH1"]',
+    )!
+    expect(ih1).not.toBeNull()
+    ih1.click()
+    await flush()
+
+    expect(
+      document.querySelector('[data-testid="motion-detail-tier"]')?.textContent,
+    ).toContain('精制画廊')
+    expect(
+      document.querySelector('[data-testid="motion-detail-scenes"]')
+        ?.textContent,
+    ).toContain('机械与3D')
+    expect(
+      document.querySelector('[data-testid="motion-detail-hint"]')?.textContent
+        ?.length,
+    ).toBeGreaterThan(10)
+  })
+
   it('formats and prepends motion style directives idempotently', () => {
     const directive = formatMotionStyleDirective(['B6', 'CN1'])
     expect(directive).toContain('B6')

@@ -231,10 +231,48 @@ export const motionDrawProgram = `(objects, config) => {
           antialias: true,
           preserveDrawingBuffer: true,
         })
+        if (window.THREE.ACESFilmicToneMapping !== undefined) {
+          renderer.toneMapping = window.THREE.ACESFilmicToneMapping
+          renderer.toneMappingExposure = 1.06
+        }
+        if (window.THREE.SRGBColorSpace !== undefined) {
+          renderer.outputColorSpace = window.THREE.SRGBColorSpace
+        }
+        if (renderer.shadowMap) {
+          renderer.shadowMap.enabled = true
+          if (window.THREE.PCFSoftShadowMap !== undefined) {
+            renderer.shadowMap.type = window.THREE.PCFSoftShadowMap
+          }
+        }
+        let studioEnv = null
+        try {
+          if (window.THREE.PMREMGenerator) {
+            const pmrem = new window.THREE.PMREMGenerator(renderer)
+            pmrem.compileEquirectangularShader?.()
+            const envScene = new window.THREE.Scene()
+            envScene.background = new window.THREE.Color(0x1e222b)
+            const panel = (w, h, color, pos, rot) => {
+              const m = new window.THREE.Mesh(
+                new window.THREE.PlaneGeometry(w, h),
+                new window.THREE.MeshBasicMaterial({ color, side: window.THREE.DoubleSide }),
+              )
+              m.position.set(pos[0], pos[1], pos[2])
+              m.rotation.set(rot[0], rot[1], rot[2])
+              envScene.add(m)
+            }
+            panel(18, 12, 0xfff8ee, [0, 9, 2], [Math.PI / 2, 0, 0])
+            panel(12, 8, 0xffe4c4, [-9, 4, 5], [0, Math.PI / 2.4, 0])
+            panel(12, 8, 0xb8d8ff, [9, 3, -4], [0, -Math.PI / 2.2, 0])
+            panel(16, 10, 0x2c3240, [0, -6, 0], [-Math.PI / 2, 0, 0])
+            studioEnv = pmrem.fromScene(envScene, 0.04)
+            pmrem.dispose()
+          }
+        } catch {}
         renderer.setSize(pw, ph, false)
         renderer.setClearColor(0x000000, 0)
         slot = {
           renderer,
+          studioEnv,
           lost: false,
           ctx: Object.freeze({
             width: logicalW,
@@ -252,10 +290,16 @@ export const motionDrawProgram = `(objects, config) => {
           slot.lost = true
         })
         slot.state = (typeof setupFn === 'function' ? setupFn(window.THREE, slot.ctx) : null) || {}
+        if (studioEnv && slot.state?.scene && !slot.state.scene.environment) {
+          slot.state.scene.environment = studioEnv.texture
+        }
         webglSlots.set(slotKey, slot)
         window.registerCutroom3dCleanup?.(() => {
           try {
             slot.state?.dispose?.()
+          } catch {}
+          try {
+            slot.studioEnv?.dispose?.()
           } catch {}
           try {
             disposeThreeScene(slot.state?.scene)

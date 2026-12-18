@@ -1,20 +1,45 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export function recipePlugin(root: string) {
   const key = 'virtual:cutroom-recipes'
   const sources = 'virtual:cutroom-draw-sources'
+  const tiers = 'virtual:cutroom-craft-tiers'
   return {
     name: 'cutroom-recipes',
     resolveId(id: string) {
-      if (id === key || id === sources) return '\0' + id
+      if (id === key || id === sources || id === tiers) return '\0' + id
     },
     async load(id: string) {
-      if (id !== '\0' + key && id !== '\0' + sources) return
+      if (id !== '\0' + key && id !== '\0' + sources && id !== '\0' + tiers)
+        return
       const { sourceFor, ids } = await import(
         pathToFileURL(resolve(root, '../scripts/motion-library/source.mjs'))
           .href
       )
+      if (id === '\0' + tiers) {
+        const pins = JSON.parse(
+          readFileSync(
+            resolve(root, '../packages/core/src/editing/reuse/port-lock.json'),
+            'utf8',
+          ),
+        ) as Record<string, unknown>
+        const map: Record<string, string> = {}
+        for (const name of ids as string[]) {
+          if (Object.prototype.hasOwnProperty.call(pins, name)) {
+            map[name] = 'full_port'
+          } else {
+            const { crafted, body } = sourceFor(name)
+            map[name] = crafted
+              ? 'crafted'
+              : body.length >= 3500
+                ? 'full_source'
+                : 'style_guide'
+          }
+        }
+        return 'export default ' + JSON.stringify(map)
+      }
       if (id === '\0' + sources) {
         const prefixes = new Map<string, number>()
         const fields = ids.map((name: string) => {

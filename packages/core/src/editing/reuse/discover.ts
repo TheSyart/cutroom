@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ToolError } from '../../harness/tools/definition'
 import { resolveAccess } from './access'
-import { builtin, refresh } from './index'
+import { builtin, refresh, SCENE_PRESETS } from './index'
 import { hash } from './recipe'
 import { rank, type Hit } from './rank'
 import type { Ref, Request } from './contracts'
@@ -75,6 +75,13 @@ export async function discover(ctx: Scope, args: Search) {
       cursor,
       degradedSources: q.degradedSources,
       reviewJobs: planReview(pending),
+      ...(hits.length === 0 && q.intent.kinds.includes('recipe')
+        ? {
+            availableScenePresets: SCENE_PRESETS,
+            searchTip:
+              '未直接命中动效条目，可改用标准场景预设词（如 开场钩子/概念讲解/数据对比/代码与界面/机械与3D）或中英视觉风格词（如 工业硬件/白板/柱状图/终端/赛博/水墨）重试。',
+          }
+        : {}),
     }
   }
   if (args.cursor) {

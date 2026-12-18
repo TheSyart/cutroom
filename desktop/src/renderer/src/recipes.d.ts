@@ -15,3 +15,13 @@ declare module 'virtual:cutroom-recipes' {
   >
   export default recipes
 }
+
+declare module 'virtual:cutroom-craft-tiers' {
+  export type MotionCraftTier =
+    | 'full_port'
+    | 'full_source'
+    | 'crafted'
+    | 'style_guide'
+  const tiers: Record<string, MotionCraftTier>
+  export default tiers
+}

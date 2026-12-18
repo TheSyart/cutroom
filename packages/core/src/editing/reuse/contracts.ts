@@ -126,6 +126,11 @@ export type Request =
   | z.infer<typeof collect>
 export type Access =
   'ready' | 'needs_review' | 'project_only' | 'reference_only' | 'blocked'
+export type CraftTier =
+  | 'full_port'
+  | 'full_source'
+  | 'crafted'
+  | 'style_guide'
 export type Entry = {
   ref: Ref
   label: string
@@ -137,4 +142,14 @@ export type Entry = {
   editable: boolean
   reason?: string
   durationMs?: number
+  category?: string
+  desc?: string
+  fit?: string
+  tags?: string[]
+  scenes?: string[]
+  useHint?: string
+  reference?: string
+  sourceRef?: string
+  hasLocalPort?: boolean
+  craftTier?: CraftTier
 }

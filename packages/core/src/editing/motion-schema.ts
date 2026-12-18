@@ -244,9 +244,11 @@ export type MotionAssetRef = z.infer<typeof motionAssetRefSchema>
 
 export const motionDesignBriefSchema = z
   .object({
-    look: z.string().trim().min(1).max(128),
+    look: z.string().trim().min(1).max(240),
     palette: z.array(hexColor).min(1).max(12),
     subject: id.optional(),
+    referenceIds: z.array(id).max(8).optional(),
+    referenceNote: z.string().trim().min(1).max(300).optional(),
     holds: z
       .array(
         z

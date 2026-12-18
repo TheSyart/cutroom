@@ -20,10 +20,15 @@ import {
   filterMotionStyles,
   getMotionStyleById,
   MAX_SELECTED_MOTION_STYLES,
+  MOTION_SCENE_PRESETS,
   MOTION_STYLE_ITEMS,
   MOTION_STYLE_SERIES,
+  type MotionScenePreset,
   type MotionStyleItem,
 } from './motionStyleCatalog'
+import craftTiers, { type MotionCraftTier } from 'virtual:cutroom-craft-tiers'
+
+type CraftTierFilter = 'ALL' | 'CRAFTED' | 'PORT' | 'GUIDE'
 
 const props = defineProps<{
   selectedIds: readonly string[]
@@ -35,6 +40,8 @@ const open = defineModel<boolean>('open', { default: false })
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const query = ref('')
 const activeSeries = ref('ALL')
+const activeScene = ref<'ALL' | MotionScenePreset>('ALL')
+const activeTier = ref<CraftTierFilter>('ALL')
 const focusedId = ref('')
 const selectedItems = computed(() =>
   props.selectedIds
@@ -47,6 +54,75 @@ const triggerLabel = computed(() => {
   return (
     first.id + ' · ' + first.name + (others.length ? ' +' + others.length : '')
   )
+})
+
+function craftTierOf(id: string): MotionCraftTier {
+  return craftTiers[id] ?? 'style_guide'
+}
+
+function matchesTier(item: MotionStyleItem, filter: CraftTierFilter): boolean {
+  if (filter === 'ALL') return true
+  const tier = craftTierOf(item.id)
+  if (filter === 'CRAFTED') return tier === 'crafted'
+  if (filter === 'PORT') return tier === 'full_port' || tier === 'full_source'
+  return tier === 'style_guide'
+}
+
+function tierShortLabel(id: string): string {
+  const tier = craftTierOf(id)
+  if (tier === 'crafted') return '精制'
+  if (tier === 'full_port' || tier === 'full_source') return '完整'
+  return '规范'
+}
+
+function tierFullLabel(id: string): string {
+  const tier = craftTierOf(id)
+  if (tier === 'crafted') return '精制画廊'
+  if (tier === 'full_port' || tier === 'full_source') return '完整复刻'
+  return '风格规范'
+}
+
+function tierTone(id: string): 'crafted' | 'port' | 'guide' {
+  const tier = craftTierOf(id)
+  if (tier === 'crafted') return 'crafted'
+  if (tier === 'full_port' || tier === 'full_source') return 'port'
+  return 'guide'
+}
+
+const tierOptions = computed(() => {
+  const base = filterMotionStyles(activeSeries.value, query.value).filter(
+    (item) =>
+      activeScene.value === 'ALL' || item.scenes.includes(activeScene.value),
+  )
+  const counts = {
+    ALL: base.length,
+    CRAFTED: base.filter((x) => matchesTier(x, 'CRAFTED')).length,
+    PORT: base.filter((x) => matchesTier(x, 'PORT')).length,
+    GUIDE: base.filter((x) => matchesTier(x, 'GUIDE')).length,
+  }
+  const list: { id: CraftTierFilter; label: string; count: number }[] = [
+    { id: 'ALL', label: '全部工艺', count: counts.ALL },
+    { id: 'CRAFTED', label: '精制画廊', count: counts.CRAFTED },
+    { id: 'PORT', label: '完整复刻', count: counts.PORT },
+  ]
+  if (counts.GUIDE > 0 || activeTier.value === 'GUIDE') {
+    list.push({ id: 'GUIDE', label: '风格规范', count: counts.GUIDE })
+  }
+  return list
+})
+
+const sceneOptions = computed(() => {
+  const base = filterMotionStyles(activeSeries.value, query.value).filter(
+    (item) => matchesTier(item, activeTier.value),
+  )
+  return [
+    { id: 'ALL' as const, label: '全部场景', count: base.length },
+    ...MOTION_SCENE_PRESETS.map((scene) => ({
+      id: scene,
+      label: scene,
+      count: base.filter((item) => item.scenes.includes(scene)).length,
+    })),
+  ]
 })
 
 // Show a sample of each series before repeating a series in the unfiltered grid.
@@ -64,12 +140,20 @@ const results = computed(() => {
   const exact = getMotionStyleById(query.value.trim().toUpperCase())
   if (
     exact &&
-    (activeSeries.value === 'ALL' || exact.series === activeSeries.value)
+    (activeSeries.value === 'ALL' || exact.series === activeSeries.value) &&
+    (activeScene.value === 'ALL' || exact.scenes.includes(activeScene.value)) &&
+    matchesTier(exact, activeTier.value)
   )
     return [exact]
-  return activeSeries.value === 'ALL' && !query.value.trim()
-    ? overview.value
-    : filterMotionStyles(activeSeries.value, query.value)
+  const raw =
+    activeSeries.value === 'ALL' && !query.value.trim()
+      ? overview.value
+      : filterMotionStyles(activeSeries.value, query.value)
+  return raw.filter(
+    (item) =>
+      (activeScene.value === 'ALL' || item.scenes.includes(activeScene.value)) &&
+      matchesTier(item, activeTier.value),
+  )
 })
 const cards = computed(() => {
   const seen = new Set<string>()
@@ -87,6 +171,8 @@ const group = computed(() => groups.get(active.value?.id ?? ''))
 function chooseVariant(id: string) {
   if (!results.value.some((x) => x.id === id)) {
     activeSeries.value = 'ALL'
+    activeScene.value = 'ALL'
+    activeTier.value = 'ALL'
     query.value = ''
   }
   focusedId.value = id
@@ -94,14 +180,24 @@ function chooseVariant(id: string) {
 const inCombo = computed(
   () => !!active.value && props.selectedIds.includes(active.value.id),
 )
-watch([activeSeries, query], () => catalog.value?.resetList())
+watch([activeSeries, activeScene, activeTier, query], () =>
+  catalog.value?.resetList(),
+)
 watch(open, (visible) => {
   if (visible) focusedId.value = props.selectedIds[0] ?? ''
 })
 function resetSearch() {
   query.value = ''
   activeSeries.value = 'ALL'
+  activeScene.value = 'ALL'
+  activeTier.value = 'ALL'
   void catalog.value?.focusSearch()
+}
+function filterByScene(scene: MotionScenePreset) {
+  activeScene.value = activeScene.value === scene ? 'ALL' : scene
+}
+function searchByTag(tag: string) {
+  query.value = tag
 }
 function select(item: MotionStyleItem) {
   focusedId.value = item.id
@@ -227,7 +323,7 @@ watch(
     failure.value = ''
   },
 )
-watch([query, activeSeries], () => {
+watch([query, activeSeries, activeScene, activeTier], () => {
   stopHover()
   clearTimeout(clickTimer)
 })
@@ -268,7 +364,7 @@ onBeforeUnmount(cleanup)
     v-model="query"
     title="动效库"
     detail-label="风格详情"
-    placeholder="搜索风格、编号或用途"
+    placeholder="搜索风格、编号、场景或用途"
     search-test-id="motion-style-search"
     @close="open = false"
   >
@@ -304,6 +400,44 @@ onBeforeUnmount(cleanup)
           <span class="cr-count">{{ s.count }}</span>
         </Button>
       </div>
+      <div class="sub-filters">
+        <div
+          class="scene-strip"
+          role="group"
+          aria-label="适用场景预设"
+          data-testid="motion-scene-strip"
+        >
+          <Button
+            v-for="scene in sceneOptions"
+            :key="scene.id"
+            size="sm"
+            class="scene-pill"
+            :aria-pressed="activeScene === scene.id"
+            :data-scene-tab="scene.id"
+            @click="activeScene = scene.id"
+          >
+            {{ scene.label }}<span class="cr-count">{{ scene.count }}</span>
+          </Button>
+        </div>
+        <div
+          class="tier-strip"
+          role="group"
+          aria-label="工艺等级筛选"
+          data-testid="motion-tier-strip"
+        >
+          <Button
+            v-for="tier in tierOptions"
+            :key="tier.id"
+            size="sm"
+            class="tier-pill"
+            :aria-pressed="activeTier === tier.id"
+            :data-tier-tab="tier.id"
+            @click="activeTier = tier.id"
+          >
+            {{ tier.label }}<span class="cr-count">{{ tier.count }}</span>
+          </Button>
+        </div>
+      </div>
       <div class="cr-results" data-testid="motion-style-grid">
         <section v-if="results.length" class="cr-block">
           <header class="cr-section-heading">
@@ -311,7 +445,10 @@ onBeforeUnmount(cleanup)
               {{
                 query
                   ? '搜索结果'
-                  : MOTION_STYLE_SERIES.find((s) => s.id === activeSeries)?.name
+                  : activeScene !== 'ALL'
+                    ? activeScene
+                    : MOTION_STYLE_SERIES.find((s) => s.id === activeSeries)
+                        ?.name
               }}
             </h2>
             <span class="cr-section-count">{{ results.length }}</span>
@@ -349,7 +486,12 @@ onBeforeUnmount(cleanup)
                     :engine="engine()"
                     :id="item.id"
                     :ratio="ratio"
-                    @failed="stopHover" /></span
+                    @failed="stopHover" />
+                  <span
+                    class="tier-badge"
+                    :data-tier-tone="tierTone(item.id)"
+                    >{{ tierShortLabel(item.id) }}</span
+                  ></span
                 ><span class="code">{{ item.id }}</span>
                 <span
                   v-if="selectedIds.includes(item.id)"
@@ -370,6 +512,14 @@ onBeforeUnmount(cleanup)
                       :key="i"
                       :style="{ background: color }" /></span
                 ></span>
+                <span class="card-scenes"
+                  ><span
+                    v-for="sc in item.scenes.slice(0, 2)"
+                    :key="sc"
+                    class="mini-scene"
+                    >{{ sc }}</span
+                  ></span
+                >
               </Button>
             </article>
           </div>
@@ -389,7 +539,15 @@ onBeforeUnmount(cleanup)
         class="cr-detail-scroll"
         data-testid="motion-style-detail"
       >
-        <div class="cr-category">{{ active.category }}</div>
+        <div class="detail-head-row">
+          <div class="cr-category">{{ active.category }}</div>
+          <span
+            class="detail-tier"
+            :data-tier-tone="tierTone(active.id)"
+            data-testid="motion-detail-tier"
+            >{{ tierFullLabel(active.id) }}</span
+          >
+        </div>
         <h2 class="cr-resource-name">{{ active.name }}</h2>
         <MotionViewer
           :engine="engine()"
@@ -416,8 +574,40 @@ onBeforeUnmount(cleanup)
           >
         </div>
         <p>{{ active.desc }}</p>
-        <strong>适用场景</strong>
-        <p>{{ active.fit }}</p>
+        <div class="detail-block">
+          <strong class="detail-label">适用场景</strong>
+          <div class="detail-chips" data-testid="motion-detail-scenes">
+            <Button
+              v-for="sc in active.scenes"
+              :key="sc"
+              size="sm"
+              class="scene-chip"
+              :aria-pressed="activeScene === sc"
+              @click="filterByScene(sc)"
+              >{{ sc }}</Button
+            >
+          </div>
+          <p class="detail-fit">{{ active.fit }}</p>
+        </div>
+        <div class="detail-block">
+          <strong class="detail-label">使用建议</strong>
+          <p class="use-hint" data-testid="motion-detail-hint">
+            {{ active.useHint }}
+          </p>
+        </div>
+        <div v-if="active.tags.length" class="detail-block">
+          <strong class="detail-label">关键词标签</strong>
+          <div class="detail-chips">
+            <Button
+              v-for="tag in active.tags.slice(0, 8)"
+              :key="tag"
+              size="sm"
+              class="kw-chip"
+              @click="searchByTag(tag)"
+              >{{ tag }}</Button
+            >
+          </div>
+        </div>
         <div class="swatches">
           <i
             v-for="(color, i) in active.palette"
@@ -532,6 +722,138 @@ onBeforeUnmount(cleanup)
   aspect-ratio: 16/9;
   width: 100%;
   overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px var(--editor-library-line);
+}
+.sub-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-2) 0;
+  border-bottom: 0.5px solid var(--editor-library-line);
+  flex: none;
+}
+.scene-strip,
+.tier-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--editor-library-line) transparent;
+}
+.scene-pill,
+.tier-pill {
+  flex: none;
+  gap: var(--space-1);
+  border-radius: var(--r-full);
+  font-size: var(--fs-xxs);
+}
+.scene-pill.ds-button[aria-pressed='true'] {
+  background: rgb(var(--ai-live));
+  color: rgb(var(--media-overlay-fg));
+}
+.tier-pill.ds-button[aria-pressed='true'] {
+  background: var(--editor-library-control);
+  color: var(--editor-library-control-ink);
+}
+.tier-badge {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--r-full);
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-semibold);
+  background: rgb(var(--media-overlay-bg) / 0.82);
+  color: rgb(var(--media-overlay-fg));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--media-overlay-fg) / 0.2);
+}
+.tier-badge[data-tier-tone='crafted'] {
+  color: rgb(var(--ok));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--ok) / 0.45);
+}
+.tier-badge[data-tier-tone='port'] {
+  color: rgb(var(--info));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--info) / 0.45);
+}
+.card-scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0 var(--space-2-5) var(--space-2-5);
+}
+.mini-scene {
+  font-size: var(--fs-xxxs);
+  color: var(--editor-library-sub);
+  background: var(--editor-library-soft);
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 0 0 0.5px var(--editor-library-line);
+}
+.detail-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.detail-tier {
+  font-size: var(--fs-xxxs);
+  font-weight: var(--weight-semibold);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--r-full);
+  background: var(--editor-library-soft);
+  color: var(--editor-library-sub);
+  box-shadow: inset 0 0 0 0.5px var(--editor-library-line);
+}
+.detail-tier[data-tier-tone='crafted'] {
+  background: rgb(var(--ok-soft));
+  color: rgb(var(--ok));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--ok) / 0.35);
+}
+.detail-tier[data-tier-tone='port'] {
+  background: rgb(var(--info-soft));
+  color: rgb(var(--info));
+  box-shadow: inset 0 0 0 0.5px rgb(var(--info) / 0.35);
+}
+.detail-block {
+  margin-bottom: var(--space-3);
+}
+.detail-label {
+  display: block;
+  font-size: var(--fs-xxs);
+  font-weight: var(--weight-semibold);
+  color: var(--editor-library-muted);
+  margin-bottom: var(--space-1-5);
+}
+.detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-1-5);
+}
+.scene-chip {
+  border-radius: var(--r-full);
+  font-size: var(--fs-xxs);
+}
+.scene-chip.ds-button[aria-pressed='true'] {
+  background: rgb(var(--ai-live));
+  color: rgb(var(--media-overlay-fg));
+}
+.kw-chip {
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xxs);
+  background: var(--editor-library-soft);
+}
+.detail-fit {
+  margin: 0;
+}
+.use-hint {
+  margin: 0;
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--r-sm);
+  background: var(--editor-library-soft);
+  color: var(--editor-library-ink);
+  box-shadow: inset 0 0 0 0.5px var(--editor-library-line);
 }
 .cr-select canvas {
   display: block;

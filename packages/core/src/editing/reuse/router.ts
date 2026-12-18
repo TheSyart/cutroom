@@ -16,6 +16,7 @@ import {
   type Ref,
 } from './contracts'
 import { discover, lookup, bounded, same, type Scope } from './discover'
+import { craftTierOf } from './index'
 import { prepare } from './instance'
 import { issueInstance, ownerKey } from './commit'
 import { hash, recipes } from './recipe'
@@ -108,14 +109,32 @@ async function route(
     return hits.map((h) => {
       const item = h.ref.scope === 'builtin' ? recipes.get(h.ref.id) : undefined
       const port = item && portFor(item.id)
+      const sourceFile =
+        item &&
+        typeof (item as { sourceFile?: string }).sourceFile === 'string'
+          ? (item as { sourceFile?: string }).sourceFile!
+          : 'references/draw.md'
+      const tier = item
+        ? craftTierOf(
+            item as { id: string; crafted?: boolean; body?: string },
+            Boolean(port),
+          )
+        : undefined
+      const sourceAnchor = item ? sourceFile + '#' + item.id : undefined
       return {
         ...h,
         ...(item
           ? {
+              category: item.category,
+              desc: item.desc,
+              fit: item.fit,
+              tags: item.tags,
+              scenes: item.scenes ?? [],
+              useHint: item.useHint,
+              palette: item.palette,
+              craftTier: tier,
               reference: item.ref,
-              source: port
-                ? 'motion-port:' + item.id
-                : 'references/draw.md#' + item.id,
+              source: port ? 'motion-port:' + item.id : sourceAnchor,
               ...(port
                 ? {
                     port: {
@@ -123,9 +142,16 @@ async function route(
                       frames: port.frames,
                       audio: !!port.audio,
                     },
-                    fallbackSource: 'references/draw.md#' + item.id,
+                    fallbackSource: sourceAnchor,
                   }
                 : {}),
+              canDirectPrepare: true,
+              adaptGuide:
+                tier === 'style_guide'
+                  ? `【风格规范参考（轻量画廊草图）】该款核心技法位于 ${item.ref}（${sourceAnchor} 仅为轻量预览草图，非完整成品建模）。请优先读取 ${item.ref} 掌握材质、配色与镜头语法，再用 video_motion_begin/object 精制贴合当前剧情的原生动效，并在 designBrief.referenceIds 登记 ["${item.id}"]。`
+                  : `【精细原版/旗舰（${tier}）】16:9 stage 且无需改写文案/数据时，可直接 video_resource_use(audition→prepare)；` +
+                    `需贴合具体口播文案、数据、竖屏或 overlay 时，读取 motion-director 的 ${item.ref} 与 ${sourceAnchor}（含 shared/依赖块），` +
+                    `吸收其精细结构、色板与运镜语法编写 video_motion_begin/object，并在 designBrief.referenceIds 登记 ["${item.id}"]。`,
               events: item.events,
               trackHash: item.track,
               parameters: { speed: [0.8, 1.2], zoom: [0.8, 1.2] },
@@ -285,11 +311,11 @@ const schemas: Record<string, z.ZodType<Request>> = {
 }
 const hints: Record<string, string> = {
   video_resource_search:
-    'mode=discover with intent {goal,kinds,query?,events?,avoid?,localOnly?} searches the built-in catalog, current project and reviewed personal library. Return refs with queryId. Use localOnly:false for permitted sound searches after local misses.',
+    'mode=discover with intent {goal,kinds,query?,events?,avoid?,localOnly?} searches the built-in 374-style motion library (with tags, 11 scene presets: 开场钩子/概念讲解/数据对比/代码与界面/流程与时间线/字效与金句/转场与镜头/情绪与氛围/东方国风/机械与3D/角色与叙事, and useHint), current project and reviewed personal library. Search kinds:["recipe","native","component"] BEFORE authoring any new motion scene. Return refs with queryId. Use localOnly:false for permitted sound searches after local misses.',
   video_resource_read:
-    'mode=detail or compare with queryId,refs and for compare matching evidenceIds. mode=archive_status lists archive jobs.',
+    'mode=detail or compare with queryId,refs (returns desc, fit, tags, scenes, useHint, palette, reference, source references/draw.md#<ID>, and adaptGuide for direct reuse vs reference-guided authoring); for compare pass matching evidenceIds. mode=archive_status lists archive jobs.',
   video_resource_use:
-    'mode=audition with refs or prepare with ref and decision {reason,auditionId}. Include queryId,requestId,expectedRevision (draft: runId,generation), identical bindings. Multiple refs return a verified comparison; inspect actual media before selection. Pass returned begin and instanceId through motion authoring.',
+    'mode=audition with refs or prepare with ref and decision {reason,auditionId} for direct reuse of matching 16:9 stage recipes/ports or personal archives. Include queryId,requestId,expectedRevision (draft: runId,generation), identical bindings. For bespoke script-specific scenes (custom copy/data/overlay/vertical), read detail + references/draw.md#<ID> to adapt via video_motion_begin(designBrief.referenceIds) + video_motion_object instead of forcing prepare.',
   video_resource_collect:
     'mode=nominate with sceneId or retry/withdraw/restore with jobId. Include expectedRevision and requestId. This never grants approval.',
 }

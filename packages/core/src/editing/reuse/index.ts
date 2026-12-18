@@ -1,23 +1,77 @@
 import { MOTION_FPS } from '../motion-constants'
+import { portFor } from './ports'
 import { recipes, hash, recipeFrames } from './recipe'
 import type { Entry } from './contracts'
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-export const builtin: Entry[] = [...recipes.values()].map((r) => ({
-  ref: { id: r.id, kind: 'recipe', scope: 'builtin', version: r.version },
-  familyId: r.familyId,
-  label: r.name,
-  terms: [r.category, r.desc, r.fit, r.familyName, r.variant, ...r.tags].join(
-    ' ',
-  ),
-  actions: r.events.join(' '),
-  durationMs: Math.round((recipeFrames(r.id) * 1000) / MOTION_FPS),
-  engine: r.gl ? 'webgl' : 'canvas',
-  editable: true,
-  access: 'ready',
-}))
+export const SCENE_PRESETS = [
+  '开场钩子',
+  '概念讲解',
+  '数据对比',
+  '代码与界面',
+  '流程与时间线',
+  '字效与金句',
+  '转场与镜头',
+  '情绪与氛围',
+  '东方国风',
+  '机械与3D',
+  '角色与叙事',
+] as const
+export function craftTierOf(r: {
+  id: string
+  crafted?: boolean
+  body?: string
+}, hasLocalPort: boolean): 'full_port' | 'full_source' | 'crafted' | 'style_guide' {
+  if (hasLocalPort) return 'full_port'
+  if (r.crafted) return 'crafted'
+  if ((r.body?.length ?? 0) >= 3500) return 'full_source'
+  return 'style_guide'
+}
+export const builtin: Entry[] = [...recipes.values()].map((r) => {
+  const scenes = Array.isArray(r.scenes) ? r.scenes : []
+  const useHint = typeof r.useHint === 'string' ? r.useHint : undefined
+  const hasLocalPort = Boolean(portFor(r.id))
+  const sourceFile =
+    typeof (r as { sourceFile?: string }).sourceFile === 'string'
+      ? (r as { sourceFile?: string }).sourceFile!
+      : 'references/draw.md'
+  const craftTier = craftTierOf(
+    r as { id: string; crafted?: boolean; body?: string },
+    hasLocalPort,
+  )
+  return {
+    ref: { id: r.id, kind: 'recipe', scope: 'builtin', version: r.version },
+    familyId: r.familyId,
+    label: r.name,
+    category: r.category,
+    desc: r.desc,
+    fit: r.fit,
+    tags: r.tags,
+    scenes,
+    ...(useHint ? { useHint } : {}),
+    reference: r.ref,
+    sourceRef: sourceFile + '#' + r.id,
+    hasLocalPort,
+    craftTier,
+    terms: [
+      r.category,
+      r.desc,
+      r.fit,
+      r.familyName,
+      r.variant,
+      ...r.tags,
+      ...scenes,
+      useHint ?? '',
+    ].join(' '),
+    actions: r.events.join(' '),
+    durationMs: Math.round((recipeFrames(r.id) * 1000) / MOTION_FPS),
+    engine: r.gl ? 'webgl' : 'canvas',
+    editable: true,
+    access: 'ready',
+  }
+})
 export function database<T>(
   root: string,
   name: 'index' | 'ledger',

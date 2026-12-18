@@ -637,3 +637,60 @@ it('uses the gallery duration for unbound MotionFace instances and respects expl
     expect(retimed.durationFrames).toBe(30)
   }
 })
+
+it('exposes rich tags, scene presets, useHint, bilingual retrieval, and avoids false exact-ID filtering', async () => {
+  const { rank } = await import('./rank')
+  const { builtin, SCENE_PRESETS } = await import('./index')
+  expect(SCENE_PRESETS).toHaveLength(11)
+  expect(builtin).toHaveLength(374)
+  for (const item of builtin) {
+    expect(item.tags?.length ?? 0).toBeGreaterThanOrEqual(3)
+    expect(item.scenes?.length ?? 0).toBeGreaterThanOrEqual(1)
+    expect(item.useHint?.length ?? 0).toBeGreaterThan(10)
+    expect(item.sourceRef).toMatch(
+      new RegExp(`^references/draw(?:-crafted/[a-z0-9-]+)?\\.md#${item.ref.id}$`),
+    )
+    expect(item.craftTier).not.toBe('style_guide')
+  }
+
+  // Previously zero-hit English creator queries now recall relevant motion styles
+  for (const [goal, expectedAny] of [
+    ['software product demo', ['UI1', 'UI2', 'MF1', 'L42', 'L59', 'IH1', 'IH2']],
+    ['cyberpunk glitch intro', ['R1', 'R2', 'R4', 'CC3', 'G2', 'K34']],
+    ['minimalist kinetic typography', ['KT1', 'KT2', 'M25', 'A1', 'A2', 'A3', 'E1', 'L33']],
+    ['bar chart growth comparison', ['DT1', 'F1', 'F3', 'M22', 'L38']],
+    ['hardware teardown 3d', ['IH1', 'M3D1', 'M3D3', 'L14', 'L36']],
+  ] as const) {
+    const hits = rank(intent.parse({ goal, kinds: ['recipe'] }), builtin)
+    expect(hits.length, goal).toBeGreaterThan(0)
+    const top5Ids = hits.slice(0, 5).map((h) => h.ref.id)
+    expect(
+      top5Ids.some((id) => (expectedAny as readonly string[]).includes(id)),
+      `${goal} top5=${top5Ids.join(',')}`,
+    ).toBe(true)
+    expect(hits[0]?.desc).toBeTruthy()
+    expect(hits[0]?.fit).toBeTruthy()
+    expect(hits[0]?.scenes?.length).toBeGreaterThan(0)
+    expect(hits[0]?.useHint).toBeTruthy()
+    expect(hits[0]?.usageMode).toBe('direct_or_reference')
+  }
+
+  // Non-catalog alphanumeric tokens (e.g. GPT4, H100) must not wipe out search results
+  const modelTokenHits = rank(
+    intent.parse({ goal: 'GPT4 与 H100 算力柱状图对比', kinds: ['recipe'] }),
+    builtin,
+  )
+  expect(modelTokenHits.length).toBeGreaterThan(0)
+  expect(modelTokenHits.slice(0, 5).map((h) => h.ref.id)).toContain('DT1')
+
+  // Overlay mode flags built-in recipes as reference_adapt instead of direct prepare
+  const overlayHits = rank(
+    intent.parse({
+      goal: '白板手绘讲解',
+      kinds: ['recipe'],
+      mode: 'overlay',
+    }),
+    builtin,
+  )
+  expect(overlayHits[0]?.usageMode).toBe('reference_adapt')
+})
