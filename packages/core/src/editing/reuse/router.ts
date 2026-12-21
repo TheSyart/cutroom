@@ -17,7 +17,7 @@ import {
   type Ref,
 } from './contracts'
 import { discover, lookup, bounded, same, type Scope } from './discover'
-import { craftTierOf } from './index'
+import { craftTierOf } from './craft-tier'
 import { prepare } from './instance'
 import { issueInstance, ownerKey } from './commit'
 import { hash, recipes } from './recipe'
@@ -146,12 +146,7 @@ async function route(
         item && typeof (item as { sourceFile?: string }).sourceFile === 'string'
           ? (item as { sourceFile?: string }).sourceFile!
           : 'references/draw.md'
-      const tier = item
-        ? craftTierOf(
-            item as { id: string; crafted?: boolean; body?: string },
-            Boolean(port),
-          )
-        : undefined
+      const tier = item ? craftTierOf(item, Boolean(port)) : undefined
       const sourceAnchor = item ? sourceFile + '#' + item.id : undefined
       return {
         ...h,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
   enterWorkbench,
+  sizeWorkbench,
   projectAction,
   installFixtureCli,
   fixtureEnv,
@@ -27,6 +28,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type Page, type ElectronApplication } from 'playwright-core'
 import { verifyPreviewExport } from './compare'
+import { motionBudget } from './performance'
 import { startFakeModel, summaryIn, type Step } from '../fullstack/fake-model'
 
 const desktop = resolve(__dirname, '..')
@@ -113,24 +115,7 @@ async function launch() {
     timeout: 60000,
   })
   const page = await app.firstWindow()
-  const handle = await app.browserWindow(page)
-  const windowId = await handle.evaluate((win) => win.id)
-  await handle.dispose()
-  const size = await app.evaluate(({ BrowserWindow, screen }, id) => {
-    const win = BrowserWindow.fromId(id)!
-    const area = screen.getDisplayMatching(win.getBounds()).workArea
-    const width = Math.min(1500, area.width)
-    const height = Math.min(920, area.height)
-    win.setBounds({
-      x: area.x + Math.floor((area.width - width) / 2),
-      y: area.y + Math.floor((area.height - height) / 2),
-      width,
-      height,
-    })
-    const [contentWidth, contentHeight] = win.getContentSize()
-    return { width: contentWidth!, height: contentHeight! }
-  }, windowId)
-  await page.setViewportSize(size)
+  await sizeWorkbench(app, page, { width: 1500, height: 920 })
   await enterWorkbench(page)
   return { app, page }
 }
@@ -680,13 +665,16 @@ async function main() {
       JSON.stringify(stats, null, 2),
     )
     assert.ok(probe.paints.length, 'No real preview paint during drawing')
-    if (!spoken && !real) {
-      assert.ok(warm.length >= 18)
-      assert.ok(
-        warmStepP95Ms !== null && warmStepP95Ms <= 300,
-        'step to paint warm P95 ' + warmStepP95Ms,
-      )
-    }
+    const budgetWarning =
+      !spoken && !real
+        ? motionBudget(
+            warmStepP95Ms,
+            warm.length,
+            process.env.EMPEROR_PERF_BUDGETS,
+          )
+        : undefined
+    if (budgetWarning)
+      console.warn('::warning title=Motion paint latency::' + budgetWarning)
     const stored = timeline().motionScenes
     await app.close()
     ;({ app, page } = await launch())
@@ -757,6 +745,7 @@ async function main() {
             warmStepP95Ms,
             bridgeP95Ms,
             samples: warm.length,
+            budgetWarning,
             project,
           },
         }),

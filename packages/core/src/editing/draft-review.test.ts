@@ -22,6 +22,10 @@ it.skipIf(!available)(
       await mkdtemp(join(tmpdir(), 'edit-review-')),
     )
     try {
+      // Give both channels a full-scale tone. A mono source loses 3 dB
+      // during the stereo mix and used to depend on AAC overshoot to trip
+      // the -1 dB warning, which changed with FFmpeg 9.
+      const tone = 'if(lt(t\\,0.8)\\,0\\,sin(880*PI*t))'
       execFileSync('ffmpeg', [
         '-v',
         'error',
@@ -32,7 +36,7 @@ it.skipIf(!available)(
         '-f',
         'lavfi',
         '-i',
-        'aevalsrc=if(lt(t\\,0.8)\\,0\\,sin(880*PI*t)):s=48000:d=2',
+        'aevalsrc=' + tone + '|' + tone + ':s=48000:d=2',
         '-c:v',
         'libx264',
         '-c:a',
@@ -112,6 +116,7 @@ it.skipIf(!available)(
       })
 
       expect(review.duration).toBeCloseTo(1.15, 1)
+      expect(review.peakDb).toBeGreaterThanOrEqual(-1)
       expect(review.issues).toEqual(
         expect.arrayContaining([
           expect.objectContaining({

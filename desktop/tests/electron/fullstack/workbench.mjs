@@ -2,6 +2,40 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+/** Keep Chromium's viewport and the native window on the same display.
+ * @param {import('playwright-core').ElectronApplication} app
+ * @param {import('playwright-core').Page} page
+ * @param {{width:number,height:number}} target
+ */
+export async function sizeWorkbench(
+  app,
+  page,
+  target = { width: 1280, height: 800 },
+) {
+  const handle = await app.browserWindow(page)
+  const windowId = await handle.evaluate((win) => win.id)
+  await handle.dispose()
+  const size = await app.evaluate(
+    ({ BrowserWindow, screen }, { id, target }) => {
+      const win = BrowserWindow.fromId(id)
+      if (!win) throw Error('Missing Electron workbench')
+      const area = screen.getDisplayMatching(win.getBounds()).workArea
+      const width = Math.min(target.width, area.width)
+      const height = Math.min(target.height, area.height)
+      win.setBounds({
+        x: area.x + Math.floor((area.width - width) / 2),
+        y: area.y + Math.floor((area.height - height) / 2),
+        width,
+        height,
+      })
+      const [contentWidth, contentHeight] = win.getContentSize()
+      return { width: contentWidth, height: contentHeight }
+    },
+    { id: windowId, target },
+  )
+  await page.setViewportSize(size)
+}
+
 // Exercise the actual first-run decisions without installing plugins in a developer's host.
 /** @param {import('playwright-core').Page} page */
 export async function enterWorkbench(page) {

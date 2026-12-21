@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createApp, h, nextTick, ref, type App } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import MotionStylePicker from './MotionStylePicker.vue'
 import {
   filterMotionStyles,
@@ -15,6 +15,7 @@ import {
 let app: App | null = null
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   app?.unmount()
   app = null
   document.body.innerHTML = ''
@@ -214,6 +215,35 @@ describe('MotionStylePicker & 376-style catalog', () => {
     ).not.toBeNull()
     expect(selected.value).toEqual(['MF1', 'K1'])
   })
+
+  it.each([
+    ['clean install', {}, 'GUIDE'],
+    ['installed', { L1: { frames: 240, audio: null } }, 'PORT'],
+    [
+      'missing files',
+      { L1: { frames: 1, audio: null, unavailable: true } },
+      'GUIDE',
+    ],
+  ] as const)(
+    'classifies a pinned source by actual availability on %s',
+    async (_, ports, tier) => {
+      vi.stubGlobal('emperor', { listMotionPorts: async () => ports })
+      const host = document.createElement('div')
+      document.body.append(host)
+      app = createApp(() =>
+        h(MotionStylePicker, { open: true, selectedIds: [] }),
+      )
+      app.mount(host)
+      await flush()
+      const tab = document.querySelector<HTMLButtonElement>(
+        '[data-tier-tab="' + tier + '"]',
+      )
+      expect(tab).not.toBeNull()
+      tab!.click()
+      await flush()
+      expect(document.querySelector('[data-style-option="L1"]')).not.toBeNull()
+    },
+  )
 
   it('filters by scene preset and craft tier, and renders enriched detail fields', async () => {
     const host = document.createElement('div')

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import {
   enterWorkbench,
+  sizeWorkbench,
   projectAction,
   installFixtureCli,
   fixtureEnv,
@@ -253,7 +254,7 @@ async function launch(home: string): Promise<ElectronApplication> {
     timeout: 60_000,
   })
   page = await app.firstWindow()
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await sizeWorkbench(app, page)
   await page.locator('.app-frame').waitFor({ timeout: 60_000 })
   await enterWorkbench(page)
   await installAsrFixture(app, page)
@@ -1308,6 +1309,9 @@ async function main(): Promise<void> {
         const agent = (await dock.boundingBox())!
         const tree = (await page.getByTestId('editor-stage').boundingBox())!
         assert.ok(agent.width >= 300 && agent.width < tree.width)
+        await page
+          .getByRole('button', { name: '添加附件与能力' })
+          .click({ trial: true })
         assert.ok(
           Math.abs(agent.x + agent.width / 2 - (tree.x + tree.width / 2)) < 2,
         )
@@ -2033,7 +2037,7 @@ async function main(): Promise<void> {
       async () => {
         const theme = page.getByTestId('editor-theme-toggle')
         await theme.click()
-        await page.setViewportSize({ width: 1100, height: 700 })
+        await sizeWorkbench(app!, page, { width: 1100, height: 700 })
         await showAgent()
         await until(
           () =>
@@ -2092,7 +2096,7 @@ async function main(): Promise<void> {
         await page.keyboard.press('Escape')
         await library.waitFor({ state: 'hidden' })
         await theme.click()
-        await page.setViewportSize({ width: 1440, height: 900 })
+        await sizeWorkbench(app!, page)
         await until(
           () =>
             page.evaluate(

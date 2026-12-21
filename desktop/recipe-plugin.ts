@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { craftTierOf } from '../packages/core/src/editing/reuse/craft-tier'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -39,25 +39,10 @@ export function recipePlugin(root: string) {
           .href
       )
       if (id === '\0' + tiers) {
-        const pins = JSON.parse(
-          readFileSync(
-            resolve(root, '../packages/core/src/editing/reuse/port-lock.json'),
-            'utf8',
-          ),
-        ) as Record<string, unknown>
+        // The build machine cannot tell which optional ports a viewer has.
         const map: Record<string, string> = {}
-        for (const name of ids as string[]) {
-          if (Object.prototype.hasOwnProperty.call(pins, name)) {
-            map[name] = 'full_port'
-          } else {
-            const { crafted, body } = sourceFor(name)
-            map[name] = crafted
-              ? 'crafted'
-              : body.length >= 3500
-                ? 'full_source'
-                : 'style_guide'
-          }
-        }
+        for (const name of ids as string[])
+          map[name] = craftTierOf(sourceFor(name), false)
         return 'export default ' + JSON.stringify(map)
       }
       if (id === '\0' + sources) {

@@ -1,5 +1,6 @@
 import { MOTION_FPS } from '../motion-constants'
 import { portFor } from './ports'
+import { craftTierOf } from './craft-tier'
 import { recipes, hash, recipeFrames } from './recipe'
 import type { Entry } from './contracts'
 import { createRequire } from 'node:module'
@@ -20,19 +21,6 @@ export const SCENE_PRESETS = [
   '机械与3D',
   '角色与叙事',
 ] as const
-export function craftTierOf(
-  r: {
-    id: string
-    crafted?: boolean
-    body?: string
-  },
-  hasLocalPort: boolean,
-): 'full_port' | 'full_source' | 'crafted' | 'style_guide' {
-  if (hasLocalPort) return 'full_port'
-  if (r.crafted) return 'crafted'
-  if ((r.body?.length ?? 0) >= 3500) return 'full_source'
-  return 'style_guide'
-}
 export const builtin: Entry[] = [...recipes.values()].map((r) => {
   const scenes = Array.isArray(r.scenes) ? r.scenes : []
   const useHint = typeof r.useHint === 'string' ? r.useHint : undefined
@@ -41,10 +29,7 @@ export const builtin: Entry[] = [...recipes.values()].map((r) => {
     typeof (r as { sourceFile?: string }).sourceFile === 'string'
       ? (r as { sourceFile?: string }).sourceFile!
       : 'references/draw.md'
-  const craftTier = craftTierOf(
-    r as { id: string; crafted?: boolean; body?: string },
-    hasLocalPort,
-  )
+  const craftTier = craftTierOf(r, hasLocalPort)
   return {
     ref: { id: r.id, kind: 'recipe', scope: 'builtin', version: r.version },
     familyId: r.familyId,

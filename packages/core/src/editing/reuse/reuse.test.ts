@@ -26,6 +26,8 @@ import {
   shown,
 } from './jobs'
 import { hash, resolveRecipe, recipes } from './recipe'
+import pins from './port-lock.json'
+import { portFor } from './ports'
 import { intent } from './contracts'
 import { onlineEntries, onlineMedia, originalCandidate } from './freesound'
 import { ResourceCandidates } from '../../media/resource-candidates'
@@ -652,7 +654,18 @@ it('exposes rich tags, scene presets, useHint, bilingual retrieval, and avoids f
         `^references/draw(?:-crafted/[a-z0-9-]+)?\\.md#${item.ref.id}$`,
       ),
     )
-    expect(item.craftTier).not.toBe('style_guide')
+    const id = item.ref.id
+    const pinned = Object.hasOwn(pins, id)
+    const installed = Boolean(portFor(id))
+    expect(item.hasLocalPort, id).toBe(installed)
+    if (pinned) {
+      expect(item.craftTier, id).toBe(installed ? 'full_port' : 'style_guide')
+    } else {
+      expect(installed, id).toBe(false)
+      expect(item.craftTier, id).toBe(
+        id === 'MF1' || id === 'MF2' ? 'full_source' : 'crafted',
+      )
+    }
   }
 
   // Previously zero-hit English creator queries now recall relevant motion styles

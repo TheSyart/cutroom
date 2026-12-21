@@ -54,6 +54,8 @@ const triggerLabel = computed(() => {
 })
 
 function craftTierOf(id: string): MotionCraftTier {
+  const port = engine().portFor(id)
+  if (port && !port.unavailable) return 'full_port'
   return craftTiers[id] ?? 'style_guide'
 }
 

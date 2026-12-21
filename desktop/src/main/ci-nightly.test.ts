@@ -5,6 +5,23 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { motionBudget } from '../../tests/electron/motion/performance'
+
+describe('motion paint measurements', () => {
+  it('enforces 300 ms by default and preserves the measured miss in reporting mode', () => {
+    expect(motionBudget(300, 18)).toBeUndefined()
+    expect(() => motionBudget(301, 18)).toThrow(/301/)
+    expect(() => motionBudget(301, 18, 'enforce')).toThrow(/301/)
+    expect(motionBudget(1159.8, 24, 'report')).toMatch(/1159.8.*300/)
+  })
+  it('rejects missing or incomplete rendering evidence in either mode', () => {
+    expect(() => motionBudget(100, 17, 'report')).toThrow()
+    for (const ms of [null, NaN, -10, Infinity]) {
+      expect(() => motionBudget(ms, 22, 'report')).toThrow()
+    }
+    expect(() => motionBudget(102, 23, 'unknown')).toThrow()
+  })
+})
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..')
 const nightly = path.join(repoRoot, 'scripts', 'ci', 'nightly.mjs')
