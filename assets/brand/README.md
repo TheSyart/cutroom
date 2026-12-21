@@ -11,7 +11,8 @@
 | [片尾光圈花](outro/film-c.png) · [片尾署名](outro/credit-zh.png)                                      | 最终视频的两张透明图层。光圈花取自纯白 `Iris Blossom` 标志，署名“本片由 Cutroom 制作”采用 Noto Sans SC Medium 预绘，离线导出时直接合成到深曜底色 `0x111215` |
 | [几何字标](cutroom-wordmark.svg)                                                                      | 品牌标准排版用透明轮廓 `currentColor` 字标                                                                                                                  |
 | [花体艺术字标](cutroom-wordmark-script.svg)                                                           | 品牌展示用艺术轮廓字标（`SnellRoundhand-Bold` 轮廓）                                                                                                        |
-| [仓库封面源文件](repository-cover.svg) · [仓库封面](repository-cover.webp)                            | 仓库 README 首页头图（`1600×640` DS-04 深曜暗房视觉、平面光圈花图标与液态玻璃导演工作台构图）                                                               |
+| [仓库首图](readme/cutroom.svg) · [工作台](readme/workspace.webp) · [全部配图](readme/)                | README 使用 1200×220 的透明 SVG 页眉和 7 张 1280×760 的 WebP 客户端截图                                                                                     |
+| [历史封面源文件](repository-cover.svg) · [历史封面](repository-cover.webp)                            | 旧版仓库头图，保留供历史版本记录引用                                                                                                                        |
 | [胶片底图](film-leader.webp)                                                                          | 项目介绍辅助背景素材                                                                                                                                        |
 | [安装窗口背景](../../desktop/build/background.tiff)                                                   | Finder 1×（660×400）与 2×（1320×800）DMG 安装背景                                                                                                           |
 
@@ -19,4 +20,5 @@
 
 - **基础 SVG 标志（`Iris Blossom`）**：全仓统一纯色裸符号，禁止加回旧版 DS-02 暖金渐变或圆角方底框。亮色背景使用曜石黑 `#111215`，暗色背景使用纯净白 `#F5F6F8`，`viewBox="0 0 128 128"` 内图形边界锁定在 `12.82..115.18`（四周精确预留 `10%` 安全留白）。
 - **macOS 应用图标（`cutroom-app-icon.svg` → `desktop/build/icon.png`）**：以纯矢量 SVG 为唯一事实源，主体严格对齐 Apple HIG `824×824` 连续曲率超椭圆（`n = 4.8`，四周 `100px` 透明边距、四角 `alpha=0`），深曜石墨微光泽底板（`#191C24 → #111319 → #0B0D12` + 顶部极细高光内描边）居中承托纯净白 `#F5F6F8` 平面光圈花，经 2× 超采样渲染输出为 `1024×1024` RGBA 透明底 PNG。
-- **仓库首页横幅（`repository-cover.svg` → `repository-cover.webp`）**：`1600×640` DS-04 暗房体系矢量头图，在 GitHub 明/暗双模式下均保持高对比清晰呈现，展示最新平面光圈花标志、核心定位与导演 3 层液态玻璃工作台。
+- **README 页眉**沿用光圈花和标准字标的矢量轮廓，两侧连线取自工作台的画布结构。透明背景随页面显示，前景色按明暗主题切换。点击页眉可观看《心跳 Ⅱ》。
+- **README 配图**中的三张分镜图由 imagegen 生成。示例工程使用[鼓点](readme/beat.webp)、[分层](readme/layers.webp)和[分镜](readme/library.webp)作为素材。工作台、[插件](readme/plugins.webp)、[技能](readme/roles.webp)、[动效](readme/effects.webp)、[镜头](readme/camera.webp)、[审片](readme/review.webp)和[导出](readme/output.webp)均截自本地客户端，使用隔离的演示配置。更新截图时避免展示个人工程、账户和私有路径。
