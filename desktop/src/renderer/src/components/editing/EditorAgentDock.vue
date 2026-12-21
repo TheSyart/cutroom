@@ -18,13 +18,7 @@ import {
   watch,
 } from 'vue'
 import { EDITING_AGENT_NAME } from '../../../../shared/app-brand'
-import {
-  History,
-  FolderPlus,
-  MessageSquarePlus,
-  Palette,
-  X,
-} from 'lucide-vue-next'
+import { History, FolderPlus, MessageSquarePlus, X } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import Chip from '../ui/Chip.vue'
 import MenuItem from '../ui/MenuItem.vue'
@@ -54,15 +48,17 @@ import { applyModelConfig } from '../../model/applyModelConfig'
 import EditorPrecisionRun from './EditorPrecisionRun.vue'
 import EditorTurnConversation from './EditorTurnConversation.vue'
 import EditingPermissionPicker from './EditingPermissionPicker.vue'
+import LibraryChips from './LibraryChips.vue'
+import { prependMotionStyleDirective } from './motionStyleCatalog'
+import { selectedMotionStyleIdsFor } from './motionStyleSelection'
 import {
-  getMotionStyleById,
-  prependMotionStyleDirective,
-  type MotionStyleItem,
-} from './motionStyleCatalog'
-import {
-  removeSelectedMotionStyle,
-  selectedMotionStyleIdsFor,
-} from './motionStyleSelection'
+  pendingShotFor,
+  pendingItemsFor,
+  itemDirective,
+  captureLibraryReferences,
+  libraryDisplay,
+  shotDirective,
+} from './shotSelection'
 import Modal from '../ui/Modal.vue'
 import type { TodoBoardPayload } from '@emperor/core/runtime-contract'
 import type { VideoAgentActivityEvent } from '@emperor/core/editing'
@@ -112,17 +108,12 @@ const ctx = useAppContext()
 const access = useModelAccess()
 const settingsRoute = useSettingsRoute()
 const workspace = useEditingWorkspace()
-const selectedMotionStyleIds = computed(() =>
-  selectedMotionStyleIdsFor(props.sessionId),
+const hasLibraryRefs = computed(
+  () =>
+    pendingItemsFor(props.sessionId).length > 0 ||
+    !!pendingShotFor(props.sessionId) ||
+    selectedMotionStyleIdsFor(props.sessionId).length > 0,
 )
-const selectedMotionStyles = computed<MotionStyleItem[]>(() =>
-  selectedMotionStyleIds.value
-    .map((id) => getMotionStyleById(id))
-    .filter((item): item is MotionStyleItem => item !== undefined),
-)
-function removeMotionStyle(id: string): void {
-  removeSelectedMotionStyle(props.sessionId, id)
-}
 const conversation = useSessionConversation(() => props.sessionId)
 const composer = ref<InstanceType<typeof ComposerCard> | null>(null)
 const timeline = ref<InstanceType<typeof ChatTimeline> | null>(null)
@@ -179,6 +170,7 @@ let awaitingMessage: {
   sessionId: string
   clientMessageId: string
   accepted: boolean
+  onAdmitted?: () => void
 } | null = null
 
 const running = computed(() => conversation.value?.running.value ?? false)
@@ -790,6 +782,7 @@ function handleCoreEvent(event: unknown): void {
     data.client_message_id === awaitingMessage.clientMessageId
   ) {
     awaitingMessage.accepted = true
+    awaitingMessage.onAdmitted?.()
     return
   }
   if (
@@ -854,8 +847,12 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
   const attachments = payload.attachments ?? []
   const sessionId = props.sessionId
   const generation = ++statusGeneration
+  const library = trimmed.startsWith('/')
+    ? undefined
+    : captureLibraryReferences(sessionId)
   const receipt = {
     sessionId,
+    onAdmitted: library?.accepted,
     clientMessageId: `editor-${crypto.randomUUID()}`,
     accepted: false,
   }
@@ -867,14 +864,13 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
       ? props.directorContext
       : undefined
   const clearSubmittedReference = () => {
+    library?.accepted()
     if (reference && props.directorContext === reference) emit('remove-context')
   }
   try {
     awaitingMessage = receipt
     const references = payload.references ?? []
     const baseDisplay = payload.displayContent || payload.content
-    const hasPinnedStyles =
-      selectedMotionStyleIds.value.length > 0 && !trimmed.startsWith('/')
     if (
       reference &&
       reference.target.revision !== workspace.displayProject.value?.revision
@@ -882,15 +878,14 @@ async function send(payload: ChatSendPayload): Promise<boolean> {
       emit('remove-context')
       throw Error('引用的工程版本已变化，请重新选取对象。')
     }
-    const outboundContent = hasPinnedStyles
-      ? prependMotionStyleDirective(
-          payload.content,
-          selectedMotionStyleIds.value,
-        )
-      : payload.content
-    const displayContent = hasPinnedStyles
-      ? `${selectedMotionStyles.value.map((s) => `[动效风格: ${s.id} ${s.name}]`).join(' ')}\n${baseDisplay}`
-      : baseDisplay
+    const styles = library?.styles ?? []
+    const shot = library?.shot
+    const styled = prependMotionStyleDirective(payload.content, styles)
+    const outboundContent =
+      itemDirective(library?.items ?? []) +
+      (shot ? shotDirective(shot) + '\n' + styled : styled)
+    const label = libraryDisplay(shot, styles, library?.items)
+    const displayContent = label ? label + '\n' + baseDisplay : baseDisplay
     await invokeCore('chat.submit', {
       sessionId,
       content: reference
@@ -1080,7 +1075,18 @@ function focusComposer(): void {
         !sending.value
       ) {
         clearEditorAgentFocus(request.id)
-        void send({ content: request.prompt })
+        const prompt = request.prompt
+        const session = props.sessionId
+        void send({ content: prompt }).then((accepted) => {
+          if (
+            !accepted &&
+            session === props.sessionId &&
+            composer.value &&
+            isEmptyDraft(composer.value.takeSnapshot())
+          ) {
+            composer.value.setDraft(prompt)
+          }
+        })
         return
       }
       if (isEmptyDraft(composer.value.takeSnapshot())) {
@@ -1297,9 +1303,7 @@ defineExpose({
         :cli-quota="activeCliBridge?.quota ?? null"
         :cli-title="activeCliBridge?.title ?? null"
         :cli-protocol="activeCliBridge?.protocol ?? null"
-        :has-context-chips="
-          !!directorContext || selectedMotionStyles.length > 0
-        "
+        :has-context-chips="!!directorContext || hasLibraryRefs"
         :supports-vision="vision"
         :complete-command="ctx.completeSlashCommand"
         :refresh-commands="ctx.refreshCommands"
@@ -1325,21 +1329,7 @@ defineExpose({
               >{{ directorContext.label }} <X :size="12" aria-hidden="true"
             /></span>
           </Chip>
-          <Chip
-            v-for="style in selectedMotionStyles"
-            :key="style.id"
-            tone="accent"
-            :disabled="busy || sending"
-            :data-testid="`pinned-motion-style-${style.id}`"
-            :title="`点击移除动效风格 ${style.id} ${style.name}`"
-            @click="removeMotionStyle(style.id)"
-          >
-            <template #icon><Palette :size="14" aria-hidden="true" /></template>
-            <span class="pinned-style-text">
-              {{ style.id }} · {{ style.name }}
-              <X :size="12" class="pinned-style-remove" aria-hidden="true" />
-            </span>
-          </Chip>
+          <LibraryChips :session-id="sessionId" :disabled="busy || sending" />
         </template>
         <template #editing-permission
           ><EditingPermissionPicker
@@ -1551,9 +1541,5 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-}
-.pinned-style-remove {
-  flex: none;
-  opacity: 0.72;
 }
 </style>

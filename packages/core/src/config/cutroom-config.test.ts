@@ -17,10 +17,7 @@ import {
 } from './cutroom-config'
 import { ImageGenerationConfigStore } from './image-generation-config'
 import { loadLocalConfig, saveLocalConfig } from './local-config'
-import {
-  loadModelConfig,
-  saveModelConfig,
-} from './model-config'
+import { loadModelConfig, saveModelConfig } from './model-config'
 
 function tmpRoot(): string {
   return mkdtempSync(join(tmpdir(), 'cutroom-config-'))

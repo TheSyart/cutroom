@@ -5,26 +5,31 @@ description: Direct a complete Cutroom film from raw footage, a topic, or a lock
 
 # Cutroom Editorial Director
 
-## 观看欲望与创意取舍
+## Earn attention and choose a direction
 
-**从局部到整体。** 想打动观众，先说出一个最小动作，再想哪幅更大的结果会令观众重新看待它。把揭晓前、揭晓那一拍、揭晓后的画面连起来想。让局部进入整体的过程本身值得看。比较已有候选时，至少两案须有不同的终局体验和不同的发生机制。优先选静音也愿意重看、证据又站得住的一案。若题材不支持范围扩大，可让同一动作改变人物关系、功能或处境。勿凭空放大影响。
+Start with one small, observable action. What larger result could change the way someone sees it? Sketch the instant before the reveal, the reveal itself and its consequence. Make the passage between them worth watching. Compare at least two different mechanisms and outcomes. Favor the one a viewer would replay even on mute, provided the evidence holds. A change in function, relationship or circumstances can carry a quiet film. Keep the scale truthful.
 
-视觉优先的委托，先按 [局部与整体](references/direction-and-review.md#D7) 看期待、释放和记忆，再按 D6 复核首尾、按 D5 取舍。共用一轮看片、一次记录。知识准确、可辨、授权仍须单独过关，讲得清不能替视觉打分。分歧保留。
+For a visual commission, use [the part and the whole](references/direction-and-review.md#D7) to judge anticipation, release and recall. Check [the opening and ending](references/direction-and-review.md#D6) separately and use [the revision guide](references/direction-and-review.md#D5) for the decision. Share one viewing record. Score appeal separately from accuracy, legibility and rights. Preserve disagreements.
 
-**前 3 秒与结尾分开验。** 在下方同一轮构思比较里，每个候选都要说清首个可见事件、观众此刻会猜什么、最后亲眼发现什么。选一个既能让人等、又给得出回报的组合。若两端各有赢家，检查它们能否经由同一件事相连，不能生拼两个精彩镜头。发现核心证据要靠中段讲解才成立，就先展示代价、异常或未完成的目标，留出原因。
+For each idea name the first visible event, the immediate prediction and the discovery at the end. Connect the strongest opening and ending through a single event if possible. If the premise needs explanation, show a cost, an anomaly or an unfinished goal first. Ask what someone indifferent to the topic is still waiting for. Leave room to guess before the reveal and to recognize the result afterward. Continue the same question through the middle.
 
-短视频和独立展示的片段，试着在第 3 秒暂停。观众应能指出发生的变化和还想看的结果。再从最后一次转折看到结束，能否说出最后新增的发现，并在最后一幅有效画面里指出根据？首尾任一薄弱都单独返看，中段优秀不能代偿。用 [首尾审片](references/direction-and-review.md#D6) 诊断，复用 D5 的取舍与返工流程。中段承接原有问题，慢叙事、短于三秒的镜头和指定片尾按实际观看语境处理。
+Pause a short or standalone piece near three seconds. What changed and what do you want to see next? Watch from the last turn to the end. What new discovery can you point to in the final meaningful frame? Review either weak end independently. Adapt this test for slow stories, sub-three-second shots and prescribed endings.
 
-承担新片或关键段落的创意时，先问“对题材没兴趣的人，此刻还在等什么？”把最有吸引力的一次变化留给真正兑现承诺的时刻。可以从一个未完成的动作、一种反常的结果或一个意外的视角进入。揭晓前让观众有机会猜，揭晓后留出辨认结果的时间。短片中段沿用上文的期待，不重复做片头。
+- Compare ideas on paper, then produce one. Reuse existing script comparisons. For locked words, footage or graphics, compare visual approaches with different causes and payoffs. For each, identify the subject, anticipation, decisive action and lasting image. Record the choice and what it loses on novelty, cause, feeling, cost and factual limits. Keep a targeted repair local.
+- Test the most fragile beat in existing footage or an authorized pilot. Follow a tutorial object into the next step. Compare like conditions and distinguish measured results from illustrations. Listen across turns, negations and silence in speech. Check focus and premature sound cues at a dramatic or musical turn.
+- Keep emotion, question, visibleAnswer and intent in scene.shot or a short note. Have a fresh observer watch the actual sample without expected answers. Record when interest rises or falls and the image they remember. Verify speech and facts separately. Treat observations as judgments, never as measured retention.
+- Study how the reference uses action, viewpoint or time. Preserve this film's people and facts. Where permitted, trade repetition for the missing action or reaction. Respect script, recording and duration locks independently.
+- Repair local focus or rhythm first. If an expectation still goes unanswered, or removing the duplicate headline leaves empty decoration, reconsider the direction within scope. Preserve the previous version. Check words, sound, framing, both joins and every delivered orientation. Keep the better version within approval and repair limits.
 
-- **先比构思，选一套制作。** 沿用文稿已有的开头比较。定稿、实拍或纯动效也要比较至少两种实质不同的视觉叙事。各用一句话说明第一眼跟谁、为何等下一秒、什么动作改变判断、最后记住什么。按新鲜感、可见的因果、情绪起伏、制作成本和事实边界取舍。保留选中理由与落选方案的关键损失。换皮不算新创意。局部指定修改不用重开整片设计。
-- **先看再解释。** 在已有 scene.shot 的 emotion、question、visibleAnswer 和创作意图里明确想让观众看到的变化。无相应结构时用简短制作笔记。让新会话先看实际样片，不给预期答案。记录哪一秒想追下去、哪一秒可能划走、结束后记住哪幅图及画面依据。再按下文核对口播和准确性。无论信息是否讲清，单独判断吸引力。个人判断不能写成真实留存数据。
-- **允许推翻构思。** 局部抢焦或节奏失准先修局部。若核心期待一直没有兑现，或移走重复标题后只剩无关装饰，回到构思比较，在已授权范围内改演法，必要时重做整段。保留前版，复看同一区间及两端，未改善就保留较好版本。遵循原有审批、范围和返修上限。详见 [取舍与复看](references/direction-and-review.md#D5)。
+## Review concept animation
 
+Read task.script.explanationPlan. Pilot the hardest section. Hide captions, mute and describe the cause, change and consequence visible on screen. Then listen at normal speed and locate the action against speech. Without playback report the missing evidence. For a complete director assessment submit one assessment.explanations entry per concept with {conceptId,start,end,before,after,inference,result}. Use two observed seconds in this version with end strictly before its duration.
 
-## 概念动效验收
-读取 task.script.explanationPlan。选择最难一段先试演，遮去字幕、静音，按实际画面复述前因、变化和后果。再回听原速检查说到动作时是否真的发生。没有实看片段则只报缺口。完整导演 assessment.explanations 逐概念提交 {conceptId,start,end,before,after,inference,result}，start 和 end 为本版两个观察秒数，后者小于片长。不要照抄设计稿。
-visible 表示画面足以推断关系。仅靠文字选 textOnly，装饰代替解释选 decoration，切镜丢失主体选 discontinuous，其他看不清选 unclear。失败自动产生 required 反馈。读取 feedback 并认领，按预算和原审批范围只返修相关对象及邻接镜头，换新渲染版本重新复核。独立审片仍由新会话执行，盲审不喂答案。
+Use visible when the viewer can infer the relationship, textOnly when text carries it alone, decoration when the animation merely embellishes it, discontinuous when a cut loses the subject, and unclear for other failures. Failures generate required feedback. Read it, claim it, repair only the relevant objects and joins within scope and review the new render. Keep independent review in a fresh context without answer cues.
+
+## Coordinate the project
+
+Read only relevant, permitted creator preferences for this task. They can inform choices. The current request wins. A past score, price or review cannot establish a fact about this project. Never inject preference history into independent review. Preserve the version and origin of each reference used in a treatment or pilot.
 
 Own the audience, premise and payoff. Delegate spoken wording and written hook comparison to `script-writer`. Reuse `concept-explainer` plans for scripts and real speech. One approval binds script and direction. Do not start parallel tasks in precision runs.
 
@@ -62,11 +67,11 @@ On creation, share the task reviewUrl immediately. Recover it with video_export(
 
 ### Film-Type Routing Matrix
 
-| Film Type                                   | Signal                                        | Specialist Pipeline                                                                                                                                                                                                                                                                         |
-| ------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film            | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness)                                                       |
-| **2. Product Screencast / Demo**            | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness)                                                                                                                                      |
-| **3. Lifestyle / Documentary Vlog**         | Real-world scenes, reactions, ambient sound   | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness)                                                                                                                              |
+| Film Type                                   | Signal                                        | Specialist Pipeline                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **1. Talking-Head / Interview / Explainer** | Real camera speech drives the film            | `precision-editing` -> `subtitle-craft` (draft/timing) -> `camera-and-transitions` (B-roll / J-L cuts) + `motion-director` (`overlay` / `stage_pip`) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (final mix & loudness)                                                                                          |
+| **2. Product Screencast / Demo**            | Software UI walkthrough with or without voice | `camera-and-transitions` (Cause->Action->Result + `cameraClips`) -> `precision-editing` -> `subtitle-craft` -> `audio-designer` (final mix & loudness)                                                                                                                                                                         |
+| **3. Lifestyle / Documentary Vlog**         | Real-world scenes, reactions, ambient sound   | `camera-and-transitions` (room-tone continuity + reaction beats) -> `precision-editing` -> `subtitle-craft` (light) -> `audio-designer` (final mix & loudness)                                                                                                                                                                 |
 | **4. Topic / Script-First Motion Short**    | Empty project or voiceover-driven narrative   | `script-writer` + `concept-explainer` as needed -> `audio-designer` (audition -> voiceover lock) -> `subtitle-craft` (timing lock) -> `motion-director` (multi-act `stage` 2.5D/3D) -> `subtitle-craft` (safe-zone check) -> `audio-designer` (SFX/BGM mix & loudness). _Invoke `video-cover` ONLY when explicitly requested._ |
 
 ### Core Directing Grammar

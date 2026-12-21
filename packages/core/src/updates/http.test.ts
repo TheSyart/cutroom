@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  UPDATE_FEED_URL,
   UpdateHttp,
   UpdateUrlPolicy,
   feedOverrideUrl,
@@ -32,18 +33,23 @@ function response(
 }
 
 describe('UpdateUrlPolicy', () => {
+  it('reads the same repository that publishes Cutroom installers', () => {
+    expect(UPDATE_FEED_URL).toBe(
+      'https://api.github.com/repos/TheSyart/cutroom/releases?per_page=30',
+    )
+  })
   it('production: https on api.github.com, github.com and the release asset hosts only', () => {
     const policy = new UpdateUrlPolicy(null)
     for (const url of [
-      'https://api.github.com/repos/TheSyart/emperor-agent/releases',
-      'https://github.com/TheSyart/emperor-agent/releases/download/v0.2.1/a.dmg',
+      'https://api.github.com/repos/TheSyart/cutroom/releases',
+      'https://github.com/TheSyart/cutroom/releases/download/v0.2.1/a.dmg',
       'https://objects.githubusercontent.com/github-production-release-asset/1',
       'https://release-assets.githubusercontent.com/github-production-release-asset/1',
       'https://github-releases.githubusercontent.com/1',
     ])
       expect(policy.allows(new URL(url)), url).toBe(true)
     for (const url of [
-      'http://api.github.com/repos/TheSyart/emperor-agent/releases',
+      'http://api.github.com/repos/TheSyart/cutroom/releases',
       'https://api.github.com:8443/repos',
       'https://user:pw@github.com/TheSyart',
       'https://raw.githubusercontent.com/TheSyart/x',
@@ -56,7 +62,7 @@ describe('UpdateUrlPolicy', () => {
 
   it('a test feed adds its own loopback origin and nothing else', () => {
     const policy = new UpdateUrlPolicy(
-      new URL('http://127.0.0.1:41234/repos/TheSyart/emperor-agent/releases'),
+      new URL('http://127.0.0.1:41234/repos/TheSyart/cutroom/releases'),
     )
     expect(
       policy.allows(new URL('http://127.0.0.1:41234/download/a.dmg')),
@@ -118,13 +124,13 @@ describe('UpdateHttp', () => {
     })
     const body = await http.getBytes(
       new URL(
-        'https://github.com/TheSyart/emperor-agent/releases/download/v0.2.1/SHA256SUMS.txt',
+        'https://github.com/TheSyart/cutroom/releases/download/v0.2.1/SHA256SUMS.txt',
       ),
       { accept: 'text/plain', maxBytes: 1024 },
     )
     expect(Buffer.from(body).toString()).toBe('payload')
     expect(seen).toEqual([
-      'https://github.com/TheSyart/emperor-agent/releases/download/v0.2.1/SHA256SUMS.txt',
+      'https://github.com/TheSyart/cutroom/releases/download/v0.2.1/SHA256SUMS.txt',
       'https://objects.githubusercontent.com/github-production-release-asset/9?sig=1',
     ])
   })
@@ -183,7 +189,7 @@ describe('UpdateHttp', () => {
       userAgent: 'Emperor-Agent/0.2.0',
     })
     await http.getBytes(
-      new URL('https://api.github.com/repos/TheSyart/emperor-agent/releases'),
+      new URL('https://api.github.com/repos/TheSyart/cutroom/releases'),
       { accept: 'application/vnd.github+json', maxBytes: 100, api: true },
     )
     expect(requests[0]!.headers).toEqual({

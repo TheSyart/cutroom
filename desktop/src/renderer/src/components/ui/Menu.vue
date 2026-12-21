@@ -78,6 +78,7 @@ provide(MENU_CONTEXT, reactive({ close, dense: toRef(props, 'dense') }))
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
+    event.preventDefault()
     event.stopPropagation()
     close()
     props.anchor?.focus()
@@ -121,7 +122,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <!-- A modal dialog makes the rest of the document inert, including
+       body-level portals. Keep its menus in the same native top layer. -->
+  <Teleport :to="anchor?.closest('dialog') ?? 'body'">
     <div
       v-if="open"
       ref="menu"

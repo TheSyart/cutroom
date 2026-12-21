@@ -1,42 +1,282 @@
 [
-  {"id":"S01","name":"轻柔气流扫过","purpose":"轻微过渡，短促干净的 whoosh","kind":"audio","access":"ready"},
-  {"id":"S02","name":"轻塑料咔哒","purpose":"卡片落下，柔和的按钮点击","kind":"audio","access":"ready"},
-  {"id":"S03","name":"纸张翻页","purpose":"翻书和纸页切换","kind":"audio","access":"ready"},
-  {"id":"S04","name":"机械键盘打字","purpose":"终端连续输入英文","kind":"audio","access":"ready"},
-  {"id":"S05","name":"清脆玻璃碰杯","purpose":"祝酒时的短促碰撞","kind":"audio","access":"ready"},
-  {"id":"S06","name":"窗外细雨","purpose":"安静连续的雨天环境底噪","kind":"audio","access":"ready"},
-  {"id":"S07","name":"老相机快门","purpose":"拍照定格时的机械声","kind":"audio","access":"ready"},
-  {"id":"S08","name":"倒计时滴答","purpose":"时钟秒针有规律地走动","kind":"audio","access":"ready"},
-  {"id":"S09","name":"木门吱呀","purpose":"缓慢推开老门","kind":"audio","access":"ready"},
-  {"id":"S10","name":"硬币落桌","purpose":"零钱落在桌面弹跳","kind":"audio","access":"ready"},
-  {"id":"I01","name":"白底产品包装","purpose":"商品陈列","kind":"image","access":"ready"},
-  {"id":"I01p","name":"白底产品包装","purpose":"商品陈列","kind":"image","access":"needs_review"},
-  {"id":"I01x","name":"白底产品包装","purpose":"商品陈列","kind":"image","access":"blocked"},
-  {"id":"I02","name":"夜景城市天际线","purpose":"灯光建筑全景","kind":"image","access":"ready"},
-  {"id":"I02p","name":"夜景城市天际线","purpose":"灯光建筑全景","kind":"image","access":"needs_review"},
-  {"id":"I02x","name":"夜景城市天际线","purpose":"灯光建筑全景","kind":"image","access":"blocked"},
-  {"id":"I03","name":"泳池俯拍","purpose":"蓝色水面背景","kind":"image","access":"ready"},
-  {"id":"I03p","name":"泳池俯拍","purpose":"蓝色水面背景","kind":"image","access":"needs_review"},
-  {"id":"I03x","name":"泳池俯拍","purpose":"蓝色水面背景","kind":"image","access":"blocked"},
-  {"id":"I04","name":"纸质笔记本封面","purpose":"课堂开场","kind":"image","access":"ready"},
-  {"id":"I04p","name":"纸质笔记本封面","purpose":"课堂开场","kind":"image","access":"needs_review"},
-  {"id":"I04x","name":"纸质笔记本封面","purpose":"课堂开场","kind":"image","access":"blocked"},
-  {"id":"I05","name":"三色圆环标志","purpose":"品牌片尾","kind":"image","access":"ready"},
-  {"id":"I05p","name":"三色圆环标志","purpose":"品牌片尾","kind":"image","access":"needs_review"},
-  {"id":"I05x","name":"三色圆环标志","purpose":"品牌片尾","kind":"image","access":"blocked"},
-  {"id":"I06","name":"透明水杯","purpose":"桌面静物","kind":"image","access":"ready"},
-  {"id":"I06p","name":"透明水杯","purpose":"桌面静物","kind":"image","access":"needs_review"},
-  {"id":"I06x","name":"透明水杯","purpose":"桌面静物","kind":"image","access":"blocked"},
-  {"id":"I07","name":"春季樱花","purpose":"粉色花瓣特写","kind":"image","access":"ready"},
-  {"id":"I07p","name":"春季樱花","purpose":"粉色花瓣特写","kind":"image","access":"needs_review"},
-  {"id":"I07x","name":"春季樱花","purpose":"粉色花瓣特写","kind":"image","access":"blocked"},
-  {"id":"I08","name":"黑白琴键","purpose":"钢琴键盘","kind":"image","access":"ready"},
-  {"id":"I08p","name":"黑白琴键","purpose":"钢琴键盘","kind":"image","access":"needs_review"},
-  {"id":"I08x","name":"黑白琴键","purpose":"钢琴键盘","kind":"image","access":"blocked"},
-  {"id":"I09","name":"月球表面","purpose":"环形山纹理","kind":"image","access":"ready"},
-  {"id":"I09p","name":"月球表面","purpose":"环形山纹理","kind":"image","access":"needs_review"},
-  {"id":"I09x","name":"月球表面","purpose":"环形山纹理","kind":"image","access":"blocked"},
-  {"id":"I10","name":"雪山日出","purpose":"晨光山峰","kind":"image","access":"ready"},
-  {"id":"I10p","name":"雪山日出","purpose":"晨光山峰","kind":"image","access":"needs_review"},
-  {"id":"I10x","name":"雪山日出","purpose":"晨光山峰","kind":"image","access":"blocked"}
+  {
+    "id": "S01",
+    "name": "轻柔气流扫过",
+    "purpose": "轻微过渡，短促干净的 whoosh",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S02",
+    "name": "轻塑料咔哒",
+    "purpose": "卡片落下，柔和的按钮点击",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S03",
+    "name": "纸张翻页",
+    "purpose": "翻书和纸页切换",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S04",
+    "name": "机械键盘打字",
+    "purpose": "终端连续输入英文",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S05",
+    "name": "清脆玻璃碰杯",
+    "purpose": "祝酒时的短促碰撞",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S06",
+    "name": "窗外细雨",
+    "purpose": "安静连续的雨天环境底噪",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S07",
+    "name": "老相机快门",
+    "purpose": "拍照定格时的机械声",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S08",
+    "name": "倒计时滴答",
+    "purpose": "时钟秒针有规律地走动",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S09",
+    "name": "木门吱呀",
+    "purpose": "缓慢推开老门",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "S10",
+    "name": "硬币落桌",
+    "purpose": "零钱落在桌面弹跳",
+    "kind": "audio",
+    "access": "ready"
+  },
+  {
+    "id": "I01",
+    "name": "白底产品包装",
+    "purpose": "商品陈列",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I01p",
+    "name": "白底产品包装",
+    "purpose": "商品陈列",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I01x",
+    "name": "白底产品包装",
+    "purpose": "商品陈列",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I02",
+    "name": "夜景城市天际线",
+    "purpose": "灯光建筑全景",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I02p",
+    "name": "夜景城市天际线",
+    "purpose": "灯光建筑全景",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I02x",
+    "name": "夜景城市天际线",
+    "purpose": "灯光建筑全景",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I03",
+    "name": "泳池俯拍",
+    "purpose": "蓝色水面背景",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I03p",
+    "name": "泳池俯拍",
+    "purpose": "蓝色水面背景",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I03x",
+    "name": "泳池俯拍",
+    "purpose": "蓝色水面背景",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I04",
+    "name": "纸质笔记本封面",
+    "purpose": "课堂开场",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I04p",
+    "name": "纸质笔记本封面",
+    "purpose": "课堂开场",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I04x",
+    "name": "纸质笔记本封面",
+    "purpose": "课堂开场",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I05",
+    "name": "三色圆环标志",
+    "purpose": "品牌片尾",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I05p",
+    "name": "三色圆环标志",
+    "purpose": "品牌片尾",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I05x",
+    "name": "三色圆环标志",
+    "purpose": "品牌片尾",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I06",
+    "name": "透明水杯",
+    "purpose": "桌面静物",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I06p",
+    "name": "透明水杯",
+    "purpose": "桌面静物",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I06x",
+    "name": "透明水杯",
+    "purpose": "桌面静物",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I07",
+    "name": "春季樱花",
+    "purpose": "粉色花瓣特写",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I07p",
+    "name": "春季樱花",
+    "purpose": "粉色花瓣特写",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I07x",
+    "name": "春季樱花",
+    "purpose": "粉色花瓣特写",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I08",
+    "name": "黑白琴键",
+    "purpose": "钢琴键盘",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I08p",
+    "name": "黑白琴键",
+    "purpose": "钢琴键盘",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I08x",
+    "name": "黑白琴键",
+    "purpose": "钢琴键盘",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I09",
+    "name": "月球表面",
+    "purpose": "环形山纹理",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I09p",
+    "name": "月球表面",
+    "purpose": "环形山纹理",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I09x",
+    "name": "月球表面",
+    "purpose": "环形山纹理",
+    "kind": "image",
+    "access": "blocked"
+  },
+  {
+    "id": "I10",
+    "name": "雪山日出",
+    "purpose": "晨光山峰",
+    "kind": "image",
+    "access": "ready"
+  },
+  {
+    "id": "I10p",
+    "name": "雪山日出",
+    "purpose": "晨光山峰",
+    "kind": "image",
+    "access": "needs_review"
+  },
+  {
+    "id": "I10x",
+    "name": "雪山日出",
+    "purpose": "晨光山峰",
+    "kind": "image",
+    "access": "blocked"
+  }
 ]

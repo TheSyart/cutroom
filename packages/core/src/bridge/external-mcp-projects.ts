@@ -28,6 +28,7 @@ export function externalMcpProjects(
   knownPaths: () => string[],
   analysis: () => VideoAnalysisService,
   precisionModel?: () => string | undefined,
+  creatorContext?: ExternalMcpProjects['creatorContext'],
 ): ExternalMcpProjects {
   async function identity(path: string) {
     const info = await stat(path, { bigint: true })
@@ -45,6 +46,7 @@ export function externalMcpProjects(
   }
   return {
     inspect,
+    creatorContext,
     async precision(binding, request) {
       const service = projects()
       const { sessionId } = binding

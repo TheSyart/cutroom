@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：剪辑用户<br>
-> 最后核验：2026-12-18<br>
+> 最后核验：2026-12-21<br>
 > 事实源：[项目与素材](../../desktop/src/renderer/src/components/editing/editingStore.ts)、[编辑器界面](../../desktop/src/renderer/src/components/editing/)、[设置](../../desktop/src/renderer/src/components/settings/)、[导出实现](../../packages/core/src/editing/export.ts)、[根目录使用说明](../../README.md)
 
 ## 建立工程并剪第一段
@@ -30,7 +30,7 @@
 
 如果剪法调换了原片顺序，审阅卡会列出候选开场和改变的剪接点。展开「完整字幕与原声」可对读原稿与候选稿、试听原片，再选「采用这个剪法」或「退回修改」。
 
-要精剪，可以告诉 Agent「剪掉重复试讲和长停顿，保留最后一次完整演示并加上中文字幕」。「完全权限」会在需要选择剪法时提问。「完全托管」会自行剪辑、渲染和审片，成功交付后可点「成片总览」打开「新成片」，播放新版或恢复开工前版本。制作动效时，可在顶栏右侧的「动效库」中浏览 372 种风格或直接用自然语言描述。更多示例见[Cutroom Agent 工具与 Skill 总览](cutroom-agent-tools-and-skills.md)。
+要精剪，可以告诉 Agent「剪掉重复试讲和长停顿，保留最后一次完整演示并加上中文字幕」。「完全权限」会在需要选择剪法时提问。「完全托管」会自行剪辑、渲染和审片，成功交付后可点「成片总览」打开「新成片」，播放新版或恢复开工前版本。从顶栏打开「创作库」，可预览素材、动效、镜头和案例。选好参考后在对话里说清需要，或直接用自然语言描述。详见[创作库与记忆](creative-library.md)。更多示例见[Cutroom Agent 工具与 Skill 总览](cutroom-agent-tools-and-skills.md)。
 
 ## 导出成片
 

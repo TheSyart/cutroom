@@ -35,7 +35,14 @@ export async function verifyPreviewExport(
     const monitor = page.locator('.monitor-canvas')
     if (scene) {
       // All comparison fixtures have their original play rate and phase.
-      const local = scene.sourceInFrame + frame - scene.startFrame
+      // Project sampling preserves subframe times, even when the last
+      // centisecond lands slightly after the start of a movie frame.
+      const position = scene.sampling === 'project' ? time * 30 : frame
+      const local = scene.sourceInFrame + position - scene.startFrame
+      assert.equal(
+        Math.floor(local + 1e-8),
+        scene.sourceInFrame + frame - scene.startFrame,
+      )
       await monitor
         .locator(
           `[data-testid="motion-preview"] img[data-motion-frame="${local}"]`,

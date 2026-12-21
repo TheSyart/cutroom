@@ -44,7 +44,7 @@ Use the confirmed delivery receipt and selected version. Editing or managed deli
      "videoPath": "/abs/path/to/exported.mp4",
      "title": "User-confirmed title",
      "description": "User-confirmed description",
-     "topics": ["Cutroom", "AI剪辑"],
+     "topics": ["Cutroom", "AI editing"],
      "coverPath": "/abs/path/to/cover.png"
    }
    ```
@@ -68,3 +68,5 @@ Use the confirmed delivery receipt and selected version. Editing or managed deli
 
 - [references/douyin.md](references/douyin.md) — `#D1` Capability Boundary & Auth, `#D2` Export, Handoff & Security Rules
 - [references/platforms-prep.md](references/platforms-prep.md) — `#PL1` Multi-Platform Delivery Pre-Flight Matrix
+
+Use the [localized topic examples](data/topics.zh-CN.json) only when relevant to the actual post.

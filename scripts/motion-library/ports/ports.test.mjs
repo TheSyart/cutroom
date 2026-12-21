@@ -27,7 +27,7 @@ test('a clean profile retains every self-contained recipe and timing', () => {
   try {
     const core = load(home)
     assert.deepEqual(core.listMotionPorts(), {})
-    assert.equal(core.recipes.size, 374)
+    assert.equal(core.recipes.size, 376)
     assert.equal(core.recipeFrames('MF1'), 900)
     assert.equal(core.recipeFrames('MF2'), 60)
     for (const id of Object.keys(pins)) {

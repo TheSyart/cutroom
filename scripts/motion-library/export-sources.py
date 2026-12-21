@@ -5,9 +5,9 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path('dist/motion-library')
-archive = root.parent / 'Cutroom-374-sources.zip'
+archive = root.parent / 'Cutroom-376-sources.zip'
 items = json.loads((root / 'index.json').read_text())
-assert len({x['id'] for x in items}) == 374
+assert len({x['id'] for x in items}) == 376
 with ZipFile(archive, 'w', ZIP_DEFLATED) as out:
     out.write('scripts/motion-library/README.md', 'README.md')
     out.write(root / 'index.json', 'index.json')

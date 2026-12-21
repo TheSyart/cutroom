@@ -84,12 +84,12 @@ export function buildAttachmentFailureNotice(
       : item.attachmentId
     const reason =
       item.status === 'missing'
-        ? `附件缺失或不可读（${item.reason ?? 'attachment_missing'}）`
-        : `当前供应商不支持直接接收该媒体类型（${item.reason ?? 'unsupported_capability'}）`
+        ? `Missing or unreadable attachment (${item.reason ?? 'attachment_missing'})`
+        : `Provider cannot receive this media type (${item.reason ?? 'unsupported_capability'})`
     return `- ${label}: ${reason}`
   })
   return [
-    '[附件状态提示] 以下附件未能作为有效内容送达，请如实反馈原因；凡依赖这些附件内容的工程写入请保持待处理，不要猜测修改：',
+    '[Attachment status] The following items were unavailable. Explain the reason and defer edits that require them. Do not guess.',
     ...lines,
   ].join('\n')
 }

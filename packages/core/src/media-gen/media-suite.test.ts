@@ -216,15 +216,7 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
     expect(outcome.subtitlesSrt).toContain('你好世界')
   })
 
-  it('stores character voices in Global Resource Library v3 and lazily binds only the active vendor', async () => {
-    const root = tempDir()
-    const suite = new MediaSuiteConfigService(root)
-    suite.saveConfig({
-      activeProvider: 'aliyun',
-      aliyun: { apiKey: 'sk-ali-key', ttsModel: 'cosyvoice-v3.5-plus' },
-      volcengine: { speechApiKey: 'volc-key' },
-    })
-
+  async function characterVoice(root: string) {
     const library = new GeneratedResourceLibrary(join(root, 'library'))
     const refPath = join(root, 'hero-voice.wav')
     const wavBuf = makeSilentWav(2)
@@ -251,6 +243,108 @@ describe('Unified 3-provider media suite & Seed Audio 1.5', () => {
         bindings: [],
       },
     })
+    return { library, voice, wavBuf }
+  }
+
+  it.each(['  先迟疑，问到最后带一点笑  ', undefined])(
+    'keeps the delivery direction outside spoken text on Seed Audio reference fallback (%s)',
+    async (styleHint) => {
+      const root = tempDir()
+      const suite = new MediaSuiteConfigService(root)
+      suite.saveConfig({
+        activeProvider: 'volcengine',
+        volcengine: { arkApiKey: 'ark-test-key' },
+        seedAudio15: { enabled: true, useVolcArkKey: true },
+      })
+      const { library, voice, wavBuf } = await characterVoice(root)
+      let content: { type: string; text?: string; role?: string }[] = []
+      const mockFetch: typeof fetch = async (url, init) => {
+        if (!String(url).includes('/contents/generations'))
+          return new Response(new Uint8Array(wavBuf))
+        content = JSON.parse(String(init?.body)).content
+        return Response.json({
+          id: 'gen-voice',
+          model: 'doubao-seed-audio-1-5-261128',
+          content: {
+            audios: [
+              {
+                url: 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/voice.wav',
+                label: 'voice',
+              },
+            ],
+          },
+        })
+      }
+      const seed = new SeedAudioService(root, suite, mockFetch)
+      const tts = new VoiceSuiteService(root, suite, library, seed, mockFetch)
+      const text = '等一下，你也听见了？'
+      const out = await tts.synthesize({
+        text,
+        voiceResourceId: voice.id,
+        styleHint,
+      })
+      expect(out.effectiveVoice).toBe(voice.name)
+      expect(out.effectiveParams.instruct).toBe(styleHint?.trim())
+      expect(out.ignoredParams?.some((p) => p.param === 'instruct')).not.toBe(
+        true,
+      )
+      const direction = styleHint ? `（风格要求：${styleHint.trim()}）` : ''
+      expect(content).toMatchObject([
+        {
+          type: 'text',
+          text: `请参考 @音频1 的音色清晰自然地朗读${direction}：“${text}”`,
+        },
+        { type: 'audio_url', role: 'reference_audio' },
+      ])
+    },
+  )
+
+  it('reports unsupported delivery directions on legacy Doubao without reading them aloud', async () => {
+    const root = tempDir()
+    const suite = new MediaSuiteConfigService(root)
+    suite.saveConfig({
+      activeProvider: 'volcengine',
+      volcengine: {
+        speechAuthMode: 'app_token',
+        appId: 'test',
+        accessToken: 'test',
+      },
+    })
+    const library = new GeneratedResourceLibrary(join(root, 'library'))
+    const text = '你也听见了？'
+    let params: { text?: string; additions: string } = { additions: '{}' }
+    const mockFetch: typeof fetch = async (_, init) => {
+      params = JSON.parse(String(init?.body)).req_params
+      return Response.json({
+        code: 0,
+        data: makeSilentWav().toString('base64'),
+      })
+    }
+    const seed = new SeedAudioService(root, suite, mockFetch)
+    const tts = new VoiceSuiteService(root, suite, library, seed, mockFetch)
+    const out = await tts.synthesize({
+      text,
+      voice: 'zh_female',
+      styleHint: '带笑轻问',
+    })
+    expect(params.text).toBe(text)
+    expect(JSON.parse(params.additions)).not.toHaveProperty('context_texts')
+    expect(out.ignoredParams).toContainEqual(
+      expect.objectContaining({ param: 'instruct' }),
+    )
+    expect(out.warnings?.join(' ')).toContain('context_texts')
+    expect(out.effectiveParams).not.toHaveProperty('instruct')
+  })
+
+  it('stores character voices in Global Resource Library v3 and lazily binds only the active vendor', async () => {
+    const root = tempDir()
+    const suite = new MediaSuiteConfigService(root)
+    suite.saveConfig({
+      activeProvider: 'aliyun',
+      aliyun: { apiKey: 'sk-ali-key', ttsModel: 'cosyvoice-v3.5-plus' },
+      volcengine: { speechApiKey: 'volc-key' },
+    })
+    const { library, voice, wavBuf } = await characterVoice(root)
     expect(voice.kind).toBe('voice')
     expect(library.listVoices()).toHaveLength(1)
 

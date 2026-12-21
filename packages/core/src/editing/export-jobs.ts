@@ -186,6 +186,11 @@ type Task = {
 }
 
 export class ExportJobService {
+  constructor(
+    private readonly onDelivery?: (
+      snapshot: VideoProjectResult,
+    ) => Promise<void>,
+  ) {}
   private readonly tasks = new Map<string, Task>()
   private closed = false
 
@@ -314,6 +319,13 @@ export class ExportJobService {
         job.finishedAt = Date.now()
         try {
           await this.save(root, job)
+          if (
+            job.status === 'succeeded' &&
+            !options.reviewOnly &&
+            !snapshot.readOnlyReason &&
+            options.exportVideo !== false
+          )
+            await this.onDelivery?.(snapshot).catch(() => undefined)
         } finally {
           this.tasks.delete(job.jobId)
         }
@@ -382,6 +394,8 @@ export class ExportJobService {
       revision: snapshot.project.revision,
       source: 'managed',
     }).catch(() => undefined)
+    if (!previous && !snapshot.readOnlyReason)
+      await this.onDelivery?.(snapshot).catch(() => undefined)
   }
 
   async status(snapshot: VideoProjectResult, jobId: string): Promise<JobView> {

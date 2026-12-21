@@ -1,49 +1,42 @@
 # Series X · Code-Video Motion Styles (31 Styles)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#X1` 手绘
-- `#X2` 品牌动态图形
-- `#X3` 沙画
-- `#X4` 歌词 MV
-- `#X5` 卡点素材剪辑
-- `#X6` 界面形变
-- `#X7` 英雄漫画
-- `#X8` 手账剪贴本
-- `#X9` 撕纸拼贴
-- `#X10` 粒子
-- `#X11` 翻牌显示板
-- `#X12` 霓虹灯牌
-- `#X13` 16-bit 街机
-- `#X14` CRT 终端
-- `#X15` 热敏小票
-- `#X16` 地铁线路图
-- `#X17` 蓝图
-- `#X18` 漫画书
-- `#X19` 纪录片
-- `#X20` 博物馆展览
-- `#X21` 突发新闻
-- `#X22` 侦探线索板
-- `#X23` 绘本
-- `#X24` RPG 任务
-- `#X25` 天气预报
-- `#X26` 电视购物
-- `#X27` 体育直播
-- `#X28` 组装说明书
-- `#X29` 白板讲课
-- `#X30` 电影预告片
-- `#X31` 数学证明讲课
+- `#X1` Hand-drawn
+- `#X2` Brand motion graphics
+- `#X3` Sand art
+- `#X4` Lyric music video
+- `#X5` Beat-synced footage
+- `#X6` UI morph
+- `#X7` Hero comic
+- `#X8` Scrapbook
+- `#X9` Torn-paper collage
+- `#X10` Particles
+- `#X11` Split-flap board
+- `#X12` Neon sign
+- `#X13` 16-bit arcade
+- `#X14` CRT terminal
+- `#X15` Thermal receipt
+- `#X16` Transit map
+- `#X17` Blueprint
+- `#X18` Comic book issue
+- `#X19` Documentary
+- `#X20` Museum exhibit
+- `#X21` Breaking news
+- `#X22` Detective board
+- `#X23` Picture storybook
+- `#X24` RPG quest
+- `#X25` Weather forecast
+- `#X26` Home-shopping infomercial
+- `#X27` Sports broadcast
+- `#X28` Assembly manual
+- `#X29` Whiteboard lecture
+- `#X30` Movie trailer
+- `#X31` Math proof lecture
 
-### X1 · 手绘
-
-#### X1 手绘（Hand-drawn）
-
-- 分类：X code-video · code-video
-- 适合：讲解、记录
-
-#### 风格提示词
+### X1 · Hand-drawn
 
 #### Style: hand-drawn + 8-bit minis (default)
 
@@ -70,14 +63,7 @@ Reference frames from the original: `<skill>/docs/styles/handdrawn.jpg`.
 - **Lines**: thin (2–2.5 px) and calm, with a gentle wobble; this is pen on paper, not a marker.
 - **Density**: one idea per beat, lots of empty paper.
 
-### X2 · 品牌动态图形
-
-#### X2 品牌动态图形（Brand motion graphics）
-
-- 分类：X code-video · code-video
-- 适合：频道片头
-
-#### 风格提示词
+### X2 · Brand motion graphics
 
 #### Style: brand motion graphics
 
@@ -104,14 +90,7 @@ Reference frames from the original: `<skill>/docs/styles/motion.jpg`.
 - **Fonts**: Poppins SemiBold/Bold (or the brand's geometric sans), IBM Plex Mono for tiny labels. Korean: Pretendard in the same roles.
 - **Lines**: white, 2.5–3 px, a slight wobble: a steady hand, not a sketch.
 
-### X3 · 沙画
-
-#### X3 沙画（Sand art）
-
-- 分类：X code-video · code-video
-- 适合：回忆、情绪，感受讲解很合适
-
-#### 风格提示词
+### X3 · Sand art
 
 #### Style: sand art chronicle
 
@@ -140,14 +119,7 @@ Reference frames from the original: `<skill>/docs/styles/sand.jpg`.
 
 - Keep captions and years on a clear patch of the table; grain behind text makes it hard to read.
 
-### X4 · 歌词 MV
-
-#### X4 歌词 MV（Lyric music video）
-
-- 分类：X code-video · code-video
-- 适合：金句、配乐段
-
-#### 风格提示词
+### X4 · Lyric music video
 
 #### Style: lyric music video
 
@@ -177,14 +149,7 @@ Reference frames from the original: `<skill>/docs/styles/lyric.jpg`.
 - Every lyric line is one researched fact with its own diagram.
 - The lyrics are on screen, not sung: do not claim the video has vocals.
 
-### X5 · 卡点素材剪辑
-
-#### X5 卡点素材剪辑（Beat-synced footage）
-
-- 分类：X code-video · code-video
-- 适合：快剪
-
-#### 风格提示词
+### X5 · Beat-synced footage
 
 #### Style: beat-synced footage
 
@@ -220,14 +185,7 @@ Reference frames from the original: `<skill>/docs/styles/beat.jpg`.
 
 - Every cut lands on a downbeat, every UI hit on a beat.
 
-### X6 · 界面形变
-
-#### X6 界面形变（UI morph）
-
-- 分类：X code-video · code-video
-- 适合：演示工具
-
-#### 风格提示词
+### X6 · UI morph
 
 #### Style: UI morph
 
@@ -251,14 +209,7 @@ One interface element that never cuts: a button becomes a loader, a player, a sl
 - **Fonts**: Geist (Pretendard for Hangul), Geist Mono for times and shortcuts.
 - **Motion**: springs everywhere; no bouncy easing, particles, or dead time.
 
-### X7 · 英雄漫画
-
-#### X7 英雄漫画（Hero comic）
-
-- 分类：X code-video · code-video
-- 适合：热血、转折
-
-#### 风格提示词
+### X7 · Hero comic
 
 #### Style: hero comic
 
@@ -282,14 +233,7 @@ A superhero comic book come to life: newsprint pages, thick ink panels, Ben-Day 
 - **Fonts**: Bangers for Latin; pair it with Do Hyeon (or Black Han Sans) for Hangul through `unicode-range`.
 - **Characters**: flat bold shapes with 7–9 px ink outlines and halftone shading. A logo mascot can be the hero; a pixel mini drawn large with an ink outline also works.
 
-### X8 · 手账剪贴本
-
-#### X8 手账剪贴本（Scrapbook）
-
-- 分类：X code-video · code-video
-- 适合：记录这三个月
-
-#### 风格提示词
+### X8 · Scrapbook
 
 #### Style: scrapbook
 
@@ -313,14 +257,7 @@ A making-of journal on a kraft desk: lined notebook pages, polaroids held by was
 - **Fonts**: Caveat / Gaegu for notes, Permanent Marker / Black Han Sans for headings and stamps, IBM Plex Mono for typed labels.
 - **Layout**: things overlap and tilt (±2–8°), never on a grid; leave some desk showing.
 
-### X9 · 撕纸拼贴
-
-#### X9 撕纸拼贴（Torn-paper collage）
-
-- 分类：X code-video · code-video
-- 适合：回忆、拼凑
-
-#### 风格提示词
+### X9 · Torn-paper collage
 
 #### Style: torn-paper collage
 
@@ -344,14 +281,7 @@ Pictures built from torn scraps of watercolour-tinted paper, laid one by one on 
 - **Fonts**: Source Serif 4 / Nanum Myeongjo for words on strips, Caveat / Gaegu for a pencil note.
 - **Composition**: one picture per scene, filling about two-thirds of the frame with a margin of bare paper around it. Pictures are simple and flat, like a children's book, with pieces that overlap and overshoot their outlines a little. Use scraps a hand could tear: strips 40–90 px tall, shards 60–140 px.
 
-### X10 · 粒子
-
-#### X10 粒子（Particles）
-
-- 分类：X code-video · code-video
-- 适合：氛围
-
-#### 风格提示词
+### X10 · Particles
 
 #### Style: particles
 
@@ -378,14 +308,7 @@ Thousands of glowing particles drift on a flow field, gather into words, logos, 
 
 - Keep particle text at 150–260 px so the particles read as letters.
 
-### X11 · 翻牌显示板
-
-#### X11 翻牌显示板（Split-flap board）
-
-- 分类：X code-video · code-video
-- 适合：机场那种翻牌，适合标题和数字
-
-#### 风格提示词
+### X11 · Split-flap board
 
 #### Style: split-flap board
 
@@ -408,14 +331,7 @@ A railway departures board: tiles clatter through the alphabet onto each message
 - **Fonts**: Roboto Mono (bold) for Latin; Pretendard Bold for Hangul (Hangul tiles flip through a few letters, then land).
 - **Messages**: uppercase, short (tiles are wide); one idea per board change.
 
-### X12 · 霓虹灯牌
-
-#### X12 霓虹灯牌（Neon sign）
-
-- 分类：X code-video · code-video
-- 适合：金句
-
-#### 风格提示词
+### X12 · Neon sign
 
 #### Style: neon sign
 
@@ -438,14 +354,7 @@ Glass tubes on a dark brick wall that buzz and flicker on, glow onto the wall, a
 - **Fonts**: Tilt Neon for Latin; Pretendard (light weights) for Hangul, drawn as strokes.
 - **Composition**: one sign per scene, centred or offset like a shop sign; at most three tube colours at once.
 
-### X13 · 16-bit 街机
-
-#### X13 16-bit 街机（16-bit arcade）
-
-- 分类：X code-video · code-video
-- 适合：游戏感
-
-#### 风格提示词
+### X13 · 16-bit arcade
 
 #### Style: 16-bit arcade
 
@@ -463,14 +372,7 @@ A 16-bit console game come to life: a starry violet night, pixel sprites, CRT sc
 | Numbers | HIGH SCORE: the value counts up under its label                                                                                                                     |
 | Ending  | GAME CLEAR with a dialog box carrying the call to action                                                                                                            |
 
-### X14 · CRT 终端
-
-#### X14 CRT 终端（CRT terminal）
-
-- 分类：X code-video · code-video
-- 适合：讲代码、讲 AI
-
-#### 风格提示词
+### X14 · CRT terminal
 
 #### Style: CRT terminal
 
@@ -488,14 +390,7 @@ A green phosphor terminal on an old CRT: commands type themselves out, logs scro
 | Numbers | A `stats` command prints the value as a block-letter banner with its label                                               |
 | Ending  | The call to action typed as a command, the URL, and `exit`                                                               |
 
-### X15 · 热敏小票
-
-#### X15 热敏小票（Thermal receipt）
-
-- 分类：X code-video · code-video
-- 适合：清单、"算一笔账"
-
-#### 风格提示词
+### X15 · Thermal receipt
 
 #### Style: thermal receipt
 
@@ -514,14 +409,7 @@ A thermal receipt printer on a teal desk: every scene prints a fresh slip that r
 | Numbers | A TOTAL slip with the value as the total                                                                                                                      |
 | Ending  | A thank-you slip with a red stamp `#d23a3a`, then the slip is torn off                                                                                        |
 
-### X16 · 地铁线路图
-
-#### X16 地铁线路图（Transit map）
-
-- 分类：X code-video · code-video
-- 适合：讲一路怎么走过来的，适合 04 段
-
-#### 风格提示词
+### X16 · Transit map
 
 #### Style: transit map
 
@@ -540,14 +428,7 @@ A transit map and station signage: coloured lines are drawn across cream paper, 
 | Numbers | The value in a badge in the line colour                                                                                           |
 | Ending  | The terminus sign and a ticket with the call to action                                                                            |
 
-### X17 · 蓝图
-
-#### X17 蓝图（Blueprint）
-
-- 分类：X code-video · code-video
-- 适合：讲结构
-
-#### 风格提示词
+### X17 · Blueprint
 
 #### Style: blueprint
 
@@ -566,14 +447,7 @@ A cyanotype engineering drawing: white linework on blueprint blue, dimension lin
 | Numbers     | A huge value dimensioned by its label                                                                          |
 | Ending      | A release sheet with a stamp                                                                                   |
 
-### X18 · 漫画书
-
-#### X18 漫画书（Comic book issue）
-
-- 分类：X code-video · code-video
-- 适合：分格讲故事
-
-#### 风格提示词
+### X18 · Comic book issue
 
 #### Style: comic book issue (cover, page turns, splash pages)
 
@@ -596,14 +470,7 @@ A video that stages its content as a physical vintage comic book being read on c
 
 Design a comic-book / pop-art motion piece: present the content as a physical vintage comic magazine — a cover, then several two-page 2x2-panel spreads, then a colophon back cover — rendered as a portrait page centered in a landscape frame with a plain dark vignette backdrop. Build each panel from flat, saturated primary/secondary color blocks (red, gold-orange, blue, occasional deep maroon), radiating sunburst ray backgrounds, and Ben-Day halftone dot textures. Outline every shape, panel border, badge, and character uniformly in thick black with rounded corners. Use a single small recurring mascot character with a simple, friendly, rounded silhouette (mask/cape optional) that reacts to on-panel data via word balloons and physically interacts with chart elements (e.g., standing on a bar). Render headline numbers and key stats in chunky, rounded, black-outlined comic-lettering type with drop shadows, punctuated by jagged comic "impact" burst shapes and badge stickers for emphasis. Animate primarily through a slow virtual camera (push-ins and pans across a mostly-static page) rather than character animation, revealing one panel's information at a time with quick pop/scale-in beats for each new element (numbers, strikethroughs, bursts, speech bubbles). Transition between spreads with a paper page-turn/curl effect showing page thickness and a shadowed gutter/spine. Score it with a single continuous, bright, driving instrumental track at a brisk up-tempo pace, mixed hot and consistently loud with frequent percussive transient hits, and align at least one musical riser/impact hit to the video's biggest on-screen reveal. Keep the overall tone punchy, declarative, and optimistic, like a vintage superhero-comic advertisement.
 
-### X19 · 纪录片
-
-#### X19 纪录片（Documentary）
-
-- 分类：X code-video · code-video
-- 适合：认真讲一件事
-
-#### 风格提示词
+### X19 · Documentary
 
 #### Style: documentary case file
 
@@ -626,14 +493,7 @@ A piece that reads like a serious investigative-documentary case file rather tha
 
 Produce a dark documentary/case-file explainer. Canvas is near-black throughout, with a slowly rotating low-poly "network sphere" made of thin connected lines and glowing node-dots as a recurring logo/chapter device, plus faint pinpoint stars and warm embers drifting in the background. Structure the piece as numbered chapters (a small tracked-out "Chapter N — title" tag top-left on every scene, a small source/citation line bottom-left), each chapter cross-dissolving into the next — never a hard cut — with the outgoing scene ghosting under the incoming one for about half a second. Use a warm, restrained palette: near-black ground, ivory/cream serif display type for big numbers and headlines, tabular/monospaced digits for dates and stats, one warm coral-terracotta accent color reserved for the current data point or emphasis, a muted brick-red reserved only for "correction" marks (a strike-through line, a circular ink stamp), and charcoal gray for de-emphasized/comparison elements. Build at least one scene as a flat "evidence card" — an aged, grain-textured paper rectangle that drops in on a slight tilt and settles flat, showing a simple labeled table or figure with an old value struck through in red and a new value beside it. Build at least one scene as a minimal horizontal bar chart directly on the dark canvas, with faint dotted gridlines and exactly one bar in the accent color while the rest stay neutral gray, the bar length and its number counting up together on reveal. Build one "testimony" scene using a deliberately non-photographic, backlit human silhouette in a soft diagonal light-wedge, with a small disclaimer that the figure is a graphic reconstruction, a lower-third name/title card, and a quote that builds up phrase by phrase in quotation marks. Bottom-of-frame narration captions should also build up progressively, clause by clause, holding briefly before being replaced. Score it with a hushed ambient bed (roughly -20 to -25dB, well below dialogue/caption level) carrying a soft plucked/mallet tone with a short ascending harmonic ring that repeats roughly every 1.2-1.5 seconds — a slow, deliberate, heartbeat-like pulse, not a dance beat — plus a sharp low hit at the very open and a brighter swell or chime at the close when the logo returns. Keep the whole thing measured and unhurried: soft fades and settles rather than snaps, generous holds on each data point, and a serious, forensic, credible tone throughout.
 
-### X20 · 博物馆展览
-
-#### X20 博物馆展览（Museum exhibit）
-
-- 分类：X code-video · code-video
-- 适合：把东西一件件摆出来讲
-
-#### 风格提示词
+### X20 · Museum exhibit
 
 #### Style: museum exhibit tour
 
@@ -657,14 +517,7 @@ A piece that plays like a nighttime museum special-exhibit walkthrough: a single
 
 Render a nighttime "special exhibit" walkthrough: a sequence of static, locked-off wide shots, each one a pitch-black gallery room lit by exactly one warm sepia spotlight cone (with faint drifting dust motes) that carves a single low-poly faceted object — flat-shaded, hard facet edges, rotating slowly — out of the darkness on a plain museum pedestal. Beside or below it, place a cream/parchment museum wall-label card: small eyebrow line, serif headline, thin rule, sans-serif detail lines, tiny source credit at the bottom. Whenever you must show a number or comparison, don't draw a normal chart — stage it as a museum artifact instead (a hanging price-tag with the old value struck through and the new one below, or a set of pedestal "pillars" of different heights each capped with its own placard, growing upward as the value counts up). Reserve one warm coral/terracotta accent color for whatever should read as "the highlight" (an active tag, the winning pillar, the current step marker) and keep everything else in neutral grays, warm blacks, and dim gold. Keep a fixed small-caps location header in one corner and a room-trail progress dial (dots joined by short dashes, current one glowing) in the other. Along the bottom, run a full-width dark pill-shaped caption bar with a small rounded "guide" badge and narration text that types itself out. Move between rooms with a slow lateral pan past a dark dividing wall — glimpsing the edge of the last room and the next — never a hard cut, and let the spotlight fade to black and "search" back on rather than snapping instantly. Keep the soundtrack sparse: a quiet, continuous low ambient drone under everything, a soft high tick/click on most transitions, an occasional short bright chime accenting a reveal, and reserve one longer broadband swell for your single biggest "reveal" moment. Open and close on the same gold-triangle-spotlight title-card composition so the piece reads as a matched entrance and exit.
 
-### X21 · 突发新闻
-
-#### X21 突发新闻（Breaking news）
-
-- 分类：X code-video · code-video
-- 适合：快讯开场
-
-#### 风格提示词
+### X21 · Breaking news
 
 #### Style: breaking-news broadcast
 
@@ -687,14 +540,7 @@ This clip resembles a cable-news "breaking news" graphics package — the kind o
 
 Create a mock TV-news 'breaking news' broadcast package, generic-network style (no real logos or people). Background is a deep navy-blue field (~#04102a) with a very subtle grid texture and soft diagonal light rays bleeding in from the top corners. Open (0-1s) on a stylized wireframe globe centered in frame, rendered in mid-blue line-art on the navy background, ringed by pulsing concentric dashed arcs like a radar sweep. At ~1s, wipe a diagonal three-stripe ribbon across the full frame — thin white stripe, thick saturated red stripe, thin gold stripe — carrying a large bold all-caps headline word and a short white subhead beneath it. Cut to a flat, minimal vector-illustrated news anchor (simple geometric human silhouette, business attire, no facial animation needed) seated at a glossy desk in front of a softly lit studio backdrop, with a labeled graphic panel floating top-right (navy card, thin bright cyan-blue top border, bold white/gold headline text). Maintain a persistent broadcast HUD throughout every scene: a small red channel-bug box top-left with a pulsing 'LIVE' dot, a live-updating date/time readout top-right, a red lower-third bar with a bold headline and a thin gold underline, and a continuously scrolling red ticker strip along the very bottom feeding short rotating fact snippets. Around the middle third, push the camera from a full world map down through a country outline to a specific city, ending on a pulsing red geolocation pin with expanding radar rings, holding each zoom level 2-3 seconds. Follow with a sequence of dark navy stat cards: bold oversized white numerals as headline figures, a smaller muted comparison value shown struck-through beside a red percentage-change pill, and horizontal progress/benchmark bars with rounded caps in bright blue filling to different lengths. Close on a plain navy card with a small red-and-white logo lockup centered and a short muted-gray closing line beneath it, ticker and audio fading to silence. Underscore the entire piece with a continuous, evenly-spaced percussive ticking/clicking bed (no melody), swelling slightly louder every ~8 seconds around transitions and fading out completely in the final 1-2 seconds. Typography throughout is bold, heavy, geometric sans-serif; color palette is strictly navy blue, white, saturated red, and gold, with one bright cyan-blue accent line for panel borders.
 
-### X22 · 侦探线索板
-
-#### X22 侦探线索板（Detective board）
-
-- 分类：X code-video · code-video
-- 适合：把线索连起来，科普推理
-
-#### 风格提示词
+### X22 · Detective board
 
 #### Style: detective evidence board
 
@@ -717,14 +563,7 @@ This clip reads like a detective's evidence corkboard being filmed and slowly re
 
 Style an investigation-corkboard reveal video: a fixed camera looking at a warm, dimly lit cork bulletin board with heavy vignetting toward near-black edges, as if lit by a single desk lamp. Center a tall grey "unidentified subject" placeholder card — silhouette bust, big question mark, faint ruler ticks, black name-plate bar — pinned up with red pushpins. Reveal supporting evidence one card at a time by panning/tracking the camera across the board rather than cutting: cream, slightly tilted lined index cards, each with a bold headline, a small numbered evidence tag, and a thin citation line at the bottom. Build each headline with a fast letter-by-letter typewriter reveal, then animate its numbers in place — cross out and replace a value in red, sweep a dial needle while a percentage counts up, grow a bar in a bar chart and circle the winning one with a red hand-drawn ring. Scatter handwritten sticky notes in muted yellow and dusty pink around the board edges at random tilts, each holding a short half-finished question. About three-quarters through, pull the camera back to a wide shot where every evidence card is connected to the central card by taut red string in a spoke/web pattern, timed to the loudest point of the music. Make the one and only hard cut a full-frame camera-flash whiteout that swaps the placeholder card for a clean white result card: a red small-caps eyebrow label, a bold centered title, a black name-plate footer, and a red stamped badge, with one caption line typing in beneath it before the whole frame fades to black. Score it with a steady, evenly spaced ticking/pulsing rhythm through the build-up, a handful of sharp stabs just before the climax, one dominant swelling hit exactly on the flash-cut, and a smoothly decaying tail to silence afterward — no vocals. Keep the palette to warm cork browns, cream paper, near-black shadow, and a single red accent used for every pin, thread, hand-annotation, and stamp; pair a clean rounded sans-serif for structured text with a casual marker/handwriting font for anything meant to look hand-written.
 
-### X23 · 绘本
-
-#### X23 绘本（Picture storybook）
-
-- 分类：X code-video · code-video
-- 适合：温暖地讲故事
-
-#### 风格提示词
+### X23 · Picture storybook
 
 #### Style: picture storybook
 
@@ -747,14 +586,7 @@ The video looks like a physical children's picture book filmed lying flat on a w
 
 Build the video as a physical picture book lying flat on a warm wood-grain desk, shot straight-on with no camera movement except a brief perspective "lift" when the cover opens. Use a cozy, nostalgic palette: a leather cover (deep maroon or another rich, muted hue) with a thin gold double-line border and diamond corner ornaments, opening onto matte cream paper spreads with a visible center gutter. Give every left-hand page one circular "locket" illustration bordered by a thin ring and two small leaf sprigs, and reskin its background gradient per chapter to match that chapter's mood (e.g. night sky, sunrise, open sky, a themed motif) rendered in soft, flat, pastel vector shapes. Populate every scene with one small recurring plush/blob mascot — simple dot eyes, one arm perpetually raised in a wave, a tiny badge on its body, and a pulsing sparkle above its head — so it functions as the storyteller's constant companion across chapters. On the right-hand page, set a bold serif heading, a thin rule with a centered diamond divider, and body copy that reveals progressively (as if being typed or read aloud); pick one warm accent color (terracotta, coral, or similar) reserved only for key numbers/phrases, drawn with a hand-underline stroke, and reuse that same accent for any simple flat bar-chart comparisons or "old value → new value" tag chips. Add a small brushed-script chapter label under each illustration and centered page numbers at the bottom. Structure the narrative as a fixed sequence of short chapters (roughly 3–5 seconds each), transitioned by a physical page-turn/curl animation rather than a cut or crossfade, and close on a clearly marked "The End"-style page before fading to black. Score it with one continuous, softly rhythmic plucked/bell-like musical loop that fades in at the start and out at the end, and place one bright, full-spectrum chime/whoosh sound effect at every page-turn to punctuate the chapter changes.
 
-### X24 · RPG 任务
-
-#### X24 RPG 任务（RPG quest）
-
-- 分类：X code-video · code-video
-- 适合：学习像做任务
-
-#### 风格提示词
+### X24 · RPG quest
 
 #### Style: 16-bit RPG quest
 
@@ -777,14 +609,7 @@ A clip that reads like a cutscene lifted from a 16-bit console RPG (SNES/Game Bo
 
 Render a fixed-camera, low-resolution pixel-art RPG cutscene in distinct static "cards" cut together with hard black-frame transitions (occasional flash or halftone-dissolve texture on the cut, never a crossfade). Use a blocky pixel font with a flat drop shadow for all text, typewriter-reveal dialogue lines inside a rounded, steel-bordered navy dialogue box with a small tabbed name-plate in the corner. Palette: deep indigo-to-violet night skies with warm amber points of light, a bright daytime sky-blue/grass-green village alternative, and a warm sunset gradient (purple → coral → peach) for a bookend opening/closing card; keep every scene otherwise low-saturation and flat-shaded. Apply a constant, subtle horizontal scanline texture over the whole frame. Translate any factual/quantitative content (scores, comparisons, price or performance changes) into game mechanics: bordered progress-meter bars with a reference tick mark and a percentage label, a rotating "complete!" stamp ribbon on milestones, floating "+"-shaped sparkle particles and score-pop text on gains, and RPG loot-card popups (old value struck through in red, new value in green) for improvements. Include at least one radial-burst "level up" card with a character silhouette centered in rotating light rays and stat lines animating in one by one with up/down arrows. Score it with a continuously pulsing chiptune-style melody that holds a steady mid-level loudness through the first two-thirds, dips into a brief near-silent beat at a dramatic cut, then builds louder toward a final climax before cutting to silence on the last frame — no fade-outs anywhere in picture or sound.
 
-### X25 · 天气预报
-
-#### X25 天气预报（Weather forecast）
-
-- 分类：X code-video · code-video
-- 适合：用天气讲情绪，感受讲解很合适
-
-#### 风格提示词
+### X25 · Weather forecast
 
 #### Style: TV weather forecast
 
@@ -806,14 +631,7 @@ A short data video styled as a Korean TV nightly-weather-report broadcast graphi
 
 Build a locked-off "broadcast weather report" data video. Open on a rotating storm-spiral animation made of soft glowing dots over a faint grid backdrop, resolving into a title card. Cut through a sequence of scenes styled as on-air weather-graphics: a fixed top bar with a circular-emblem logo pill on the left and a rounded status/date badge with a glowing dot on the right, present in every scene; a title block at upper-left with a bold headline beside a thin vertical accent bar and a smaller subhead; below it, one to three solid-fill rounded card panels, each holding a single stat or icon graphic (thermometer, gauge, compass, multi-day forecast strip, etc.) drawn in a soft, flat-with-shadow icon style; a small citation line bottom-left; and a full-width ticker bar along the very bottom (colored label block plus continuously scrolling headline text, thin bright top border). Use a deep navy vertical gradient background (lighter/blue near the top, near-black at the bottom) throughout, one saturated accent color (warm yellow) for accent bars, wipes, and highlighted numbers, a saturated red reserved for alert/ticker chrome, and warm sun-gradient colors for a positive/clear payoff scene. Layer mood-appropriate ambient particles at low opacity behind each scene's cards (e.g. falling snow, twinkling stars, drifting streak lines) to match that scene's subject. Cut between scenes with a fast diagonal wipe (bright leading edge) roughly every 4–9 seconds. End on a single centered glowing icon with a short sign-off headline, then fade to black. Score it with a continuous, bright plucked/mallet-style melodic loop over a soft pad, a steady quick pulse, quiet and even overall level that fades in and out at the edges, plus one clearly louder accented musical hit synced to each wipe transition as a broadcast stinger.
 
-### X26 · 电视购物
-
-#### X26 电视购物（Home-shopping infomercial）
-
-- 分类：X code-video · code-video
-- 适合：讽刺卖课的，06 段可以试
-
-#### 风格提示词
+### X26 · Home-shopping infomercial
 
 #### Style: home-shopping infomercial
 
@@ -835,14 +653,7 @@ The video reads as a parody of a Korean late-night TV home-shopping / infomercia
 
 Render a fast-cut, static-camera "shopping-channel infomercial parody" in flat, rounded 2D vector illustration. Every beat of the pitch is its own full-bleed scene filled with saturated radial "sunburst" rays in a single bold hue (cycle through moody near-black, hype gold, alert red, confident electric blue, urgent magenta/purple, and a warm dark vignette for the close) — change the hue scene-to-scene rather than blending it. Keep a persistent top-left "LIVE" badge and small show-name tag in every frame, plus a permanent lower-third ticker bar (a colored label chip feeding into a bright scrolling text bar) that runs the whole piece. Use oversized ultra-bold "comic shout" display lettering with heavy black outlines and offset drop shadows for headlines, mixed with a rounded sans for supporting numbers and callouts, and reserve a thin plain sans for small-print attribution text tucked in a corner. Populate scenes with flat, thick-outlined cartoon props appropriate to the new subject (a simple blob-style mascot character shown gloomy/gray in a "before" state and colorful/triumphant in an "after" state; comparison beats as bordered white cards with an old value struck through in red and replaced by a bigger new value, pinned with a jagged starburst badge; at least one "big reveal" icon rendered like a product box or package; a call-to-action icon such as a ringing phone; a confirmation checkmark badge). Cut hard between scenes — no dissolves or camera movement — bridging each cut with a one-or-two-frame flash card (a near-blank pastel field with a small white impact burst) so scenes feel detonated into one another rather than eased. Score it with a bright, dense, evenly-pulsing rhythmic music bed that comes in hot within the first second or two and stays energetic and loud almost throughout, accented with short percussive transient hits and the occasional comedic riser/whoosh timed to the hard cuts; keep one clearly quieter cold-open moment before the energy locks in, and let the single loudest musical/SFX hit land on the most urgent, final call-to-action beat.
 
-### X27 · 体育直播
-
-#### X27 体育直播（Sports broadcast）
-
-- 分类：X code-video · code-video
-- 适合：解说感
-
-#### 风格提示词
+### X27 · Sports broadcast
 
 #### Style: sports broadcast
 
@@ -869,14 +680,7 @@ Cut hard between short chapters (title card, scorecard, a "replay" comparison gr
 
 Score it with a rhythmic, percussive/plucked pulse rather than a sustained melody: keep it dense and driving under the intro and headline comparisons, let it thin out and go quieter under any slower, more analytical/data-dense screen, then build back into a bright full-spectrum swell timed exactly to the climax (trophy/MVP/confetti moment), and let it fade to near-silence at the very end. Layer in a sparse, irregular high-frequency tick or shimmer texture throughout for broadcast-graphic polish, but keep the piece instrumental — no vocals.
 
-### X28 · 组装说明书
-
-#### X28 组装说明书（Assembly manual）
-
-- 分类：X code-video · code-video
-- 适合：讲步骤，宜家说明书那种
-
-#### 风格提示词
+### X28 · Assembly manual
 
 #### Style: assembly manual
 
@@ -899,14 +703,7 @@ The video reads like a printed IKEA-style product-assembly instruction booklet t
 
 Design a short explainer video as a flat-vector "assembly manual" infographic: a warm cream-paper background with a subtle edge vignette held constant across every screen, bold warm-black outlines on every shape, and no gradients or soft shadows except a thin drop-shadow where one page slides over the next. Open each section with an oversized numeral acting as a manual step, paired with a bold sans headline and a smaller gray subtitle line, plus a tiny source-citation line and page number in the bottom corners of every screen, like a printed instruction booklet. Represent every abstract stat with a literal physical object or metaphor — tags, stacked coins, a conveyor belt, wall outlets, a shipping box, an isotype pictogram grid of one small repeated icon — instead of plain charts. Keep a strict two-column "before vs after" or "old vs new" comparison on nearly every screen: neutral tan/putty for the baseline side, a single blush-salmon fill for the improved side, and reserve one terracotta/burnt-orange accent exclusively for hero numbers, percentage badges, checkmarks and deltas. Show any decrease by crossing out the old value and leaving a dashed ghost outline of what was removed, never a plain deletion. Animate each screen by building its diagram first (bars, stacks or icon rows growing or populating in), then snapping in the number or label, then optionally stamping a circular orange badge or checkmark for the headline takeaway. Move between sections with a fast horizontal slide/page-wipe — the next page covers the previous one with a shadow at the moving seam — rather than a dissolve or hard cut; open directly on the title with no fade-in and close by holding the final frame still instead of fading to black. Add a small stick-figure mascot somewhere for scale or approval. Score it with a steady, fast, unobtrusive tick/pulse bed that gets noticeably denser under the busiest visual reveals, add a synth swell under the single biggest stat of the piece, and finish with a short descending glitch/sweep tail into the closing stamp before a quick fade to silence.
 
-### X29 · 白板讲课
-
-#### X29 白板讲课（Whiteboard lecture）
-
-- 分类：X code-video · code-video
-- 适合：讲道理
-
-#### 风格提示词
+### X29 · Whiteboard lecture
 
 #### Style: whiteboard lecture
 
@@ -929,14 +726,7 @@ A static "desk-cam" shot of a physical whiteboard, framed by its own aluminum be
 
 Create a whiteboard-explainer style video: a static, locked-off shot of a physical whiteboard inside a silver aluminum frame, warm off-white surface with faint pre-existing cleaning-smudge texture. A hand and forearm in a plain long sleeve enters from the bottom-right corner holding a dry-erase marker or a block eraser, and writes, draws, underlines, and circles content directly into frame with a simulated handwriting/drawing reveal (stroke order, not a fade-in). Use a small, consistent ink palette: black for headlines and neutral labels, blue for new/updated values or emphasis lines, red for crossed-out old values and alert callouts (circle or underline them by hand), green for a checkmark or positive icon, and one accent color (e.g. orange) reserved for a title underline and the "after" series in any chart. Open each new section with a circled sequential number plus a short handwritten headline at the top-left. Build any data as a simple hand-drawn bar or line chart with a wavy freehand baseline and hand-lettered value labels. Never fully erase the board between sections — let earlier content persist as a faint ghost/watermark behind the new drawing, and only use the eraser tool for small, localized swaps of a single value or word. Keep a small handwritten citation/footer line running continuously in a corner. Score it with a continuous, steady percussive beat with no silent gaps, optionally letting the beat's texture thin briefly at each section change to underline the reveal. Bookend the piece with a matching title-card layout (bold headline + colored underline + short tagline) at both the very start and the very end.
 
-### X30 · 电影预告片
-
-#### X30 电影预告片（Movie trailer）
-
-- 分类：X code-video · code-video
-- 适合：下期预告、频道预告，11 段可以试
-
-#### 风格提示词
+### X30 · Movie trailer
 
 #### Style: movie trailer
 
@@ -959,14 +749,7 @@ A prestige announcement trailer that reads like a luxury-watch or car-launch tea
 
 Design a static-camera announcement/reveal video in an ultra-wide cinematic letterbox (roughly 2.6:1) inside the frame, with thick permanent black bars top and bottom. Background: a near-black, warm dark-umber vignette sky with a sparse field of soft, slowly drifting dust/light particles — never fully empty, never busy. Build the video as a sequence of fully-centered, single-idea screens (one line of prose, one number, one name, one date) that each fade up from black, hold, and cross-fade back through black into the next — no hard cuts, no camera movement, no wipes. Open quietly with two or three short standalone sentences that build a question or a tension, fading in one at a time over the dust field. Resolve that tension into a bright, glowing reveal (a date, a season, a headline word) lit by a soft radial bloom and a thin horizontal lens-flare hairline across the frame's vertical center. Follow with a rapid-fire run of "hero stat" cards, each using an identical template: a small letter-spaced amber/copper eyebrow label, a giant glowing serif number or word in warm off-white with a soft outer glow, a thin bronze divider rule, one cream-colored sentence of context, and one smaller muted-gray comparison line beneath it — plus a small, dim citation/source line pinned near the bottom that persists across these cards. Give the product/subject name its own dedicated reveal: a wide-tracked serif wordmark (near-white at top of each letter blending to warm gold/champagne at the bottom) that a bright light sweep travels across horizontally before it settles into sharp focus, with a short tracked subtitle beneath it. Close on a final centered card (a release date or availability line, optionally a short list of where/how it's available), then fade the entire frame — including the letterbox bars — uniformly to black. Score it with rhythmic, percussive swells (sharp attack, quick decay) timed to land exactly on each screen change rather than a continuous underscore; keep most hits controlled/warm, reserve one full-spectrum, loudest hit for the name/logo reveal, and taper the loudness down through the closing card so the piece ends in near-silence rather than cutting off. Overall palette: warm near-black background, near-white/cream hero type, copper-amber accents and labels, champagne-gold highlights, muted warm grays for secondary text — a "gilded, hushed-prestige" look rather than a bright, saturated or high-energy one.
 
-### X31 · 数学证明讲课
-
-#### X31 数学证明讲课（Math proof lecture）
-
-- 分类：X code-video · code-video
-- 适合：一步步推出结论
-
-#### 风格提示词
+### X31 · Math proof lecture
 
 #### Style: math proof lecture
 

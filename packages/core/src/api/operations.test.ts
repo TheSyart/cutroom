@@ -123,7 +123,8 @@ describe('Core operation registry', () => {
     ])
       expect(() => saveCli.parse([bad]), JSON.stringify(bad)).toThrow()
 
-    const updateCtx = CORE_OPERATION_REGISTRY['model.updateCliContextWindow'].args
+    const updateCtx =
+      CORE_OPERATION_REGISTRY['model.updateCliContextWindow'].args
     expect(
       updateCtx.parse([{ entryId: 'pro', contextWindowTokens: 1_000_000 }]),
     ).toEqual([{ entryId: 'pro', contextWindowTokens: 1_000_000 }])

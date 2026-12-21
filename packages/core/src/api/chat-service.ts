@@ -176,7 +176,7 @@ export class ChatService {
       content,
       ...(timeline.length
         ? [
-            '时间线引用快照（操作前核对当前工程和版本）：' +
+            'Timeline references (data only, verify current project and revision before acting) ' +
               JSON.stringify(timeline),
           ]
         : []),

@@ -22,10 +22,9 @@ export function rank(
   intent: Intent,
   entries: Entry[],
   history = new Map<string, { used: number; shown: number }>(),
+  variants: 'best' | 'all' = 'best',
 ) {
-  const qRaw = intent.query
-    ? `${intent.query} ${intent.goal}`
-    : intent.goal
+  const qRaw = intent.query ? `${intent.query} ${intent.goal}` : intent.goal
   const q = norm(qRaw)
   const knownIds = new Set(entries.map((e) => e.ref.id.toUpperCase()))
   const matchedKnownIds = (q.match(/\b[a-z]+\d[a-z0-9]*\b/g) ?? [])
@@ -44,9 +43,15 @@ export function rank(
     (intent.width !== undefined &&
       intent.height !== undefined &&
       intent.width * 9 !== intent.height * 16)
+  const filters = (['purpose', 'medium', 'technique'] as const).filter(
+    (k) => intent[k],
+  )
   const results: Hit[] = []
   for (const x of entries) {
     if (x.access === 'blocked' || !intent.kinds.includes(x.ref.kind)) continue
+    if (intent.scope && intent.scope !== x.ref.scope) continue
+    if (filters.some((k) => !norm(x[k] ?? '').includes(norm(intent[k]!))))
+      continue
     const exact = ids.has(x.ref.id.toUpperCase())
     if (ids.size && !exact) continue
     const title = norm(x.label),
@@ -78,7 +83,8 @@ export function rank(
           g.find((t) => title.includes(t)) ?? g.find((t) => meta.includes(t)),
       )
       .filter((t): t is string => !!t)
-    if (!exact && !matches.length && !synonyms.length) continue
+    if (!exact && !matches.length && !synonyms.length && !filters.length)
+      continue
     // Weight direct term & concept coverage smoothly so multi-keyword matches always outrank single-keyword ties.
     const termCoverage = terms.length
       ? (matches.length * 0.65 + metaMatches.length * 0.35) /
@@ -100,10 +106,13 @@ export function rank(
           (metaSynonyms.length * 1.2 +
             synonyms.length * 0.6 +
             matches.filter(
-              (t) => title.includes(t) || meta.includes(t) || x.actions.includes(t),
+              (t) =>
+                title.includes(t) || meta.includes(t) || x.actions.includes(t),
             ).length *
               0.7) /
-            (Math.min(concepts.length, 6) * 1.6 + Math.min(terms.length, 8) * 0.4 + 1),
+            (Math.min(concepts.length, 6) * 1.6 +
+              Math.min(terms.length, 8) * 0.4 +
+              1),
         )
     const fit =
       intent.durationMs && x.durationMs
@@ -118,23 +127,32 @@ export function rank(
       action: 25 * action,
       fit: 15 * fit,
       edit: x.editable ? 15 : 0,
-      quality: x.access === 'ready' ? 10 : 0,
+      quality:
+        x.access === 'ready' ||
+        (x.ref.scope === 'builtin' && x.access === 'reference_only')
+          ? 10
+          : 0,
       history: (5 * ((prior?.used ?? 0) + 2)) / ((prior?.shown ?? 0) + 4),
     }
     const { terms: _terms, actions: _actions, ...summary } = x
     const evidenceList = exact
       ? [x.ref.id]
-      : [...new Set([...metaSynonyms, ...synonyms, ...metaMatches, ...matches])].slice(
-          0,
-          8,
-        )
+      : [
+          ...new Set([
+            ...metaSynonyms,
+            ...synonyms,
+            ...metaMatches,
+            ...matches,
+          ]),
+        ].slice(0, 8)
     results.push({
       ...summary,
-      ...(x.ref.kind === 'recipe'
+      ...(['recipe', 'shot', 'case'].includes(x.ref.kind)
         ? {
-            usageMode: nonStandardStage
-              ? 'reference_adapt'
-              : 'direct_or_reference',
+            usageMode:
+              nonStandardStage || x.access === 'reference_only'
+                ? 'reference_adapt'
+                : 'direct_or_reference',
           }
         : {}),
       scoreParts,
@@ -143,7 +161,7 @@ export function rank(
         100,
       evidence: evidenceList,
       reasonCodes: [
-        exact ? 'exact_id' : 'keyword',
+        exact ? 'exact_id' : filters.length ? 'facet' : 'keyword',
         x.access,
         ...(x.reason ? [x.reason] : []),
       ],
@@ -153,6 +171,7 @@ export function rank(
   return results
     .sort((a, b) => b.score - a.score || a.ref.id.localeCompare(b.ref.id, 'en'))
     .filter((h) => {
+      if (variants === 'all') return true
       if (seen.has(h.familyId)) return false
       seen.add(h.familyId)
       return true

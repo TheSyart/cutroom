@@ -284,8 +284,6 @@ describe('ModelPicker (DS-02 v2.9)', () => {
     expect(foot.textContent).toContain('1%')
     expect(foot.textContent).not.toContain('5h')
     // API-key vendors are excluded from the pure-ACP rail
-    expect(
-      document.querySelector('[data-rail-vendor="deepseek"]'),
-    ).toBeNull()
+    expect(document.querySelector('[data-rail-vendor="deepseek"]')).toBeNull()
   })
 })

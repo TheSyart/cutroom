@@ -76,6 +76,8 @@ import {
 } from './narrative-review'
 import { readEditingBrief } from './editing-brief'
 import { auditTimelineNarrative, backwardSeams } from './narrative-audit'
+import { readNarrationTake, recordNarrationTake } from './narration-record'
+import { shortenPausesSchema } from './narration-take'
 import { auditTimelineSpeech, detectSpeechIssues } from './speech-cleanup'
 import { queryTimeline, timelineQueryFields } from './timeline-query'
 import { previewQualitySchema } from './preview-quality'
@@ -154,11 +156,22 @@ const framesInput = z
 const readInput = z
   .object({
     narrativePage: narrativePageSchema.optional(),
+    narrationAssetId: z.string().trim().min(1).max(128).optional(),
+    wordOffset: z.number().int().min(0).max(3999).optional(),
     ...timelineQueryFields,
     measureMasterAudio: z.boolean().optional(),
     assetOffset: z.number().int().min(0).max(1999).optional(),
   })
   .strict()
+  .refine(
+    (input) =>
+      input.narrationAssetId
+        ? Object.keys(input).every(
+            (key) => key === 'narrationAssetId' || key === 'wordOffset',
+          )
+        : input.wordOffset === undefined,
+    '配音回读请单独传 narrationAssetId，可选 wordOffset。',
+  )
 
 const previewInput = z
   .object({
@@ -270,6 +283,7 @@ const focusInput = z
 const synthesizeSpeechInput = z
   .object({
     ...generationScopeFields,
+    shortenPauses: shortenPausesSchema.optional(),
     engine: z.literal('macos-say').optional(),
     location: generationLocationSchema.optional(),
     text: z.string().trim().min(1).max(2000),
@@ -463,6 +477,8 @@ function commandSummary(
       return '绑定合成旁白分句'
     case 'removeNarrationBinding':
       return '解除旁白分句绑定'
+    case 'replaceNarrationTake':
+      return '替换目标分句配音并校准关联字幕'
     case 'retimeNarrationSegment':
       return `调整合成旁白和关联内容 ${command.offset} 秒`
     case 'setPictureTransition':
@@ -814,13 +830,28 @@ export function createVideoProjectTools(
   const read = defineTool({
     name: 'video_project_read',
     description:
-      'For whole-project loudness use setMasterLoudness with settings {targetLufs,truePeakDbtp}, or null for original mix. Set measureMasterAudio=true for measured integrated LUFS, true peak, range, master gain and encoded readback. Read the current project canvas, tracks, assets, clips, subtitles, annotations, motionScenes, cameraClips, capabilities and revision before editing. Read a camera by cameraIds, including legacy zooms and missing targets. Specify cameraTime in seconds for its sampled frame state and resolved windowPixels; cameraIds alone samples the first frame. Filter clips by trackIds, sourceAssetIds, clipIds, or overlapping timelineStart/timelineEnd in seconds. The timeline time filter also applies to subtitles and annotations. Clips report both timelineRange and sourceRange. Follow the returned next offsets to read more of each collection.',
+      'Pass narrationAssetId alone (optional wordOffset) to recover a generated take’s original words, effective voice, timing, and local edit evidence. For whole-project loudness use setMasterLoudness with settings {targetLufs,truePeakDbtp}, or null for original mix. Set measureMasterAudio=true for measured integrated LUFS, true peak, range, master gain and encoded readback. Read the current project canvas, tracks, assets, clips, subtitles, annotations, motionScenes, cameraClips, capabilities and revision before editing. Read a camera by cameraIds, including legacy zooms and missing targets. Specify cameraTime in seconds for its sampled frame state and resolved windowPixels; cameraIds alone samples the first frame. Filter clips by trackIds, sourceAssetIds, clipIds, or overlapping timelineStart/timelineEnd in seconds. The timeline time filter also applies to subtitles and annotations. Clips report both timelineRange and sourceRange. Follow the returned next offsets to read more of each collection.',
     category: 'editing',
     input: readInput,
     isConcurrencySafe: () => true,
     execute: async (args, context) => {
       const sessionId = sessionOf(context)
       const result = await deps.service.inspect(sessionId)
+      if (args.narrationAssetId) {
+        const asset = result.project.assets.find(
+          (a) => a.id === args.narrationAssetId,
+        )
+        if (
+          asset?.kind !== 'audio' ||
+          asset.origin?.kind !== 'generated' ||
+          asset.origin.operation !== 'synthesizeSpeech'
+        )
+          throw new ToolError('未找到当前工程的配音素材。', 'asset_not_found')
+        return JSON.stringify({
+          revision: result.project.revision,
+          ...readNarrationTake(asset, args.wordOffset),
+        })
+      }
       if (args.narrativePage)
         return JSON.stringify(narrative.read(sessionId, args.narrativePage))
       const timeline = queryTimeline(result.project, args)
@@ -1047,7 +1078,7 @@ export function createVideoProjectTools(
   const apply = defineTool({
     name: 'video_edit_apply',
     description:
-      'Use decision alone for a pending question, only after the actual user reply. Then preview again before applying. Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. For a new image use addClip with assetId, timelineStart (seconds), duration (seconds), and placement:available. Example: command {type:"updateClip",clipId:"…",audioUsage:{role:"narration",speaker:"小单"}}. Roles: narration, dialogue, music, soundEffect, ambience. Set a field or audioUsage to null to clear it. Read clip IDs, uses and current settings with video_tree_read(includeBranchItems:true) before and after. Use setPictureTransition with boundaryId and cutFrame from video_tree_read (includeBranchItems:true). Pass kind=dissolve and durationFrames on the reported transition timebase, or kind=cut to restore a hard cut. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls. In updateSubtitle.highlight use color and words [{from,to,start,end}]. Offsets are UTF-16 indexes into the corrected cue text, times are measured seconds relative to the cue start. Set highlight to null to clear. updateClip.gainKeyframes use sourceTime and gain (0–1), and ducking uses roles (narration or dialogue), gain (0–1), attack and release in seconds. Read back from video_project_read. For synthetic narration use setNarrationBinding followed by retimeNarrationSegment to retime explicit linked captions, silent picture and motion.',
+      'Use decision alone for a pending question, only after the actual user reply. Then preview again before applying. Apply one editing command (`command`) OR an atomic batch (`commands`, up to 100 steps in one undoable revision) directly to the bound video project. For a new image use addClip with assetId, timelineStart (seconds), duration (seconds), and placement:available. Example: command {type:"updateClip",clipId:"…",audioUsage:{role:"narration",speaker:"Alex"}}. Roles: narration, dialogue, music, soundEffect, ambience. Set a field or audioUsage to null to clear it. Read clip IDs, uses and current settings with video_tree_read(includeBranchItems:true) before and after. Use setPictureTransition with boundaryId and cutFrame from video_tree_read (includeBranchItems:true). Pass kind=dissolve and durationFrames on the reported transition timebase, or kind=cut to restore a hard cut. Prefer `commands` or `assembleRoughCut` / `cutSourceRanges` over dozens of separate tool calls. In updateSubtitle.highlight use color and words [{from,to,start,end}]. Offsets are UTF-16 indexes into the corrected cue text, times are measured seconds relative to the cue start. Set highlight to null to clear. updateClip.gainKeyframes use sourceTime and gain (0–1), and ducking uses roles (narration or dialogue), gain (0–1), attack and release in seconds. Read back from video_project_read. Use setNarrationBinding for synthetic speech. replaceNarrationTake {segmentId,assetId} swaps only a bound whole take with the same words and voice. Local pause derivatives retime bound captions automatically. A re-recording requires cueTimes [{subtitleId,startSec,endSec,highlight?}] relative to the new recording. Review linked motion, camera and mixing separately. retimeNarrationSegment shifts the segment and following linked material.',
     category: 'editing',
     input: applyInput,
     isConcurrencySafe: () => false,
@@ -1852,7 +1883,7 @@ export function createVideoProjectTools(
   const synthesizeSpeech = defineTool({
     name: 'video_synthesize_speech',
     description:
-      'Generate spoken narration or cloned character voiceover into the current project media pool (one-off voiceovers are saved in this project only and are NEVER archived into the Global Resource Library; max 2,000 chars per call—split longer scripts along natural chapter/sentence boundaries). Uses the active Media Engine vendor (Aliyun `qwen-audio-3.1-tts-plus` defaulting to `longanhuan_v3.1`, or Volcengine Doubao `seed-icl-2.0` / `seed-tts-2.0`). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) or a bound speaker ID (e.g. `S_...`) to reuse a cloned voice. Control synthesis with explicit units: `speechRate` + `speechRateUnit` (`multiplier` 0.5–2.0 or `percent` -50..100), `pitch` + `pitchUnit` (`multiplier` 0.5–2.0 or `semitones` -12..12), `loudness` (-50..100), `instruct`, `language`, `languageHints` (Aliyun uses first entry only), `sampleRate` (24000|48000), `enableTimestamps` (returns real word timings used when `addSubtitle:true`), Aliyun-only `seed` (0–65535)/`enableSsml`/`hotFix`, and Volcengine-only `emotion`/`emotionScale`/`silenceDurationMs`/`disableMarkdownFilter`/`enableLatexTn`. Set `performance="expressive"` only for Seed Audio 1.5 expressive acting; `engine="macos-say"` for offline macOS speech.',
+      'For a local pause edit, pass the exact original text and shortenPauses:{assetId,removals:[{startSec,endSec}]} in original take seconds, after listening. This produces a project-only derivative with remapped word timings, no cloud call or timeline edits. Only displayName and draft scope may accompany it. For a new take, design the delivery first, generate once, then listen before retrying. Generate spoken narration or cloned character voiceover into the current project media pool (one-off voiceovers are saved in this project only and are NEVER archived into the Global Resource Library; max 2,000 chars per call—split longer scripts along natural chapter/sentence boundaries). Uses the active Media Engine vendor (Aliyun `qwen-audio-3.1-tts-plus` defaulting to `longanhuan_v3.1`, or Volcengine Doubao `seed-icl-2.0` / `seed-tts-2.0`). Pass `voiceResourceId` (from `video_resource_search(kind="voice")`) or a bound speaker ID (e.g. `S_...`) to reuse a cloned voice. Control synthesis with explicit units: `speechRate` + `speechRateUnit` (`multiplier` 0.5–2.0 or `percent` -50..100), `pitch` + `pitchUnit` (`multiplier` 0.5–2.0 or `semitones` -12..12), `loudness` (-50..100), `instruct`, `language`, `languageHints` (Aliyun uses first entry only), `sampleRate` (24000|48000), `enableTimestamps` (returns real word timings used when `addSubtitle:true`), Aliyun-only `seed` (0–65535)/`enableSsml`/`hotFix`, and Volcengine-only `emotion`/`emotionScale`/`silenceDurationMs`/`disableMarkdownFilter`/`enableLatexTn`. Set `performance="expressive"` only for Seed Audio 1.5 expressive acting; `engine="macos-say"` for offline macOS speech.',
     category: 'editing',
     input: synthesizeSpeechInput,
     isConcurrencySafe: () => false,
@@ -1873,6 +1904,60 @@ export function createVideoProjectTools(
         target?.project ?? current.project,
         args.location,
       )
+      if (args.shortenPauses) {
+        const derive = deps.service.deriveNarrationTake
+        if (!derive)
+          throw new ToolError(
+            '当前宿主不支持本地旁白停顿处理。',
+            'unsupported_operation',
+          )
+        const supported = new Set([
+          'shortenPauses',
+          'text',
+          'displayName',
+          'runId',
+          'generation',
+        ])
+        if (Object.keys(args).some((k) => !supported.has(k)))
+          throw new ToolError(
+            '本地处理只接受原词、删减区间、命名和草稿范围，不可同时合成或入轨。',
+            'invalid_request',
+          )
+        const request = args.shortenPauses
+        const write = (revision?: number) =>
+          derive.call(deps.service, {
+            sessionId,
+            expectedRevision: revision ?? current.project.revision,
+            projectId: current.project.projectId,
+            projectPath: current.projectPath,
+            request,
+            text: args.text,
+            displayName: args.displayName,
+            signal: context.signal,
+          })
+        const saved = await (deps.commitGeneratedAsset?.(
+          sessionId,
+          target ?? undefined,
+          write,
+        ) ?? write())
+        const project = saved.project
+        const asset = project.assets.find((x) => x.id === saved.assetId)!
+        deps.emit({
+          event: 'video_project_changed',
+          session_id: sessionId,
+          revision: project.revision,
+          selectedClipId: null,
+          totalDuration: timelineLayout(project).totalDuration,
+        })
+        return JSON.stringify({
+          projectId: project.projectId,
+          revision: project.revision,
+          storageScope: 'project_only',
+          clipId: null,
+          ...(target && { runId: target.runId, generation: target.generation }),
+          ...readNarrationTake(asset),
+        })
+      }
       const suiteRaw = deps.mediaSuite?.loadRaw()
       const useVoiceSuite = Boolean(
         deps.voiceSuite &&
@@ -2006,6 +2091,7 @@ export function createVideoProjectTools(
                   projectId: current.project.projectId,
                   projectPath: current.projectPath,
                   displayName,
+                  narrationTake: recordNarrationTake(args.text, synth),
                   duration: Math.max(1, Math.ceil(args.text.length / 4.5)),
                   origin: {
                     kind: 'generated',
@@ -2195,6 +2281,7 @@ export function createVideoProjectTools(
               assetId: id,
               projectId: current.project.projectId,
               storageScope: 'project_only',
+              listeningStatus: 'not_verified',
               ...(target && {
                 runId: target.runId,
                 generation: target.generation,
@@ -2301,6 +2388,7 @@ export function createVideoProjectTools(
         const wordsForReceipt = result.wordTimestamps?.slice(0, 500)
         return JSON.stringify({
           assetId: result.asset.id,
+          listeningStatus: 'not_verified',
           projectId: current.project.projectId,
           storageScope: 'project_only',
           ...(target && { runId: target.runId, generation: target.generation }),

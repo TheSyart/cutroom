@@ -1,0 +1,20 @@
+{
+  "highlight": {
+    "type": "updateSubtitle",
+    "subtitleId": "<subtitle-id>",
+    "text": "实测响应缩短到 9.2 秒",
+    "highlight": {
+      "color": "#FACC15",
+      "words": [
+        {
+          "from": 8,
+          "to": 13,
+          "start": 0.84,
+          "end": 1.42
+        }
+      ]
+    }
+  },
+  "units": ["9.2 秒", "575 万 token"],
+  "spacing": ["实测 3 并发 Chromium", "打开 Cutroom 设置"]
+}

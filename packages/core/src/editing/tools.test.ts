@@ -3,7 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { userText } from '../types/messages'
 import type { SessionEvent } from '../session-log/types'
 import { withDirectionScope } from './review/agent'
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AttachmentStore } from '../attachments/store'
@@ -1067,6 +1073,93 @@ describe('video project agent tools', () => {
       })
     },
   )
+
+  it('derives a new timed take locally and leaves the source and the timeline untouched', async () => {
+    const { root, service, sessionId, result } = await seeded()
+    const { byName, approval } = toolsFor(service, 'rejected')
+    const speech = byName.get('video_synthesize_speech')!
+    const read = byName.get('video_project_read')!
+    const generate = vi.spyOn(service, 'generateVoiceover')
+    const assetId = randomUUID()
+    const text = '甲，乙。'
+    // One second of mono PCM16 at 8 kHz. The gap is intentionally silent.
+    const bytes = Buffer.alloc(44 + 16000)
+    bytes.write('RIFF')
+    bytes.writeUInt32LE(bytes.length - 8, 4)
+    bytes.write('WAVEfmt ', 8)
+    bytes.writeUInt32LE(16, 16)
+    bytes.writeUInt16LE(1, 20)
+    bytes.writeUInt16LE(1, 22)
+    bytes.writeUInt32LE(8000, 24)
+    bytes.writeUInt32LE(16000, 28)
+    bytes.writeUInt16LE(2, 32)
+    bytes.writeUInt16LE(16, 34)
+    bytes.write('data', 36)
+    bytes.writeUInt32LE(16000, 40)
+    const path = join(root, 'voice.wav')
+    writeFileSync(path, bytes)
+    const source = await service.importAssets({
+      sessionId,
+      sourcePaths: [path],
+      generatedSound: {
+        id: assetId,
+        projectId: result.project.projectId,
+        projectPath: result.projectPath,
+        duration: 1,
+        displayName: '首录',
+        origin: {
+          kind: 'generated',
+          operation: 'synthesizeSpeech',
+          provider: 'test',
+        },
+        narrationTake: {
+          text,
+          effectiveVoice: 'local',
+          timestampStatus: 'word_timestamps',
+          wordTimestamps: [
+            { text: '甲', startSec: 0.1, endSec: 0.3 },
+            { text: '乙', startSec: 0.7, endSec: 0.9 },
+          ],
+        },
+      },
+    })
+    const args = {
+      text,
+      shortenPauses: { assetId, removals: [{ startSec: 0.4, endSec: 0.5 }] },
+    }
+    await expect(
+      run(speech, { ...args, insertAtTime: 0 }, sessionId),
+    ).rejects.toMatchObject({ code: 'invalid_request' })
+    await expect(
+      run(speech, { ...args, text: '丙。' }, sessionId),
+    ).rejects.toMatchObject({ code: 'invalid_generated_audio' })
+    const receipt = await run(speech, args, sessionId)
+    expect(receipt).toMatchObject({
+      storageScope: 'project_only',
+      clipId: null,
+      effectiveVoice: 'local',
+      listeningStatus: 'not_verified',
+      duration: 0.9,
+      edit: { sourceAssetId: assetId, removedFrames: 800 },
+    })
+    expect(receipt.assetId).not.toBe(assetId)
+    const query = { narrationAssetId: receipt.assetId, wordOffset: 1 }
+    expect(() => read.parse({ ...query, measureMasterAudio: true })).toThrow()
+    expect(() => read.parse({ wordOffset: 1 })).toThrow()
+    expect(await run(read, query, sessionId)).toMatchObject({
+      text,
+      wordTimestampsCount: 2,
+      wordTimestamps: [{ text: '乙', startSec: 0.6, endSec: 0.8 }],
+    })
+    const after = (await service.inspect(sessionId)).project
+    expect(after.revision).toBe(source.project.revision + 1)
+    expect(after.clips).toEqual(source.project.clips)
+    expect(after.assets).toEqual(expect.arrayContaining(source.project.assets))
+    const original = after.assets.find((a) => a.id === assetId)!
+    expect(readFileSync(join(result.projectPath, original.path))).toEqual(bytes)
+    expect(generate).not.toHaveBeenCalled()
+    expect(approval.request).not.toHaveBeenCalled()
+  })
 
   it('requests the bound project and actual TTS provider before generating voiceover', async () => {
     const { service, sessionId, result } = await seeded()

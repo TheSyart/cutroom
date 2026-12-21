@@ -1,3 +1,5 @@
+import { retimePlan } from './retime-schema'
+import { reference } from '../reuse/contracts'
 import { z } from 'zod'
 import { partAnimationSchema } from '../motion-part-animation'
 import { motionPartRotationSchema, motionFrameSchema } from '../motion-schema'
@@ -114,6 +116,22 @@ const source = z.strictObject({
   head: hash,
 })
 const pilot = z.strictObject({
+  references: z.array(reference).max(8).optional(),
+  flow: z
+    .strictObject({
+      name: message,
+      digest: hash,
+      steps: z
+        .array(
+          z.strictObject({
+            label: message,
+            tool: id,
+            elapsedMs: z.number().nonnegative(),
+          }),
+        )
+        .max(32),
+    })
+    .optional(),
   revisionRequestId: z.uuid().optional(),
   id,
   concept: message,
@@ -250,12 +268,20 @@ export const productionAction = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     ...rev,
+    kind: z.literal('cancelRender'),
+    jobId: z.uuid(),
+  }),
+  z.strictObject({
+    ...rev,
     kind: z.literal('render'),
+    background: z.boolean().optional(),
+    jobId: z.uuid().optional(),
     sourceId: id,
     version: hash,
     base: hash,
     id,
     concept: message,
+    references: pilot.shape.references,
     width: z.number().int().min(16).max(8192).multipleOf(2),
     height: z.number().int().min(16).max(8192).multipleOf(2),
     start: time,
@@ -283,13 +309,19 @@ export const productionAction = z.discriminatedUnion('kind', [
     base: hash,
     id,
     concept: message,
+    references: pilot.shape.references,
     start: time,
     end: time,
     output: file,
     cost: pilot.shape.cost,
   }),
   recoverAction.extend(rev),
-  adoptAction.extend({ ...rev, replaceClipId: id.optional() }),
+  adoptAction.extend({
+    ...rev,
+    replaceClipId: id.optional(),
+    narrativeReviewId: hash.optional(),
+    retime: retimePlan.optional(),
+  }),
 ])
 export type Action = z.infer<typeof productionAction>
 export function emptyProduction(): Production {

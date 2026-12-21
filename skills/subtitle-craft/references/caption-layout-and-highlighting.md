@@ -11,9 +11,9 @@ Load `#C1` for segmentation & typography, `#C2` for exact `highlight.words` timi
 ### C1 · Semantic Segmentation & ZH/EN Typography
 
 - **Line length**: Target **1 line per cue** (max 2 lines); **14–18 Chinese characters** per line (or `<= 42` English characters). Never leave a 1–2 character orphan on line 2.
-- **Clause boundaries**: Break at natural semantic pauses, commas, or breath points — never split inside a compound noun, number + unit (`"9.2 秒"`, `"575 万 token"`), or English product name (`"Qwen-Audio-3.1"`).
-- **Minimal clean punctuation**: Drop trailing periods `"。"` and trailing commas `"，"` at cue ends for cleaner broadcast readability; retain question marks `"？"`, exclamation marks `"！"`, and internal commas only when needed for clarity.
-- **ZH/EN spacing**: Put a single space between CJK text and Latin words/numbers (`"实测 3 并发 Chromium"`, `"打开 Cutroom 设置"`), and keep product casing uniform across the entire timeline.
+- **Clause boundaries.** Break at a semantic pause, comma or breath. Keep each compound noun, number with unit and English product name intact.
+- **Minimal clean punctuation**: Drop trailing periods and commas where the approved style permits. Retain questions, exclamations and internal pauses needed for meaning. Use language-appropriate punctuation.
+- **CJK and English spacing.** Put a single space between CJK text and Latin words or numbers. Keep product casing uniform across the timeline. See data/examples.zh-CN.json#spacing.
 - **Minimum cue duration**: Keep each cue visible `>= 0.7s` (prefer `1.2–3.5s`); avoid rapid `< 0.5s` flashes unless intentionally delivering a punchy kinetic word hit.
 
 ### C2 · Source-Time `highlight.words` & Targeted Term Repair

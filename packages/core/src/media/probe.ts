@@ -12,11 +12,16 @@ export interface UnifiedMediaProbe {
   fps: number | null
   videoCodec: string | null
   audioCodec: string | null
+  /** Set only for explicitly signalled SDR Rec. 709 video. */
+  rec709?: true
 }
 
 interface ProbeStreamJson {
   codec_type?: string
   codec_name?: string
+  color_space?: string
+  color_transfer?: string
+  color_primaries?: string
   avg_frame_rate?: string
   duration?: string
   width?: number
@@ -85,6 +90,11 @@ export function parseFfprobeJson(rawJson: string): UnifiedMediaProbe {
     hasAudio: Boolean(audio),
     fps: parseFrameRate(rawVideo?.avg_frame_rate),
     videoCodec: rawVideo?.codec_name ?? null,
+    ...(rawVideo?.color_space === 'bt709' &&
+    rawVideo.color_transfer === 'bt709' &&
+    rawVideo.color_primaries === 'bt709'
+      ? { rec709: true as const }
+      : {}),
     audioCodec: audio?.codec_name ?? null,
   }
 }
@@ -114,7 +124,7 @@ export async function probeMediaFile(
       '-protocol_whitelist',
       'file,pipe',
       '-show_entries',
-      'format=duration:stream=codec_type,codec_name,avg_frame_rate,duration,width,height:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic',
+      'format=duration:stream=codec_type,codec_name,avg_frame_rate,duration,width,height,color_space,color_transfer,color_primaries:stream_tags=rotate:stream_side_data=rotation:stream_disposition=attached_pic',
       '-of',
       'json',
       filePath,

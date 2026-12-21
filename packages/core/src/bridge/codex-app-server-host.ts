@@ -13,6 +13,7 @@
  *    `item/fileChange/requestApproval`, `item/permissions/requestApproval`)
  *    back to Cutroom's host UI approval flow.
  */
+import { CUTROOM_VERSION } from './release-version.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { CUTROOM_CLI_TURN_TOOLS } from './cutroom-mcp-host'
@@ -533,7 +534,7 @@ export class CodexAppServerHost {
           clientInfo: {
             name: 'cutroom',
             title: 'Cutroom',
-            version: '0.2.1',
+            version: CUTROOM_VERSION,
           },
         },
         10_000,

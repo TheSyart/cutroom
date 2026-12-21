@@ -1,8 +1,8 @@
-# Cutroom 动效源码
+# Cutroom drawing sources
 
-每段代码用于 1920×1080 画布，30 fps，默认 180 帧（MF1 为 900 帧，MF2 为 60 帧）。先声明 const params={zoom:1,speed:1}，按 shared、parts 数组、正文顺序拼接代码块。project 为 true 时将 solid 中首次 cm.webgl 改为 const view=cm.webgl。
+Use 1920 by 1080 at 30 fps. Default to 180 frames, except MF1 (900), MF2 (60), EV1 (270) and EV2 (360). Initialize const params={zoom:1,speed:1}. Join shared, ordered parts and body. For a projected scene assign the first call to cm.webgl in solid to const view. Load data/draw.zh-CN.json#ID for display text and beat labels. Replace each @{key} with the corresponding value for the requested ID. Keep localized text separate from directions.
 
-### brush · 共享绘制函数
+### brush · Shared drawing functions
 
 ```js
 const W='#fff4dc',I='#162236',R='#f05e43',Y='#fac557',B='#4572af',G='#438873',N='#0b172b',P='#f99caa'
@@ -22,7 +22,7 @@ function pen(d,f,col,w=3){const svg=document.createElementNS('http://www.w3.org/
 
 ```
 
-### extras · 共享绘制函数
+### extras · Shared drawing functions
 
 ```js
 function kinetic(words,x,y,size,col,pace=.65){
@@ -47,7 +47,7 @@ function halftone(col){many(56,i=>many(33,j=>dot(i*17,j*17,2.5+1.7*sin(i*.14+j*.
 
 ```
 
-### paper · 共享绘制函数
+### paper · Shared drawing functions
 
 ```js
 function tree(x,y,h,col,leaf=col){
@@ -131,7 +131,7 @@ function wire(points,col,w=3,f=u){
 
 ```
 
-### pen · 共享绘制函数
+### pen · Shared drawing functions
 
 ```js
 function stroke(d,progress,color,width=4,pen=false){
@@ -157,7 +157,7 @@ function stroke(d,progress,color,width=4,pen=false){
 
 ```
 
-### shared · 共享绘制函数
+### shared · Shared drawing functions
 
 ```js
 const canvas=root.querySelector('canvas'),c=canvas.getContext('2d')
@@ -175,7 +175,7 @@ function local(x,y,a,fn){c.save();c.translate(x,y);c.rotate(a);fn();c.restore()}
 
 ```
 
-### solid · 共享绘制函数
+### solid · Shared drawing functions
 
 ```js
 c.resetTransform()
@@ -201,7 +201,7 @@ function slab(x,y,z,w,h,d,r,color,props){
 
 ```
 
-### stroke · 共享绘制函数
+### stroke · Shared drawing functions
 
 ```js
 function stroke(d,progress,color,width=4,pen=false){
@@ -219,15 +219,15 @@ function stroke(d,progress,color,width=4,pen=false){
 
 ```
 
-### A1 · 话语坠落
+### A1 · Falling type
 
 ```json
-{"events": ["话语坠落", "字句堆起", "层层积压"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
 bg(grad('#233044','#070a11'))
-const words=['再快点','别停','赶不上了','还不够','快一点','来得及吗']
+const words=['@{t1}','@{t2}','@{t3}','@{t4}','@{t5}','@{t6}']
 for(let i=0;i<72;i++){
  const row=i%9,col=Math.floor(i/9)
  const end=520-col*35,start=col*.61+rand(i)*.63-.8
@@ -239,32 +239,32 @@ for(let i=0;i<72;i++){
 
 ```
 
-### A2 · 输入心声
+### A2 · Typing cursor
 
 ```json
-{"events": ["输入心声", "删除犹豫", "改成告别"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
 bg('#101114')
 const pause=phase(2.2,3.12)
-const first='我有很多话想跟你说',second='晚安，明天见。'
+const first='@{t1}',second='@{t2}'
 const phrase=time<3.35?first.slice(0,Math.round(first.length*phase(0,1.8)*(1-pause))):second.slice(0,Math.round(second.length*phase(3.35,5.3)))
 text(phrase,480,289,51,'#f4f4ee','PingFang SC',400)
 if(time%1<.6||time<1.8)box(485+c.measureText(phrase).width/2,234,4,65,'#ffac58')
 
 ```
 
-### A3 · 单字砸落
+### A3 · Type impact
 
 ```json
-{"events": ["单字砸落", "反色重音", "双字定拍"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
 const beat=Math.floor(time/.75),impact=1-ease(time%.75/.28)
 bg(beat%2?'#16181d':'#ed5533')
-const lines=['想','就','去','做','此刻','就是','最好','时机']
+const lines=['@{t1}','@{t2}','@{t3}','@{t4}','@{t5}','@{t6}','@{t7}','@{t8}']
 local(480,270,.08*cos(beat*2),()=>{
  c.scale(1+impact*.55,1+impact*.55)
  text(lines[beat%8],0,70,186,beat%2?'#ff714d':'#11131a','PingFang SC',900)
@@ -273,32 +273,32 @@ for(let i=0;i<8;i++)box(208+i*69,430,51,6,i<=beat?'#fff':'#ffffff30')
 
 ```
 
-### A4 · 远字发光
+### A4 · Type tunnel
 
 ```json
-{"events": ["远字发光", "字环扩张", "穿越字廊"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
-bg(N);many(9,i=>{const a=(u*2+i/9)%1;c.globalAlpha=sin(a*pi);many(14,j=>local(480,270,time*.2+j*pi/7,()=>text('沿着记忆穿越星河看看未来的我'[j],0,-12-660*a*a,8+64*a,W)))})
+bg(N);many(9,i=>{const a=(u*2+i/9)%1;c.globalAlpha=sin(a*pi);many(14,j=>local(480,270,time*.2+j*pi/7,()=>text('@{t1}'[j],0,-12-660*a*a,8+64*a,W)))})
 
 ```
 
-### A5 · 文字出现
+### A5 · Text dispersal and reunion
 
 ```json
-{"events": ["文字出现", "散作光点", "重组文字"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
-bg(I);const image=document.createElement('canvas');image.width=400;image.height=125;const q=image.getContext('2d');q.font='900 98px sans-serif';q.fillText(time<3?'离别':'重逢',102,98);const data=q.getImageData(0,0,400,125).data;const k=sin(pi*u)**4;for(let x=96;x<310;x+=3)for(let y=0;y<125;y+=3)if(data[(y*400+x)*4+3])dot(480+(x-200)*2.6+k*(rand(x*y)-.5)*600,270+(y-60)*2.6+k*(rand(x+7*y)-.5)*420,3,W)
+bg(I);const image=document.createElement('canvas');image.width=400;image.height=125;const q=image.getContext('2d');q.font='900 98px sans-serif';q.fillText(time<3?'@{t1}':'@{t2}',102,98);const data=q.getImageData(0,0,400,125).data;const k=sin(pi*u)**4;for(let x=96;x<310;x+=3)for(let y=0;y<125;y+=3)if(data[(y*400+x)*4+3])dot(480+(x-200)*2.6+k*(rand(x*y)-.5)*600,270+(y-60)*2.6+k*(rand(x+7*y)-.5)*420,3,W)
 
 ```
 
-### B1 · 金线入画
+### B1 · Flowing filaments
 
 ```json
-{"events": ["金线入画", "交织波峰", "缎带散开"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -306,10 +306,10 @@ bg('#231533');many(58,i=>path('M-50 '+(200+i*3)+' C290 '+(760*sin(time+i*.03))+'
 
 ```
 
-### B2 · 星火升起
+### B2 · Fireflies and light dust
 
 ```json
-{"events": ["星火升起", "萤光漂移", "暗处闪烁"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -317,10 +317,10 @@ bg(grad('#071732','#18443d'));hills(462,42,.1,'#0a2424');many(104,(i,x,y)=>{cons
 
 ```
 
-### B3 · 散点向心
+### B3 · Particles into silhouettes
 
 ```json
-{"events": ["小颗粒向中间聚拢", "粒子拼成图案", "心形跳动"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -334,10 +334,10 @@ many(730,(i,x,y)=>{
 
 ```
 
-### B4 · 星点出现
+### B4 · Connected stars
 
 ```json
-{"events": ["星点出现", "连线生长", "暖星穿网"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -359,23 +359,23 @@ g.addColorStop(0,'#ffcf7caa');g.addColorStop(1,'#ffd47600');dot(x,y,52,g)
 
 ```
 
-### B5 · 吸气扩张
+### B5 · Breathing circle
 
 ```json
-{"events": ["吸气扩张", "屏息", "涌动收缩"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
 bg('#0e323d')
 many(22,i=>{const r=48+108*(phase(0,2.3)-phase(3.2,6))+i*3;ring(480,270,r,'#8bf0df80',1.4);dot(480+r*cos(i+time),270+r*sin(i+time),2,W)})
-label(time<2.3?'吸气':time<3.2?'屏息':'呼气',480,280,24,W)
+label(time<2.3?'@{t1}':time<3.2?'@{t2}':'@{t3}',480,280,24,W)
 
 ```
 
-### B6 · 光束穿梭
+### B6 · Flight, burst and reunion
 
 ```json
-{"events": ["光束穿梭", "径向炸开", "聚成光环"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -383,14 +383,14 @@ bg('#03051e');many(330,(i,x,y)=>{const f=phase(3.2,5.8),r=(1-f)*((x*700+time*248
 c.globalAlpha=1-phase(3.2,4.5)
 many(6,i=>{const f=(u*4+i/6)%1;ring(480,270,12+f**3*580,'#7dd4ea',1+f*5)})
 c.globalAlpha=phase(3.6,5.3)
-many(4,i=>label('穿越星河'[i],480+(i-1.5)*(71+268*(1-phase(3.6,5.1))),294,64,W))
+many(4,i=>label('@{t1}'[i],480+(i-1.5)*(71+268*(1-phase(3.6,5.1))),294,64,W))
 
 ```
 
-### C1 · 落墨
+### C1 · Ink diffusion
 
 ```json
-{"events": ["落墨", "晕染", "扩散飞点"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -398,10 +398,10 @@ bg('#e8e1ce');many(160,(i,x,y)=>{const r=phase(i*.012,i*.012+4);dot(470+cos(i)*x
 
 ```
 
-### C2 · 山脊延伸
+### C2 · Continuous line
 
 ```json
-{"events": ["山脊延伸", "太阳升起", "行人轮廓成形"], "parts": ["pen"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["pen"]}
 ```
 
 ```js
@@ -412,10 +412,10 @@ stroke('M-12 375 Q94 350 153 280 L248 145 L316 247 L342 211 L431 346 Q468 388 50
 
 ```
 
-### C3 · 曲线浮起
+### C3 · Emotional contours
 
 ```json
-{"events": ["曲线浮起", "等高环汇聚", "山脊偏移"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -423,10 +423,10 @@ bg('#f6eccb');many(33,i=>{c.beginPath();many(145,j=>{const a=j*pi/72,r=15+7*i+12
 
 ```
 
-### C4 · 水滴坠落
+### C4 · Ripples
 
 ```json
-{"events": ["水滴坠落", "同心圆扩散", "波纹交叠"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -447,21 +447,21 @@ for(let i=0;i<5;i++){
 
 ```
 
-### CC1 · 斜切网点翻页漫画
+### CC1 · Halftone page turn
 
 ```json
-{"events": ["斜切网点翻页漫画", "英雄漫画与电影景深", "热血转折、情绪钩子、反转剧情"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg(Y);many(50,i=>many(23,j=>dot(i*21,j*24,3,R)));local(310+u*412,270,.32,()=>{box(-155,-340,310,680,I);burst(0,0,40,84,185,W,2);label('砰!',0,46,113,R)})
+bg(Y);many(50,i=>many(23,j=>dot(i*21,j*24,3,R)));local(310+u*412,270,.32,()=>{box(-155,-340,310,680,I);burst(0,0,40,84,185,W,2);label('@{t1}!',0,46,113,R)})
 
 ```
 
-### CC2 · 12帧手绘线条沸腾
+### CC2 · Twelve-frame line boil
 
 ```json
-{"events": ["12帧手绘线条沸腾", "英雄漫画与电影景深", "温暖手作、人物故事、独立动画感"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -469,10 +469,10 @@ bg('#fbf5da');many(3,i=>local(480,270+12*sin(time*5),0,()=>{const f=Math.floor(t
 
 ```
 
-### CC3 · 一点透视雨夜倒影
+### CC3 · One-point rain reflections
 
 ```json
-{"events": ["一点透视雨夜倒影", "英雄漫画与电影景深", "赛博城市、电影感开场、夜色氛围"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -480,32 +480,32 @@ bg(grad('#131932','#564678'));many(15,i=>{const x=((u*5+i)%15)/15;for(const s of
 
 ```
 
-### CN1 · 红纸旋转镂空剪纸
+### CN1 · Rotating paper cut
 
 ```json
-{"events": ["红纸旋转镂空剪纸", "东方国风工艺", "国风片头、节日祝贺、传统意象"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg(W);local(480,270,time*.42,()=>{many(16,i=>local(0,0,i*pi/8,()=>{path('M0 0L-41 -196L0 -222L41 -196Z',R);dot(0,-162,15+6*cos(time*3),W);path('M0 -60L-16 -116L0 -141L16 -116Z',W)}))});dot(480,270,52,W);label('喜',480,291,58,R)
+bg(W);local(480,270,time*.42,()=>{many(16,i=>local(0,0,i*pi/8,()=>{path('M0 0L-41 -196L0 -222L41 -196Z',R);dot(0,-162,15+6*cos(time*3),W);path('M0 -60L-16 -116L0 -141L16 -116Z',W)}))});dot(480,270,52,W);label('@{t1}',480,291,58,R)
 
 ```
 
-### CN2 · 宣纸水墨飞白留白
+### CN2 · Dry ink on rice paper
 
 ```json
-{"events": ["宣纸水墨飞白留白", "东方国风工艺", "文化叙事、诗意开场、哲思金句"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#e8deca');many(32,(i,x,y)=>{pen('M124 '+(372+i)+'Q405 '+(148+x*52)+' 732 '+(229+i*.67),phase(0,4),I,1.4*y)});c.globalAlpha=phase(3,5);text('留  白',698,341,49,I,'Songti SC');box(786,301,20,46,R)
+bg('#e8deca');many(32,(i,x,y)=>{pen('M124 '+(372+i)+'Q405 '+(148+x*52)+' 732 '+(229+i*.67),phase(0,4),I,1.4*y)});c.globalAlpha=phase(3,5);text('@{t1}  @{t2}',698,341,49,I,'Songti SC');box(786,301,20,46,R)
 
 ```
 
-### CN3 · 敦煌矿物青花皮影
+### CN3 · Minerals, porcelain and shadows
 
 ```json
-{"events": ["敦煌矿物青花皮影", "东方国风工艺", "国风科普、历史故事、非遗展示"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -513,10 +513,10 @@ bg('#112b4b');ring(653,270,209,Y,5);flower(653,270,168,14,B,W,u);local(232+169*u
 
 ```
 
-### D1 · 窗外散景
+### D1 · Rain on a window
 
 ```json
-{"events": ["窗外散景", "雨珠滑落", "留下水痕"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -524,10 +524,10 @@ bg(grad(N,'#464267'));many(53,(i,x,y)=>dot(x*960+20*cos(i+time),y*540,6+x*38,i%2
 
 ```
 
-### D2 · 窗格透光
+### D2 · Window light and dust
 
 ```json
-{"events": ["窗格透光", "光影倾移", "尘埃浮动"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -538,10 +538,10 @@ many(85,(j,a,b)=>dot(x+98*a+204*b,169+361*b+sin(time+j)*13,1.6*a,W))})
 
 ```
 
-### D3 · 夜雪降落
+### D3 · Snow and sparks
 
 ```json
-{"events": ["夜雪降落", "火星上升", "冷暖交会"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -549,10 +549,10 @@ bg(grad('#17294a','#6c2d24'));many(260,(i,x,y)=>{const hot=i%2;dot(hot?480+(x-.5
 
 ```
 
-### D4 · 晨曦
+### D4 · Dawn
 
 ```json
-{"events": ["晨曦", "天光渐亮", "日轮出山"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -560,10 +560,10 @@ bg(grad('#283d67','#d48362'));c.globalAlpha=phase(0,5.8);bg(grad('#6299b9','#ffd
 
 ```
 
-### DT1 · 等宽遥测与实体图表
+### DT1 · Telemetry and solid graphs
 
 ```json
-{"events": ["等宽遥测与实体图表", "精密遥测与几何演化", "跑分对比、价格回血账单、FinOps"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -571,21 +571,21 @@ bg(I);grid(42,'#ffffff18');many(21,i=>{const h=63+225*rand(i)*phase(0,2)+29*sin(
 
 ```
 
-### DT2 · 空间航线与流场地图
+### DT2 · Flight paths and flow
 
 ```json
-{"events": ["空间航线与流场地图", "精密遥测与几何演化", "全球架构、区域路线、历史迁徙"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#163b59');grid(39,'#6792a755');path('M113 204L230 110L453 81L389 214L328 259L344 412L256 342L213 248Z M463 155L653 63L845 161L710 260L588 220L510 376L424 265Z',G);for(const [x,y,s] of [[201,204,'北港'],[493,273,'云岛'],[778,165,'东湾']]){ring(x,y,18,W);label(s,x,y+49,20,W)}wire('201 204Q390 9 493 273Q718 398 778 165',Y,5);label('N ↑',866,93,25,W)
+bg('#163b59');grid(39,'#6792a755');path('M113 204L230 110L453 81L389 214L328 259L344 412L256 342L213 248Z M463 155L653 63L845 161L710 260L588 220L510 376L424 265Z',G);for(const [x,y,s] of [[201,204,'@{t1}'],[493,273,'@{t2}'],[778,165,'@{t3}']]){ring(x,y,18,W);label(s,x,y+49,20,W)}wire('201 204Q390 9 493 273Q718 398 778 165',Y,5);label('N ↑',866,93,25,W)
 
 ```
 
-### DT3 · 3B1B几何演化与声波地形
+### DT3 · Geometry and wave terrain
 
 ```json
-{"events": ["3B1B几何演化与声波地形", "精密遥测与几何演化", "数学算法原理、音频降噪与口播剪辑"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -593,10 +593,10 @@ bg(N);many(27,i=>{c.beginPath();many(151,j=>c.lineTo(82+j*5.3,132+i*11+91*cos(j*
 
 ```
 
-### E1 · 方块落定
+### E1 · Minimal geometry
 
 ```json
-{"events": ["方块落定", "圆环切分", "三角穿插"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -604,10 +604,10 @@ bg(W);local(480,270,time*.54,()=>{box(-111,-111,222,222,I);dot(120*sin(time),0,9
 
 ```
 
-### E2 · 纸片错层
+### E2 · Layered paper cuts
 
 ```json
-{"events": ["纸片错层", "远峰立起", "林海平移"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -615,10 +615,10 @@ bg('#f7cca4');dot(339,169,93,'#fff8cf');many(6,i=>{c.shadowBlur=16;c.shadowColor
 
 ```
 
-### E3 · 点阵显影
+### E3 · Character art
 
 ```json
-{"events": ["点阵显影", "字符造球", "高光旋转"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -626,10 +626,10 @@ bg('#071917');for(let y=-16;y<=16;y++)for(let x=-22;x<=22;x++){let r=x*x/484+y*y
 
 ```
 
-### EI1 · 暖纸钢笔排线世界
+### EI1 · Pen hatching on warm paper
 
 ```json
-{"events": ["钢笔勾勒轮廓", "斜排线填入阴影", "交叉排线加深暗部"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -660,10 +660,10 @@ if(x>=247&&x<=713&&y>184&&y<486)local(x,y,-.75,()=>{path('M0 0L40 -12L60 0L40 12
 
 ```
 
-### EI2 · 双遍笔尖跟随白板
+### EI2 · Two-pass whiteboard
 
 ```json
-{"events": ["双遍笔尖跟随白板", "纸墨手绘与简报墙", "零基础原理科普、概念拆解"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -671,10 +671,10 @@ bg(W);for(const [i,d] of ['M125 398L328 238L437 336L690 171','M614 173L690 171L6
 
 ```
 
-### EI3 · 搪瓷实物简报墙
+### EI3 · Enamel briefing wall
 
 ```json
-{"events": ["搪瓷实物简报墙", "纸墨手绘与简报墙", "多方案工程对比、调查复盘"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -682,21 +682,21 @@ bg('#56716b');many(3,i=>{const x=233+i*247,y=287-245*(1-phase(i,i+1.55));page(x,
 
 ```
 
-### F1 · 月度柱生长
+### F1 · Growing charts
 
 ```json
-{"events": ["月度柱生长", "数值跳动", "折线连点"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
 bg('#f3efe5')
 const data=[12,19,17,36,42,58],ink='#183e36'
-text('上半年  /  发电量  MWh',245,85,25,ink,'PingFang SC')
+text('@{t1}  /  @{t2}  MWh',245,85,25,ink,'PingFang SC')
 for(let i=0;i<6;i++){
  const x=150+i*132,h=4.5*data[i]*phase(i*.41,1.2+i*.41)
  box(x-35,414-h,70,h,i===5?'#f0683d':'#267c6c',6)
  text(String(Math.round(h/4.5)),x,392-h,24,ink)
- text(i+1+'月',x,449,19,ink,'PingFang SC')
+ text(i+1+'@{t3}',x,449,19,ink,'PingFang SC')
  const f=phase(3.2+i*.42,3.65+i*.42)
  if(i<5&&f)path('M'+x+' '+(407-h)+'l'+132*f+' '+((data[i]-data[i+1])*4.5*f),ink,3)
  if(time>3.2+i*.42)dot(x,407-h,6,'#e9ac38')
@@ -704,27 +704,27 @@ for(let i=0;i<6;i++){
 
 ```
 
-### F2 · 节点分散
+### F2 · Network diagram
 
 ```json
-{"events": ["节点分散", "路径展开", "脉冲传递"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
-bg(W);many(8,i=>{const a=i*pi/4+time*.09,x=480+303*cos(a),y=270+193*sin(a),p=phase(i*.34,1+i*.34);line(480,270,480+(x-480)*p,270+(y-270)*p,I,3);dot(x,y,28*p,B);const f=(time*.6+i/8)%1;dot(480+(x-480)*p*f,270+(y-270)*p*f,6,R)});dot(480,270,50,I);label('中枢',480,279,21,W)
+bg(W);many(8,i=>{const a=i*pi/4+time*.09,x=480+303*cos(a),y=270+193*sin(a),p=phase(i*.34,1+i*.34);line(480,270,480+(x-480)*p,270+(y-270)*p,I,3);dot(x,y,28*p,B);const f=(time*.6+i/8)%1;dot(480+(x-480)*p*f,270+(y-270)*p*f,6,R)});dot(480,270,50,I);label('@{t1}',480,279,21,W)
 many(8,i=>{
 const a=i*pi/4+time*.09,x=480+303*cos(a),y=270+193*sin(a)
-label('甲乙丙丁戊己庚辛'[i],x,y+7,19,I)
+label('@{t2}'[i],x,y+7,19,I)
 local(480+(x-480)*.74,270+(y-270)*.74,Math.atan2(y-270,x-480),()=>path('M12 0L-8 -9V9Z',R))
 })
-box(388,335,184,37,I,10);label(time<3?'收到消息':'转发给大家',480,360,19,W)
+box(388,335,184,37,I,10);label(time<3?'@{t3}':'@{t4}',480,360,19,W)
 
 ```
 
-### F3 · 对照切入
+### F3 · Split comparison
 
 ```json
-{"events": ["对照切入", "分屏推移", "差异显现"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -732,10 +732,10 @@ bg('#272b4b');const x=480+224*sin(time);box(x,0,960,540,'#ffe8a7');many(36,(i,a,
 
 ```
 
-### G1 · 胶片晃动
+### G1 · Aged film
 
 ```json
-{"events": ["胶片晃动", "帧号倒数", "划痕闪过"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -743,10 +743,10 @@ bg('#27261e');local(480+rand(frame)*7,270+rand(frame+20)*6,0,()=>{box(-385,-265,
 
 ```
 
-### G2 · 信号浮现
+### G2 · Signal failure
 
 ```json
-{"events": ["信号浮现", "色散错行", "画面复位"], "parts": ["brush"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush"]}
 ```
 
 ```js
@@ -757,7 +757,7 @@ bg(N);many(35,i=>{const x=sin(time*5+i)*42*sin(time*pi/2)**4;c.save();c.clip(new
 ### H1 · Biennale Yellow
 
 ```json
-{"events": ["Biennale Yellow", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -768,7 +768,7 @@ bg('#f4ebd6');shade(340+262*u,267,319,'#ffdb00');shade(412+177*u,225,194,'#ffdd1
 ### H10 · Creative Mode
 
 ```json
-{"events": ["Creative Mode", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -779,7 +779,7 @@ bg('#fdf1d7');many(9,i=>local(650,265,i*2*pi/9+time*.37,()=>box(53,-30,164,60,[G
 ### H11 · Daisy Days
 
 ```json
-{"events": ["Daisy Days", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -790,7 +790,7 @@ bg('#c4ddfc');many(7,i=>{const x=107+125*i,y=268+136*sin(i+u);flower(x+5,y+9,67,
 ### H12 · Editorial Forest
 
 ```json
-{"events": ["Editorial Forest", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -801,7 +801,7 @@ bg('#143e2c');frameBox(50,43,860,454,P);text('Forest',480,311,174,W,'Georgia');m
 ### H2 · BlockFrame
 
 ```json
-{"events": ["BlockFrame", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -812,18 +812,18 @@ bg(W);many(3,i=>{const x=134+i*238,y=134+36*cos(time+i);box(x+14,y+14,208,251,I)
 ### H3 · Blue Professional
 
 ```json
-{"events": ["Blue Professional", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#edf5ff');box(0,0,296+32*sin(time),540,'#1746aa');text('03',148,297,135,W);label('研究年报',630,225,71,B);many(5,i=>box(413,297+i*27,(455-i*42)*phase(i*.6,3+i*.6),6,B))
+bg('#edf5ff');box(0,0,296+32*sin(time),540,'#1746aa');text('03',148,297,135,W);label('@{t1}',630,225,71,B);many(5,i=>box(413,297+i*27,(455-i*42)*phase(i*.6,3+i*.6),6,B))
 
 ```
 
 ### H4 · Bold Poster
 
 ```json
-{"events": ["Bold Poster", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -834,7 +834,7 @@ bg('#fbeacc');text('EDITION     06',480,73,18,I);local(480,260,-.19,()=>{c.trans
 ### H5 · Broadside
 
 ```json
-{"events": ["Broadside", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -842,10 +842,10 @@ bg('#efdfc0');text('The Daily',480,136,124,I,'Georgia');line(63,164,897,164,I,6)
 
 ```
 
-### H6 · 胶囊滑入
+### H6 · Capsule
 
 ```json
-{"events":["胶囊滑入","标题展开","糖果色轨道交换"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -871,7 +871,7 @@ local(480,270,0,()=>{
 ### H7 · Cartesian
 
 ```json
-{"events": ["Cartesian", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -882,7 +882,7 @@ bg('#f9f6ee');grid(40,'#9fa4a1');line(480,0,480,540,I);line(0,270,960,270,I);rin
 ### H8 · Cobalt Grid
 
 ```json
-{"events": ["Cobalt Grid", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -893,7 +893,7 @@ bg('#faf0dc');grid(67,'#213fa494');box(140,151,688,226,'#f8edd2');text('Cobalt',
 ### H9 · Coral
 
 ```json
-{"events": ["Coral", "现成版式", "现成版式"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -901,10 +901,10 @@ bg('#ffad91');local(480,258,0,()=>{c.scale(.47+.08*sin(time),1.42);text('CORAL',
 
 ```
 
-### IH1 · 陶瓷底座转入
+### IH1 · Ceramic and obsidian
 
 ```json
-{"events": ["陶瓷底座转入", "深色模块落槽", "指示灯依次点亮"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -930,10 +930,10 @@ return {scene,camera,update(t){
 
 ```
 
-### IH2 · 玻璃棱面转动
+### IH2 · Pale optical glass
 
 ```json
-{"events": ["玻璃棱面转动", "主光扫过倒角", "内核与镜片分离"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -954,10 +954,10 @@ return {scene,camera,update(t){
 
 ```
 
-### IH3 · 明暗交替视觉节奏
+### IH3 · Light and dark rhythm
 
 ```json
-{"events": ["明暗交替视觉节奏", "博朗工业硬件", "中长篇产品深度解读"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -965,10 +965,10 @@ bg(time%3<1.5?W:I);local(480,270,pi*phase(1,5),()=>{box(-210,-128,420,256,time%3
 
 ```
 
-### K1 · 扁平矢量
+### K1 · Flat vector
 
 ```json
-{"events": ["扁平矢量", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -976,10 +976,10 @@ bg('#c4ead6');dot(613,247,178,Y);walker(257+u*381,434,2.3,B,'#cb705b');bird(645,
 
 ```
 
-### K10 · 粉笔黑板
+### K10 · Blackboard chalk
 
 ```json
-{"events": ["粉笔黑板", "画面风格", "讲道理、科普"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -987,21 +987,21 @@ bg('#254a3f');grid(66,'#b5cb991c');pen('M234 390L513 102V390Z',phase(0,3),W,4);k
 
 ```
 
-### K11 · 手账笔记
+### K11 · Notebook
 
 ```json
-{"events": ["手账笔记", "画面风格", "列方法、列步骤"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#c6ab82');page(480,270,621,415,-.035);grid(29,'#704c2610');body(246,192,216,13,I);flower(615,235,94,7,P,Y,u);box(517,67,172,48,'#ffd5479e');kinetic('晴朗的周末',350,152,34,G);noise()
+bg('#c6ab82');page(480,270,621,415,-.035);grid(29,'#704c2610');body(246,192,216,13,I);flower(615,235,94,7,P,Y,u);box(517,67,172,48,'#ffd5479e');kinetic('@{t1}',350,152,34,G);noise()
 
 ```
 
-### K12 · 报纸四格
+### K12 · Newspaper strip
 
 ```json
-{"events": ["报纸四格", "画面风格", "轻松的小段子"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1009,10 +1009,10 @@ bg('#e8e3d7');many(4,i=>{const x=127+i%2*363,y=54+225*Math.floor(i/2);frameBox(x
 
 ```
 
-### K13 · 美漫网点
+### K13 · Halftone comics
 
 ```json
-{"events": ["美漫网点", "画面风格", "讲\"卖课的人\"这种带点讽刺的段落"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1020,10 +1020,10 @@ bg(Y);halftone('#b62434bb');burst(417,267,51,149,448,I,5,u);portrait(469,271,1.3
 
 ```
 
-### K14 · 波普
+### K14 · Pop art
 
 ```json
-{"events": ["波普", "画面风格", "抓眼球的转折"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1031,10 +1031,10 @@ bg(P);many(4,i=>{const x=i%2*480,y=Math.floor(i/2)*270;box(x,y,480,270,[Y,B,R,P]
 
 ```
 
-### K15 · 橡皮管 1930
+### K15 · Rubber hose
 
 ```json
-{"events": ["橡皮管 1930", "画面风格", "复古、好玩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1042,10 +1042,10 @@ bg('#f7e9c3');local(480,244+15*sin(time*6),.15*cos(time*4),()=>{dot(0,-52,91,I);
 
 ```
 
-### K16 · 中世纪现代
+### K16 · Mid-century modern
 
 ```json
-{"events": ["中世纪现代", "画面风格", "有设计感的讲解"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1053,10 +1053,10 @@ bg('#efd5a1');box(0,335,960,215,'#70857d');local(431,227,-.15,()=>{box(-112,-87,
 
 ```
 
-### K17 · 几何
+### K17 · Geometric forms
 
 ```json
-{"events": ["几何", "画面风格", "讲结构、讲系统"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1064,10 +1064,10 @@ bg(N);local(480,270,u*pi*2,()=>{box(-130,-130,260,260,B);path('M-208 87L0 -180L2
 
 ```
 
-### K18 · 水彩
+### K18 · Watercolor
 
 ```json
-{"events": ["水彩", "画面风格", "讲情绪、讲回忆"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1075,10 +1075,10 @@ bg('#fffaee');many(8,(i,a,b)=>ink(162+i*89,250+61*sin(time*.72+i),88+28*b,['#65a
 
 ```
 
-### K19 · 厚涂
+### K19 · Impasto
 
 ```json
-{"events": ["厚涂", "画面风格", "情绪高的画面"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1086,10 +1086,10 @@ bg('#3c3244');many(1200,(i,x,y)=>local(960*x,540*y,1.8*sin(5*x+y*3+u),()=>{box(0
 
 ```
 
-### K2 · Q 版
+### K2 · Super-deformed figures
 
 ```json
-{"events": ["Q 版", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1097,10 +1097,10 @@ bg('#fbe1cd');local(480,279+13*sin(time*4),0,()=>{box(-56,64,112,121,R,35);dot(0
 
 ```
 
-### K20 · 太阳升起
+### K20 · Paper cuts
 
 ```json
-{"events": ["太阳升起", "山峦层叠", "鸟群飞过"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -1120,10 +1120,10 @@ for(let i=0;i<4;i++)local(130+time*107+i*38,130+i*7+14*cos(time+i),0,()=>{c.scal
 
 ```
 
-### K21 · 手工纸艺
+### K21 · Craft paper
 
 ```json
-{"events": ["手工纸艺", "画面风格", "温暖的科普"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1131,10 +1131,10 @@ bg('#d3ae88');many(5,i=>{page(261+i*104,273+65*sin(time+i),144,213,.16*sin(time+
 
 ```
 
-### K22 · 折纸
+### K22 · Origami
 
 ```json
-{"events": ["折纸", "画面风格", "讲变化、讲\"折叠\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1142,21 +1142,21 @@ bg('#dde4ef');local(480,272,0,()=>{path('M-230 51L88 -49L187 88Z',W);path('M-80 
 
 ```
 
-### K23 · 拼贴
+### K23 · Collage
 
 ```json
-{"events": ["拼贴", "画面风格", "讲很多东西混在一起的段落"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#d6c19e');page(346,262,361,379,-.19);body(211,144,218,24,I);photo(564,264,319,247,u*.33,()=>{dot(0,0,140,R);walker(0,94,1.38,I,Y)});raised('碎片',413,422,35,W,I)
+bg('#d6c19e');page(346,262,361,379,-.19);body(211,144,218,24,I);photo(564,264,319,247,u*.33,()=>{dot(0,0,140,R);walker(0,94,1.38,I,Y)});raised('@{t1}',413,422,35,W,I)
 
 ```
 
-### K24 · 粘土
+### K24 · Clay
 
 ```json
-{"events": ["粘土", "画面风格", "轻松好玩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1164,10 +1164,10 @@ bg('#e7d0ad');local(480,274+19*sin(Math.floor(time*8)),0,()=>{dot(0,0,140,'#bb58
 
 ```
 
-### K25 · 空间展开
+### K25 · Sculpted 3D
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -1181,10 +1181,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(0,1.1,8);group.r
 
 ```
 
-### K26 · 空间展开
+### K26 · Toon shading
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -1198,10 +1198,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(0,1,8);fig.rotat
 
 ```
 
-### K27 · 空间展开
+### K27 · Low poly
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -1215,10 +1215,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(7*cos(s*.5),3,7*
 
 ```
 
-### K28 · 像素
+### K28 · Pixel art
 
 ```json
-{"events": ["像素", "画面风格", "游戏感、复古"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1226,10 +1226,10 @@ bg('#493668');many(30,i=>box(i*34,410,32,42,i%2?G:Y));pixel(248+435*u,326-107*Ma
 
 ```
 
-### K29 · 蓝图
+### K29 · Blueprint
 
 ```json
-{"events": ["蓝图", "画面风格", "讲工具的结构"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1237,10 +1237,10 @@ bg('#173573');grid(32,'#b5ccff44');local(471,268,0,()=>{c.scale(1,.6);dial(0,0,1
 
 ```
 
-### K3 · 卡哇伊
+### K3 · Kawaii
 
 ```json
-{"events": ["卡哇伊", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1248,10 +1248,10 @@ bg('#ffddeb');many(12,(i,x,y)=>flower(960*x,540*y,29,5,W,Y,u));local(480,291,0,(
 
 ```
 
-### K30 · 说明书线稿
+### K30 · Instruction manual
 
 ```json
-{"events": ["说明书线稿", "画面风格", "讲步骤"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1259,10 +1259,10 @@ bg(W);many(3,i=>{const y=157+i*101-58*i*phase(2,5);frameBox(347,y,263,31,I,4);ri
 
 ```
 
-### K31 · 平铺整理
+### K31 · Knolling
 
 ```json
-{"events": ["平铺整理", "画面风格", "展示\"我的工具箱\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1270,10 +1270,10 @@ bg('#f6ecdc');many(12,(i,x,y)=>{const f=phase(0,3.7+x);local(480+(i%4-1.5)*172*f
 
 ```
 
-### K32 · 积木
+### K32 · Toy bricks
 
 ```json
-{"events": ["积木", "画面风格", "讲\"一块块搭起来的系统\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1281,10 +1281,10 @@ bg('#e1ecf9');many(6,i=>{const x=286+i%3*185,y=363-78*Math.floor(i/3)-411*(1-pha
 
 ```
 
-### K33 · 地铁图
+### K33 · Metro map
 
 ```json
-{"events": ["地铁图", "画面风格", "讲流程、讲路线"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1292,10 +1292,10 @@ bg('#fcf5de');wire('69 396H292L538 144H873',R,11);wire('196 74V221L413 426H850',
 
 ```
 
-### K34 · 赛博霓虹
+### K34 · Cyberpunk neon
 
 ```json
-{"events": ["赛博霓虹", "画面风格", "讲未来"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1303,10 +1303,10 @@ bg('#11122e');city(448,I,P);shade(480,191,196,'#ec42d5');ring(480,206,134,'#6afa
 
 ```
 
-### K35 · 旧学院风
+### K35 · Dark academia
 
 ```json
-{"events": ["旧学院风", "画面风格", "讲历史"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1314,10 +1314,10 @@ bg('#594b32');page(480,270,676,422,-.02,'#dbca91');hatch('#5e4c222e',.44,6);text
 
 ```
 
-### K36 · 丝网印刷
+### K36 · Screen print
 
 ```json
-{"events": ["丝网印刷", "画面风格", "有设计感的海报画面"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1325,10 +1325,10 @@ bg('#fbe3af');c.globalCompositeOperation='multiply';for(let i=0;i<3;i++)local(48
 
 ```
 
-### K37 · 哥特
+### K37 · Gothic
 
 ```json
-{"events": ["哥特", "画面风格", "讲恐惧、讲黑暗面"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1336,21 +1336,21 @@ bg(N);many(5,i=>{const x=144+i*165;path('M'+x+' 465v-271q0 -63 62 -122q62 59 62 
 
 ```
 
-### K38 · 情景喜剧
+### K38 · Sitcom
 
 ```json
-{"events": ["情景喜剧", "画面风格", "生活小场景"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#a7d8c9');box(0,399,960,141,'#a64d4d');box(238,284,484,139,R,27);for(const x of [343,594])portrait(x,277,.8,x<400?G:B,Y,I);raised(time<3?'几点了？':'周末！',480,107,33,I,W)
+bg('#a7d8c9');box(0,399,960,141,'#a64d4d');box(238,284,484,139,R,27);for(const x of [343,594])portrait(x,277,.8,x<400?G:B,Y,I);raised(time<3?'@{t1}':'@{t2}',480,107,33,I,W)
 
 ```
 
-### K4 · 极简线条小人
+### K4 · Stick figures
 
 ```json
-{"events": ["极简线条小人", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1358,10 +1358,10 @@ bg(W);const x=231+413*u;ring(x,194,51,I,6);line(x,245,x,352,I,6);for(const m of 
 
 ```
 
-### K5 · 孟菲斯扁平人
+### K5 · Memphis figures
 
 ```json
-{"events": ["孟菲斯扁平人", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1369,21 +1369,21 @@ bg('#ffdd99');grid(62,'#aa42bc32');many(20,(i,x,y)=>dot(x*960,y*540,11,B));local
 
 ```
 
-### K6 · 清线漫画
+### K6 · Clear line comics
 
 ```json
-{"events": ["清线漫画", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#b8dded');house(684,381,1.23,W,R);line(0,382,960,382,I,6);walker(206+u*213,416,1.91,I,Y);box(314,64,312,104,I,40);box(318,68,304,96,W,36);kinetic('出发吧！',472,133,32,I)
+bg('#b8dded');house(684,381,1.23,W,R);line(0,382,960,382,I,6);walker(206+u*213,416,1.91,I,Y);box(314,64,312,104,I,40);box(318,68,304,96,W,36);kinetic('@{t1}',472,133,32,I)
 
 ```
 
-### K7 · 日式动画
+### K7 · Anime
 
 ```json
-{"events": ["日式动画", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1393,10 +1393,10 @@ local(360,348,.044*sin(time),()=>{path('M0 -46L70 -36L65 24L16 63L2 26Z','#d4856
 
 ```
 
-### K8 · 绘本
+### K8 · Picture book
 
 ```json
-{"events": ["绘本", "适合做\"我\"的", "适合做\"我\"的"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1404,23 +1404,23 @@ bg('#f0d9b6');hills(357,53,.2,'#87aa70');house(303,351,1,'#f4ebca','#a85b41');tr
 
 ```
 
-### K9 · 涂鸦
+### K9 · Doodles
 
 ```json
-{"events": ["涂鸦", "画面风格", "讲\"以前的我\"、自嘲"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#fff2bf');many(5,i=>{pen('M121 '+(100+i*66)+'q87 -76 164 0t164 0t164 0t164 0',phase(i*.64,i*.64+2),[I,R,G,B,P][i],6)});local(485,272,-.16,()=>raised('涂鸦',0,18,72,W,I))
+bg('#fff2bf');many(5,i=>{pen('M121 '+(100+i*66)+'q87 -76 164 0t164 0t164 0t164 0',phase(i*.64,i*.64+2),[I,R,G,B,P][i],6)});local(485,272,-.16,()=>raised('@{t1}',0,18,72,W,I))
 
 many(16,(i,x,y)=>local(x*877+31,y*433+53,i+.1*cos(time*3+i),()=>{const d=i%2?'M-38 0L31 0L18 -16M31 0L13 17':'M-23 -19L22 21M19 -17L-17 26';pen(d,phase(i*.19,i*.19+1),I,4);local(3,4,.07,()=>pen(d,phase(i*.19,i*.19+1),R,1))}));noise(4600,'#29261928')
 
 ```
 
-### KT1 · 双年展杂志严选版式
+### KT1 · Editorial grid
 
 ```json
-{"events": ["双年展杂志严选版式", "瑞士字效与画报版式", "片头大标题、高端专题封面幕"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -1428,10 +1428,10 @@ bg('#ffdf28');text('TYPE',461,264,266,I);box(73,311,815*phase(0,4),10,I);text('D
 
 ```
 
-### KT2 · 重音快切与机械翻牌
+### KT2 · Mechanical split flap
 
 ```json
-{"events": ["重音快切与机械翻牌", "瑞士字效与画报版式", "高能开场钩子、核心数据冲击"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -1439,43 +1439,43 @@ bg('#272530');many(4,i=>{const v=time*1.5-i*.18;box(114+i*188,148,168,245,I,11);
 
 ```
 
-### KT3 · 1080p与390px字号保底
+### KT3 · Mobile type scale
 
 ```json
-{"events": ["1080p与390px字号保底", "瑞士字效与画报版式", "全平台横竖屏防糊字质检标准"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#e8e6e0');const px=Math.round(1080-690*phase(1,4)),w=px*.69;box(480-w/2,61,w,418,I,34);label('看得清',480,262,Math.min(88,w/4),W);text(px+' px',480,338,28,Y)
+bg('#e8e6e0');const px=Math.round(1080-690*phase(1,4)),w=px*.69;box(480-w/2,61,w,418,I,34);label('@{t1}',480,262,Math.min(88,w/4),W);text(px+' px',480,338,28,Y)
 
 ```
 
-### L1 · 字幕新闻
+### L1 · Caption News
 
 ```json
-{"events": ["字幕新闻", "剪辑与纪实", "不开声音也能看懂，适合竖屏版"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-field();many(6,(i,x,y)=>{dot(300+x*410+35*cos(time*3+i),250+y*79,12,Y);ring(300+x*410+35*cos(time*3+i),250+y*79,12,I)});raised(time<3?'蜜蜂去哪了？':'花田迎来新蜂群',480,409,43,W,I);box(76,454,804*u,6,Y)
+field();many(6,(i,x,y)=>{dot(300+x*410+35*cos(time*3+i),250+y*79,12,Y);ring(300+x*410+35*cos(time*3+i),250+y*79,12,I)});raised(time<3?'@{t1}':'@{t2}',480,409,43,W,I);box(76,454,804*u,6,Y)
 
 ```
 
-### L10 · 工程方案比较墙
+### L10 · Engineering Briefing Board
 
 ```json
-{"events": ["工程方案比较墙", "实证影像", "几个方案放在一起比"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#d1d6db');for(const i of [0,1]){const x=270+i*417;page(x,269,362,396,0);label(i?'方案 B':'方案 A',x,142,32,I);isobox(x,258,106,42+i*29,B,I,G);box(x-115,392,(154+i*76)*phase(i*2,i*2+2),18,i?G:R)}ring(767,142,24*phase(4,5),G,6)
+bg('#d1d6db');for(const i of [0,1]){const x=270+i*417;page(x,269,362,396,0);label(i?'@{t1} B':'@{t1} A',x,142,32,I);isobox(x,258,106,42+i*29,B,I,G);box(x-115,392,(154+i*76)*phase(i*2,i*2+2),18,i?G:R)}ring(767,142,24*phase(4,5),G,6)
 
 ```
 
-### L11 · 激光点云扫描
+### L11 · LiDAR Survey
 
 ```json
-{"events": ["激光点云扫描", "实证影像", "科技感，\"扫一遍\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1483,10 +1483,10 @@ bg(N);many(3800,(i,x,y)=>{const a=x*6.28+time*.59,r=141+57*cos(y*9.4);dot(483+r*
 
 ```
 
-### L12 · 空间展开
+### L12 · Projection on White Model
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -1500,10 +1500,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(6*sin(s*.34),8,1
 
 ```
 
-### L13 · 数据实体化
+### L13 · Data Physicalization
 
 ```json
-{"events": ["数据实体化", "实证影像", "数字变成一堆实物"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1511,10 +1511,10 @@ bg('#f2ecda');many(60,i=>{const x=i%10,y=Math.floor(i/10),h=phase(i*.051,i*.051+
 
 ```
 
-### L14 · 空间展开
+### L14 · Exploded Teardown
 
 ```json
-{"events": ["键盘底板抬升", "键帽分层展开", "键盘结构复位"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -1529,10 +1529,10 @@ text('285 mm  /  PCB   •   40 KEYS',960,922,41,'#162236')
 
 ```
 
-### L15 · 显微镜故事
+### L15 · Microscope Story
 
 ```json
-{"events": ["显微镜故事", "实证影像", "一层层放大，讲眼睛、神经这类感知科普很合适"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1540,10 +1540,10 @@ bg('#071925');c.beginPath();c.arc(480,270,248,0,2*pi);c.clip();bg('#154650');man
 
 ```
 
-### L16 · 档案灯箱
+### L16 · Archive Light Table
 
 ```json
-{"events": ["档案灯箱", "实证影像", "翻旧资料、回忆"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1551,10 +1551,10 @@ bg('#262427');box(94,51,772,438,'#fff5cf',9);many(4,i=>photo(227+i*166,238+32*si
 
 ```
 
-### L17 · 蜡笔儿童绘本
+### L17 · Crayon Picture Book
 
 ```json
-{"events": ["蜡笔儿童绘本", "手绘与绘画", "温暖、童年、回忆"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1564,10 +1564,10 @@ many(140,(i,x,y)=>{line(320+x*342,274+y*88,323+x*342,253+y*89,'#f5742880',3)});w
 
 ```
 
-### L18 · 水彩笔刷
+### L18 · Watercolor Brush
 
 ```json
-{"events": ["水彩笔刷", "手绘与绘画", "情绪段，温柔"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1575,10 +1575,10 @@ bg('#fcf6df');many(15,i=>ink(140+i*48,272+92*cos(i*.36),phase(i*.29,i*.29+1)*96,
 
 ```
 
-### L19 · 中国水墨
+### L19 · Chinese Ink Wash
 
 ```json
-{"events": ["中国水墨", "手绘与绘画", "东方意境，和 Z1、M30 一起看"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1586,10 +1586,10 @@ bg('#f8f1de');many(6,i=>hills(179+i*42,51+12*i,5.9*i+u*i*.18,'#1e353436'));box(0
 
 ```
 
-### L2 · 1920 年代新闻片
+### L2 · 1920s Newsreel
 
 ```json
-{"events": ["1920 年代新闻片", "剪辑与纪实", "讲\"以前\"，怀旧"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1597,10 +1597,10 @@ bg('#cabd9d');city(398,'#4e493d',W);car(202+543*u,416,.96,I);box(0,0,960,73,I);t
 
 ```
 
-### L20 · 油画厚涂
+### L20 · Impasto Oil Painting
 
 ```json
-{"events": ["油画厚涂", "手绘与绘画", "浓烈的情绪"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1608,10 +1608,10 @@ bg('#252643');dot(619,227,129,'#f4a54e');many(2400,(i,x,y)=>local(960*x,540*y,si
 
 ```
 
-### L21 · 幼年爬行
+### L21 · One-line Drawing
 
 ```json
-{"events": ["幼年爬行", "长成人形", "递笔传承"], "parts": ["pen"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["pen"]}
 ```
 
 ```js
@@ -1620,28 +1620,28 @@ const gold='#f0c48a'
 stroke('M-20 376H111 Q104 330 149 329 C196 322 158 291 146 314 Q134 329 162 327 L189 357 L215 377 H267 L298 280 C250 222 344 226 298 280 L332 316 L363 282 L334 321 L298 293 L312 375 H432 L462 189 C386 103 536 104 462 189 L507 237 L549 196 L509 244 L460 201 L529 376 H663 L678 242 Q682 169 734 212 C697 163 784 162 735 218 L773 276 L808 276 L838 312 Q810 269 848 267 Q887 269 838 312 L862 373 L838 337 L820 374 H955',.055+u*1.12,gold,4)
 for(let i=0;i<4;i++){
  c.globalAlpha=phase(i*1.4+.65,i*1.4+1.35)
- text(['01   初见','02   探索','03   长大','04   传承'][i],[153,304,480,737][i],421,15,gold)
+ text(['01   @{t1}','02   @{t2}','03   @{t3}','04   @{t4}'][i],[153,304,480,737][i],421,15,gold)
 }
 c.globalAlpha=1
 local(773+38*phase(4.8,5.6),269+9*phase(4.8,5.6),0.54-phase(4.8,5.6),()=>{c.globalAlpha=phase(4,4.4);box(-4,-48,8,75,'#ea724f',3)})
 
 ```
 
-### L22 · 白板讲解
+### L22 · Whiteboard Explainer
 
 ```json
-{"events": ["白板讲解", "手绘与绘画", "讲道理、讲步骤，就是你发来的那条"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#faf9f2');label('信号如何定位？',480,88,36,I);many(3,i=>{const x=271+i*209,y=i%2?185:326;dot(x,y,13,R);ring(x,y,i%2?129:209,B,3,0,phase(i,i+2)*2*pi)});dot(480,318,15*phase(4,5),G);kinetic('交汇点',480,396,26,I,1.4)
+bg('#faf9f2');label('@{t1}',480,88,36,I);many(3,i=>{const x=271+i*209,y=i%2?185:326;dot(x,y,13,R);ring(x,y,i%2?129:209,B,3,0,phase(i,i+2)*2*pi)});dot(480,318,15*phase(4,5),G);kinetic('@{t2}',480,396,26,I,1.4)
 
 ```
 
-### L23 · 钢笔淡彩
+### L23 · Urban Sketch · Pen & Wash
 
 ```json
-{"events": ["钢笔淡彩", "手绘与绘画", "生活记录、城市速写"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1649,10 +1649,10 @@ bg('#f7eccd');ink(442,252,236,'#de914c0d');pen('M101 391H835M308 391V202L480 85L
 
 ```
 
-### L24 · 皮影戏
+### L24 · Shadow Puppetry
 
 ```json
-{"events": ["皮影戏", "东方传统", "讲故事，和 M12 一起看"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1660,10 +1660,10 @@ bg('#efb95b');for(const i of [0,1])local(292+i*361,291,i===0?.07:-.07,()=>{walke
 
 ```
 
-### L25 · 浮世绘
+### L25 · Ukiyo-e
 
 ```json
-{"events": ["浮世绘", "东方传统", "日式、海浪"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1671,21 +1671,21 @@ bg('#efdfbb');path('M176 395L548 109L812 395Z',B);path('M471 168L548 109L627 196
 
 ```
 
-### L26 · 红色窗花剪纸
+### L26 · Red Paper-cut
 
 ```json
-{"events": ["红色窗花剪纸", "东方传统", "年味、中国风"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#ffedb4');local(480,266,0,()=>{c.scale(.02+.98*phase(0,4),1);ring(0,0,204,R,18);many(8,i=>local(0,0,i*pi/4,()=>{flower(0,-134,71,6,R,W,u);dot(0,-134,18,W)}));label('安',0,33,95,R)});noise()
+bg('#ffedb4');local(480,266,0,()=>{c.scale(.02+.98*phase(0,4),1);ring(0,0,204,R,18);many(8,i=>local(0,0,i*pi/4,()=>{flower(0,-134,71,6,R,W,u);dot(0,-134,18,W)}));label('@{t1}',0,33,95,R)});noise()
 
 ```
 
-### L27 · 纸雕灯影
+### L27 · Paper-cut Lightbox
 
 ```json
-{"events": ["纸雕灯影", "东方传统", "一层层透光，温暖"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1693,10 +1693,10 @@ bg('#282f48');shade(400+152*u,240,353,'#ffd488');many(6,i=>{c.shadowColor='#140e
 
 ```
 
-### L28 · Risograph 丝网印刷
+### L28 · Risograph Print
 
 ```json
-{"events": ["Risograph 丝网印刷", "印刷与版画", "杂志感、潮"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1704,21 +1704,21 @@ bg('#f5ebca');c.globalCompositeOperation='multiply';dot(426+u*100,247,182,'#ef4c
 
 ```
 
-### L29 · 复古半调案卷
+### L29 · Halftone Dossier
 
 ```json
-{"events": ["复古半调案卷", "印刷与版画", "揭秘、档案"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#d2b788');page(462,260,644,410,-.076);photo(344,237,231,218,.07,()=>portrait(0,0,.71,I,W,N));body(524,129,192,21,I);halftone('#38182555');local(560,374,-.2,()=>{c.globalAlpha=phase(2,4);raised('档案 29',0,0,29,W,R)})
+bg('#d2b788');page(462,260,644,410,-.076);photo(344,237,231,218,.07,()=>portrait(0,0,.71,I,W,N));body(524,129,192,21,I);halftone('#38182555');local(560,374,-.2,()=>{c.globalAlpha=phase(2,4);raised('@{t1} 29',0,0,29,W,R)})
 
 ```
 
-### L3 · 倒计时分屏
+### L3 · Live Countdown Split-screen
 
 ```json
-{"events": ["倒计时分屏", "剪辑与纪实", "对比、倒计时，比如\"三个月\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1726,10 +1726,10 @@ bg(N);box(0,0,480,540,G);walker(92+231*u,418,1.9,Y,I);car(842-254*u,390,1.18,R);
 
 ```
 
-### L30 · 木刻版画
+### L30 · Woodcut Print
 
 ```json
-{"events": ["木刻版画", "印刷与版画", "粗犷、有力量"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1737,10 +1737,10 @@ bg('#f5d9a4');hills(257,75,u,I);dot(580,165,82,'#b93424');many(180,(i,x,y)=>path
 
 ```
 
-### L31 · 铜版画
+### L31 · Copperplate Engraving
 
 ```json
-{"events": ["铜版画", "印刷与版画", "精细，像老科普书插图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1750,10 +1750,10 @@ many(81,i=>{const y=103+i*4.9,w=85+28*sin(i*.06)+63*phase(0,5)*(i>54?1:0);pen('M
 
 ```
 
-### L32 · 丝印旅行海报
+### L32 · Silkscreen Travel Poster
 
 ```json
-{"events": ["丝印旅行海报", "印刷与版画", "海报、标题、封面"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1761,10 +1761,10 @@ bg('#eecb89');dot(523,219,126,R);hills(318,106,.5+u,I);boat(297+u*89,399,.68,W,Y
 
 ```
 
-### L33 · 瑞士动态排版
+### L33 · Swiss Motion Graphics
 
 ```json
-{"events": ["瑞士动态排版", "图形与排版", "干净的文字排版"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1772,10 +1772,10 @@ bg('#eae7de');grid(94,'#30343535');box(94,51,301,406,R);text('A',244,343,221,W);
 
 ```
 
-### L34 · 60s 间谍片头
+### L34 · 60s Spy Title Sequence
 
 ```json
-{"events": ["60s 间谍片头", "图形与排版", "片头、悬念"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1783,10 +1783,10 @@ bg(I);many(14,i=>ring(485,270,15+i*28,i%2?R:W,14,time+i*.21,time+i*.21+3.9));wal
 
 ```
 
-### L35 · 装饰艺术
+### L35 · Art Deco
 
 ```json
-{"events": ["装饰艺术", "图形与排版", "华丽"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1794,10 +1794,10 @@ bg('#182725');many(8,i=>frameBox(143+i*15,42+i*12,674-i*30,456-i*24,Y,2));fan(48
 
 ```
 
-### L36 · 蓝图 / 工程制图
+### L36 · Blueprint
 
 ```json
-{"events": ["蓝图 / 工程制图", "图形与排版", "讲原理、讲结构"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1805,10 +1805,10 @@ bg('#234e87');grid(27,'#f2faff33');many(3,i=>{pen('M253 354L253 185L477 86L716 1
 
 ```
 
-### L37 · 彩色玻璃窗
+### L37 · Stained Glass
 
 ```json
-{"events": ["彩色玻璃窗", "图形与排版", "光、庄重"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1816,10 +1816,10 @@ bg(N);many(13,i=>local(480,270,i*2*pi/13,()=>{const d='M0 0Q-93 -133 0 -225Q93 -
 
 ```
 
-### L38 · 象形运动图形
+### L38 · Pictogram Motion
 
 ```json
-{"events": ["象形运动图形", "图形与排版", "小图标卡点，讲步骤、讲数字"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1827,10 +1827,10 @@ bg(B);local(446+119*u,302,.48,()=>{dot(0,-135,39,W);line(0,-74,0,47,W,49);for(co
 
 ```
 
-### L39 · ASCII / CRT 终端
+### L39 · ASCII / CRT Terminal
 
 ```json
-{"events": ["ASCII / CRT 终端", "图形与排版", "讲代码、讲 AI，和样片库 E3 字符画一起看"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1838,10 +1838,10 @@ bg('#031516');many(22,i=>{const r=Math.floor(Math.sqrt(121-(i-11)**2)*1.38);text
 
 ```
 
-### L4 · 延时摄影交响
+### L4 · Time-lapse Symphony
 
 ```json
-{"events": ["延时摄影交响", "剪辑与纪实", "时间过去、城市节奏"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1849,21 +1849,21 @@ bg(grad(B,Y));dot(130+740*u,391-317*sin(u*pi),67,W);city(427,I,Y);many(9,(i,x,y)
 
 ```
 
-### L40 · 数据叙事
+### L40 · Data Storytelling
 
 ```json
-{"events": ["数据叙事", "信息与发布", "用图表讲故事"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(W);label('十年间，增长了多少？',428,111,40,I);wire('161 407L301 357L411 371L604 224L827 167',G,7);text('+'+Math.round(132*u)+'%',671,399,84,R);grid(104,'#1a293218')
+bg(W);label('@{t1}',428,111,40,I);wire('161 407L301 357L411 371L604 224L827 167',G,7);text('+'+Math.round(132*u)+'%',671,399,84,R);grid(104,'#1a293218')
 
 ```
 
-### L41 · 等距信息图
+### L41 · Isometric Infographic
 
 ```json
-{"events": ["等距信息图", "信息与发布", "一个小世界、一套流程"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1871,32 +1871,32 @@ bg('#d9e5ed');many(4,i=>{const f=phase(i,i+2);isobox(197+i*181,369-191*f,82,56+1
 
 ```
 
-### L42 · 暗色科技发布
+### L42 · Dark Tech Keynote
 
 ```json
-{"events": ["暗色科技发布", "信息与发布", "发布会感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#090e16');shade(355+u*294,247,233,'#1a5aba');local(480,262,-.3+.6*u,()=>{box(-97,-182,194,364,'#111722',28);frameBox(-86,-162,172,324,B);text('X',0,31,89,W)});kinetic('极夜新生',480,504,27,W)
+bg('#090e16');shade(355+u*294,247,233,'#1a5aba');local(480,262,-.3+.6*u,()=>{box(-97,-182,194,364,'#111722',28);frameBox(-86,-162,172,324,B);text('X',0,31,89,W)});kinetic('@{t1}',480,504,27,W)
 
 ```
 
-### L43 · 活体实机录屏
+### L43 · Living Screencast
 
 ```json
-{"events": ["活体实机录屏", "信息与发布", "录屏加一个动画角色，演示\"我\"怎么用 AI 工具"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#cedae6');page(480,264,760,394,0);box(108,74,201,382,N,9);for(const [j,s] of ['我的文档','收件箱','项目周报','归档'].entries())label(s,205,145+j*71,24,W);label('项目周报',464,147,34,I);label('周五 · 产品设计评审',506,202,24,B);many(3,i=>{ring(375,251+i*43,10,G,2);if(i<2||time>2)dot(375,251+i*43,6,G);label(['整理素材','剪辑复核','提交样片'][i],460,257+i*43,19,I)});box(638,354,171,67,time<4?B:G,15);label(time<4?'保存':'已保存',724,399,24,W);local(380+346*phase(2,4),332+68*phase(2,4),0,()=>path('M0 0L15 63L25 31L57 19Z',I))
+bg('#cedae6');page(480,264,760,394,0);box(108,74,201,382,N,9);for(const [j,s] of ['@{t1}','@{t2}','@{t3}','@{t4}'].entries())label(s,205,145+j*71,24,W);label('@{t3}',464,147,34,I);label('@{t5} · @{t6}',506,202,24,B);many(3,i=>{ring(375,251+i*43,10,G,2);if(i<2||time>2)dot(375,251+i*43,6,G);label(['@{t7}','@{t8}','@{t9}'][i],460,257+i*43,19,I)});box(638,354,171,67,time<4?B:G,15);label(time<4?'@{t10}':'@{t11}',724,399,24,W);local(380+346*phase(2,4),332+68*phase(2,4),0,()=>path('M0 0L15 63L25 31L57 19Z',I))
 
 ```
 
-### L44 · 科幻全息界面
+### L44 · Sci-fi Hologram HUD
 
 ```json
-{"events": ["科幻全息界面", "信息与发布", "未来感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1904,10 +1904,10 @@ bg(N);grid(37,'#32d9de38');dial(480,270,217,'#69eef7');orbit(480,270,153,7,B);bo
 
 ```
 
-### L45 · 1930s 橡皮管卡通
+### L45 · 1930s Rubber Hose Cartoon
 
 ```json
-{"events": ["1930s 橡皮管卡通", "卡通与动画", "复古卡通、搞笑"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1915,10 +1915,10 @@ bg('#d6cebc');local(224+429*u,261+18*sin(time*6),0,()=>{ring(87,0,45,I,16);box(-
 
 ```
 
-### L46 · 80 年代赛璐璐动画
+### L46 · 80s Cel Anime
 
 ```json
-{"events": ["80 年代赛璐璐动画", "卡通与动画", "霓虹城市、怀旧"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1928,21 +1928,21 @@ local(395,261,.044*sin(time),()=>{c.save();c.beginPath();c.roundRect(-91,-152.6,
 
 ```
 
-### L47 · 科幻情景喜剧卡通
+### L47 · Sci-Fi Sitcom Toon
 
 ```json
-{"events": ["科幻情景喜剧卡通", "卡通与动画", "轻松搞笑"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#715aaa');screen(351,56,252,414,N);many(9,i=>ring(476,244,112+sin(time*3+i)*27,G,7));walker(208+513*u,409,1.61,Y,W);raised('下一站？',718,137,28,I,W)
+bg('#715aaa');screen(351,56,252,414,N);many(9,i=>ring(476,244,112+sin(time*3+i)*27,G,7));walker(208+513*u,409,1.61,Y,W);raised('@{t1}',718,137,28,I,W)
 
 ```
 
-### L48 · 50s 扁平卡通
+### L48 · Mid-century Cartoon
 
 ```json
-{"events": ["50s 扁平卡通", "卡通与动画", "老科普片的感觉，感知科普很合适"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1950,10 +1950,10 @@ bg('#efdaa5');local(460,258,-.08,()=>{box(-335,-151,660,297,G,27);walker(-204+35
 
 ```
 
-### L49 · 16-bit 像素 RPG
+### L49 · 16-bit Pixel RPG
 
 ```json
-{"events": ["16-bit 像素 RPG", "游戏", "学习像打怪升级"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1961,10 +1961,10 @@ bg('#202145');grid(32,'#66b89244');many(7,i=>pixel(161+i*106,157,7,G,Y));pixel(1
 
 ```
 
-### L5 · 视觉调查
+### L5 · Visual Investigation
 
 ```json
-{"events": ["视觉调查", "剪辑与纪实", "几个来源对到一条时间线上，科普里讲来龙去脉"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1975,7 +1975,7 @@ bg('#463c31');page(276,267,278,399,-.09);body(191,137,165,22,I);photo(664,255,29
 ### L50 · HD-2D
 
 ```json
-{"events": ["HD-2D", "游戏", "像素加光影，有电影感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -1983,32 +1983,32 @@ bg(grad('#754b9f','#eb9863'));hills(315,60,u*.17,I);isobox(480,376,225,62,G,B,N)
 
 ```
 
-### L51 · 微游戏快闪
+### L51 · Microgame Frenzy
 
 ```json
-{"events": ["微游戏快闪", "游戏", "快节奏，一连串小场景"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(I);const n=Math.floor(time*1.5);raised(['接住','跳！','得分'][n%3],480,105,41,I,Y);dot(480+219*sin(time*4),147+263*(time%1),26,R);box(397+219*sin(time*4),446,166,23,W)
+bg(I);const n=Math.floor(time*1.5);raised(['@{t1}','@{t2}','@{t3}'][n%3],480,105,41,I,Y);dot(480+219*sin(time*4),147+263*(time%1),26,R);box(397+219*sin(time*4),446,166,23,W)
 
 ```
 
-### L52 · 综艺节奏扁平
+### L52 · Game Show Flat
 
 ```json
-{"events": ["综艺节奏扁平", "游戏", "综艺感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#fff2bd');many(13,i=>dot(70+i*70,262+162*sin(i+time*4),31,[B,P,Y][i%3]));local(480,260,.06*cos(time*7),()=>raised('答对了！',0,27,86,W,R))
+bg('#fff2bd');many(13,i=>dot(70+i*70,262+162*sin(i+time*4),31,[B,P,Y][i%3]));local(480,260,.06*cos(time*7),()=>raised('@{t1}',0,27,86,W,R))
 
 ```
 
-### L53 · 1920s 默片
+### L53 · 1920s Silent Film
 
 ```json
-{"events": ["1920s 默片", "电影与时代", "字幕卡、怀旧"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2016,10 +2016,10 @@ bg('#191819');frameBox(66,56,828,428,W);frameBox(77,65,806,410,W);if(time<3)walk
 
 ```
 
-### L54 · 后室 / 新怪谈
+### L54 · Liminal Found Footage
 
 ```json
-{"events": ["后室 / 新怪谈", "电影与时代", "不安、对未知的害怕"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2027,10 +2027,10 @@ bg('#9b8a3e');many(13,i=>{const s=((u+i/13)%1)**3;frameBox(480-652*s,270-429*s,1
 
 ```
 
-### L55 · 空间展开
+### L55 · Brick Toy
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2044,10 +2044,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(5,3,15);parts.fo
 
 ```
 
-### L56 · 纸片立体书
+### L56 · Paper Pop-up Book
 
 ```json
-{"events": ["纸片立体书", "材质与 3D", "翻书讲故事"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2055,10 +2055,10 @@ bg('#e0b990');page(480,303,748,279,.02);line(480,154,480,452,I);local(493,293,0,
 
 ```
 
-### L57 · 移轴微缩
+### L57 · Tilt-Shift Miniature
 
 ```json
-{"events": ["移轴微缩", "材质与 3D", "小人国，俯看日常生活"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2066,10 +2066,10 @@ bg('#7b926d');box(0,192,960,136,'#777574');many(11,i=>box(i*91,258,51,3,Y));car(
 
 ```
 
-### L58 · 空间展开
+### L58 · Low-poly Isometric Island
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2084,10 +2084,10 @@ text('♪  '+(1+Math.floor(time*2)),1597,187,64,'#fff')
 
 ```
 
-### L59 · 空间展开
+### L59 · Glass Product Render
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2101,21 +2101,21 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;const f=ease(s/2.4);
 
 ```
 
-### L6 · 构成主义蒙太奇
+### L6 · Constructivist Montage
 
 ```json
-{"events": ["构成主义蒙太奇", "剪辑与纪实", "有力量的号召"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#e5d8be');local(490,261,-.46,()=>{box(-669,-34,1360,176,I);path('M-390 -134L31 10L-378 212Z',R);kinetic('改变从此刻开始',87,76,57,W,.41)});dot(775,357,94+28*sin(time),R)
+bg('#e5d8be');local(490,261,-.46,()=>{box(-669,-34,1360,176,I);path('M-390 -134L31 10L-378 212Z',R);kinetic('@{t1}',87,76,57,W,.41)});dot(775,357,94+28*sin(time),R)
 
 ```
 
-### L7 · 体育战术板
+### L7 · Sports Telestrator
 
 ```json
-{"events": ["体育战术板", "剪辑与纪实", "定格、画线讲解，拆一个瞬间"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2123,40 +2123,40 @@ bg('#29634a');frameBox(76,45,810,450,W);line(480,45,480,495,W);ring(480,270,73,W
 
 ```
 
-### L8 · 电视新闻包装
+### L8 · Broadcast News Package
 
 ```json
-{"events": ["电视新闻包装", "剪辑与纪实", "新闻快讯式的开场"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#142352');grid(44,'#6893fa40');local(483,240,u,()=>{dot(0,0,174,B);many(9,i=>{c.save();c.scale(.11+i*.1,1);ring(0,0,174,W,1);c.restore()})});box(0,393,960,96,I);raised('直播',167,456,35,W,R);kinetic('今日要闻',502,454,47,W)
+bg('#142352');grid(44,'#6893fa40');local(483,240,u,()=>{dot(0,0,174,B);many(9,i=>{c.save();c.scale(.11+i*.1,1);ring(0,0,174,W,1);c.restore()})});box(0,393,960,96,I);raised('@{t1}',167,456,35,W,R);kinetic('@{t2}',502,454,47,W)
 
 ```
 
-### L9 · 卫星地图简报
+### L9 · Satellite Briefing
 
 ```json
-{"events": ["卫星地图简报", "实证影像", "讲地点、范围"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#123039');many(27,(i,a,b)=>ink(146+604*a,127+311*b,61,'#98a9770c'));grid(45,'#c6eef02d');wire('166 297Q363 114 486 248T790 211',Y,5);ring(481,240,48+17*sin(time*3),W);raised('航线 09',746,102,23,I,W)
+bg('#123039');many(27,(i,a,b)=>ink(146+604*a,127+311*b,61,'#98a9770c'));grid(45,'#c6eef02d');wire('166 297Q363 114 486 248T790 211',Y,5);ring(481,240,48+17*sin(time*3),W);raised('@{t1} 09',746,102,23,I,W)
 
-path('M53 43L238 109L412 51L477 92L301 185L204 130L56 200Z','#6d886c');path('M96 134Q328 72 361 232T581 345L731 361Q766 355 810 239','#5caacf',12);for(const [x,y,s] of [[166,297,'河口'],[486,248,'青川'],[790,211,'北湾']]){dot(x,y,9,W);label(s,x,y-28,23,W)};noise(2500)
+path('M53 43L238 109L412 51L477 92L301 185L204 130L56 200Z','#6d886c');path('M96 134Q328 72 361 232T581 345L731 361Q766 355 810 239','#5caacf',12);for(const [x,y,s] of [[166,297,'@{t2}'],[486,248,'@{t3}'],[790,211,'@{t4}']]){dot(x,y,9,W);label(s,x,y-28,23,W)};noise(2500)
 
 ```
 
-### M1 · 画云
+### M1 · Whiteboard explanation
 
 ```json
-{"events": ["画云", "山峰上色", "落雨蒸发"], "parts": ["stroke"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["stroke"]}
 ```
 
 ```js
 bg('#fffdf8')
 const ink='#273d45'
-text('一滴水的旅行',480,87,32,ink)
+text('@{t1}',480,87,32,ink)
 c.globalAlpha=phase(2.8,4.4)
 path('M240 260Q175 214 247 186Q263 104 354 152Q418 128 432 198Q491 226 442 260Z','#bce6f2')
 path('M430 386L610 202L791 386Z','#abe0bf')
@@ -2168,10 +2168,10 @@ stroke('M722 310 Q835 110 469 155 L499 133 M469 155L501 176',(time-4)/1.8,'#df74
 
 ```
 
-### M10 · 把一个抽象概念、一种情绪做成画面
+### M10 · Making an abstraction visible
 
 ```json
-{"events": ["把一个抽象概念、一种情绪做成画面", "情绪和氛围类（感受线最常用）", "讲恐惧、焦虑、不安、\"想太多\"这种情绪的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2179,21 +2179,21 @@ bg('#110e2e');many(69,(i,a,b)=>{const r=10+phase(0,5)*318*a;ring(480+r*cos(i+u),
 
 ```
 
-### M11 · 人生循环
+### M11 · Life cycle
 
 ```json
-{"events": ["人生循环", "情绪和氛围类（感受线最常用）", "\"学无止境\"、\"一直在学\"这种讲长时间的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(W);orbit(480,270,194,4,G);const f=sin(u*pi);walker(480,361,.62+1.16*f,B,Y);if(time>4){line(523,296,528,361,I,6);dot(480,361-(.62+1.16*f)*119,13,'#ccc')}label(['童年','青年','盛年','晚年'][Math.floor(time/1.5)%4],480,425,26,I)
+bg(W);orbit(480,270,194,4,G);const f=sin(u*pi);walker(480,361,.62+1.16*f,B,Y);if(time>4){line(523,296,528,361,I,6);dot(480,361-(.62+1.16*f)*119,13,'#ccc')}label(['@{t1}','@{t2}','@{t3}','@{t4}'][Math.floor(time/1.5)%4],480,425,26,I)
 
 ```
 
-### M12 · 剪纸皮影
+### M12 · Paper shadows
 
 ```json
-{"events": ["剪纸皮影", "情绪和氛围类（感受线最常用）", "讲\"家\"、讲回忆、讲温暖的段落。竖屏很合适。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2201,10 +2201,10 @@ bg(grad('#ffc779','#cb6c31'));house(695,394,1.51,I,N,Y);walker(102+407*u,397,1.3
 
 ```
 
-### M13 · 手绘定格，第一人称
+### M13 · Drawn first-person stop motion
 
 ```json
-{"events": ["手绘定格，第一人称", "情绪和氛围类（感受线最常用）", "让一个东西替你说话。比如让\"那个抓公告的小工具\"自己介绍自己。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2212,10 +2212,10 @@ bg('#fff0ce');const f=Math.floor(time*10)/10;local(480,284-69*ease(f/5),0,()=>{c
 
 ```
 
-### M14 · 其他特别的风格 M14
+### M14 · Pixel parallax track
 
 ```json
-{"events": ["像素人物跑动", "近景快速移动", "远景视差缓移"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2223,10 +2223,10 @@ bg('#302555');city(381,'#7659a0',P,-110*u);many(30,i=>box((i*55+1800-time*191)%1
 
 ```
 
-### M15 · 其他特别的风格 M15
+### M15 · Slit scan
 
 ```json
-{"events": ["其他特别的风格 M15", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2234,10 +2234,10 @@ bg(N);many(121,i=>{const x=i*6.5+82,j=phase(1,4),h=Math.sqrt(Math.max(0,1-((x-46
 
 ```
 
-### M16 · 其他特别的风格 M16
+### M16 · Magnetic flip dots
 
 ```json
-{"events": ["其他特别的风格 M16", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2245,10 +2245,10 @@ bg('#172922');many(210,i=>{const x=i%21,y=Math.floor(i/21);local(118+x*36,112+y*
 
 ```
 
-### M17 · 其他特别的风格 M17
+### M17 · Caustic refraction
 
 ```json
-{"events": ["其他特别的风格 M17", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2256,10 +2256,10 @@ bg('#529595');page(479,263,664,367,-.09);body(290,192,287,12,'#817456');c.global
 
 ```
 
-### M18 · 数学/科学讲解（3Blue1Brown 那种）
+### M18 · Mathematical intuition
 
 ```json
-{"events": ["数学/科学讲解（3Blue1Brown 那种）", "讲解类", "感知科普线，讲原理、讲数据。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2267,32 +2267,32 @@ bg(N);grid(47,'#47769a66');line(83,390,880,390,W);line(480,46,480,495,W);wire('2
 
 ```
 
-### M19 · 零基础科普
+### M19 · Science for beginners
 
 ```json
-{"events": ["零基础科普", "讲解类", "感知科普线的整期，或者感受线里\"先说清楚 X 是什么\"那一段。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(I);label('为什么会有昼夜？',480,89,35,W);dot(222,287,71,Y);rays(222,287,137,Y);local(608,281,time*.43,()=>{dot(0,0,127,B);many(7,i=>dot(69*sin(i*6),82*cos(i),30,G))});ring(607,281,65,'#112342bb',128,-pi/2,pi/2)
+bg(I);label('@{t1}',480,89,35,W);dot(222,287,71,Y);rays(222,287,137,Y);local(608,281,time*.43,()=>{dot(0,0,127,B);many(7,i=>dot(69*sin(i*6),82*cos(i),30,G))});ring(607,281,65,'#112342bb',128,-pi/2,pi/2)
 
 ```
 
-### M2 · 纸感手写笔记
+### M2 · Handwritten notes
 
 ```json
-{"events": ["纸感手写笔记", "讲解类", "列要点、讲方法、\"你可以这样做\"的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#efe0bf');page(482,270,617,441,-.03);many(10,i=>line(208,130+i*32,765,130+i*32,'#9cbcc6'));kinetic('写给明天的自己',480,172,53,I);wire('279 297Q419 222 476 303T683 284',R,4);noise()
+bg('#efe0bf');page(482,270,617,441,-.03);many(10,i=>line(208,130+i*32,765,130+i*32,'#9cbcc6'));kinetic('@{t1}',480,172,53,I);wire('279 297Q419 222 476 303T683 284',R,4);noise()
 
 ```
 
-### M20 · 时间线/历史
+### M20 · Historical timeline
 
 ```json
-{"events": ["时间线/历史", "讲解类", "\"这三个月我是怎么走过来的\"、\"AI 是怎么发展到今天的\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2300,58 +2300,58 @@ bg('#e3d7b7');line(86,262,877,262,I,4);many(5,i=>{const x=133+i*174;dot(x,262,15
 
 ```
 
-### M21 · 原理拆解（它是怎么工作的）
+### M21 · Mechanical cutaway
 
 ```json
-{"events": ["原理拆解（它是怎么工作的）", "讲解类", "抓公告那个例子（定时、抓取、筛选、总结、提醒），讲\"它到底是怎么做到的\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(W);gear(343,267,149,21,B,time);gear(594,267,104,15,R,-1.4*time);gear(733,154,77,11,I,time*1.91);kinetic('转速与齿数',480,485,28,I)
+bg(W);gear(343,267,149,21,B,time);gear(594,267,104,15,R,-1.4*time);gear(733,154,77,11,I,time*1.91);kinetic('@{t1}',480,485,28,I)
 
 ```
 
-### M22 · 配方式步骤
+### M22 · Recipe steps
 
 ```json
-{"events": ["配方式步骤", "讲解类", "\"你只要这几步就能做出一个小工具\"这种教学段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#efe7d2');for(let i=0;i<2;i++){const x=191+i*225;dot(x,139,55,i?B:'#60412f');label(i?'热水 200 克':'咖啡 15 克',x,246,22,I);const f=phase(.4+i*1.8,2.2+i*1.8);many(21,j=>dot(x+(700-x)*f,130+216*f+16*sin(j),4,i?B:I))}ring(801,329,43,I,12);box(600,221,190,192,I,24);const h=149*phase(1,4);box(613,399-h,164,h,'#ab7649',17);c.globalAlpha=phase(4,5);label('完成',692,470,27,I)
+bg('#efe7d2');for(let i=0;i<2;i++){const x=191+i*225;dot(x,139,55,i?B:'#60412f');label(i?'@{t1} 200 @{t2}':'@{t3} 15 @{t2}',x,246,22,I);const f=phase(.4+i*1.8,2.2+i*1.8);many(21,j=>dot(x+(700-x)*f,130+216*f+16*sin(j),4,i?B:I))}ring(801,329,43,I,12);box(600,221,190,192,I,24);const h=149*phase(1,4);box(613,399-h,164,h,'#ab7649',17);c.globalAlpha=phase(4,5);label('@{t4}',692,470,27,I)
 
 ```
 
-### M23 · 五幕讲解（万能讲解模板）
+### M23 · Five-act explanation
 
 ```json
-{"events": ["五幕讲解（万能讲解模板）", "讲解类", "一期科普的骨架，或者感受线里讲一个工具的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#1f2853');many(5,i=>{const f=phase(i,i+.89);box(91+i*160,430-260*f,131,260*f,i%2?P:Y,13);c.globalAlpha=f;label(['疑问','观察','假设','验证','结论'][i],156+i*160,312,31,I)});c.globalAlpha=1;kinetic('一次探索',480,116,42,W)
+bg('#1f2853');many(5,i=>{const f=phase(i,i+.89);box(91+i*160,430-260*f,131,260*f,i%2?P:Y,13);c.globalAlpha=f;label(['@{t1}','@{t2}','@{t3}','@{t4}','@{t5}'][i],156+i*160,312,31,I)});c.globalAlpha=1;kinetic('@{t6}',480,116,42,W)
 
 ```
 
-### M24 · 四段式发布片
+### M24 · Four-part launch
 
 ```json
-{"events": ["四段式发布片", "讲解类", "介绍一个新工具、一个 skill 的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(N);const n=Math.floor(time/1.5)%4;burst(480,218,16+n*3,52,96,[R,P,B,Y][n],10,time);text(n===3?'C':String(n+1),480,241,67,W);label(['素材太散','一键整理','快一倍','Cutroom'][n],480,431,50,W)
+bg(N);const n=Math.floor(time/1.5)%4;burst(480,218,16+n*3,52,96,[R,P,B,Y][n],10,time);text(n===3?'C':String(n+1),480,241,67,W);label(['@{t1}','@{t2}','@{t3}','Cutroom'][n],480,431,50,W)
 
 ```
 
-### M25 · 风起
+### M25 · Lyrics on the beat
 
 ```json
-{"events": ["风起", "云开", "天亮"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
-const words='风起云开天亮',index=Math.min(5,Math.floor(time)),offset=time-index
+const words='@{t1}',index=Math.min(5,Math.floor(time)),offset=time-index
 const dark='#15142c',light='#f9e2bd',pink='#f66452'
 bg([dark,pink,light][Math.floor(index/2)])
 const color=index<4?light:dark
@@ -2369,10 +2369,10 @@ for(let i=index-index%2;i<=index;i++){
 
 ```
 
-### M26 · 其他特别的风格 M26
+### M26 · Rhythm slices
 
 ```json
-{"events": ["其他特别的风格 M26", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2380,10 +2380,10 @@ bg('#1c1939');many(16,i=>{const y=270+148*sin(i*.6)*(1-phase(Math.floor(time*2)/
 
 ```
 
-### M27 · 无对白短片，声音讲一半
+### M27 · Dialogue-free sound story
 
 ```json
-{"events": ["无对白短片，声音讲一半", "情绪和氛围类（感受线最常用）", "片头、片尾，或者两段之间的过渡小片段。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2391,10 +2391,10 @@ bg('#362940');box(265,41,430,498,'#603b35');const o=phase(3.7,5.3);box(294,65,37
 
 ```
 
-### M28 · 对称暖色的电影感空镜
+### M28 · Symmetrical warm interiors
 
 ```json
-{"events": ["对称暖色的电影感空镜", "情绪和氛围类（感受线最常用）", "讲时间流逝、讲停下来想一想的段落。比如\"停播这段时间\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2402,10 +2402,10 @@ bg('#dba176');for(const x of [198,762]){box(x-99,74,198,342,'#9c533d');box(x-82,
 
 ```
 
-### M29 · 空间展开
+### M29 · Sky at sunset with a line of text
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2416,14 +2416,14 @@ function eye(x,y,z,tx=0,ty=0,tz=0){camera.position.set(x,y,z);camera.lookAt(tx,t
 mesh(new T.SphereGeometry(2,48,24),0xffe989,0,1,-12,{emissive:0xee8923});loop(17,i=>mesh(new T.ConeGeometry(4,rand(i)*6+1,6),0x675677,rand(i+2)*18-9,-2,rand(i+4)*8-10));cube(0,-2,1,34,.1,34,0x924f43)
 return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(2*sin(s*.5),1,8-s*.65,0,.4,-8)}}
 })
-text('等落日把山染红',960,854,47,'#fff4de')
+text('@{t1}',960,854,47,'#fff4de')
 
 ```
 
-### M3 · 文字建筑（口播金句专用）
+### M3 · Typographic architecture
 
 ```json
-{"events": ["文字建筑（口播金句专用）", "文字和金句类", "结尾金句\"学习，相信自己\"。全片最值得做的一段。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2431,23 +2431,23 @@ bg(W);many(5,i=>{const y=423-i*79;local(478,y-(1-phase(i,i+1))*445,0,()=>text(['
 
 ```
 
-### M30 · 东方意境
+### M30 · East Asian landscape poetry
 
 ```json
-{"events": ["东方意境", "情绪和氛围类（感受线最常用）", "讲心境、讲文化的段落，也适合做片头。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#eee7d8');dot(679,161,79,R);hills(372,87,u,'#8e9989');boat(343+116*u,404,.54,I,W);bird(392+u*130,154,.75,I);text('静',188,215,78,I,'Songti SC')
+bg('#eee7d8');dot(679,161,79,R);hills(372,87,u,'#8e9989');boat(343+116*u,404,.54,I,W);bird(392+u*130,154,.75,I);text('@{t1}',188,215,78,I,'Songti SC')
 
 box(0,383,960,158,'#8ba99e');wave(417,3,'#f4f1d088');boat(343+116*u,404,.54,I,W)
 
 ```
 
-### M31 · 粘土定格 MV
+### M31 · Clay stop-motion music video
 
 ```json
-{"events": ["粘土定格 MV", "情绪和氛围类（感受线最常用）", "轻松、好玩的段落；你自己的歌也可以做成这种 MV。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2455,21 +2455,21 @@ bg('#ffd2af');const f=Math.floor(time*9);local(480,301-62*Math.abs(sin(f*.38)),0
 
 ```
 
-### M32 · 竖屏快节奏 POV
+### M32 · Vertical first-person montage
 
 ```json
-{"events": ["竖屏快节奏 POV", "节奏和快剪类", "竖屏版的开头 3 秒，抓住人。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(I);c.save();c.beginPath();c.rect(340,10,280,516);c.clip();bg(time<2?B:time<4?P:G);path('M480 140L182 550H760Z',N);many(9,i=>{const f=((i/9+time*.91)%1)**2;box(480-f*5,147+399*f,10*f,44*f,W);for(const s of [-1,1])box(480+s*315*f,143+237*f,30*f,146*f,Y)});label(time<2?'出发':time<4?'加速':'到达',480,99,29,W);c.restore()
+bg(I);c.save();c.beginPath();c.rect(340,10,280,516);c.clip();bg(time<2?B:time<4?P:G);path('M480 140L182 550H760Z',N);many(9,i=>{const f=((i/9+time*.91)%1)**2;box(480-f*5,147+399*f,10*f,44*f,W);for(const s of [-1,1])box(480+s*315*f,143+237*f,30*f,146*f,Y)});label(time<2?'@{t1}':time<4?'@{t2}':'@{t3}',480,99,29,W);c.restore()
 
 ```
 
-### M33 · 从一个点拉远到宇宙
+### M33 · From a point to the cosmos
 
 ```json
-{"events": ["从一个点拉远到宇宙", "结构和镜头类（用来把不同风格串起来）", "讲尺度、讲\"从一个小工具到一个系统\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2477,21 +2477,21 @@ bg('#0e132a');many(410,(i,a,b)=>dot(a*960,b*540,(.2+rand(i+2)*1.7)*u,W));const r
 
 ```
 
-### M34 · 新闻快讯盘点
+### M34 · News roundup
 
 ```json
-{"events": ["新闻快讯盘点", "节奏和快剪类", "以后做\"这周 AI 圈有什么新东西\"这种盘点。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#ecefe9');box(0,0,960,100,R);text('NEWS  /  24',240,70,51,W);many(3,i=>{const x=551-396*phase(i,i+1.35);label(['城市更新','交通提速','周末天气'][i],x,204+i*99,42,I);line(60,239+i*99,883,239+i*99,I)})
+bg('#ecefe9');box(0,0,960,100,R);text('NEWS  /  24',240,70,51,W);many(3,i=>{const x=551-396*phase(i,i+1.35);label(['@{t1}','@{t2}','@{t3}'][i],x,204+i*99,42,I);line(60,239+i*99,883,239+i*99,I)})
 
 ```
 
-### M35 · 其他特别的风格 M35
+### M35 · Temporal offsets
 
 ```json
-{"events": ["其他特别的风格 M35", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2499,10 +2499,10 @@ bg('#ddd4c2');many(10,i=>{c.globalAlpha=.15+.08*i;walker(208+514*u-i*44*(1-phase
 
 ```
 
-### M36 · 破框
+### M36 · Breaking the frame
 
 ```json
-{"events": ["破框", "文字和金句类", "\"跳出原来的想法\"、\"不再觉得跟我没关系\"这种转折。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2510,10 +2510,10 @@ bg('#ebc2bb');frameBox(251,96,458,348,I,15);const x=418+314*phase(1,5);dot(x+9,2
 
 ```
 
-### M37 · Logo 慢慢拼出来（片头片尾）
+### M37 · Logo assembly
 
 ```json
-{"events": ["Logo 慢慢拼出来（片头片尾）", "结构和镜头类（用来把不同风格串起来）", "每期的片头或片尾，做一次以后反复用。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2521,10 +2521,10 @@ bg(I);many(9,i=>local(480,270,i*.6,()=>{const f=phase(i*.38,i*.38+2);box(72+331*
 
 ```
 
-### M38 · 一个形状变到底
+### M38 · Continuous transformation
 
 ```json
-{"events": ["一个形状变到底", "结构和镜头类（用来把不同风格串起来）", "一口气列很多例子的段落，比如\"整理表格、写周报、批量改文件、做自媒体\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2532,10 +2532,10 @@ bg(W);const f=phase(0,2)-phase(4,6);box(275+153*f,215,410-306*f,110,B,55);if(tim
 
 ```
 
-### M39 · 其他特别的风格 M39
+### M39 · Passing a projection
 
 ```json
-{"events": ["其他特别的风格 M39", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2543,10 +2543,10 @@ bg('#172538');many(3,i=>local(174+i*299,267,(i-1)*.31,()=>{box(-119,-145,238,290
 
 ```
 
-### M3D1 · 空间展开
+### M3D1 · Interlocking mechanical desk
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2560,10 +2560,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(2*sin(s*.5),7,6)
 
 ```
 
-### M3D2 · 沿灯带进入
+### M3D2 · Continuous PBR corridor flight
 
 ```json
-{"events": ["沿灯带进入", "穿过连续门框", "转向橙色终点"], "parts": ["solid"], "project": true}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"],"project":true}
 ```
 
 ```js
@@ -2602,15 +2602,15 @@ for(let i=0;i<3;i++){
  path('M'+pt.x+' '+pt.y+'L'+x+' '+y,'#fff',3)
  dot(pt.x,pt.y,7,'#ffd19b')
  box(x-102,y-30,204,60,'#101929ee',10)
- text(['01 多面体','02 环面结','03 八面体'][i],x,y+10,30,'#fff')
+ text(['01 @{t1}','02 @{t2}','03 @{t3}'][i],x,y+10,30,'#fff')
 }
 
 ```
 
-### M3D3 · 空间展开
+### M3D3 · Isometric teardown and phone rotation
 
 ```json
-{"events": ["手机机身旋转", "手机拆解分层", "零件展开呈现内部构造"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2624,10 +2624,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;group.rotation.y=s*.
 
 ```
 
-### M4 · 一个元素串全片
+### M4 · A recurring element
 
 ```json
-{"events": ["一个元素串全片", "结构和镜头类（用来把不同风格串起来）", "混搭风格时的\"线\"。比如可以用一个小圆点代表\"公告\"、代表\"想法\"，从头跟到尾。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2635,10 +2635,10 @@ bg(time<2?N:time<4?W:B);const x=159+642*u,y=264+72*sin(time*pi);if(time<2)burst(
 
 ```
 
-### M40 · 其他特别的风格 M40
+### M40 · Reverse section cut
 
 ```json
-{"events": ["其他特别的风格 M40", "其他特别的风格", "其他特别的风格"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2646,10 +2646,10 @@ bg(I);many(14,i=>{const f=phase(i*.35,i*.35+.72);if(f>0)isobox(480,381-21*i,(i%3
 
 ```
 
-### M5 · 一镜到底
+### M5 · One continuous take
 
 ```json
-{"events": ["一镜到底", "结构和镜头类（用来把不同风格串起来）", "讲变化的段落，比如\"以前要自己推，现在坐进去它自己走\"，一个画面变到另一个画面。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2657,21 +2657,21 @@ bg('#c1dfed');city(434,B,Y);local(481,271,0,()=>{const f=1+9*phase(0,4);c.scale(
 
 ```
 
-### M6 · 苹果发布会风
+### M6 · Minimal product launch
 
 ```json
-{"events": ["苹果发布会风", "节奏和快剪类", "展示工具、展示界面的段落。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(grad('#f5f6f8','#bbc3ce'));local(480,257,-.18+.36*u,()=>{box(-97,-178,194,354,'#747783',32);screen(-82,-162,164,322,N);shade(4,19,104,'#657bed');text('Air',0,11,43,W)});kinetic('轻盈随行',480,498,23,I)
+bg(grad('#f5f6f8','#bbc3ce'));local(480,257,-.18+.36*u,()=>{box(-97,-178,194,354,'#747783',32);screen(-82,-162,164,322,N);shade(4,19,104,'#657bed');text('Air',0,11,43,W)});kinetic('@{t1}',480,498,23,I)
 
 ```
 
-### M7 · 极简卡点
+### M7 · Sparse beat cuts
 
 ```json
-{"events": ["极简卡点", "节奏和快剪类", "节奏快的段落，比如\"你每天要整理的表格、你每周要写的周报……\"。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2679,21 +2679,21 @@ bg(I);const a=Math.floor(time*3);local(480,270,a*pi/4,()=>{box(-130,-130,260,260
 
 ```
 
-### M8 · 口播 + 逐字字幕
+### M8 · Spoken word captions
 
 ```json
-{"events": ["口播 + 逐字字幕", "情绪和氛围类（感受线最常用）", "全片的主线。有人讲解、口播的片子，字幕必须对上。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#152443');portrait(480,237,1.12,R,W,I);box(134,416,692,77,'#090a16',15);kinetic('每一次呼吸都有节奏',480,471,46,Y,.62)
+bg('#152443');portrait(480,237,1.12,R,W,I);box(134,416,692,77,'#090a16',15);kinetic('@{t1}',480,471,46,Y,.62)
 
 ```
 
-### M9 · 情绪弧线：混乱、掌控、清晰
+### M9 · From disorder to clarity
 
 ```json
-{"events": ["情绪弧线：混乱、掌控、清晰", "情绪和氛围类（感受线最常用）", "整期的结构。"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2701,10 +2701,10 @@ bg('#172234');many(77,(i,a,b)=>{const v=phase(1,4.8);dot(a*930*(1-v)+(124+i%11*7
 
 ```
 
-### O1 · 空间展开
+### O1 · Wings
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2720,10 +2720,10 @@ c.fillStyle='#1609014a';c.fillRect(0,0,1920,1080);for(let i=0;i<2100;i++)box(ran
 
 ```
 
-### O10 · 左拉传
+### O10 · The Life of Emile Zola
 
 ```json
-{"events": ["左拉传", "默片与有声 1927–1938", "报纸活字印刷 + 线刻插图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2731,10 +2731,10 @@ bg('#e3d4b5');text('LE JOURNAL',480,112,92,I,'Georgia');line(84,133,876,133,I,7)
 
 ```
 
-### O11 · 浮生若梦
+### O11 · You Can't Take It with You
 
 ```json
-{"events": ["浮生若梦", "默片与有声 1927–1938", "WPA 丝网海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2742,10 +2742,10 @@ bg('#f6dba6');dot(572,178,126,'#d95133');hills(295,79,.88,'#34766f');house(315,3
 
 ```
 
-### O12 · 乱世佳人
+### O12 · Gone with the Wind
 
 ```json
-{"events": ["乱世佳人", "彩色与战争 1939–1949", "Technicolor 厚涂油画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2753,10 +2753,10 @@ bg(grad('#a42e18','#ffc759'));dot(637,219,94,Y);hills(308,112,u,'#632a34');tree(
 
 ```
 
-### O13 · 蝴蝶梦
+### O13 · Rebecca
 
 ```json
-{"events": ["蝴蝶梦", "彩色与战争 1939–1949", "哥特炭笔画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2764,10 +2764,10 @@ bg(grad('#1c1a1c','#9b9994'));dot(700,124,79,'#e5e3dd');house(342,306,1.2,'#534f
 
 ```
 
-### O14 · 青山翠谷
+### O14 · How Green Was My Valley
 
 ```json
-{"events": ["青山翠谷", "彩色与战争 1939–1949", "威尔士山谷水粉"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2775,10 +2775,10 @@ bg('#e2c450');hills(213,94,.3,'#476942');hills(278,93,.87,'#193332');tower(602,3
 
 ```
 
-### O15 · 忠勇之家
+### O15 · Mrs. Miniver
 
 ```json
-{"events": ["忠勇之家", "彩色与战争 1939–1949", "英国战时石印海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2788,10 +2788,10 @@ hatch('#14221a40',.63,4);local(481,121-170*(1-phase(0,2)),0,()=>raised('BUILD TO
 
 ```
 
-### O16 · 卡萨布兰卡
+### O16 · Casablanca
 
 ```json
-{"events": ["卡萨布兰卡", "彩色与战争 1939–1949", "好莱坞片厂柔光黑白"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2799,10 +2799,10 @@ bg(grad('#141415','#777'));portrait(369,266,1.48,'#212121','#ccc','#151515');bea
 
 ```
 
-### O17 · 与我同行
+### O17 · Going My Way
 
 ```json
-{"events": ["与我同行", "彩色与战争 1939–1949", "逆光哥特彩色玻璃窗"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2810,10 +2810,10 @@ bg('#0e1424');many(12,i=>local(480,259,i*pi/6,()=>{path('M0 0L-51 -173L0 -246L51
 
 ```
 
-### O18 · 失去的周末
+### O18 · The Lost Weekend
 
 ```json
-{"events": ["失去的周末", "彩色与战争 1939–1949", "打字机字符画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2821,10 +2821,10 @@ bg('#efe3cd');many(28,j=>many(66,i=>{const x=i-33,y=j-14,r=(x/18)**2+(y/12)**2;i
 
 ```
 
-### O19 · 黄金时代
+### O19 · The Best Years of Our Lives
 
 ```json
-{"events": ["黄金时代", "彩色与战争 1939–1949", "画报新闻摄影半调跨页"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2832,10 +2832,10 @@ bg('#928575');page(480,271,836,460,.01);city(331,I,'#ddd');line(480,41,480,501,'
 
 ```
 
-### O2 · 百老汇旋律
+### O2 · The Broadway Melody
 
 ```json
-{"events": ["百老汇旋律", "默片与有声 1927–1938", "黑金银装饰艺术歌舞海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2843,10 +2843,10 @@ bg('#191821');fan(480,410,53,376,Y,.12*sin(time));steps(96,511,768,6,Y);box(472,
 
 ```
 
-### O20 · 君子协定
+### O20 · Gentleman's Agreement
 
 ```json
-{"events": ["君子协定", "彩色与战争 1939–1949", "40 年代杂志铅笔插画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2856,10 +2856,10 @@ c.save();c.translate(480,288);c.rotate(.044*sin(time));c.scale(1.25,1.25);c.begi
 
 ```
 
-### O21 · 空间展开
+### O21 · Hamlet
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -2875,10 +2875,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(.4*sin(s),1.5,4-
 
 ```
 
-### O22 · 国王班底
+### O22 · All the King's Men
 
 ```json
-{"events": ["国王班底", "彩色与战争 1939–1949", "南方竞选木活字海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2886,10 +2886,10 @@ bg('#e6d6a9');frameBox(119,45,722,454,I,10);box(144,66,671,132,B);text('PUBLIC',
 
 ```
 
-### O23 · 彗星美人
+### O23 · All About Eve
 
 ```json
-{"events": ["彗星美人", "宽银幕 1950–1959", "赫希菲尔德一笔画漫画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2897,10 +2897,10 @@ bg('#fffbf3');pen('M150 439C168 222 266 238 306 176Q336 50 428 125L504 261L441 2
 
 ```
 
-### O24 · 一个美国人在巴黎
+### O24 · An American in Paris
 
 ```json
-{"events": ["一个美国人在巴黎", "宽银幕 1950–1959", "杜飞水彩芭蕾"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2908,10 +2908,10 @@ bg('#f8efd5');ink(263,279,193,'#265aa515');ink(575,204,152,'#ffc6311a');ink(705,
 
 ```
 
-### O25 · 戏王之王
+### O25 · The Greatest Show on Earth
 
 ```json
-{"events": ["戏王之王", "宽银幕 1950–1959", "Strobridge 马戏团彩色石印"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2919,10 +2919,10 @@ bg(Y);burst(480,259,37,53,620,R,14,u);ring(480,271,178,I,9);dot(480,271,169,B);w
 
 ```
 
-### O26 · 乱世忠魂
+### O26 · From Here to Eternity
 
 ```json
-{"events": ["乱世忠魂", "宽银幕 1950–1959", "高调海滩黑白银幕"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2930,10 +2930,10 @@ bg(grad('#353535','#ddd'));dot(699,159,82,'white');many(7,i=>hills(309+i*28,17,u
 
 ```
 
-### O27 · 码头风云
+### O27 · On the Waterfront
 
 ```json
-{"events": ["码头风云", "宽银幕 1950–1959", "本·沙恩社会现实主义"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2941,10 +2941,10 @@ bg('#bba37e');city(335,'#374940',W,22*u);wave(354,6,I,11);boat(261+347*u,368,.93
 
 ```
 
-### O28 · 君子好逑
+### O28 · Marty
 
 ```json
-{"events": ["君子好逑", "宽银幕 1950–1959", "50 年代电视显像管录像"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2952,10 +2952,10 @@ bg('#9c533a');box(153,61,646,423,'#462b26',42);screen(191,103,441,314,'#bdb9a1')
 
 ```
 
-### O29 · 环游地球八十天
+### O29 · Around the World in 80 Days
 
 ```json
-{"events": ["环游地球八十天", "宽银幕 1950–1959", "50 年代 UPA 现代主义卡通"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2963,10 +2963,10 @@ bg('#f4dfbd');dot(496,265,174,'#347e8c');ring(505,261,174,I,3);local(492,267,tim
 
 ```
 
-### O3 · 西线无战事
+### O3 · All Quiet on the Western Front
 
 ```json
-{"events": ["西线无战事", "默片与有声 1927–1938", "珂勒惠支式反战木刻"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2974,10 +2974,10 @@ bg('#dfd5bc');hills(176,42,u,'#181719');many(140,(i,x,y)=>path('M'+960*x+' '+(24
 
 ```
 
-### O30 · 桂河大桥
+### O30 · The Bridge on the River Kwai
 
 ```json
-{"events": ["桂河大桥", "宽银幕 1950–1959", "氰版工程蓝图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2985,10 +2985,10 @@ bg('#164069');grid(27,'#cedbf451');many(7,i=>path('M'+(126+100*i)+' 343l50 -136l
 
 ```
 
-### O31 · 金粉世界
+### O31 · Gigi
 
 ```json
-{"events": ["金粉世界", "宽银幕 1950–1959", "罗特列克美好年代石印"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -2996,10 +2996,10 @@ bg('#f4d687');dot(620,222,168,'#e8693a');portrait(417,285,1.32,N,W,I);many(2300,
 
 ```
 
-### O32 · 空间展开
+### O32 · Ben-Hur
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3015,10 +3015,10 @@ for(let i=0;i<290;i++)dot((rand(i)*1920+time*62)%1920,rand(i+411)*1080,3,'#ffe3a
 
 ```
 
-### O33 · 桃色公寓
+### O33 · The Apartment
 
 ```json
-{"events": ["桃色公寓", "摇摆年代 1960–1969", "Saul Bass 线条片头 · 黑白"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3026,10 +3026,10 @@ bg('#121212');many(9,i=>{const f=phase(i*.39,i*.39+2);line(480,238,120*i*f+480*(
 
 ```
 
-### O34 · 空间展开
+### O34 · West Side Story
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3043,10 +3043,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(sin(s),5-4*p,4-4
 
 ```
 
-### O35 · 阿拉伯的劳伦斯
+### O35 · Lawrence of Arabia
 
 ```json
-{"events": ["阿拉伯的劳伦斯", "摇摆年代 1960–1969", "Terpning 史诗海报水粉"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3054,10 +3054,10 @@ bg('#174581');dot(575,110,69,Y);hills(264,61,.23,'#ecae45');hills(372,84,u,'#be6
 
 ```
 
-### O36 · 汤姆·琼斯
+### O36 · Tom Jones
 
 ```json
-{"events": ["汤姆·琼斯", "摇摆年代 1960–1969", "手工上色讽刺铜版画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3067,10 +3067,10 @@ c.save();c.translate(462,268);c.rotate(.044*sin(time));c.scale(1.3,1.3);c.beginP
 
 ```
 
-### O37 · 窈窕淑女
+### O37 · My Fair Lady
 
 ```json
-{"events": ["窈窕淑女", "摇摆年代 1960–1969", "Bob Peak 时装插画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3080,10 +3080,10 @@ local(458,234,.1*sin(time),()=>{dot(0,-121,33,I);path('M-20 -88H20L36 -39L15 0L1
 
 ```
 
-### O38 · 空间展开
+### O38 · The Sound of Music
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3097,10 +3097,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(8*sin(s*.45),5,1
 
 ```
 
-### O39 · 日月精忠
+### O39 · A Man for All Seasons
 
 ```json
-{"events": ["日月精忠", "摇摆年代 1960–1969", "霍尔拜因都铎肖像油画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3110,10 +3110,10 @@ shade(547,263,116,'#301406ad');shade(393,190,111,'#ffdd919e');many(360,(i,a,b)=>
 
 ```
 
-### O4 · 壮志千秋
+### O4 · Cimarron
 
 ```json
-{"events": ["壮志千秋", "默片与有声 1927–1938", "1889 棕褐蛋白印相全景"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3121,10 +3121,10 @@ bg(grad('#fde5ad','#94703e'));hills(292,49,u,'#a98151');hills(388,29,2*u,'#78553
 
 ```
 
-### O40 · 炎热的夜晚
+### O40 · In the Heat of the Night
 
 ```json
-{"events": ["炎热的夜晚", "摇摆年代 1960–1969", "三色 Risograph 夜景"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3132,10 +3132,10 @@ bg('#f2768b');city(403,'#1a335d','#e64f29',21*u);c.globalCompositeOperation='mul
 
 ```
 
-### O41 · 雾都孤儿
+### O41 · Oliver!
 
 ```json
-{"events": ["雾都孤儿", "摇摆年代 1960–1969", "维多利亚玩具纸剧场"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3143,10 +3143,10 @@ bg('#532335');box(118,48,724,388,'#d8ac6e');city(409,'#754239',Y,110*u);walker(3
 
 ```
 
-### O42 · 午夜牛郎
+### O42 · Midnight Cowboy
 
 ```json
-{"events": ["午夜牛郎", "摇摆年代 1960–1969", "沃霍尔照片丝网 · Double Elvis"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3154,10 +3154,10 @@ bg('#ffc23d');many(3,i=>{box(i*320,0,320,540,[P,B,Y][i]);portrait(i*320+160+11*s
 
 ```
 
-### O43 · 巴顿将军
+### O43 · Patton
 
 ```json
-{"events": ["巴顿将军", "新好莱坞 1970–1979", "二战战争债券石印海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3165,10 +3165,10 @@ bg('#204460');many(7,i=>{path('M0 '+i*91+'Q284 '+(i*91+78*sin(time))+' 960 '+i*9
 
 ```
 
-### O44 · 空间展开
+### O44 · The French Connection
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3184,10 +3184,10 @@ for(let i=0;i<5100;i++)box(rand(i+frame)*1920,rand(i*21)*1080,5,4,'#111d2a44')
 
 ```
 
-### O45 · 顶光横移
+### O45 · The Godfather
 
 ```json
-{"events": ["顶光横移", "信封旋转", "封蜡显影"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -3224,10 +3224,10 @@ for(let i=0;i<3600;i++){
 
 ```
 
-### O46 · 骗中骗
+### O46 · The Sting
 
 ```json
-{"events": ["骗中骗", "新好莱坞 1970–1979", "《星期六晚邮报》插画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3237,10 +3237,10 @@ local(604,271,.2+sin(time)*.22,()=>{box(3,82,73,131,'#b1724a',27);many(4,i=>box(
 
 ```
 
-### O47 · 旧照转正
+### O47 · The Godfather Part II
 
 ```json
-{"events": ["旧照转正", "轮船进港", "烟囱着色"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -3278,10 +3278,10 @@ local(480,275,.07-u*.12,()=>{
 
 ```
 
-### O48 · 飞越疯人院
+### O48 · One Flew Over the Cuckoo's Nest
 
 ```json
-{"events": ["飞越疯人院", "新好莱坞 1970–1979", "霍珀式美国写实油画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3289,10 +3289,10 @@ bg('#bfcab3');box(0,416,960,124,'#72644f');screen(154,96,204,226,'#f5e3ac');for(
 
 ```
 
-### O49 · 空间展开
+### O49 · Rocky
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3308,10 +3308,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(.35*sin(s*4),3+6
 
 ```
 
-### O5 · 空间展开
+### O5 · Grand Hotel
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3327,21 +3327,21 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(5*cos(s),19-12*p
 
 ```
 
-### O50 · 安妮·霍尔
+### O50 · Annie Hall
 
 ```json
-{"events": ["安妮·霍尔", "新好莱坞 1970–1979", "《纽约客》单格漫画 · 墨线淡彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#fffaf3');walker(351,372,1.46,I,'#d9ab87');walker(583,372,1.72,I,'#ead0ab');path('M206 383Q462 367 735 383',I,3);kinetic('也许明天就不下雨了',483,469,22,I,.43);many(151,(i,x,y)=>line(x*702+130,(y*380+time*76)%380,127+x*702,(y*380+time*76)%380+7,'#799ab8'))
+bg('#fffaf3');walker(351,372,1.46,I,'#d9ab87');walker(583,372,1.72,I,'#ead0ab');path('M206 383Q462 367 735 383',I,3);kinetic('@{t1}',483,469,22,I,.43);many(151,(i,x,y)=>line(x*702+130,(y*380+time*76)%380,127+x*702,(y*380+time*76)%380+7,'#799ab8'))
 
 ```
 
-### O51 · 猎鹿人
+### O51 · The Deer Hunter
 
 ```json
-{"events": ["猎鹿人", "新好莱坞 1970–1979", "安德鲁·怀斯蛋彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3349,23 +3349,23 @@ bg('#b4b9aa');hills(227,40,.26,'#626d61');hills(303,56,.39,'#b69d67');house(627,
 
 ```
 
-### O52 · 克莱默夫妇
+### O52 · Kramer vs. Kramer
 
 ```json
-{"events": ["克莱默夫妇", "新好莱坞 1970–1979", "儿童蜡笔画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#ffe9ac');box(234,153,190,259,'#84b4c7');box(429,278,347,129,'#b87e54');many(6,i=>ring(492+i*44,240,19,[B,R,G][i%3]));hatch('#fff1c890',.27,4);label('厨房',651,99,38,I);wire('661 121Q604 152 589 203',I);path('M570 181L589 203L611 178',I,4);noise(6600)
+bg('#ffe9ac');box(234,153,190,259,'#84b4c7');box(429,278,347,129,'#b87e54');many(6,i=>ring(492+i*44,240,19,[B,R,G][i%3]));hatch('#fff1c890',.27,4);label('@{t1}',651,99,38,I);wire('661 121Q604 152 589 203',I);path('M570 181L589 203L611 178',I,4);noise(6600)
 
 many(7,(i,x,y)=>local(x*4,y*4,0,()=>path('M235 409L234 154L422 151L425 409ZM235 244H422M390 271V317M398 184V215M428 407V278H775V409ZM456 277V223H565V277M448 222H572M481 214Q513 181 541 214M599 250Q676 303 719 249L757 222','#552e2355',2)));many(130,(i,x,y)=>line(241,161+i*1.8,411,161+i*1.8+7*y,'#34498147',2));many(3,i=>{const y=190-(time*38+i*31)%95;path('M'+(470+i*38)+' '+y+'q-18 -21 0 -39','#af643d',4)});ring(606,345,48,I,4);ring(606,345,39,R,6)
 
 ```
 
-### O53 · 普通人
+### O53 · Ordinary People
 
 ```json
-{"events": ["普通人", "大片年代 1980–1989", "秋日透明水彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3373,10 +3373,10 @@ bg('#f7e8ca');many(7,i=>ink(95+i*116,147+47*sin(i),131,'#709ecc10'));hills(269,5
 
 ```
 
-### O54 · 烈火战车
+### O54 · Chariots of Fire
 
 ```json
-{"events": ["烈火战车", "大片年代 1980–1989", "1924 巴黎奥运石印海报"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3384,10 +3384,10 @@ bg('#fbdb94');dot(501,225,179,'#d14327');many(4,i=>{line(0,371+i*46,960,256+i*46
 
 ```
 
-### O55 · 甘地传
+### O55 · Gandhi
 
 ```json
-{"events": ["甘地传", "大片年代 1980–1989", "拉贾斯坦手工木刻印花布"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3395,10 +3395,10 @@ bg('#e6c488');many(24,i=>flower(80+i%8*118,82+Math.floor(i/8)*180,59,7,i%2?'#8a2
 
 ```
 
-### O56 · 母女情深
+### O56 · Terms of Endearment
 
 ```json
-{"events": ["母女情深", "大片年代 1980–1989", "家庭相册宝丽来"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3406,10 +3406,10 @@ bg('#6c4733');page(480,261,786,425,.02,'#977953');line(481,49,481,474,'#30271c',
 
 ```
 
-### O57 · 莫扎特传
+### O57 · Amadeus
 
 ```json
-{"events": ["莫扎特传", "大片年代 1980–1989", "洛可可剪影 · 烛光金色歌剧院"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3417,10 +3417,10 @@ bg('#330f15');ring(480,254,206,Y,21);many(17,i=>{const a=i*pi/16;box(460+318*cos
 
 ```
 
-### O58 · 空间展开
+### O58 · Out of Africa
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3436,10 +3436,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(0,2.1,6-6*s,1,1,
 
 ```
 
-### O59 · 野战排
+### O59 · Platoon
 
 ```json
-{"events": ["野战排", "大片年代 1980–1989", "越战随军速写 · 钢笔淡彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3449,10 +3449,10 @@ ink(387,326,120,'#52664825');many(7,i=>{line(54+i*92,401,23+i*92,85+i%3*28,'#344
 
 ```
 
-### O6 · 乱世春秋
+### O6 · Cavalcade
 
 ```json
-{"events": ["乱世春秋", "默片与有声 1927–1938", "慕夏新艺术装饰画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3460,10 +3460,10 @@ bg('#e8d3ae');grid(19,'#b48e6244');ring(488,212,178,'#80512e',16);burst(488,212,
 
 ```
 
-### O60 · 末代皇帝
+### O60 · The Last Emperor
 
 ```json
-{"events": ["末代皇帝", "大片年代 1980–1989", "工笔重彩 · 绢本宫廷画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3473,10 +3473,10 @@ many(3,i=>{const y=146+i*103,w=157+i*67;box(480-w,y+5,w*2,76,grad('#73291600','#
 
 ```
 
-### O61 · 雨人
+### O61 · Rain Man
 
 ```json
-{"events": ["雨人", "大片年代 1980–1989", "80 年代喷枪插画 + 雷蒙的计数"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3484,10 +3484,10 @@ bg(grad('#130932','#cb4b87'));shade(684,246,276,'#28d3c2');car(231+u*468,307,1.7
 
 ```
 
-### O62 · 为黛西小姐开车
+### O62 · Driving Miss Daisy
 
 ```json
-{"events": ["为黛西小姐开车", "大片年代 1980–1989", "洛克威尔式油画插画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3497,10 +3497,10 @@ portrait(178,296,1.55,'#4d5955','#c07e53','#432818');portrait(786,338,1.28,'#823
 
 ```
 
-### O63 · 与狼共舞
+### O63 · Dances with Wolves
 
 ```json
-{"events": ["与狼共舞", "世纪末 1990–1999", "邓巴日记 · 铅笔 + 透明水彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3508,10 +3508,10 @@ bg('#b69159');page(480,275,742,449,.015,'#f4e1b4');ink(355,229,121,'#47776a16');
 
 ```
 
-### O64 · 沉默的羔羊
+### O64 · The Silence of the Lambs
 
 ```json
-{"events": ["沉默的羔羊", "世纪末 1990–1999", "手工上色的博物学铜版画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3519,10 +3519,10 @@ bg('#e5d3ae');many(2,i=>local(480,264,0,()=>{c.scale(i?1:-1,1);local(0,0,.08*sin
 
 ```
 
-### O65 · 不可饶恕
+### O65 · Unforgiven
 
 ```json
-{"events": ["不可饶恕", "世纪末 1990–1999", "雷明顿西部油画 · 晚霞与雨夜"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3530,10 +3530,10 @@ bg(grad('#75283c','#e8924b'));dot(362,241,93,Y);hills(305,49,.42,'#602d29');hous
 
 ```
 
-### O66 · 辛德勒的名单
+### O66 · Schindler's List
 
 ```json
-{"events": ["辛德勒的名单", "世纪末 1990–1999", "黑白胶片 · 唯一的红大衣"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3541,10 +3541,10 @@ bg('#b8b8b8');city(415,'#353535','#828282');many(14,i=>walker(47+i*76,431+21*sin
 
 ```
 
-### O67 · 阿甘正传
+### O67 · Forrest Gump
 
 ```json
-{"events": ["阿甘正传", "世纪末 1990–1999", "立体书 · 真实书桌上的纸艺"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3552,10 +3552,10 @@ bg('#ccb98f');page(480,331,733,267,.02);many(4,i=>local(206+i*178,333+(i%2)*51,0
 
 ```
 
-### O68 · 勇敢的心
+### O68 · Braveheart
 
 ```json
-{"events": ["勇敢的心", "世纪末 1990–1999", "泥金手抄本 · 贴金细密画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3563,10 +3563,10 @@ bg('#e9c880');frameBox(101,38,758,459,'#17354e',14);frameBox(119,57,722,420,R,3)
 
 ```
 
-### O69 · 英国病人
+### O69 · The English Patient
 
 ```json
-{"events": ["英国病人", "世纪末 1990–1999", "探险家剪贴本水彩"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3574,10 +3574,10 @@ bg('#753e29');page(480,266,758,445,-.037,'#ecd29a');photo(327,236,262,212,-.1,()
 
 ```
 
-### O7 · 一夜风流
+### O7 · It Happened One Night
 
 ```json
-{"events": ["一夜风流", "默片与有声 1927–1938", "30 年代黑白橡皮管卡通"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3585,10 +3585,10 @@ bg('#d2d0c7');local(445+64*sin(time*3),232+19*sin(6*time),.1*sin(time*4),()=>{do
 
 ```
 
-### O70 · 空间展开
+### O70 · Titanic
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3602,10 +3602,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(6*sin(s*.56),4,1
 
 ```
 
-### O71 · 莎翁情史
+### O71 · Shakespeare in Love
 
 ```json
-{"events": ["莎翁情史", "世纪末 1990–1999", "希利亚德伊丽莎白细密画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3613,10 +3613,10 @@ bg('#dabe84');dot(480,270,232,'#243967');portrait(480,269,1.14,B,'#efbdaf','#552
 
 ```
 
-### O72 · 美国丽人
+### O72 · American Beauty
 
 ```json
-{"events": ["美国丽人", "世纪末 1990–1999", "郊区对称电影画面 + DV 录像"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3626,10 +3626,10 @@ c.globalAlpha=phase(3,3.2);frameBox(49,44,862,452,W);many(135,i=>line(0,i*4,960,
 
 ```
 
-### O73 · 角斗士
+### O73 · Gladiator
 
 ```json
-{"events": ["角斗士", "新千年 2000–2009", "罗马地面马赛克"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3637,10 +3637,10 @@ bg('#664028');many(62,i=>many(34,j=>{const x=i*16,y=j*16,r=Math.hypot(x-480,y-26
 
 ```
 
-### O74 · 美丽心灵
+### O74 · A Beautiful Mind
 
 ```json
-{"events": ["美丽心灵", "新千年 2000–2009", "窗上公式与黑板粉笔 + 金色连线"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3648,10 +3648,10 @@ bg('#1f4038');grid(74,'#fff8e22d');many(5,i=>{c.globalAlpha=phase(i*.8,i*.8+.7);
 
 ```
 
-### O75 · 芝加哥
+### O75 · Chicago
 
 ```json
-{"events": ["芝加哥", "新千年 2000–2009", "福斯舞台：红黑聚光剪影"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3659,21 +3659,21 @@ bg('#100f1b');many(6,i=>{const x=115+i*146;beam(x,65,71,370,'#ff304865',.12*cos(
 
 ```
 
-### O76 · 指环王：王者无敌
+### O76 · The Lord of the Rings: The Return of the King
 
 ```json
-{"events": ["指环王：王者无敌", "新千年 2000–2009", "艾伦·李式水彩 + 托尔金地图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#ecdfb3');many(15,(i,x,y)=>ink(x*960,y*540,116,i%2?'#83946014':'#92734c10'));many(17,(i,x,y)=>local(82+x*748,94+y*245,0,()=>{path('M-35 0L0 -48L32 0','#a39c7888');path('M-35 0L0 -48L32 0','#61553f',1.7);many(7,j=>line(j*3,-42+j*4,j*3-7,-20+j*3,'#695b43',1))}));c.setLineDash([8,6]);wire('95 413L244 301L391 362L639 157L797 204','#913c28',4);c.setLineDash([]);[[95,413,'白港'],[244,301,'风谷'],[391,362,'雾溪'],[639,157,'北岭'],[797,204,'星堡']].forEach(([x,y,s],i)=>{dot(x,y,8,I);dot(x,y,4,Y);label(s,x,y+34,22,I)});dial(820,384,66,I);noise(4900)
+bg('#ecdfb3');many(15,(i,x,y)=>ink(x*960,y*540,116,i%2?'#83946014':'#92734c10'));many(17,(i,x,y)=>local(82+x*748,94+y*245,0,()=>{path('M-35 0L0 -48L32 0','#a39c7888');path('M-35 0L0 -48L32 0','#61553f',1.7);many(7,j=>line(j*3,-42+j*4,j*3-7,-20+j*3,'#695b43',1))}));c.setLineDash([8,6]);wire('95 413L244 301L391 362L639 157L797 204','#913c28',4);c.setLineDash([]);[[95,413,'@{t1}'],[244,301,'@{t2}'],[391,362,'@{t3}'],[639,157,'@{t4}'],[797,204,'@{t5}']].forEach(([x,y,s],i)=>{dot(x,y,8,I);dot(x,y,4,Y);label(s,x,y+34,22,I)});dial(820,384,66,I);noise(4900)
 
 ```
 
-### O77 · 百万美元宝贝
+### O77 · Million Dollar Baby
 
 ```json
-{"events": ["百万美元宝贝", "新千年 2000–2009", "16-bit 像素格斗游戏"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3681,10 +3681,10 @@ bg('#221c3a');city(383,'#372559',P);pixel(232+125*u,331,16,W,R);pixel(761-125*u,
 
 ```
 
-### O78 · 撞车
+### O78 · Crash
 
 ```json
-{"events": ["撞车", "新千年 2000–2009", "洛杉矶夜景光轨 + 飘雪"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3692,10 +3692,10 @@ bg(N);city(285,'#202839',Y);many(16,i=>{const x=(rand(i)*1220+time*244)%1220;lin
 
 ```
 
-### O79 · 无间行者
+### O79 · The Departed
 
 ```json
-{"events": ["无间行者", "新千年 2000–2009", "波士顿红砖墙模板涂鸦"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3703,10 +3703,10 @@ bg('#ae704f');many(18,i=>{line(0,i*31,960,i*31,'#4d372a',2);many(9,j=>line(j*124
 
 ```
 
-### O8 · 叛舰喋血记
+### O8 · Mutiny on the Bounty
 
 ```json
-{"events": ["叛舰喋血记", "默片与有声 1927–1938", "海军部海图铜版画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3714,10 +3714,10 @@ bg('#e3c899');burst(229,229,32,0,710,'#82654866',1,0);dial(229,229,115,I);ink(69
 
 ```
 
-### O80 · 空间展开
+### O80 · No Country for Old Men
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3733,21 +3733,21 @@ const g=c.createLinearGradient(0,0,0,1080);g.addColorStop(0,'#42152695');g.addCo
 
 ```
 
-### O81 · 贫民窟的百万富翁
+### O81 · Slumdog Millionaire
 
 ```json
-{"events": ["贫民窟的百万富翁", "新千年 2000–2009", "答题节目演播室 + 孟买橙青"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#251a49');for(const m of [-1,1])beam(480+m*318,0,105,547,'#7d66f880',m*(.55+.27*sin(time)));ring(480,217,143,Y,9);text('?',480,265,143,W);many(2,i=>raised(i?'B   海洋':'A   天空',306+i*345,431,33,time>4&&i?N:W,time>4&&i?Y:B))
+bg('#251a49');for(const m of [-1,1])beam(480+m*318,0,105,547,'#7d66f880',m*(.55+.27*sin(time)));ring(480,217,143,Y,9);text('?',480,265,143,W);many(2,i=>raised(i?'B   @{t1}':'A   @{t2}',306+i*345,431,33,time>4&&i?N:W,time>4&&i?Y:B))
 
 ```
 
-### O82 · 拆弹部队
+### O82 · The Hurt Locker
 
 ```json
-{"events": ["拆弹部队", "新千年 2000–2009", "拆弹教范线图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3755,10 +3755,10 @@ bg('#e1d7bc');frameBox(112,59,734,414,I,3);many(3,i=>{ring(218,173+i*103,23,I);t
 
 ```
 
-### O83 · 国王的演讲
+### O83 · The King's Speech
 
 ```json
-{"events": ["国王的演讲", "独立年代 2010–2019", "斑驳墙 + 金色广播间"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3766,10 +3766,10 @@ bg('#53706b');many(210,(i,x,y)=>dot(960*x,540*y,22,'#35474420'));shade(661,256,3
 
 ```
 
-### O84 · 艺术家
+### O84 · The Artist
 
 ```json
-{"events": ["艺术家", "独立年代 2010–2019", "2011 精致默片黑白"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3777,10 +3777,10 @@ bg('#161616');many(4,i=>frameBox(64+i*10,58+i*9,832-i*20,424-i*18,'#edece7',2));
 
 ```
 
-### O85 · 逃离德黑兰
+### O85 · Argo
 
 ```json
-{"events": ["逃离德黑兰", "独立年代 2010–2019", "杰克·柯比 70 年代漫画页"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3788,10 +3788,10 @@ bg('#c89c62');page(480,267,652,470,.06);burst(483,255,43,88,172,I,8,u);many(63,(
 
 ```
 
-### O86 · 为奴十二年
+### O86 · 12 Years a Slave
 
 ```json
-{"events": ["为奴十二年", "独立年代 2010–2019", "显影中的银版老照片"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3799,10 +3799,10 @@ bg('#41162d');frameBox(213,34,531,467,'#c08d4e',17);box(226,46,505,443,'#aba494'
 
 ```
 
-### O87 · 空间展开
+### O87 · Birdman
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3818,10 +3818,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(.4*sin(s*2),.36+
 
 ```
 
-### O88 · 聚焦
+### O88 · Spotlight
 
 ```json
-{"events": ["聚焦", "独立年代 2010–2019", "缩微胶片阅读机 · 报纸网点"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3829,10 +3829,10 @@ bg('#212e2c');screen(123,56,710,428,'#adc2ad');text('ARCHIVE',480,146,65,I,'Geor
 
 ```
 
-### O89 · 月光男孩
+### O89 · Moonlight
 
 ```json
-{"events": ["月光男孩", "独立年代 2010–2019", "月光蓝调油画肖像"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3840,10 +3840,10 @@ bg('#19244b');portrait(481,254,1.58,'#122045','#148487','#19142a');shade(617+66*
 
 ```
 
-### O9 · 空间展开
+### O9 · The Great Ziegfeld
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3857,10 +3857,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(1,5,15);group.ro
 
 ```
 
-### O90 · 空间展开
+### O90 · The Shape of Water
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3874,10 +3874,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(3*sin(s*.45),1,1
 
 ```
 
-### O91 · 绿皮书
+### O91 · Green Book
 
 ```json
-{"events": ["绿皮书", "独立年代 2010–2019", "60 年代亚麻纹明信片"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3885,10 +3885,10 @@ bg('#f1d8a6');frameBox(33,33,894,474,W,13);hills(281,45,u*.32,'#5a9c85');car(180
 
 ```
 
-### O92 · 寄生虫
+### O92 · Parasite
 
 ```json
-{"events": ["寄生虫", "独立年代 2010–2019", "建筑剖面轴测图"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3896,10 +3896,10 @@ bg('#dae4da');path('M0 142H352V238H632V361H970V550H0Z','#695849');many(3,i=>{con
 
 ```
 
-### O93 · 无依之地
+### O93 · Nomadland
 
 ```json
-{"events": ["无依之地", "此时此刻 2020–2025", "魔幻时刻色粉画"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3907,10 +3907,10 @@ bg(grad('#766080','#eda485'));dot(591,274+44*u,97,'#ffcd75');hills(346,43,u*.3,'
 
 ```
 
-### O94 · 健听女孩
+### O94 · CODA
 
 ```json
-{"events": ["健听女孩", "此时此刻 2020–2025", "鲸牙骨雕（Scrimshaw）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3918,10 +3918,10 @@ bg('#72462c');many(19,i=>line(0,i*31,960,i*31+4,'#30160d55'));path('M145 389Q726
 
 ```
 
-### O95 · 瞬息全宇宙
+### O95 · Everything Everywhere All at Once
 
 ```json
-{"events": ["瞬息全宇宙", "此时此刻 2020–2025", "光线步进多元宇宙跳切"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3929,10 +3929,10 @@ const k=Math.floor(time*1.5)%4;bg([N,'#af373f','#24726c','#716fa1'][k]);local(48
 
 ```
 
-### O96 · 空间展开
+### O96 · Oppenheimer
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3946,10 +3946,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(9*cos(s*.3),2,9*
 
 ```
 
-### O97 · 阿诺拉
+### O97 · Anora
 
 ```json
-{"events": ["阿诺拉", "此时此刻 2020–2025", "雪夜霓虹"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -3957,10 +3957,10 @@ bg(grad('#181733','#501947'));city(297,I,P);many(5,i=>{const x=145+i*159;const c
 
 ```
 
-### O98 · 空间展开
+### O98 · One Battle After Another
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -3976,32 +3976,32 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(.92*cos(s),1.65,
 
 ```
 
-### PN1 · 人像安全小窗stage_pip协同
+### PN1 · Portrait-safe inset
 
 ```json
-{"events": ["人像安全小窗stage_pip协同", "真人包装与捧哏小人", "真人口播讲解、知识博主精剪"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#e5eadb');screen(612,115,230,296,'#9bbdb6');local(727,259,0,()=>{c.scale(.68,.68);portrait(0,0,1,G,Y,I)});many(3,i=>{box(111,141+i*91,377*phase(i,i+1.8),55,B,13);label(['导入','剪辑','交付'][i],201,177+i*91,23,W)})
+bg('#e5eadb');screen(612,115,230,296,'#9bbdb6');local(727,259,0,()=>{c.scale(.68,.68);portrait(0,0,1,G,Y,I)});many(3,i=>{box(111,141+i*91,377*phase(i,i+1.8),55,B,13);label(['@{t1}','@{t2}','@{t3}'][i],201,177+i*91,23,W)})
 
 ```
 
-### PN2 · 8姿态参数化捧哏小人气泡
+### PN2 · Eight-pose companion
 
 ```json
-{"events": ["8姿态参数化捧哏小人气泡", "真人包装与捧哏小人", "无真人出镜中长干货/避坑吐槽片"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#efdfc8');local(317,282,.12*sin(time*4),()=>{portrait(0,0,.95,R,W,I);line(117,115,151,-38+94*sin(time*4),I,24)});box(493,111,306,132,W,47);label(['咦？','原来如此','再试一次'][Math.floor(time/2)%3],646,192,39,I)
+bg('#efdfc8');local(317,282,.12*sin(time*4),()=>{portrait(0,0,.95,R,W,I);line(117,115,151,-38+94*sin(time*4),I,24)});box(493,111,306,132,W,47);label(['@{t1}','@{t2}','@{t3}'][Math.floor(time/2)%3],646,192,39,I)
 
 ```
 
-### PN3 · 纪实档案与环绕景深群像
+### PN3 · Group portrait in depth
 
 ```json
-{"events": ["纪实档案与环绕景深群像", "真人包装与捧哏小人", "行业趋势综述、群像故事与收尾升华"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4009,10 +4009,10 @@ bg('#303735');many(6,i=>{const a=i*pi/3+u*2;photo(480+318*cos(a),261+136*sin(a),
 
 ```
 
-### R1 · 雨幕霓虹
+### R1 · Rainy neon city
 
 ```json
-{"events": ["雨幕霓虹", "倒影波动", "行人经过"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -4042,7 +4042,7 @@ box(398,246,100,66,'#ec9e50',3)
 for(let j=0;j<4;j++)box(405+j*24,251,16,58,'#ffe9a6')
 box(142,58,67,185,'#ab284c',8)
 c.shadowBlur=0
-for(let i=0;i<3;i++)text('夜食堂'[i],175,110+i*50,38,'#fff6ca','Songti SC')
+for(let i=0;i<3;i++)text('@{t1}'[i],175,110+i*50,38,'#fff6ca','Songti SC')
 for(let j=0;j<52;j++)box(412+sin(time*3+j)*29,322+j*4,65*rand(j),2,'#ffae6677')
 for(let i=0;i<80;i++)box(rand(i)*960,322+rand(i+19)*222,rand(i*21)*118,1,'#cbcafa48')
 local(284+time*61,315+3*cos(time*7),0,()=>{
@@ -4059,10 +4059,10 @@ c.strokeStyle='#b5e0ff55';c.lineWidth=1;c.stroke()
 
 ```
 
-### R2 · 80–90 年代复古日漫
+### R2 · Retro anime
 
 ```json
-{"events": ["80–90 年代复古日漫", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4072,10 +4072,10 @@ many(15,i=>line(43,420+i*4,140+124*u,420+i*4,'#f83849cc',2));car(113+712*u,433,1
 
 ```
 
-### R3 · 美式漫画 · 潮流涂鸦
+### R3 · Comic graffiti
 
 ```json
-{"events": ["美式漫画 · 潮流涂鸦", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4083,10 +4083,10 @@ bg('#ee4781');burst(479,268,48,89,409,I,11);halftone('#fff38988');local(480,270,
 
 ```
 
-### R4 · 末日工业 · 暗黑科幻
+### R4 · Post-industrial science fiction
 
 ```json
-{"events": ["末日工业 · 暗黑科幻", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4096,10 +4096,10 @@ shade(533,242,334,'#608d69');beam(443,74,94,389,'#e7de9680',.28*sin(time));gear(
 
 ```
 
-### R5 · 像素赛博 · 复古游戏
+### R5 · Pixel city
 
 ```json
-{"events": ["像素赛博 · 复古游戏", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4107,23 +4107,23 @@ bg('#200b46');city(345,'#411666',P);pixel(317+309*u,319-58*Math.abs(sin(time*4))
 
 ```
 
-### R6 · 东方赛博 · 国风幻想
+### R6 · Future river town
 
 ```json
-{"events": ["东方赛博 · 国风幻想", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
 bg('#110d31');ring(476,209,161,P,5);house(480,380,1.76,B,'#2dfcff',P);for(let x of [201,770]){tower(x,390,289,14,P,Y);flower(x,140,45,10,'#00ffff',P,u)}wave(415,4,'#f856b589')
 
-many(3,i=>{const y=277-i*58,w=227-i*47;box(480-w*.58,y-39,w*1.16,49,I);path('M'+(480-w)+' '+(y-42)+'Q480 '+(y+44)+' '+(480+w)+' '+(y-42)+'L480 '+(y-85)+'Z','#2ef9f1',5);many(6,j=>box(480-w*.49+j*w*.17,y-38,5,44,P))});box(716,115,46,151,'#dc348f',4);many(3,i=>label('云中阁'[i],739,153+i*43,29,W))
+many(3,i=>{const y=277-i*58,w=227-i*47;box(480-w*.58,y-39,w*1.16,49,I);path('M'+(480-w)+' '+(y-42)+'Q480 '+(y+44)+' '+(480+w)+' '+(y-42)+'L480 '+(y-85)+'Z','#2ef9f1',5);many(6,j=>box(480-w*.49+j*w*.17,y-38,5,44,P))});box(716,115,46,151,'#dc348f',4);many(3,i=>label('@{t1}'[i],739,153+i*43,29,W))
 
 ```
 
-### R7 · 扁平插画 · 黄昏屋顶
+### R7 · Illustrated rooftop at dusk
 
 ```json
-{"events": ["扁平插画 · 黄昏屋顶", "赛博朋克（第一批）", "赛博朋克（第一批）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4131,10 +4131,10 @@ bg(grad('#764d85','#ffb274'));dot(647,202+76*u,112,Y);city(489,'#563d61',P);box(
 
 ```
 
-### TC1 · 离屏纸纹与孔版错位印刷
+### TC1 · Risograph register
 
 ```json
-{"events": ["离屏纸纹与孔版错位印刷", "触感拼贴与多层灯箱", "深度档案、历史故事、独立杂志感"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4142,10 +4142,10 @@ bg('#f3dfb9');c.globalCompositeOperation='multiply';dot(371+u*155,260,164,'#ef5e
 
 ```
 
-### TC2 · Z轴多层折纸视差灯箱
+### TC2 · Folded paper light box
 
 ```json
-{"events": ["多层折纸依次展开", "纸片叠出景深", "灯箱视差移动"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4153,10 +4153,10 @@ bg('#152c46');shade(477,263,307,'#ffc065');many(6,i=>{c.shadowBlur=23;c.shadowCo
 
 ```
 
-### TC3 · 克制点阵雷达与双曝光
+### TC3 · Radar and double exposure
 
 ```json
-{"events": ["克制点阵雷达与双曝光", "触感拼贴与多层灯箱", "安全检测、性能瓶颈定位、纪录片"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4164,10 +4164,10 @@ bg(I);many(500,(i,x,y)=>{const a=2*pi*y,r=224*x;c.globalAlpha=.18+.82*clamp(cos(
 
 ```
 
-### UI1 · 2.5D倾斜实景窗口光标
+### UI1 · Perspective cursor
 
 ```json
-{"events": ["2.5D倾斜实景窗口光标", "2.5D界面与丝滑录屏", "SaaS演示、表格数据、软件教程"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4175,10 +4175,10 @@ bg('#c7d8d4');local(480,270,-.14+.15*u,()=>{c.transform(1,0,.12,1,0,0);page(0,0,
 
 ```
 
-### UI2 · 终端到画布MCP信号弧
+### UI2 · Terminal to canvas
 
 ```json
-{"events": ["终端到画布MCP信号弧", "2.5D界面与丝滑录屏", "CLI/MCP/Coding Agent协作演示"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4186,21 +4186,21 @@ bg(N);screen(75,151,308,215,'#234158');screen(600,151,292,215,W);text('> MCP_',2
 
 ```
 
-### UI3 · 零红框实录丝滑推拉变焦
+### UI3 · Screen recording zoom
 
 ```json
-{"events": ["零红框实录丝滑推拉变焦", "2.5D界面与丝滑录屏", "桌面/手机真实录屏保姆级教程"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#d1dbea');local(480,270,0,()=>{const z=1+.55*sin(u*pi)**2;c.scale(z,z);page(0,0,690,360,0);body(-271,-122,438,15,I);box(40,53,155,48,G,24);label('生成',119,84,21,W);ring(-171+291*phase(0,3),-47+124*phase(0,3),18+12*sin(time*4),I,3)})
+bg('#d1dbea');local(480,270,0,()=>{const z=1+.55*sin(u*pi)**2;c.scale(z,z);page(0,0,690,360,0);body(-271,-122,438,15,I);box(40,53,155,48,G,24);label('@{t1}',119,84,21,W);ring(-171+291*phase(0,3),-47+124*phase(0,3),18+12*sin(time*4),I,3)})
 
 ```
 
-### V1 · 逐帧手绘 / 抖动线条
+### V1 · Hand-drawn line boil
 
 ```json
-{"events": ["逐帧手绘 / 抖动线条", "mg-styles-15", "手绘感，温暖"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4208,10 +4208,10 @@ bg('#fff8ea');many(4,i=>{const j=Math.floor(time*12)+i;local(480+6*rand(j),290+4
 
 ```
 
-### V10 · 极光与毛玻璃
+### V10 · Aurora and frosted glass
 
 ```json
-{"events": ["极光与毛玻璃", "mg-styles-15", "柔和发光，安静的段落"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4219,10 +4219,10 @@ bg('#1b123e');shade(310+sin(time)*118,123,384,'#9c48ed');shade(617+sin(time)*153
 
 ```
 
-### V11 · 包豪斯几何
+### V11 · Bauhaus geometry
 
 ```json
-{"events": ["包豪斯几何", "mg-styles-15", "几何、设计感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4230,10 +4230,10 @@ bg(W);dot(312,264,141,R);local(516,268,time*.38,()=>box(-116,-116,232,232,I));pa
 
 ```
 
-### V12 · 80 年代合成波 / VHS
+### V12 · Synthwave and VHS
 
 ```json
-{"events": ["80 年代合成波 / VHS", "mg-styles-15", "复古霓虹、录像带"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4241,10 +4241,10 @@ bg(grad('#260938','#f238a2'));dot(480,284,151,Y);many(14,i=>box(0,213+i*14,960,3
 
 ```
 
-### V13 · 像素
+### V13 · Pixel art
 
 ```json
-{"events": ["像素", "mg-styles-15", "回忆、游戏感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4252,10 +4252,10 @@ bg('#72cecc');pixel(154+u*639,237+58*sin(time*4),17,I,Y);many(14,i=>box(70*i,418
 
 ```
 
-### V14 · 液态流动
+### V14 · Liquid motion
 
 ```json
-{"events": ["液态流动", "mg-styles-15", "柔软的转场、情绪流动"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4263,21 +4263,21 @@ bg('#efbbbc');many(4,i=>{c.beginPath();c.moveTo(0,540);many(162,j=>c.lineTo(j*6,
 
 ```
 
-### V15 · 综艺花字
+### V15 · Variety show lettering
 
 ```json
-{"events": ["综艺花字", "mg-styles-15", "9:16 竖屏的综艺花字，竖屏版字幕可以参考"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#fae263');burst(480,255,46,165,430,W,7);local(480,285,.09*sin(time*6),()=>{raised('太棒了！',5,26,92,W,N);raised('太棒了！',-5,14,92,I,P)})
+bg('#fae263');burst(480,255,46,165,430,W,7);local(480,285,.09*sin(time*6),()=>{raised('@{t1}',5,26,92,W,N);raised('@{t1}',-5,14,92,I,P)})
 
 ```
 
-### V2 · 等距 2.5D
+### V2 · Isometric layers
 
 ```json
-{"events": ["等距 2.5D", "mg-styles-15", "一个小世界慢慢长出来"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4285,10 +4285,10 @@ bg('#dae1f1');isobox(481,371,288,52,W,B,G);many(9,i=>{const h=phase(i*.42,i*.42+
 
 ```
 
-### V3 · 扁平矢量
+### V3 · Flat vectors
 
 ```json
-{"events": ["扁平矢量", "mg-styles-15", "扁平的\"我\"（K1）"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4296,10 +4296,10 @@ bg('#edbb76');local(302+352*u,285,0,()=>{dot(0,-81,54,I);box(-51,-39,104,155,B,4
 
 ```
 
-### V4 · 蓝线延伸
+### V4 · Line art
 
 ```json
-{"events": ["蓝线延伸", "扭成环", "多线收束"], "parts": ["stroke"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["stroke"]}
 ```
 
 ```js
@@ -4310,10 +4310,10 @@ for(let i=12;i>=0;i--)local(0,(i-6)*6*sin(time*.66),0,()=>stroke(d,.16+u*1.5-i*.
 
 ```
 
-### V5 · 空间展开
+### V5 · 3D rendering
 
 ```json
-{"events": ["空间展开", "物体运动", "视角转换"], "parts": ["solid"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["solid"]}
 ```
 
 ```js
@@ -4327,10 +4327,10 @@ return {scene,camera,update(t){const s=t*params.speed,p=s/6;eye(3,2,9);ball.posi
 
 ```
 
-### V6 · 圆形变太阳
+### V6 · Morphing
 
 ```json
-{"events": ["圆形变太阳", "方菱转换", "花瓣归圆"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -4354,21 +4354,21 @@ local(480,270,0,()=>{
 
 ```
 
-### V7 · 贴纸讲解
+### V7 · Sticker explanation
 
 ```json
-{"events": ["贴纸讲解", "mg-styles-15", "轻松的讲解"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#dfddea');many(3,i=>local(215+i*264,278,-.14+sin(i+time)*.13,()=>{const f=phase(i,i+1.4);c.scale(f,f);dot(0,0,117,W);dot(0,0,109,[Y,P,G][i]);label(['看','想','做'][i],0,31,93,I)}))
+bg('#dfddea');many(3,i=>local(215+i*264,278,-.14+sin(i+time)*.13,()=>{const f=phase(i,i+1.4);c.scale(f,f);dot(0,0,117,W);dot(0,0,109,[Y,P,G][i]);label(['@{t1}','@{t2}','@{t3}'][i],0,31,93,I)}))
 
 ```
 
-### V8 · 赛博朋克界面
+### V8 · Cyberpunk interface
 
 ```json
-{"events": ["赛博朋克界面", "mg-styles-15", "科幻界面"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4376,21 +4376,21 @@ bg(N);grid(45,'#0bcbd733');dial(385,274,191,'#10dedf');orbit(385,274,135,9,B);ma
 
 ```
 
-### V9 · 拼贴 / 剪贴
+### V9 · Cutout collage
 
 ```json
-{"events": ["拼贴 / 剪贴", "mg-styles-15", "剪报、回忆"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#dec7a5');many(5,i=>photo(212+134*i,283+43*cos(i+time),151,204,.23*sin(i+time),()=>{dot(0,-22,67,[P,B,Y,G,R][i]);bird(0,0,1.7,I)}));raised('回忆',477,414,39,W,N)
+bg('#dec7a5');many(5,i=>photo(212+134*i,283+43*cos(i+time),151,204,.23*sin(i+time),()=>{dot(0,-22,67,[P,B,Y,G,R][i]);bird(0,0,1.7,I)}));raised('@{t1}',477,414,39,W,N)
 
 ```
 
-### X1 · 手绘
+### X1 · Hand-drawn
 
 ```json
-{"events": ["手绘", "code-video", "讲解、记录"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4398,10 +4398,10 @@ bg(W);let pt=pen('M73 393H263V208L439 77L632 212V393H517V286H425V393H263M344 234
 
 ```
 
-### X10 · 粒子
+### X10 · Particles
 
 ```json
-{"events": ["粒子", "code-video", "氛围"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4409,10 +4409,10 @@ bg(N);many(750,(i,x,y)=>{const a=pi*2*x+time*(.5+y),r=(110+76*cos(a*4+time))*(.6
 
 ```
 
-### X11 · 翻牌显示板
+### X11 · Split-flap board
 
 ```json
-{"events": ["翻牌显示板", "code-video", "机场那种翻牌，适合标题和数字"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4420,10 +4420,10 @@ bg('#d5d4cc');many(7,i=>{const a=Math.min(6,time*1.99-i*.29),x=111+i*123;box(x-5
 
 ```
 
-### X12 · 霓虹灯牌
+### X12 · Neon sign
 
 ```json
-{"events": ["霓虹灯牌", "code-video", "金句"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4431,10 +4431,10 @@ bg('#200f27');grid(48,'#8039663a');c.shadowColor='#fd288a';c.shadowBlur=38;c.glo
 
 ```
 
-### X13 · 16-bit 街机
+### X13 · 16-bit arcade
 
 ```json
-{"events": ["16-bit 街机", "code-video", "游戏感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4442,10 +4442,10 @@ bg('#221e50');many(7,i=>pixel(218+i*83,137+36*sin(time*3+i),5,P,W));pixel(480+19
 
 ```
 
-### X14 · CRT 终端
+### X14 · CRT terminal
 
 ```json
-{"events": ["CRT 终端", "code-video", "讲代码、讲 AI"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4453,10 +4453,10 @@ bg('#05170a');many(7,i=>{const msg=['> init','> connect 127.0.0.1','[ OK ]','> r
 
 ```
 
-### X15 · 热敏小票
+### X15 · Thermal receipt
 
 ```json
-{"events": ["热敏小票", "code-video", "清单、\"算一笔账\""], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4464,21 +4464,21 @@ bg('#25414c');box(216,49,528,91,N,21);const y=108+371*phase(0,5.5);box(301,106,3
 
 ```
 
-### X16 · 地铁线路图
+### X16 · Transit map
 
 ```json
-{"events": ["地铁线路图", "code-video", "讲一路怎么走过来的，适合 04 段"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#eee5cf');wire('68 167H381L592 389H896',R,13,phase(0,4));wire('166 411L514 64H772',G,14,phase(1,5));many(4,i=>{const x=139+i*77;dot(x,167,9,W);label(['东门','广场','中心','新城'][i],x,138,17,I)});ring(402,187,17,I,6)
+bg('#eee5cf');wire('68 167H381L592 389H896',R,13,phase(0,4));wire('166 411L514 64H772',G,14,phase(1,5));many(4,i=>{const x=139+i*77;dot(x,167,9,W);label(['@{t1}','@{t2}','@{t3}','@{t4}'][i],x,138,17,I)});ring(402,187,17,I,6)
 
 ```
 
-### X17 · 蓝图
+### X17 · Blueprint
 
 ```json
-{"events": ["蓝图", "code-video", "讲结构"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4486,10 +4486,10 @@ bg('#193a6a');grid(28,'#f2ffff38');many(3,i=>{ring(381,264,84+i*46,W,2,.2,phase(
 
 ```
 
-### X18 · 漫画书
+### X18 · Comic book issue
 
 ```json
-{"events": ["漫画书", "code-video", "分格讲故事"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4497,21 +4497,21 @@ bg('#cdab80');page(480,270,764,455,-.04);many(3,i=>{const x=141+231*i;frameBox(x
 
 ```
 
-### X19 · 纪录片
+### X19 · Documentary
 
 ```json
-{"events": ["纪录片", "code-video", "认真讲一件事"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#bda88a');city(408,'#625750',W,71*u);noise(3600);box(0,418,960,122,I);kinetic('老城档案',238,488,41,W);text('1974 — 1980',683,488,26,W,'Menlo');c.globalAlpha=phase(.5,2);page(367,209,271,339,-.06);body(276,111,183,16,I);text('1974',360,86,23,I);photo(671,211,225,179,.07,()=>house(0,56,.94,'#827967','#463629'));wire('315 169L415 302L654 207',R,4,phase(2,5))
+bg('#bda88a');city(408,'#625750',W,71*u);noise(3600);box(0,418,960,122,I);kinetic('@{t1}',238,488,41,W);text('1974 — 1980',683,488,26,W,'Menlo');c.globalAlpha=phase(.5,2);page(367,209,271,339,-.06);body(276,111,183,16,I);text('1974',360,86,23,I);photo(671,211,225,179,.07,()=>house(0,56,.94,'#827967','#463629'));wire('315 169L415 302L654 207',R,4,phase(2,5))
 
 ```
 
-### X2 · 品牌动态图形
+### X2 · Brand motion graphics
 
 ```json
-{"events": ["品牌动态图形", "code-video", "频道片头"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4519,10 +4519,10 @@ bg(N);local(480,243,time*.58,()=>{many(4,i=>local(0,0,i*pi/2,()=>box(4,4,113+77*
 
 ```
 
-### X20 · 博物馆展览
+### X20 · Museum exhibit
 
 ```json
-{"events": ["博物馆展览", "code-video", "把东西一件件摆出来讲"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4530,21 +4530,21 @@ bg('#352e2b');beam(462,0,210,442,'#fff2bb3b',.24*sin(time));box(334,367,292,163,
 
 ```
 
-### X21 · 突发新闻
+### X21 · Breaking news
 
 ```json
-{"events": ["突发新闻", "code-video", "快讯开场"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#151e39');city(379,B,W);box(0,331,960,105,R);text('BREAKING',367+124*phase(0,2),407,79,W);box(0,436,960,64,W);label('城市快讯    •    新线路今日开通',866-117*time,481,29,I)
+bg('#151e39');city(379,B,W);box(0,331,960,105,R);text('BREAKING',367+124*phase(0,2),407,79,W);box(0,436,960,64,W);label('@{t1}    •    @{t2}',866-117*time,481,29,I)
 
 ```
 
-### X22 · 侦探线索板
+### X22 · Detective board
 
 ```json
-{"events": ["侦探线索板", "code-video", "把线索连起来，科普推理"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4552,54 +4552,54 @@ bg('#83503a');many(4,i=>photo(177+192*i,258+89*sin(i*4),123,152,i*.17-.27,()=>po
 
 ```
 
-### X23 · 绘本
+### X23 · Picture storybook
 
 ```json
-{"events": ["绘本", "code-video", "温暖地讲故事"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#aa8467');page(480,267,716,431,.01);line(480,60,480,481,I);hills(392,23,u,'#739866');tree(301,351,98,I,G);walker(503+181*u,371,1.3,R,Y);bird(407+u*169,129,1,I);kinetic('回家的路',337,143,33,I);noise(2100)
+bg('#aa8467');page(480,267,716,431,.01);line(480,60,480,481,I);hills(392,23,u,'#739866');tree(301,351,98,I,G);walker(503+181*u,371,1.3,R,Y);bird(407+u*169,129,1,I);kinetic('@{t1}',337,143,33,I);noise(2100)
 
 ```
 
-### X24 · RPG 任务
+### X24 · RPG quest
 
 ```json
-{"events": ["RPG 任务", "code-video", "学习像做任务"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(N);grid(26,'#dfac532e');pixel(257,279,21,Y,G);frameBox(431,91,374,347,Y,5);kinetic('寻宝任务',616,162,29,W);many(3,i=>{ring(501,227+i*69,14,Y);if(time>i+1)dot(501,227+i*69,8,G);label(['找地图','过石桥','开宝箱'][i],631,237+i*69,25,W)})
+bg(N);grid(26,'#dfac532e');pixel(257,279,21,Y,G);frameBox(431,91,374,347,Y,5);kinetic('@{t1}',616,162,29,W);many(3,i=>{ring(501,227+i*69,14,Y);if(time>i+1)dot(501,227+i*69,8,G);label(['@{t2}','@{t3}','@{t4}'][i],631,237+i*69,25,W)})
 
 ```
 
-### X25 · 天气预报
+### X25 · Weather forecast
 
 ```json
-{"events": ["天气预报", "code-video", "用天气讲情绪，感受讲解很合适"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(grad('#457abf','#afd6ea'));dot(266,235,87,Y);rays(266,235,152,W);many(4,i=>dot(163+i*57+24*time,314+23*sin(i*3),53,W));text(Math.floor(19+7*u)+'°',654,299,141,W);label('今日天气',648,366,37,I)
+bg(grad('#457abf','#afd6ea'));dot(266,235,87,Y);rays(266,235,152,W);many(4,i=>dot(163+i*57+24*time,314+23*sin(i*3),53,W));text(Math.floor(19+7*u)+'°',654,299,141,W);label('@{t1}',648,366,37,I)
 
 ```
 
-### X26 · 电视购物
+### X26 · Home-shopping infomercial
 
 ```json
-{"events": ["电视购物", "code-video", "讽刺卖课的，06 段可以试"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#ec9ab7');burst(304,250,46,117,231,Y,13);local(294,257,.19*sin(time*3),()=>{box(-66,-123,132,246,B,20);box(-37,-156,74,37,W);label('清新',0,21,38,W)});raised('限时特惠',668,174,45,W,R);text('¥ '+(199-Math.floor(100*phase(0,3))),664,353,94,I)
+bg('#ec9ab7');burst(304,250,46,117,231,Y,13);local(294,257,.19*sin(time*3),()=>{box(-66,-123,132,246,B,20);box(-37,-156,74,37,W);label('@{t1}',0,21,38,W)});raised('@{t2}',668,174,45,W,R);text('¥ '+(199-Math.floor(100*phase(0,3))),664,353,94,I)
 
 ```
 
-### X27 · 体育直播
+### X27 · Sports broadcast
 
 ```json
-{"events": ["体育直播", "code-video", "解说感"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4607,10 +4607,10 @@ bg(G);frameBox(45,72,811,431,W,4);frameBox(855,210,65,160,W,5);line(481,75,481,4
 
 ```
 
-### X28 · 组装说明书
+### X28 · Assembly manual
 
 ```json
-{"events": ["组装说明书", "code-video", "讲步骤，宜家说明书那种"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4618,10 +4618,10 @@ bg(W);many(4,i=>{const x=318+i%2*280,y=321+Math.floor(i/2)*48;frameBox(x,y,22,10
 
 ```
 
-### X29 · 画坐标
+### X29 · Whiteboard lecture
 
 ```json
-{"events": ["画坐标", "单利直线", "复利曲线分离"], "parts": ["pen"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["pen"]}
 ```
 
 ```js
@@ -4632,21 +4632,21 @@ local(480,270,-.035,()=>{
  box(-376,-219,752,438,'#f7f6ee',8);c.shadowColor='transparent'
  for(let i=-340;i<=340;i+=20)for(let j=-180;j<=180;j+=20)dot(i,j,1.1,'#d9d8cf')
  const wipe=phase(.3,1.05)
- c.save();c.beginPath();c.rect(-10+345*wipe,-176,346,74);c.clip();text('收益 = 本金 × 利率',156,-124,22,'#6f7f82');c.restore()
+ c.save();c.beginPath();c.rect(-10+345*wipe,-176,346,74);c.clip();text('@{t1} = @{t2} × @{t3}',156,-124,22,'#6f7f82');c.restore()
  if(time<1.06)box(-20+345*wipe,-159,60,48,'#eeab45',6)
- text('复利是怎样发生的？',-155,-125,28,'#223543')
+ text('@{t4}',-155,-125,28,'#223543')
  stroke('M-272 -81 V132H292',time/1.2,'#384151',4,true)
  stroke('M-272 130L258 -19',(time-1.2)/1.4,'#549ba0',4,true)
  stroke('M-272 130C-75 99 133 64 258 -145',(time-2.6)/1.9,'#e75539',6,true)
- c.globalAlpha=phase(4.5,5.2);text('复利',196,-126,22,'#e75539');text('单利',252,12,22,'#398386')
+ c.globalAlpha=phase(4.5,5.2);text('@{t5}',196,-126,22,'#e75539');text('@{t6}',252,12,22,'#398386')
 })
 
 ```
 
-### X3 · 沙画
+### X3 · Sand art
 
 ```json
-{"events": ["沙画", "code-video", "回忆、情绪，感受讲解很合适"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4654,21 +4654,21 @@ bg('#d99745');many(6900,(i,x,y)=>{const a=6.28*x,r=215*y;dot(480+cos(a)*r,270+si
 
 ```
 
-### X30 · 电影预告片
+### X30 · Movie trailer
 
 ```json
-{"events": ["电影预告片", "code-video", "下期预告、频道预告，11 段可以试"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg(N);shade(412+137*u,227,276,'#bc6233');city(403,'#090f1a',Y);box(0,0,960,91,'#000');box(0,451,960,89,'#000');kinetic('暮色将至',480,298,79,W,.91);noise(4200)
+bg(N);shade(412+137*u,227,276,'#bc6233');city(403,'#090f1a',Y);box(0,0,960,91,'#000');box(0,451,960,89,'#000');kinetic('@{t1}',480,298,79,W,.91);noise(4200)
 
 ```
 
-### X31 · 数学证明讲课
+### X31 · Math proof lecture
 
 ```json
-{"events": ["数学证明讲课", "code-video", "一步步推出结论"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4676,21 +4676,21 @@ bg('#131b26');path('M162 415H483V131Z',W,4);ring(484,415,31,Y,4,pi,pi*1.5);many(
 
 ```
 
-### X4 · 歌词 MV
+### X4 · Lyric music video
 
 ```json
-{"events": ["歌词 MV", "code-video", "金句、配乐段"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#75385f');many(22,i=>box(98+i*35,304-92*sin(i+time*4),23,189+92*sin(i+time*4),P));raised(['风','风起','云','云开','天','天亮'][Math.floor(time)%6],480,241,98,W,I)
+bg('#75385f');many(22,i=>box(98+i*35,304-92*sin(i+time*4),23,189+92*sin(i+time*4),P));raised(['@{t1}','@{t2}','@{t3}','@{t4}','@{t5}','@{t6}'][Math.floor(time)%6],480,241,98,W,I)
 
 ```
 
-### X5 · 卡点素材剪辑
+### X5 · Beat-synced footage
 
 ```json
-{"events": ["卡点素材剪辑", "code-video", "快剪"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4698,21 +4698,21 @@ const k=Math.floor(time/.75);bg([W,P,Y][k%3]);local(480,261,k%2?.09:-.09,()=>{if
 
 ```
 
-### X6 · 界面形变
+### X6 · UI morph
 
 ```json
-{"events": ["界面形变", "code-video", "演示工具"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#d7e0ed');const z=phase(.5,3);box(350-163*z,202-97*z,260+326*z,108+223*z,B,55-z*36);c.globalAlpha=1-z;label('展开',480,270,31,W);c.globalAlpha=z;body(258,223,361,11,W);kinetic('通知中心',480,178,30,W)
+bg('#d7e0ed');const z=phase(.5,3);box(350-163*z,202-97*z,260+326*z,108+223*z,B,55-z*36);c.globalAlpha=1-z;label('@{t1}',480,270,31,W);c.globalAlpha=z;body(258,223,361,11,W);kinetic('@{t2}',480,178,30,W)
 
 ```
 
-### X7 · 英雄漫画
+### X7 · Hero comic
 
 ```json
-{"events": ["英雄漫画", "code-video", "热血、转折"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4720,21 +4720,21 @@ bg(R);halftone('#75232a98');burst(474,254,41,184,420,Y,6);portrait(450,266,1.42,
 
 ```
 
-### X8 · 手账剪贴本
+### X8 · Scrapbook
 
 ```json
-{"events": ["手账剪贴本", "code-video", "记录这三个月"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
-bg('#b8c5aa');page(480,273,668,416,.04);photo(332,238,203,198,-.22+u*.2,()=>{box(-110,-115,222,211,Y);flower(0,0,76,6,W,G,u)});box(269,91,107,29,'#e9b877d9');body(517,207,246,13,I);kinetic('周六散步',625,158,35,I)
+bg('#b8c5aa');page(480,273,668,416,.04);photo(332,238,203,198,-.22+u*.2,()=>{box(-110,-115,222,211,Y);flower(0,0,76,6,W,G,u)});box(269,91,107,29,'#e9b877d9');body(517,207,246,13,I);kinetic('@{t1}',625,158,35,I)
 
 ```
 
-### X9 · 撕纸拼贴
+### X9 · Torn-paper collage
 
 ```json
-{"events": ["撕纸拼贴", "code-video", "回忆、拼凑"], "parts": ["brush", "paper", "extras"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper","extras"]}
 ```
 
 ```js
@@ -4742,10 +4742,10 @@ bg('#e9b78c');city(427,I,Y);const x=148+711*u;c.beginPath();c.moveTo(0,0);many(7
 
 ```
 
-### Z1 · 水墨
+### Z1 · Ink wash
 
 ```json
-{"events": ["水墨", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4753,10 +4753,10 @@ bg('#eee7d4');many(7,i=>ink(187+i*85,310+83*cos(i),phase(i*.45,i*.45+2)*130,'#16
 
 ```
 
-### Z10 · 木版画
+### Z10 · Woodblock print
 
 ```json
-{"events": ["木版画", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4766,10 +4766,10 @@ many(109,(i,a,b)=>{const y=394+b*138;path('M'+a*900+' '+y+'q30 -11 88 -6','#ffe0
 
 ```
 
-### Z11 · 京剧脸谱
+### Z11 · Opera masks
 
 ```json
-{"events": ["京剧脸谱", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4777,32 +4777,32 @@ bg('#1d111d');local(480,271,.06*sin(time*4),()=>{c.scale(.89+.11*cos(time*3),1);
 
 ```
 
-### Z12 · 书法
+### Z12 · Calligraphy
 
 ```json
-{"events": ["书法", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#f3e8ce');const strokes=['M413 95Q585 79 705 76','M315 218Q480 182 668 184','M485 84Q462 341 246 454','M474 207Q553 397 744 430'];strokes.forEach((s,i)=>{const q=phase(i*1.25,1.2+i*1.25);if(!q)return;pen(s,q,I,15+i*3);many(16,(j,a,b)=>local(a*30-14,b*21-11,0,()=>pen(s,q*(.94+a*.06),'#19171699',1)))});box(790,380,35,47,'#bf3428');text('天',807,412,23,W,'Songti SC');noise(3500)
+bg('#f3e8ce');const strokes=['M413 95Q585 79 705 76','M315 218Q480 182 668 184','M485 84Q462 341 246 454','M474 207Q553 397 744 430'];strokes.forEach((s,i)=>{const q=phase(i*1.25,1.2+i*1.25);if(!q)return;pen(s,q,I,15+i*3);many(16,(j,a,b)=>local(a*30-14,b*21-11,0,()=>pen(s,q*(.94+a*.06),'#19171699',1)))});box(790,380,35,47,'#bf3428');text('@{t1}',807,412,23,W,'Songti SC');noise(3500)
 
 ```
 
-### Z13 · 水墨漫画
+### Z13 · Ink comics
 
 ```json
-{"events": ["水墨漫画", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg(W);ink(688,203,176,'#20334818');many(19,i=>line(104,112+i*21,450+27*sin(time+i),244,I,1));walker(442+u*170,400,2,I,W);label('风！',241,180,82,R)
+bg(W);ink(688,203,176,'#20334818');many(19,i=>line(104,112+i*21,450+27*sin(time+i),244,I,1));walker(442+u*170,400,2,I,W);label('@{t1}',241,180,82,R)
 
 ```
 
-### Z14 · 彩铅手绘
+### Z14 · Colored pencils
 
 ```json
-{"events": ["彩铅手绘", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4812,21 +4812,21 @@ hatch('#3b67384a',.78,3);hatch('#bd56212e',-.3,5);noise(6000,'#693f1f36');many(9
 
 ```
 
-### Z15 · 温暖水彩科普卡
+### Z15 · Watercolor science cards
 
 ```json
-{"events": ["温暖水彩科普卡", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#f9f0d9');ink(310,258,155,'#79a77819');flower(295,269,119*phase(0,3),9,'#eba45c',I,u);wire('335 247L514 135H773',G,3,phase(1,4));c.globalAlpha=phase(2,4);label('花瓣的排列',661,216,37,G);label('螺旋 · 生长',660,288,21,I)
+bg('#f9f0d9');ink(310,258,155,'#79a77819');flower(295,269,119*phase(0,3),9,'#eba45c',I,u);wire('335 247L514 135H773',G,3,phase(1,4));c.globalAlpha=phase(2,4);label('@{t1}',661,216,37,G);label('@{t2} · @{t3}',660,288,21,I)
 
 ```
 
-### Z2 · 工笔
+### Z2 · Fine brush painting
 
 ```json
-{"events": ["工笔", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4834,10 +4834,10 @@ bg('#fff4dd');pen('M263 540Q100 125 461 90Q839 48 786 390',u*2,G,2);many(5,i=>lo
 
 ```
 
-### Z3 · 写意
+### Z3 · Freehand brushwork
 
 ```json
-{"events": ["写意", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4845,10 +4845,10 @@ bg('#eadfca');many(4,i=>local(370+i*77,521,.07*(i-2),()=>{many(6,j=>{const f=pha
 
 ```
 
-### Z4 · 山水
+### Z4 · Mountain and water
 
 ```json
-{"events": ["山水", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4856,10 +4856,10 @@ bg('#e1e5d3');many(5,i=>hills(160+i*58,78,i*4+u*i*.29,'#36646459'));wave(425,3,'
 
 ```
 
-### Z5 · 红纸花瓣展开
+### Z5 · Paper cutting
 
 ```json
-{"events": ["红纸花瓣展开", "圆环成形", "春字落印"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"]}
 ```
 
 ```js
@@ -4877,25 +4877,25 @@ local(480,270,time*.2,()=>{
  c.beginPath();c.arc(0,0,206,0,pi*2*phase(2,4));c.strokeStyle=red;c.lineWidth=6;c.stroke()
 })
 dot(480,270,65,red);dot(480,270,56,'#fff0ce')
-local(480,270,0,()=>{const s=phase(3,5);c.scale(s,s);text('春',0,27,77,red,'Songti SC')})
+local(480,270,0,()=>{const s=phase(3,5);c.scale(s,s);text('@{t1}',0,27,77,red,'Songti SC')})
 
 ```
 
-### Z6 · 年画
+### Z6 · New Year prints
 
 ```json
-{"events": ["年画", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
-bg('#bd2724');rays(480,270,255,Y);flower(480,270,181,10,Y,R,time*.16);label('福',480,308,95,W);many(4,i=>flower(139+i%2*680,140+253*Math.floor(i/2),68,8,W,Y,-u))
+bg('#bd2724');rays(480,270,255,Y);flower(480,270,181,10,Y,R,time*.16);label('@{t1}',480,308,95,W);many(4,i=>flower(139+i%2*680,140+253*Math.floor(i/2),68,8,W,Y,-u))
 
 ```
 
-### Z7 · 皮影
+### Z7 · Shadow puppetry
 
 ```json
-{"events": ["皮影", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4903,10 +4903,10 @@ bg(grad('#ffefae','#de8448'));local(296+230*u,254,.04*sin(time),()=>{dot(0,-88,4
 
 ```
 
-### Z8 · 敦煌
+### Z8 · Dunhuang murals
 
 ```json
-{"events": ["敦煌", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4914,10 +4914,10 @@ bg('#ac5438');ring(494,188,131,Y,7);ring(494,188,116,Y,2);portrait(494,213,.61,G
 
 ```
 
-### Z9 · 青花
+### Z9 · Blue and white porcelain
 
 ```json
-{"events": ["青花", "中国风", "中国风"], "parts": ["brush", "paper"]}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":["brush","paper"]}
 ```
 
 ```js
@@ -4925,12 +4925,12 @@ bg('#ebe9dd');path('M394 73H566Q511 156 628 239Q705 317 557 465H403Q255 317 332 
 
 ```
 
-### MF1 · 小克手绘剪辑小剧场
+### MF1 · Hand-drawn editing vignette
 
-原片 https://motionface.cc/?recording=bfa66bb1-df13-4166-88a0-54a8b7fd531f · https://github.com/TheSyart/xiaoke-editor
+Original recording https://motionface.cc/?recording=bfa66bb1-df13-4166-88a0-54a8b7fd531f · https://github.com/TheSyart/xiaoke-editor
 
 ```json
-{"events": ["生成界面", "剪辑与字幕", "调色与导出"], "parts": []}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":[]}
 ```
 
 ```js
@@ -4939,7 +4939,7 @@ bg('#ebe9dd');path('M394 73H566Q511 156 628 239Q705 317 557 465H403Q255 317 332 
 function paint(
   c,
   t,
-  { title = "小克剪辑大挑战", model = "Opus 5.5" } = {},
+  { title = "@{t1}", model = "Opus 5.5" } = {},
 ) {
   c.scale(2, 2);
   const ink = "#241e1c",
@@ -5228,7 +5228,7 @@ function paint(
         [0, 0, 2, 2],
         1,
       );
-      label(["●", "拉", "面", "●", ""][j + 2], j * 28, -89, 12, white, true);
+      label(["●", "@{t2}", "@{t3}", "●", ""][j + 2], j * 28, -89, 12, white, true);
     }
     oval(0, 51, 36, 3, "#ab713866", 0);
     c.beginPath();
@@ -5431,13 +5431,13 @@ function paint(
       box(-245, -76, 490, 150, white, 5, 1.3);
       box(-245, -76, 490, 22, paper, [5, 5, 0, 0]);
       [red, gold, mint].forEach((col, i) => dot(-230 + 12 * i, -65, 3.6, col));
-      label("小克.js — 草稿", 0, -65, 10, "#999");
+      label("@{t4}.js — @{t5}", 0, -65, 10, "#999");
       let n = Math.floor(51 * Math.min(1, f / 18)),
         cursor = true;
       const rows = [
-        ["const ", "剪辑软件", " = ", "小克", ".写代码()"],
-        ["剪辑软件", ".画出(", "时间轴，预览，面板", ")"],
-        ["小克", ".钻进去()"],
+        ["const ", "@{t6}", " = ", "@{t4}", ".@{t7}()"],
+        ["@{t6}", ".@{t8}(", "@{t9}", ")"],
+        ["@{t4}", ".@{t10}()"],
       ];
       rows.forEach((row, i) => {
         let left = -202,
@@ -5447,11 +5447,11 @@ function paint(
           const str = part.slice(0, Math.max(0, n));
           n -= part.length;
           const col =
-            part === "小克"
+            part === "@{t4}"
               ? red
-              : part === "剪辑软件"
+              : part === "@{t6}"
                 ? "#368d83"
-                : part.startsWith("时间")
+                : part.startsWith("@{t11}")
                   ? "#bd8326"
                   : part === "const "
                     ? "#7364be"
@@ -5472,8 +5472,8 @@ function paint(
           line(119, 90 + 14 * k, 150, 110 + 14 * k, ink, 2);
     });
   }
-  const captions = "前方高能预警",
-    names = ["夜景.mp4", "拉面.mp4", "柴犬.mov", "小克蹦迪.mp4"];
+  const captions = "@{t12}",
+    names = ["@{t13}.mp4", "@{t14}.mp4", "@{t15}.mov", "@{t16}.mp4"];
   const completed = f >= 782,
     hot = pulse(501, 514, 550, 555),
     flash = ramp(478, 495) * 0.7;
@@ -5547,7 +5547,7 @@ function paint(
           c.beginPath();
           c.arc(0, -10, 11, t * 10, t * 10 + 5.45);
           edge(white, 1.8);
-          label("对焦中", 0, 9, 8, white);
+          label("@{t17}", 0, 9, 8, white);
         }
         if (between(377, 458) || (clip === 2 && f > 660)) {
           shout(captionsAt(), 0, 42, 15, gold, 1, 0);
@@ -5555,7 +5555,7 @@ function paint(
         if (end) {
           if (f >= 858)
             shout(
-              "拿捏了！",
+              "@{t18}",
               -2,
               -40,
               23,
@@ -5571,8 +5571,8 @@ function paint(
           label("2333", 51, 4, 5.5, white);
           label("➦", 51, 16, 13, white, true, 1.4);
           label("99+", 51, 28, 6, white);
-          label("@小克 · " + model, -24, 79, 7.4, white);
-          label("#AI剪辑 #" + title, -20, 91, 5, white);
+          label("@@{t4} · " + model, -24, 79, 7.4, white);
+          label("#AI@{t19} #" + title, -20, 91, 5, white);
         }
       }
       box(-11, -99, 22, 5, "#090909", 3);
@@ -5585,7 +5585,7 @@ function paint(
       actor(0, 0, 1, "joy");
       for (let k = -1; k <= 1; k++) line(k * 16, -40, k * 16 + 4, -27, ink, 3);
     });
-    label("小克剪辑_最终版_打死不改(3).mp4", 208, 26, 13);
+    label("@{t20}_@{t21}_@{t22}(3).mp4", 208, 26, 13);
     box(424, 14, 111, 24, ink);
     label(
       "00:00:" +
@@ -5597,7 +5597,7 @@ function paint(
       12,
       white,
     );
-    label("· 已自动保存", 578, 26, 9, "#918b82");
+    label("· @{t23}", 578, 26, 9, "#918b82");
     box(744, 16, 44, 19, "#f4f0dd");
     label("1080p", 766, 26, 11);
     const render = f >= 719 && !completed;
@@ -5621,13 +5621,13 @@ function paint(
             : f < 772
               ? "99.99"
               : "99.999";
-      label("渲染中 " + progress + "%", 864, 26, 11);
-    } else label(completed ? "完成 ✓" : "⬆  导出", 864, 26, 13, white, true);
+      label("@{t24} " + progress + "%", 864, 26, 11);
+    } else label(completed ? "@{t25} ✓" : "⬆  @{t26}", 864, 26, 13, white, true);
   }
   function browser() {
     box(20, 51, 190, 234, white, 6, 1.25);
     const tab = f < 261 ? 0 : f < 360 ? 1 : 2;
-    ["素材", "转场", "文字"].forEach((s, i) => {
+    ["@{t27}", "@{t28}", "@{t29}"].forEach((s, i) => {
       box(
         29 + i * 58,
         57,
@@ -5657,7 +5657,7 @@ function paint(
           edge("#b9b2a9", 0.75);
           c.restore();
           label("+", x + 40, y + 22, 17, "#a99e95");
-          label("导入素材", x + 40, y + 55, 8, "#afa89e");
+          label("@{t30}", x + 40, y + 55, 8, "#afa89e");
         }
       }
     } else if (tab === 1) {
@@ -5691,7 +5691,7 @@ function paint(
           1.2,
         );
         label(
-          ["旋转", "翻页", "故障", "缩放", "滑动", "溶解"][j],
+          ["@{t31}", "@{t32}", "@{t33}", "@{t34}", "@{t35}", "@{t36}"][j],
           x + 39,
           y + 52,
           10,
@@ -5699,9 +5699,9 @@ function paint(
         c.restore();
       }
     } else
-      ["前方高能", "好耶～", "霓虹 NEON"].forEach((s, j) => {
+      ["@{t37}", "@{t38}", "@{t39} NEON"].forEach((s, j) => {
         box(30, 84 + 63 * j, 170, 55, ["#fff5cf", "#fce4ed", "#2e2438"][j]);
-        label(["综艺", "萌系", "霓虹"][j], 47, 93, 7, "#999");
+        label(["@{t40}", "@{t41}", "@{t39}"][j], 47, 93, 7, "#999");
         if (j === 1) box(75, 162, 79, 24, white, 13, 0.45);
         c.save();
         if (j === 2) {
@@ -5723,11 +5723,11 @@ function paint(
   const saturation = 0.333 + 0.667 * ramp(501, 514) - 0.634 * ramp(549, 557);
   function settings() {
     box(750, 51, 189, 234, white, 7, 1.3);
-    label("调整", 777, 70, 14, ink, true);
+    label("@{t42}", 777, 70, 14, ink, true);
     sparkle(806, 70, 9, ink);
     sparkle(806, 70, 6, gold);
     line(764, 87, 926, 87, "#cac4bc");
-    ["闪光", "饱和度", "缩放冲击", "速度"].forEach((s, j) => {
+    ["@{t43}", "@{t44}", "@{t45}", "@{t46}"].forEach((s, j) => {
       const y = 117 + 45 * j,
         p = [flash, saturation, scaleUp, 0.5][j],
         maxed = j === 1 && p > 0.98;
@@ -5736,7 +5736,7 @@ function paint(
         j === 3
           ? "1.0x"
           : maxed
-            ? "爆表!!"
+            ? "@{t47}!!"
             : Math.round(p * (j === 1 ? 300 : 100)) + "%",
         908,
         y - 17,
@@ -5825,11 +5825,11 @@ function paint(
         line(75 + j, 437 - h, 75 + j, 437 + h, "#9783babb", 0.9);
       }
       box(77, 423, 67, 11, white, 2, 0);
-      label("♫ bgm_小克.wav", 111, 429, 7);
+      label("♫ bgm_@{t4}.wav", 111, 429, 7);
     }
     if (f > 630) {
       box(852, 422, 72, 29, gold);
-      label("▼  卡点", 888, 437, 11, ink, true);
+      label("▼  @{t48}", 888, 437, 11, ink, true);
       for (let j = 0; j < 33 * ramp(635, 651); j++) {
         const x = 75 + 26 * j;
         poly(
@@ -5852,9 +5852,9 @@ function paint(
     dot(80, 509, 3.5, white, 0.55);
     label("+", 126, 509, 11, "#918777");
     label(
-      "片段 " +
+      "@{t49} " +
         arrival.filter((a) => a <= f).length +
-        " · 总时长 0:" +
+        " · @{t50} 0:" +
         (f < 78 ? "00.0" : f < 228 ? "12.2" : "10.5"),
       884,
       509,
@@ -5962,7 +5962,7 @@ function paint(
     }
   }
   function cuttingRoom() {
-    if (between(176, 200)) badge("这段在发呆 zzz", 350, 344, white, 11);
+    if (between(176, 200)) badge("@{t51} zzz", 350, 344, white, 11);
     if (between(217, 227)) {
       const p = ramp(217, 225);
       local(
@@ -6001,8 +6001,8 @@ function paint(
         },
       );
       if (between(223, 241))
-        shout("哐当!", 479, 462, 24, gold, 1 + 0.18 * wave(223, 230));
-      if (f >= 230) badge("拜拜~", 444, 427, white, 7);
+        shout("@{t52}!", 479, 462, 24, gold, 1 + 0.18 * wave(223, 230));
+      if (f >= 230) badge("@{t53}~", 444, 427, white, 7);
     }
     for (const [start, x] of [
       [202, 302],
@@ -6013,7 +6013,7 @@ function paint(
         c.save();
         c.globalAlpha = k;
         shout(
-          "唰!",
+          "@{t54}!",
           x,
           306 - 10 * ramp(start, start + 10),
           23,
@@ -6037,7 +6037,7 @@ function paint(
       pin(x, y, j);
     }
     const k = pulse(289, 294, 317, 322);
-    if (k) shout("空心入网!", 286, 239, 21, "#6ebeb0", k);
+    if (k) shout("@{t55}!", 286, 239, 21, "#6ebeb0", k);
     const p = ramp(364, 375);
     if (p && p < 1)
       local(
@@ -6047,7 +6047,7 @@ function paint(
         -0.2 * sin(p * 3.14),
         () => {
           box(-37, -10, 74, 20, "#f6e6b0");
-          label("前方高能", 0, 0, 11, gold, true, 1);
+          label("@{t37}", 0, 0, 11, gold, true, 1);
         },
       );
   }
@@ -6061,7 +6061,7 @@ function paint(
         label("Ctrl+Z", 0, -3, 26, ink, true, 0.9);
       });
       const amount = pulse(421, 425, 444, 451);
-      if (amount) shout("撤销!", 256, 253, 23, mint, amount);
+      if (amount) shout("@{t56}!", 256, 253, 23, mint, amount);
       dust(263, 355, (f - 425) / 10);
       dust(263, 355, (f - 447) / 8);
     }
@@ -6073,7 +6073,7 @@ function paint(
         c.beginPath();
         c.roundRect(-47, -17, 94, 34, 3);
         edge("#70ac8d", 0.7);
-        label("已 修 正", 0, 1, 18, "#70ac8d", true, 0.01);
+        label("@{t57} @{t58} @{t59}", 0, 1, 18, "#70ac8d", true, 0.01);
       });
   }
   function performance() {
@@ -6189,7 +6189,7 @@ function paint(
       );
     }
     if (between(422, 430)) shout("?", x + 9, ay - 38, 16, gold);
-    if (between(59, 81)) badge("开 工 ！", 151, 281, white, 13);
+    if (between(59, 81)) badge("@{t60} @{t61} @{t62}", 151, 281, white, 13);
     if (between(147, 164))
       hand(mix(75, 272, ramp(149, 164)), 305, pulse(147, 150, 161, 164), 7, -1);
     if (between(197, 220)) {
@@ -6212,7 +6212,7 @@ function paint(
     }
     hand(155, 66, pulse(244, 250, 258, 263), -19, -1);
     hand(67, 104, pulse(262, 265, 278, 283), -11, -1);
-    if (between(249, 261)) badge("清爽！", 151, 281, white, 12);
+    if (between(249, 261)) badge("@{t63}", 151, 281, white, 12);
     hand(155, 104, pulse(297, 302, 309, 314), -21, -1);
     hand(68, 168, pulse(324, 329, 335, 339), -5, -1);
     hand(157, 169, pulse(330, 334, 337, 341), -16, 1);
@@ -6234,11 +6234,11 @@ function paint(
       hand(u, v, pulse(470, 475, 587, 592), -27, 1);
       if (between(494, 501)) sparkle(876, 117, 15 * wave(494, 501), gold);
     }
-    if (between(540, 555)) badge("……太亮了", 415, 274, white, 10);
-    if (between(597, 611)) badge("稳了", x, ay - 54, white, 12);
+    if (between(540, 555)) badge("……@{t64}", 415, 274, white, 10);
+    if (between(597, 611)) badge("@{t65}", x, ay - 54, white, 12);
     if (between(639, 653)) hand(889, 437, pulse(639, 644, 648, 653), -32, 1);
     if (between(652, 687))
-      shout("卡点!", 170, 281, 26, mint, pulse(652, 655, 680, 687), -0.18);
+      shout("@{t48}!", 170, 281, 26, mint, pulse(652, 655, 680, 687), -0.18);
     hand(865, 27, pulse(710, 717, 743, 748), -39, 1);
     if (between(751, 770)) badge("···", x, ay - 48, white, 11);
     if (between(772, 794)) {
@@ -6262,7 +6262,7 @@ function paint(
       }
     }
     if (between(782, 805))
-      shout("叮!", 649, 102, 22, mint, pulse(782, 786, 798, 805));
+      shout("@{t66}!", 649, 102, 22, mint, pulse(782, 786, 798, 805));
   }
   function ending(progress) {
     box(0, 0, 960, 540, "rgba(255,253,247," + 0.63 * progress + ")", 0, 0);
@@ -6298,7 +6298,7 @@ function paint(
       for (let i = 0; i < 5; i++)
         line(-120, -59 + i * 40, 120, -59 + i * 40, "#e9e6db", 0.7);
       label(
-        "30 秒剪完，".slice(0, Math.floor(6 * ramp(815, 831))),
+        "30 @{t67}".slice(0, Math.floor(6 * ramp(815, 831))),
         -58,
         -80,
         20,
@@ -6322,7 +6322,7 @@ function paint(
           red,
           4,
         );
-      label("— 小克 收".slice(0, Math.ceil(6 * ramp(870, 882))), 50, 76, 21);
+      label("— @{t4} @{t68}".slice(0, Math.ceil(6 * ramp(870, 882))), 50, 76, 21);
     });
   }
   if (f >= 20) {
@@ -6400,7 +6400,7 @@ function paint(
       performance();
       if (hot > 0 && f > 514)
         shout(
-          "饱和度:拉满",
+          "@{t44}:@{t69}",
           614,
           79,
           29,
@@ -6449,12 +6449,12 @@ c.scale(.5,.5); paint(c,time)
 }
 ```
 
-### MF2 · 鱼眼短信 · 摩尔纹与暗角
+### MF2 · Fisheye messages
 
-原片 https://motionface.cc/?recording=7f6a33d3-83e5-4c41-89fe-0910881e46c6 · https://github.com/TheSyart/fisheye-message
+Original recording https://motionface.cc/?recording=7f6a33d3-83e5-4c41-89fe-0910881e46c6 · https://github.com/TheSyart/fisheye-message
 
 ```json
-{"events": ["短信入镜", "鱼眼转动", "关键词高亮"], "parts": []}
+{"events":["@{beat1}","@{beat2}","@{beat3}"],"parts":[]}
 ```
 
 ```js
@@ -6525,8 +6525,8 @@ function screen(word, reveal, p) {
   rect(943, -746, 6, 28, 3, "#888");
   text("34", 878, -724, 54, "#151515");
   c.restore();
-  text("信息 · 短信", 60, -252, 55, "#929296", "Arial", 284);
-  text("前天 21:07", 60, -185, 55, "#929296", "Arial", 277);
+  text("@{t1} · @{t2}", 60, -252, 55, "#929296", "Arial", 284);
+  text("@{t3} 21:07", 60, -185, 55, "#929296", "Arial", 277);
   rect(-1100, -102, 1821, 495, 102, "#242426");
   const white = "#e7e7eb";
   function run(s, x, y, advance = 88) {
@@ -6536,22 +6536,22 @@ function screen(word, reveal, p) {
       x += step;
     }
   }
-  run("【浙江大学】欢迎您在", -974, -8);
-  run("2026年", -80, -8);
-  run("09月", 242, -8);
+  run("@{t4}", -974, -8);
+  run("2026@{t5}", -80, -8);
+  run("09@{t6}", 242, -8);
   run("04", 453, -8);
-  run("日~2026年09月04日访问紫金港校区。", -884, 97);
+  run("@{t7}~2026@{t5}09@{t6}04@{t8}", -884, 97);
   rect(-91, 31, 644, 5, 0, "#777");
   rect(-920, 137, 897, 5, 0, "#777");
   const left = -481;
   rect(left, 157, word.length * 86 * reveal, 113, 0, "#e4bf06");
-  run("支付宝", -804, 202);
+  run("@{t9}", -804, 202);
   text("“", -503, 209, 90);
-  run(word + "通", left, 202);
+  run(word + "@{t10}", left, 202);
   const end = left + (word.length + 1) * 88;
   text("”", end + 22, 209, 90);
-  run("小程序通行码或本人", end + 56, 202);
-  run("身份证进入校园。", -898, 306);
+  run("@{t11}", end + 56, 202);
+  run("@{t12}", -898, 306);
   return c.getImageData(0, 0, surface.width, surface.height);
 }
 
@@ -6595,7 +6595,7 @@ function project(a, u) {
   return a[0] + u * (a[1] + u * (a[2] + u * (a[3] + u * a[4])));
 }
 
-function paint(c, t, { word = "浙大", curvature = 1, scan = 1 } = {}) {
+function paint(c, t, { word = "@{t13}", curvature = 1, scan = 1 } = {}) {
   const s = Math.max(0, Math.min(1, t)),
     p = s < 0.5 ? 4 * s ** 3 : 1 - 4 * (1 - s) ** 3;
   const reveal = 1 - Math.pow(1 - Math.max(0, Math.min(1, (t - 1) * 1.25)), 3);

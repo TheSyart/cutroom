@@ -348,7 +348,10 @@ function metadata(event: Event) {
   if (media instanceof HTMLVideoElement) {
     dimensions(media.videoWidth, media.videoHeight)
     // A real early frame also appears on browsers that only preload the video header.
-    if (props.mode === 'catalog-visual' && duration.value)
+    if (
+      (props.mode === 'catalog-visual' || props.mode === 'thumbnail') &&
+      duration.value
+    )
       media.currentTime = Math.min(0.1, duration.value / 2)
   }
 }
@@ -415,9 +418,12 @@ onBeforeUnmount(() => {
     :data-mode="mode"
     data-interactive-card
   >
+    <!-- The workspace grants are cross-origin. Anonymous CORS keeps the
+         approved media readable by the glass layer over these previews. -->
     <template v-if="mode === 'catalog-visual'">
       <img
         v-if="src && kind === 'image'"
+        crossorigin="anonymous"
         :src="src"
         alt=""
         @load="imageLoaded"
@@ -425,6 +431,7 @@ onBeforeUnmount(() => {
       />
       <video
         v-else-if="src"
+        crossorigin="anonymous"
         :src="src"
         muted
         playsinline
@@ -527,6 +534,7 @@ onBeforeUnmount(() => {
       <div class="cr-visual-detail">
         <img
           v-if="src && kind === 'image'"
+          crossorigin="anonymous"
           :src="src"
           :alt="name"
           @load="imageLoaded"
@@ -535,6 +543,7 @@ onBeforeUnmount(() => {
         <video
           v-else-if="src"
           ref="player"
+          crossorigin="anonymous"
           :src="src"
           controls
           playsinline
@@ -574,9 +583,15 @@ onBeforeUnmount(() => {
           @loadedmetadata="metadata"
         />
       </template>
-      <img v-else-if="kind === 'image' && src" :src="src" alt="" />
+      <img
+        v-else-if="kind === 'image' && src"
+        crossorigin="anonymous"
+        :src="src"
+        alt=""
+      />
       <video
         v-else-if="kind === 'video' && src"
+        crossorigin="anonymous"
         :src="src"
         muted
         playsinline
@@ -630,12 +645,19 @@ onBeforeUnmount(() => {
         :disabled="!src"
         @click="viewOriginal"
       >
-        <img v-if="kind === 'image' && src" :src="src" alt="" @error="failed" />
+        <img
+          v-if="kind === 'image' && src"
+          crossorigin="anonymous"
+          :src="src"
+          alt=""
+          @error="failed"
+        />
         <video
           v-else-if="src"
           muted
           playsinline
           preload="metadata"
+          crossorigin="anonymous"
           :src="src"
           @loadedmetadata="metadata"
         />
@@ -644,6 +666,7 @@ onBeforeUnmount(() => {
       <div v-else class="visual-detail">
         <img
           v-if="kind === 'image' && src"
+          crossorigin="anonymous"
           :src="src"
           :alt="name"
           @error="failed"
@@ -651,6 +674,7 @@ onBeforeUnmount(() => {
         <video
           v-else-if="src"
           ref="player"
+          crossorigin="anonymous"
           :src="src"
           controls
           playsinline
@@ -695,10 +719,17 @@ onBeforeUnmount(() => {
         </IconButton>
       </header>
       <div :class="{ 'cr-original-body': catalogDetail }">
-        <img v-if="kind === 'image'" :src="src" :alt="name" @error="failed" />
+        <img
+          v-if="kind === 'image'"
+          crossorigin="anonymous"
+          :src="src"
+          :alt="name"
+          @error="failed"
+        />
         <video
           v-else
           ref="largePlayer"
+          crossorigin="anonymous"
           :src="src"
           controls
           playsinline

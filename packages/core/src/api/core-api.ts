@@ -12,6 +12,7 @@ import { SessionAccess } from './session-access'
 import { ProjectCoverService } from '../editing/cover-service'
 import { ImageGenerationService } from '../media/image-gen/service'
 import { ResourceCandidates } from '../media/resource-candidates'
+import { CreatorMemory } from '../memory/creator'
 import { GeneratedResourceLibrary } from '../media/resource-library'
 import { ResourceLibraryScan } from '../media/resource-library-scan'
 import { GptSubscriptionImageBackend } from '../media/image-gen/gpt-subscription-backend'
@@ -138,7 +139,58 @@ export class CoreApi {
   readonly videoCover: ProjectCoverService
 
   private reviewServer?: ReviewServer
-  readonly exportJobs = new ExportJobService()
+  readonly creatorMemory: CreatorMemory
+  private async creatorContext(
+    sessionId: string,
+    projectId: string,
+    request: string,
+    learn = false,
+  ) {
+    try {
+      const snapshot = await this.videoProject.inspect(sessionId)
+      if (snapshot.readOnlyReason || snapshot.project.projectId !== projectId)
+        return
+      const { listCases } = await import('../editing/reuse/cases')
+      const { name, structure } = snapshot.project
+      const context = {
+        projectId,
+        name: name + ' ' + (structure?.thesis ?? ''),
+        request: request.slice(0, 8000),
+      }
+      let captured: ReturnType<typeof listCases> | undefined
+      const examples = () =>
+        (captured ??= listCases(
+          this.resourceLibrary.reuseRoot,
+          snapshot.project,
+        ))
+      if (learn) this.creatorMemory.observe(context, examples)
+      return this.creatorMemory.context(context, examples)
+    } catch {
+      // Losing a derived preference can never prevent a project opening.
+      return undefined
+    }
+  }
+  readonly exportJobs = new ExportJobService(async (snap) => {
+    const { delivered } = await import('../editing/reuse/jobs')
+    // A queued export can finish after a subsequent edit or undo.
+    // Learn only from that exact delivery, never the mutable usage ledger.
+    const active = delivered(this.resourceLibrary.reuseRoot, snap.project)
+    if (!active.length) return
+    const { catalogEntries } = await import('../editing/reuse/index')
+    const { projectId, name } = snap.project
+    this.creatorMemory.learnUse(
+      { projectId, name, request: snap.project.structure?.thesis ?? '' },
+      catalogEntries.filter((e) =>
+        active.some(
+          (r) =>
+            r.scope === 'builtin' &&
+            r.kind === e.ref.kind &&
+            r.id === e.ref.id &&
+            r.version === e.ref.version,
+        ),
+      ),
+    )
+  })
 
   readonly douyin: DouyinCliService
 
@@ -185,6 +237,7 @@ export class CoreApi {
     this.access = new SessionAccess(host)
     const kept = host.kept
     this.paths = kept.paths
+    this.creatorMemory = new CreatorMemory(this.paths.stateRoot)
     this.douyin = new DouyinCliService({
       managedRoot: join(this.paths.stateRoot, 'runtime', 'douyin-open-cli'),
     })
@@ -199,6 +252,7 @@ export class CoreApi {
     this.attachmentStore = host.attachments
     this.cliBridge = new CliBridgeCoordinator({
       skillsSourceDir: kept.skillLoaders.builtinDir,
+      creatorContext: this.creatorContext.bind(this),
       externalProjects: externalMcpProjects(
         () => this.videoProject,
         () => this.projects.list().map((p) => p.project_path),
@@ -214,6 +268,8 @@ export class CoreApi {
             ? entry.cliBridge?.slug || entry.modelId
             : undefined
         },
+        (binding, brief) =>
+          this.creatorContext(binding.sessionId, binding.projectId, brief),
       ),
       onProjectActivated: (binding, options) => {
         try {
@@ -703,7 +759,9 @@ export class CoreApi {
       submitSkill: async (context) =>
         await this.commandApplicationService.submitSkill(context),
       queueAfterTurn: async ({ requestId, run }) => {
-        void Promise.resolve().then(run).catch(() => undefined)
+        void Promise.resolve()
+          .then(run)
+          .catch(() => undefined)
         return requestId
       },
       completeDynamic: async (descriptor, rawArgs, cursor, sessionId) =>
@@ -835,6 +893,9 @@ export class CoreApi {
 
   readonly imageGeneration: MediaHandlers['imageGeneration']
 
+  async caseMediaUrl(ref: import('../editing/reuse/contracts').Ref) {
+    return this.mediaHandlers.caseMediaUrl(ref)
+  }
   async libraryMediaUrl(resourceId: string): Promise<{ url: string }> {
     return this.mediaHandlers.libraryMediaUrl(resourceId)
   }
@@ -911,6 +972,7 @@ export class CoreApi {
       await this.cliBridge.close().catch(() => {})
       await this.editingHandlers.dispose()
       this.reviewServer?.close()
+      await this.videoProject.renderJobs.close()
       await this.exportJobs.close()
       this.flushAll()
       await this.host.close()

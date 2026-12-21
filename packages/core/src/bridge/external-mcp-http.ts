@@ -1,3 +1,4 @@
+import { CUTROOM_VERSION } from './release-version.js'
 import { verifiedReviewHost, verifyReviewHost } from './verified-review-host'
 import { sceneConsent } from '../editing/review/scene-consent'
 import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt.js'
@@ -52,6 +53,7 @@ export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
   '',
   '## Step 0 — Project Binding',
   '1. Call `cutroom_project({ action: "status" })` first. If unbound (`null`), call `cutroom_project({ action: "list" })` then `open` (with `key`) or `create` (with `name`).',
+  'Include a concise brief on status, open or create to retrieve task-specific creator context after authorization. Read the live tools/list before execution.',
   '2. Pass `focus: true` only when intentionally bringing the project to the foreground in Cutroom Desktop. Check returned `projectSkills` for project-specific workflows.',
   '',
   '3. Each MCP connection must explicitly bind. Never share an editing connection between conversations. For an occupied project use takeoverId to request host confirmation. Without elicitation require the original owner to release. Use release when relinquishing the project. For independent reports only use open with reviewOnly:true on a separate connection.',
@@ -67,12 +69,12 @@ export const EXTERNAL_CUTROOM_MCP_INSTRUCTIONS = [
   '- `editorial-director`: full-film outline, storyboard, pacing & real-footage inventory',
   '- `precision-editing`: talking-head cleanup (`cutSourceRanges` + `video_speech_audit`)',
   '- `subtitle-craft`: caption segmentation, highlights & `.srt` export',
-  '- `camera-and-transitions`: screencast `stage_pip` + native `addCameraClip` zoom/dwell/exit & J/L-cuts',
+  '- `camera-and-transitions`: screencast `stage_pip` + native `addCameraClip`, 2D, 3D and transitions by purpose',
   '- `motion-director`: 2.5D/3D motion scenes (`video_motion_*`, `#IH1` style recipes, `#L1` offline logos, `#S4` audit)',
   '- `audio-designer`: cloned-voice TTS (`video_synthesize_speech`), SFX (`video_generate_sound`), loudness',
   '- `video-cover`: 16:9 master first, then same-set `expand` (`background: true` + `status` for multi-ratio sets)',
   '- `platform-publish`: `platform_list` + `video_export` verification',
-  'Tip: Pass `reference` with `#ID` (e.g. `references/styles/industrial-hardware.md#IH1`) to load only the 1.5KB section you need.',
+  'Tip: Pass `reference` with `#ID` (e.g. `references/styles/industrial-hardware.md#IH1`) to load a single section. Read example copy separately from data/*.zh-CN.json#ID.',
   '',
   '## 4 Hard Guardrails',
   '1. **Screencast zoom**: Use native `addCameraClip` + `stage_pip` (`video_edit_apply`) instead of baking zoomed MP4s offline.',
@@ -117,7 +119,7 @@ export class ExternalMcpHttp {
     if (req.method !== 'POST' || !isInitializeRequest(body))
       return error(res, 400, -32000, 'Initialize the MCP session first')
     const server = new Server(
-      { name: 'cutroom', version: '0.2.1' },
+      { name: 'cutroom', version: CUTROOM_VERSION },
       {
         capabilities: { tools: {}, resources: {}, prompts: {} },
         instructions: EXTERNAL_CUTROOM_MCP_INSTRUCTIONS,

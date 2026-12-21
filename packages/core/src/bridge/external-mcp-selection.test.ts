@@ -246,3 +246,74 @@ it('protects disconnected owners and rejects stale or unconfirmed takeovers', as
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it('refreshes a bounded creator context only for the active editor, never for reviewers or after release', async () => {
+  const projects = ['one', 'two'].map((name) => ({
+    name,
+    key: name,
+    sessionId: name,
+    projectId: name,
+    path: '/' + name,
+    identity: name,
+  }))
+  const recall = vi.fn(async (binding: ProjectBinding, brief: string) => ({
+    references: [],
+    cases: [],
+    preferences: [],
+    rule: binding.name + '-' + brief,
+  }))
+  const make = () =>
+    new ExternalMcpSession(
+      {
+        resolveSessionId: () => null,
+        listToolSchemas: () => [],
+        executeTool: async () => ({ content: [], isError: false }),
+        resolveSkills: () => [],
+      },
+      {
+        list: async () => projects,
+        inspect: async (id) => projects.find((p) => p.sessionId === id)!,
+        open: async (path) => projects.find((p) => p.path === path)!,
+        createRoot: async () => '/',
+        create: async () => projects[0]!,
+        creatorContext: recall,
+        transcripts: async () => [],
+      },
+      'credential',
+      () => ({ name: 'test', version: '1' }),
+    )
+  const edit = make(),
+    review = make()
+  const request = async (
+    session: ExternalMcpSession,
+    action: string,
+    extra = {},
+  ) =>
+    JSON.stringify(
+      (
+        await session.call(
+          'cutroom_project',
+          { action, ...extra },
+          new AbortController().signal,
+        )
+      ).content,
+    )
+  expect(await request(edit, 'status')).not.toContain('creatorContext')
+  expect(await request(edit, 'list')).not.toContain('creatorContext')
+  expect(
+    await request(edit, 'open', { key: 'one', brief: 'benchmark' }),
+  ).toContain('one-benchmark')
+  expect(await request(edit, 'status', { brief: 'latest' })).toContain(
+    'one-latest',
+  )
+  expect(
+    await request(edit, 'open', { key: 'two', brief: 'tutorial' }),
+  ).toContain('two-tutorial')
+  expect(await request(edit, 'release')).not.toContain('creatorContext')
+  expect(await request(edit, 'status')).not.toContain('creatorContext')
+  expect(
+    await request(review, 'open', { key: 'one', reviewOnly: true }),
+  ).not.toContain('creatorContext')
+  expect(await request(review, 'status')).not.toContain('creatorContext')
+  expect(recall).toHaveBeenCalledTimes(3)
+})

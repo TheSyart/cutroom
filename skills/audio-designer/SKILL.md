@@ -5,20 +5,13 @@ description: Create and direct narration, clone character voices on dual-cloud 2
 
 # Cutroom Audio Designer
 
-## 声音怎样牵引注意力
+## Direct attention with sound
 
-想让局部在整体里被认出，可保留一个有来源的声音线索，让它的距离、密度、质地或空间响应随画面改变。也可让声音突然收窄，留出真实反应。比较有声和静音，若只有音量上冲才显得壮观，反馈给导演修画面。原声锁定时只标记能借力的重音和换气，不改声轨。独立混音保护词头、关键词和余音，另做单声道复听。
+Establish what is locked. For a fixed mix, mark real attacks, breathing, emphasis and releases. Give the motion and camera roles the audible intervals of key words. Check that a viewer can still see the evidence when the word lands. A subtitle window alone cannot establish speech timing. With locked dialogue, build authorized changes on separate layers and keep the original take recoverable.
 
-先标出头一个能听清的动作和最后一次听感改变。开场能用有辨识度的现场声、节奏缺口或第一句的重音引人注意，避免用通用起势声盖掉识别线索。结尾先试减法，给决定性动作腾出听觉空间，再决定留下撞击、自然尾音、环境声或安静。检查最后一个字、余响和下一段起音，强度来自前后差异，避免单靠抬高母带。
+Find the first recognizable action and the last audible change. A specific location sound, a gap or an accented syllable can open the scene. Work back from the event the audience is waiting for. Decide what deserves anticipation, contact and decay. A single recurring sound can connect a detail to a wider space through changes in distance, texture or density. Leave room for a reaction and for the next line.
 
-锁整轨时把关键字实际说出的区间交回动效和运镜。逐项核对重音响起时对应结果是否仍能看见，尤其是提前出现的标注和刚移出画面的对象。画面可以先制造预期，但不能让关键词追着已消失的证据跑。听不清时记录不确定性，不凭字幕时窗臆测语音落点。
-
-先分清锁整轨、锁人声和允许重新设计的层。整轨锁定时只标记已有声音的起音、停顿与尾音，让动作去配合它。另获授权制作混音时，从相同画面和人声另建音层，原版可回退。核对起止、语速、同步和画面逐帧一致。没有重配授权就不改原声。
-
-从画面最值得等待的事件往前听。选择需要预告的变化、真正接触的瞬间和需要留下余韵的结果。配乐安排张力与释放，音效说明物体的材质、距离、方向或尺度。一个动作可以只有尾声，一次突变也可以突然安静。不要给每个字幕、切点和镜头移动配同样的扫频。节拍与重要辅音冲突时先让配乐或效果避让。
-
-沿用下方检索与授权范围。原声已有音乐或音效时先查重，避免重复撞击和节拍冲突。按接近的听感音量对比原声与混音，闭眼听人声、再看动作同步，最后检查小扬声器或单声道。若只是更响、暴露剪口或掩盖信息，减掉那层。记录每个保留声音的来源、触发点与退场位置。
-
+Compare the original, the proposed mix at similar perceived level and the muted picture. If the picture only works when the mix gets louder, ask for a visual revision. Check existing music and effects for duplicates. Move a beat away from an important consonant. Check the last syllable and reverb, then audition in mono. Record the provenance, trigger and exit of every retained sound.
 
 Use only approved script.spoken or exact segment speech. Never read notes or rejected hooks. Reuse existing caption bindings and cue IDs.
 
@@ -57,7 +50,7 @@ Read the active direction and shot sound cues. Shortening or changing caption la
 
 ### Synthesis Control Surface (`video_synthesize_speech` — max 2,000 chars/call)
 
-- **Voice & mode selection**: `voice`, `voiceResourceId` (reusable profile from `video_resource_search({ kind: "voice" })`), `performance` (`standard` | `expressive`), `cloneOptions`.
+- **Voice & mode selection**: `voice`, `voiceResourceId` (reusable profile from `video_resource_search({mode:"discover", intent:{goal:"original character voice", kinds:["voice"]}})`), `performance` (`standard` | `expressive`), `cloneOptions`.
 - **Cross-cloud synthesis controls (8 fields + 2 explicit units)**:
   - `speechRate` + `speechRateUnit` (`"multiplier"` `0.5–2.0`, default recommended; or `"percent"` `-50..100` — always pass `speechRateUnit` when outside `0.5–2.0` to avoid ambiguity).
   - `pitch` + `pitchUnit` (`"multiplier"` `0.5–2.0` or `"semitones"` `-12..12` — always pass `pitchUnit` for semitones).
@@ -66,28 +59,34 @@ Read the active direction and shot sound cues. Shortening or changing caption la
 - **Volcengine-only controls (5 fields)**: `emotion`, `emotionScale` (`1–5`, pair with `emotion`), `silenceDurationMs` (`0–30000`), `disableMarkdownFilter` (default `true`), `enableLatexTn`.
 - **Receipt audit**: Always inspect returned `effectiveParams`, `ignoredParams`, `timestampStatus`, `audioFormat`, `subtitleTimingSource`, and `storageScope: "project_only"`.
 
-### Long-Form Narration SOP (Respecting 2,000-Char Tool Limit)
+### Narration SOP (Respecting 2,000-Char Tool Limit)
 
-1. **Voice source**: Reuse an existing voice profile via `video_resource_search({ kind: "voice" })` (`voiceResourceId`), or extract 10–20s of clean dry speech via `video_resource_collect({ assetId, asVoice: { start, end } })`.
-2. **Short Opening Audition (~15–20s)**: Synthesize ONLY the opening beat first to lock timbre fidelity, natural pacing (`speechRate` + `speechRateUnit` + concrete rhythm cues; avoid vague `"播音腔"`), and technical term pronunciation (use Aliyun `hotFix` if needed).
-3. **Chapter-Scale Generation (`<= 2,000` chars/call)**: Once the audition passes, synthesize short scripts in one call, or split scripts exceeding 2,000 characters along natural chapter/paragraph boundaries reusing identical voice and prosody parameters — avoid chopping a 2-minute script into 15 tiny mismatched fragments.
-4. **Verify Receipt & Subtitle Handoff**: Always read back `provider`, `model`, `effectiveVoice`, `effectiveParams`, `ignoredParams`, `audioFormat`, `timestampStatus`, and `wordTimestamps` / `subtitleCues` / `subtitlesSrt`. When `addSubtitle: true`, Cutroom uses real `wordTimestamps` or `subtitlesSrt` first (`subtitleTimingSource: "word_timestamps" | "srt_subtitles"`) and falls back to `"estimated"` only when timing is unavailable. Bind narration segments via `setNarrationBinding` when retiming or visual sync is needed (`references/mixing-and-ducking.md#A4`).
+Use the [performance and listening guide](references/narration.md) across genres. Read N1 before synthesis, N2 for diagnosis, N3 for a pause-only repair, and N4 for a local retake or a synchronized replacement. The localized examples are in [Mandarin dialogue data](data/narration.zh-CN.json).
+
+1. **Voice source**: Reuse an existing voice profile via `video_resource_search({mode:"discover", intent:{goal:"original character voice", kinds:["voice"]}})` (`voiceResourceId`), or extract 10–20s of clean dry speech via `video_resource_collect({ assetId, asVoice: { start, end } })`.
+2. **Direct the thought.** Read adjacent lines, identify the listener and the visible change, and choose the emotional turn. Describe the intention, emphasis, breath and release in 'instruct'. Keep only approved words in 'text'.
+3. **Generate one take first.** Reuse approved, still applicable takes. For a long script try the opening 15–20 seconds to establish voice, baseline pace and pronunciation. Listen closely to the hardest turn in the first pass. Record coherent breaths together and split long reads at natural boundaries within the tool limit. Avoid restarting the melody on every sentence.
+4. **Diagnose by listening.** Check the actual provider, model, effective voice, supported controls and warnings. Listen dry, in context, then at normal speed against picture. If curiosity sounds accusatory, change direction only on that thought. If only a gap is too long, shorten the verified silence. If the problem occurs in the mix, duck the competing layer. Retain both joins and review the result before another attempt.
+5. **Subtitle Handoff**: Read back `wordTimestamps` / `subtitleCues` / `subtitlesSrt`. When `addSubtitle: true`, Cutroom uses real `wordTimestamps` or `subtitlesSrt` first (`subtitleTimingSource: "word_timestamps" | "srt_subtitles"`) and falls back to `"estimated"` only when timing is unavailable. Bind narration segments via `setNarrationBinding` when retiming or visual sync is needed (`references/mixing-and-ducking.md#A4`).
 
 ## 4. Execution Loop & Minimal Tool Examples
 
 1. **Search Reusable Voice / SFX**:
    ```json
-   { "kind": "voice", "query": "creator" }
+   {
+     "mode": "discover",
+     "intent": { "goal": "original character voice", "kinds": ["voice"] }
+   }
    ```
-   via `video_resource_search` (and `kind: "audio"` for reusable SFX/BGM).
+   via video_resource_search. For effects and music, request the audio kind with the cue objective.
 2. **Synthesize Narration (Project-Local Only)**:
    ```json
    {
-     "text": "实测三并发无头渲染，六张重型三维帧只用了九点二秒。",
+     "text": "I barely touched it. Oh, how did they all light up?",
      "voiceResourceId": "<voice-profile-id>",
-     "speechRate": 1.12,
+     "speechRate": 1,
      "speechRateUnit": "multiplier",
-     "instruct": "自然口语分享，节奏明快，重音清晰，不要播音腔",
+     "instruct": "Confide in a nearby friend. Stress barely softly. A short, surprised Oh breaks into a smile. Lift all a little, then let the last word settle.",
      "enableTimestamps": true,
      "insertAtTime": 0,
      "addSubtitle": true

@@ -293,3 +293,74 @@ it('maps actual styled and corrected captions through a 1→3→4→2 assembly, 
   )
   expect(warnings[0]).toContain('没有可靠词级分界')
 })
+
+it('reviews removed pause coordinates without mistaking a verified edit for a lost opening', async () => {
+  const before = make([['speech', 0, 2, 'voice']])
+  const old = {
+    ...asset('speech', 'audio'),
+    duration: 2,
+    origin: {
+      kind: 'generated',
+      operation: 'synthesizeSpeech',
+      provider: 'test',
+      sha256: 'a'.repeat(64),
+    },
+    narrationTake: {
+      text: '先听，再说。',
+      effectiveVoice: 'speaker',
+      timestampStatus: 'word_timestamps',
+      wordTimestamps: [
+        { text: '先听', startSec: 0.1, endSec: 0.42 },
+        { text: '再说', startSec: 0.95, endSec: 1.3 },
+      ],
+    },
+  } as const
+  before.assets.push({
+    ...old,
+    narrationTake: {
+      ...old.narrationTake,
+      wordTimestamps: [...old.narrationTake.wordTimestamps],
+    },
+  })
+  const after = structuredClone(before)
+  after.clips[0]!.assetId = 'trimmed'
+  after.clips[0]!.sourceOut = 1.88
+  after.assets.push({
+    ...asset('trimmed', 'audio'),
+    duration: 1.88,
+    origin: { ...old.origin, sha256: 'b'.repeat(64) },
+    narrationTake: {
+      ...old.narrationTake,
+      wordTimestamps: [
+        old.narrationTake.wordTimestamps[0],
+        { text: '再说', startSec: 0.83, endSec: 1.18 },
+      ],
+      edit: {
+        sourceAssetId: 'speech',
+        sourceSha256: old.origin.sha256,
+        sampleRate: 48000,
+        fadeFrames: 192,
+        removedFrames: 5760,
+        removals: [{ startSec: 0.62, endSec: 0.74 }],
+      },
+    },
+  })
+  expect(await compare(before, after)).toBeUndefined()
+  const protectedReview = await compareNarrative({
+    scope: ['local', 1],
+    before,
+    after,
+    transcripts: async () => new Map(),
+    protectedSections: [
+      { assetId: 'speech', label: '刻意留白', start: 0.62, end: 0.74 },
+    ],
+  })
+  expect(protectedReview?.reasons).toContain('整段移除：刻意留白')
+  expect(protectedReview?.removed).toMatchObject([
+    { assetId: 'speech', sourceStart: 0.62, sourceEnd: 0.74 },
+  ])
+  after.assets.at(-1)!.narrationTake!.wordTimestamps![1]!.text = '改词'
+  expect((await compare(before, after))?.reasons).toContain(
+    '整段移除：开场片段',
+  )
+})

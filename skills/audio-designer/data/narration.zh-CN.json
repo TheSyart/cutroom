@@ -1,0 +1,34 @@
+{
+  "characterVoice": "原角色音色",
+  "firstRead": {
+    "text": "我就轻轻碰了一下。哎，怎么全亮了？",
+    "voiceResourceId": "<voice-profile-id>",
+    "speechRate": 1,
+    "speechRateUnit": "multiplier",
+    "instruct": "像在给身边的朋友演示，轻声强调‘轻轻’。灯突然亮了，‘哎’短促一顿，带着忍不住的笑意问出来，‘全’稍抬，尾音收轻，接着解释。",
+    "enableTimestamps": true,
+    "insertAtTime": 0,
+    "addSubtitle": true
+  },
+  "pauseExample": {
+    "text": "那我再往上拧一档呢？五十五。",
+    "shortenPauses": {
+      "assetId": "当前工程的源录音 ID",
+      "removals": [
+        {
+          "startSec": 1.79,
+          "endSec": 1.89
+        }
+      ]
+    },
+    "displayName": "提问与报数 · 停顿试剪"
+  },
+  "referenceAudioTags": [
+    "@音频1",
+    "@音频2",
+    "@音频3",
+    "@音频4",
+    "@音频5",
+    "@音频6"
+  ]
+}

@@ -1,3 +1,9 @@
+import {
+  ensureActivity,
+  mark,
+  readActivity,
+  reconcileActivity,
+} from './activity'
 import { database } from './index'
 import type { DatabaseSync } from 'node:sqlite'
 import type { VideoProject } from '../types'
@@ -6,7 +12,7 @@ import { hash, recipes } from './recipe'
 import { extract } from './extract'
 import { publishVerified } from './publish'
 import { recordOutcome } from './history'
-import type { Entry } from './contracts'
+import type { Entry, Ref } from './contracts'
 import { ToolError } from '../../harness/tools/definition'
 import { randomUUID } from 'node:crypto'
 import { validatePackage } from './package'
@@ -24,6 +30,7 @@ function ledger<T>(root: string, run: (db: DatabaseSync) => T) {
  previous TEXT, candidate TEXT);
  CREATE TABLE IF NOT EXISTS usage(owner TEXT,version TEXT,used INTEGER,PRIMARY KEY(owner,version));
  CREATE TABLE IF NOT EXISTS log(id TEXT,state TEXT,at INTEGER);`)
+    ensureActivity(db)
     return run(db)
   })
 }
@@ -63,6 +70,7 @@ export function capture(root: string | undefined, project: VideoProject) {
     ledger(root, (db) => {
       db.exec('BEGIN IMMEDIATE')
       db.prepare('UPDATE usage SET used=0 WHERE owner=?').run(owner)
+      reconcileActivity(db, owner, project)
       const ids = new Set(
         (project.motionScenes ?? []).map((s) => enqueue(db, owner, s)),
       )
@@ -81,6 +89,42 @@ export function capture(root: string | undefined, project: VideoProject) {
   } catch {
     /* A failed projection is reconciled on the next accepted snapshot. */
   }
+}
+export function recordVisit(
+  root: string,
+  owner: string,
+  refs: Ref[],
+  event: 'shown' | 'inspected' | 'collected',
+) {
+  if (!enabled('capture') || !refs.length) return
+  try {
+    ledger(root, (db) => {
+      db.exec('BEGIN IMMEDIATE')
+      for (const ref of refs) mark(db, owner, ref, event)
+      db.exec('COMMIT')
+    })
+  } catch {
+    /* A read remains usable on a read-only volume. */
+  }
+}
+export function usage(
+  root: string,
+  subject: string | VideoProject,
+  id?: string,
+) {
+  const owner = typeof subject === 'string' ? subject : ownerId(subject)
+  const saved =
+    typeof subject === 'string' || !enabled('capture') ? undefined : subject
+  return ledger(root, (db) => readActivity(db, owner, id, saved))
+}
+export function delivered(root: string, project: VideoProject) {
+  if (!enabled('capture')) return []
+  return ledger(root, (db) => {
+    db.exec('BEGIN IMMEDIATE')
+    const used = reconcileActivity(db, ownerId(project), project, true)
+    db.exec('COMMIT')
+    return used
+  })
 }
 export function shown(root: string, owner: string, version: string) {
   ledger(root, (db) =>
@@ -256,6 +300,13 @@ export function acceptProof(
         "UPDATE jobs SET state=?,proof=? WHERE id=? AND state='waiting'",
       ).run(state, JSON.stringify(proof), job.id!)
     }
+    const version = String(rows[0]!.version)
+    mark(
+      db,
+      owner,
+      { id: version, version, kind: 'native', scope: 'personal' },
+      'collected',
+    )
     db.exec('COMMIT')
     return { state, version: rows[0]!.version }
   })

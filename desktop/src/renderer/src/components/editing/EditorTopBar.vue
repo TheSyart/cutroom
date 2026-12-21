@@ -1,14 +1,7 @@
 <script setup lang="ts">
 /** Full-width editor top bar: home navigation inside a project, clean chrome on start page. */
 import { computed, ref, watch } from 'vue'
-import {
-  Archive,
-  Download,
-  Moon,
-  Palette,
-  Settings,
-  Sun,
-} from 'lucide-vue-next'
+import { LibraryBig, Download, Moon, Settings, Sun } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import IconButton from '../ui/IconButton.vue'
 import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
@@ -21,14 +14,8 @@ import { editorExport, cancelEditorExport } from './exportState'
 import { useSettingsRoute } from '../settings/useSettingsRoute'
 import { useTheme } from '../../composables/useTheme'
 import EditorExportModal from './EditorExportModal.vue'
-import MotionStylePicker from './MotionStylePicker.vue'
 import ProjectSwitcherPopover from './ProjectSwitcherPopover.vue'
 import { useEditingWorkspace, type RecentVideoProject } from './editingStore'
-import {
-  selectedMotionStyleIdsFor,
-  setSelectedMotionStyleIds,
-} from './motionStyleSelection'
-
 const props = defineProps<{
   hasProject: boolean
   projectName: string
@@ -60,26 +47,12 @@ const settings = useSettingsRoute()
 const { theme, toggle } = useTheme()
 const glassEnabled = useLiquidGlassEnabled()
 const themeGroupAnchor = ref<HTMLElement | null>(null)
-const motionLibraryOpen = ref(false)
-const selectedMotionIds = computed(() =>
-  selectedMotionStyleIdsFor(workspace.state.sessionId),
-)
-function updateSelectedMotionIds(ids: string[]): void {
-  setSelectedMotionStyleIds(workspace.state.sessionId, ids)
-}
-const motionRevealLabel = computed(() => {
-  const ids = selectedMotionIds.value
-  if (ids.length === 0) return '动效库'
-  if (ids.length === 1) return `动效库 · ${ids[0]}`
-  return `动效库 · ${ids[0]} +${ids.length - 1}`
-})
 const themeLabel = computed(() =>
   theme.value === 'dark' ? '切换浅色' : '切换深色',
 )
-const topbarLibraryOptions = computed(() => [
-  { value: 'motion', label: '动效风格库', reveal: motionRevealLabel.value },
-  { value: 'library', label: '全局资源库', reveal: '资源库' },
-])
+const topbarLibraryOptions = [
+  { value: 'library', label: '创作库', reveal: '创作库' },
+]
 const topbarSettingsOptions = [
   { value: 'settings', label: '设置', reveal: '设置' },
 ]
@@ -96,10 +69,6 @@ function handleThemeToggle(event: MouseEvent): void {
   })
 }
 function handleTopbarToolSelect(value: string): void {
-  if (value === 'motion') {
-    motionLibraryOpen.value = !motionLibraryOpen.value
-    return
-  }
   if (value === 'library') {
     emit('open-library')
     return
@@ -238,10 +207,7 @@ async function cancelExport(): Promise<void> {
               :options="topbarLibraryOptions"
               @select="handleTopbarToolSelect"
             >
-              <template #icon="{ option }">
-                <Palette v-if="option.value === 'motion'" :size="16" />
-                <Archive v-else :size="16" />
-              </template>
+              <template #icon><LibraryBig :size="16" /></template>
             </AsyncGlassButtonGroup>
           </span>
           <span
@@ -285,20 +251,11 @@ async function cancelExport(): Promise<void> {
             data-testid="topbar-utility-group"
           >
             <IconButton
-              :label="motionRevealLabel"
-              :active="motionLibraryOpen || selectedMotionIds.length > 0"
-              data-testid="motion-style-trigger"
-              @click="motionLibraryOpen = !motionLibraryOpen"
-            >
-              <Palette :size="16" />
-            </IconButton>
-            <IconButton
-              label="全局资源库"
+              label="创作库"
               data-testid="editor-library-button"
               @click="emit('open-library')"
-            >
-              <Archive :size="16" />
-            </IconButton>
+              ><LibraryBig :size="16"
+            /></IconButton>
           </div>
           <div class="topbar-fallback-pill">
             <IconButton
@@ -360,12 +317,6 @@ async function cancelExport(): Promise<void> {
       </Button>
     </div>
   </header>
-  <MotionStylePicker
-    v-model:open="motionLibraryOpen"
-    hide-trigger
-    :selected-ids="selectedMotionIds"
-    @update:selected-ids="updateSelectedMotionIds"
-  />
   <EditorExportModal
     v-model:open="showExport"
     :project-name="projectName"

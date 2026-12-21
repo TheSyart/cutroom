@@ -19,7 +19,7 @@ export function createPlatformTools(platforms: PlatformRegistry) {
       name: 'platform_list',
       category: 'network',
       description:
-        '列出已注册的开放平台及其本机授权状态、CLI 版本、更新情况与实际能力边界。发布前先调用；capabilities.publish=false 表示该平台当前没有可用发布命令。',
+        'List registered publishing platforms, local authorization status, CLI version, updates and available capabilities. Check before publishing. A platform with capabilities.publish=false has no working publish command.',
       input: z.object({}).strict(),
       execute: async (_args, ctx) =>
         JSON.stringify({ platforms: await platforms.list(ctx.signal) }),
@@ -28,7 +28,7 @@ export function createPlatformTools(platforms: PlatformRegistry) {
       name: 'platform_publish',
       category: 'network',
       description:
-        '通过已授权的开放平台发布成片。先调用 platform_list 检查 capabilities.publish，再用通用 video_export 导出本地 MP4，并把导出路径原样传给 videoPath。平台没有发布能力时会如实返回 unavailable，不做匿名上传或伪造回执。',
+        'Publish an approved video through an authorized platform. Call platform_list to verify capabilities.publish first, then export a local MP4 with video_export and pass its exact path as videoPath. An unsupported platform returns unavailable. Never upload anonymously or invent a receipt.',
       input: publishInput,
       isConcurrencySafe: () => false,
       execute: async (args, ctx) => {

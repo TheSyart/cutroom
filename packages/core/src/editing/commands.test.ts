@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { canReplayCommand } from './command-replay'
 import { applyDraftCommands } from './draft-observation'
 import { assertValidVideoProject } from './commands'
+import { outputFrameRange } from './timebase'
 import {
   applyVideoProjectCommand,
   clipTimelineDuration,
@@ -336,6 +337,105 @@ describe('video project commands', () => {
       volume: 1,
     })
     expect(withImage.selectedClipId).toBe('generated-2')
+  })
+
+  it.each([
+    // Both edges are within the snap tolerance, but only one preserves the join.
+    { left: 1.533333, right: 235 / 60, start: 92 / 60, duration: 2.383333 },
+    { left: 1.123333, right: 3.0166669, start: 1.1233331, duration: 1.8933335 },
+    // Snapping either way would expose a frame at the other end.
+    { left: 0.999, right: 3.001, start: 1, duration: 2.0005 },
+    // The far end is outside the snap window but already continuous in frames.
+    { left: 0.999, right: 3.006, start: 1, duration: 2.0005 },
+    { left: 0.994, right: 3.001, start: 1, duration: 2.0005 },
+  ])(
+    'keeps both picture joins between $left and $right in either storage order on add and move',
+    ({ left, right, start, duration }) => {
+      const a = { ...clip, speed: 1, sourceIn: 0, sourceOut: left }
+      const b = { ...a, id: 'right', timelineStart: right, sourceOut: 1 }
+      const middle = {
+        ...a,
+        id: 'middle',
+        timelineStart: 6,
+        sourceOut: duration,
+      }
+      const starts = new Set<number>()
+      for (const neighbors of [
+        [a, b],
+        [b, a],
+      ]) {
+        const add = applyVideoProjectCommand(
+          project(neighbors),
+          {
+            type: 'addClip',
+            assetId: video.id,
+            timelineStart: start,
+            sourceOut: duration,
+          },
+          ids(),
+          60,
+        )
+        const move = applyVideoProjectCommand(
+          project([...neighbors, middle]),
+          {
+            type: 'moveClip',
+            clipId: middle.id,
+            trackId: main.id,
+            timelineStart: start,
+          },
+          ids(),
+          60,
+        )
+        for (const result of [add, move]) {
+          const placed = result.project.clips.find(
+            (c) => c.id === result.selectedClipId,
+          )!
+          const t = placed.timelineStart
+          starts.add(t)
+          expect(
+            outputFrameRange(t, t + clipTimelineDuration(placed), 60),
+          ).toEqual(outputFrameRange(left, right, 60))
+        }
+      }
+      expect(starts.size).toBe(1)
+    },
+  )
+
+  it('keeps intentional gaps and chooses the closest equally continuous picture join', () => {
+    const left = { ...clip, speed: 1, sourceIn: 0, sourceOut: 1.101 }
+    const right = { ...left, id: 'right', timelineStart: 3.104 }
+    const add = (timelineStart: number, sourceOut: number) =>
+      applyVideoProjectCommand(project([left, right]), {
+        type: 'addClip',
+        assetId: video.id,
+        timelineStart,
+        sourceOut,
+      }).project.clips.at(-1)!.timelineStart
+    expect(add(1.103, 2)).toBeCloseTo(1.104, 9)
+    expect(add(1.101, 2)).toBe(1.101)
+    expect(add(1.15, 1.9)).toBe(1.15)
+  })
+
+  it('keeps the original audio snap even when the other end is closer', () => {
+    const audio = { ...overlay, kind: 'audio' as const }
+    const left = {
+      ...clip,
+      trackId: audio.id,
+      speed: 1,
+      sourceIn: 0,
+      sourceOut: 1.101,
+    }
+    const right = { ...left, id: 'right', timelineStart: 3.104 }
+    const draft = project([left, right], [main, audio])
+    draft.assets = [{ ...video, kind: 'audio' }]
+    const result = applyVideoProjectCommand(draft, {
+      type: 'addClip',
+      assetId: video.id,
+      trackId: audio.id,
+      timelineStart: 1.103,
+      sourceOut: 2,
+    })
+    expect(result.project.clips.at(-1)!.timelineStart).toBe(left.sourceOut)
   })
 
   it('finds compatible free room for the full inserted interval, never underneath the requested visual track', () => {
@@ -1517,4 +1617,150 @@ it('rebases across independent fields in one clip and detects ripple effects on 
       text: '独立',
     }),
   ).toBe(true)
+})
+
+it('replaces only the approved whole take and remaps its bound cues in ordinary and precision edits', () => {
+  const speechTrack: VideoTrack = {
+    id: 'narration',
+    kind: 'audio',
+    index: 1,
+    name: '旁白',
+  }
+  const voiceClip = {
+    ...clip,
+    id: 'line',
+    trackId: speechTrack.id,
+    assetId: 'old',
+    timelineStart: 1,
+    sourceIn: 0,
+    sourceOut: 2,
+    speed: 1,
+  }
+  const later = { ...voiceClip, id: 'later-clip', timelineStart: 3.1 }
+  const base = project(
+    [clip, voiceClip, later],
+    [main, speechTrack],
+    [
+      { id: 'other', text: '上一句', start: 0, end: 0.95 },
+      {
+        id: 'first',
+        text: '听',
+        start: 1,
+        end: 1.9,
+        highlight: {
+          color: '#ffaacc',
+          words: [{ from: 0, to: 1, start: 0.6, end: 0.8 }],
+        },
+      },
+      { id: 'last', text: '到了', start: 2, end: 3 },
+    ],
+  )
+  const original: VideoAsset = {
+    id: 'old',
+    kind: 'audio',
+    path: 'assets/old.wav',
+    displayName: '原声',
+    duration: 2,
+    width: null,
+    height: null,
+    origin: {
+      kind: 'generated',
+      operation: 'synthesizeSpeech',
+      provider: 'test',
+      sha256: 'a'.repeat(64),
+    },
+    narrationTake: {
+      text: '听，到了。',
+      effectiveVoice: 'voice',
+      timestampStatus: 'word_timestamps',
+      wordTimestamps: [
+        { text: '听', startSec: 0.04, endSec: 0.14 },
+        { text: '到了', startSec: 1, endSec: 1.8 },
+      ],
+    },
+  }
+  const next: VideoAsset = {
+    ...original,
+    id: 'new',
+    path: 'assets/new.wav',
+    duration: 1.8,
+    origin: {
+      kind: 'generated',
+      operation: 'synthesizeSpeech',
+      provider: 'test',
+      sha256: 'b'.repeat(64),
+    },
+    narrationTake: {
+      ...original.narrationTake!,
+      wordTimestamps: [
+        { text: '听', startSec: 0.04, endSec: 0.14 },
+        { text: '到了', startSec: 0.8, endSec: 1.6 },
+      ],
+      edit: {
+        sourceAssetId: 'old',
+        sourceSha256: 'a'.repeat(64),
+        sampleRate: 48000,
+        fadeFrames: 192,
+        removedFrames: 9600,
+        removals: [{ startSec: 0.2, endSec: 0.4 }],
+      },
+    },
+  }
+  base.assets.push(original, next)
+  const bound = applyVideoProjectCommand(base, {
+    type: 'setNarrationBinding',
+    binding: {
+      segmentId: 'one',
+      scriptText: '听，到了。',
+      assetId: 'old',
+      clipId: 'line',
+      subtitleId: 'first',
+      subtitleIds: ['first', 'last'],
+      voiceParams: { provider: 'test', voice: 'voice' },
+    },
+  }).project
+  const swap = {
+    type: 'replaceNarrationTake',
+    segmentId: 'one',
+    assetId: 'new',
+  } as const
+  const out = applyVideoProjectCommand(bound, swap).project
+  expect(out.clips[1]).toEqual({ ...voiceClip, assetId: 'new', sourceOut: 1.8 })
+  expect(out.clips[0]).toEqual(clip)
+  expect(out.clips[2]).toEqual(later)
+  expect(out.subtitles[0]).toEqual(base.subtitles[0])
+  expect(out.subtitles[1]!.highlight?.words[0]!.start).toBeCloseTo(0.4)
+  expect(out.subtitles[2]!.start).toBeCloseTo(1.8)
+  expect(out.narrationBindings?.[0]!.assetId).toBe('new')
+  expect(applyDraftCommands(bound, [swap]).project.subtitles).toEqual(
+    out.subtitles,
+  )
+  const retake = bound.assets.find((a) => a.id === 'new')!
+  delete retake.narrationTake!.edit
+  expect(() => applyVideoProjectCommand(bound, swap)).toThrow('逐条提供')
+  const explicit = {
+    ...swap,
+    cueTimes: [
+      {
+        subtitleId: 'first',
+        startSec: 0,
+        endSec: 0.8,
+        highlight: {
+          color: '#ffaacc',
+          words: [{ from: 0, to: 1, start: 0.1, end: 0.4 }],
+        },
+      },
+      { subtitleId: 'last', startSec: 1, endSec: 1.78 },
+    ],
+  }
+  expect(
+    applyVideoProjectCommand(bound, explicit).project.subtitles[2]!.end,
+  ).toBeCloseTo(2.78)
+  retake.duration = 2.4
+  expect(() => applyVideoProjectCommand(bound, explicit)).toThrow('相邻旁白')
+  retake.duration = 1.8
+  retake.narrationTake!.effectiveVoice = 'changed'
+  expect(() => applyVideoProjectCommand(bound, explicit)).toThrow('音色')
+  retake.narrationTake!.text = '改变台词'
+  expect(() => applyVideoProjectCommand(bound, explicit)).toThrow('原词')
 })

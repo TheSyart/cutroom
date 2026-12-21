@@ -37,6 +37,7 @@ import TextArea from '../ui/TextArea.vue'
 import TextField from '../ui/TextField.vue'
 
 const props = defineProps<{
+  initialId?: string
   standalone?: boolean
   locate: (placement: ResourcePlacement) => Promise<void>
 }>()
@@ -46,6 +47,7 @@ const { theme, toggle } = useTheme()
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const rows = ref<GeneratedResource[]>([])
 const selectedId = ref('')
+let initial = props.initialId
 const loading = ref(true)
 const error = ref('')
 const query = ref('')
@@ -236,6 +238,10 @@ async function refresh() {
     if (version !== request) return
     const previousId = selectedId.value
     rows.value = result
+    if (initial && result.some((row) => row.id === initial)) {
+      select(initial)
+      initial = undefined
+    }
     if (suiteCfg && typeof suiteCfg.defaultVoiceResourceId === 'string') {
       defaultVoiceId.value = suiteCfg.defaultVoiceResourceId
     }

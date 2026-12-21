@@ -1811,10 +1811,11 @@ export class VoiceSuiteService {
       const additionsObj: Record<string, unknown> = {
         disable_markdown_filter: req.disableMarkdownFilter ?? true,
       }
-      if (req.styleHint?.trim()) {
+      if (baseEffectiveParams.instruct) {
         if (isV2) {
-          additionsObj.context_texts = [req.styleHint.trim()]
+          additionsObj.context_texts = [baseEffectiveParams.instruct]
         } else {
+          delete baseEffectiveParams.instruct
           const msg = `火山 1.0 资源 ${resourceId} 不支持 context_texts 表演指令（仅 seed-tts-2.0 / seed-icl-2.0 支持）。`
           ignoredParams.push({ param: 'instruct', reason: msg })
           warnings.push(msg)
@@ -2009,6 +2010,9 @@ export class VoiceSuiteService {
     }
 
     // If Doubao Speech credentials are absent, fall back to Seed Audio 1.5 when Ark key exists
+    const styleClause = baseEffectiveParams.instruct
+      ? `（风格要求：${baseEffectiveParams.instruct}）`
+      : ''
     const seedFallbackIgnored = collectSeedIgnored()
     const seedFallbackFormat: TtsAudioFormatReceipt = {
       requestedSampleRate,
@@ -2023,7 +2027,7 @@ export class VoiceSuiteService {
       const outcome = await this.seedAudio.generate(
         {
           mode: 'reference_to_audio',
-          prompt: `请参考 @音频1 的音色清晰自然地朗读：“${text}”`,
+          prompt: `请参考 @音频1 的音色清晰自然地朗读${styleClause}：“${text}”`,
           referenceAudios: [{ pathOrUri: samplePath, label: voiceRecord.name }],
           speechRate: rate.volcSpeechRate,
           ...(req.loudness !== undefined
@@ -2067,9 +2071,6 @@ export class VoiceSuiteService {
     }
 
     if (this.seedAudio.isReady()) {
-      const styleClause = req.styleHint?.trim()
-        ? `（风格要求：${req.styleHint.trim()}）`
-        : ''
       const outcome = await this.seedAudio.generate(
         {
           mode: 'text_to_audio',

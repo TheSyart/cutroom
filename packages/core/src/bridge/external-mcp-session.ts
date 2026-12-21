@@ -1,3 +1,8 @@
+import {
+  adaptSkillBodyForExternalMcp,
+  namespacedCutroomSkillName as externalSkillName,
+  productionTools,
+} from './external-contract.js'
 import { reviewReply } from './review-reply'
 import { verifiedReviewHost } from './verified-review-host'
 import {
@@ -6,10 +11,7 @@ import {
   type ReviewBlock,
 } from '../editing/review/receipts'
 import { deadline, raceAbort, timeoutOf } from '../util/timeout'
-import {
-  DIRECTOR_PROTOCOL,
-  UNATTENDED_PROTOCOL,
-} from '../editing/review/director-prompt.js'
+import { UNATTENDED_PROTOCOL } from '../editing/review/director-prompt.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import type { ToolSchema } from '../types/messages'
@@ -32,40 +34,6 @@ import {
   hashToolArguments,
 } from './tool-outcomes'
 
-const productionTools = new Set([
-  'video_project_read',
-  'video_tree_read',
-  'video_handoff_read',
-  'video_handoff_note',
-  'video_structure_apply',
-  'video_import_assets',
-  'video_inspect_frames',
-  'video_resource_search',
-  'video_resource_collect',
-  'video_resource_read',
-  'video_resource_use',
-  'video_edit_preview',
-  'video_edit_apply',
-  'video_edit_history',
-  'video_export',
-  'video_export_settings',
-  'video_transcribe',
-  'video_speech_audit',
-  'video_scene3d_read',
-  'video_scene3d_edit',
-  'video_motion_read',
-  'video_motion_begin',
-  'video_motion_object',
-  'video_motion_inspect',
-  'video_motion_finish',
-  'video_motion_cancel',
-  'video_cover',
-  'video_synthesize_speech',
-  'video_generate_image',
-  'video_generate_sound',
-  'platform_list',
-  'platform_publish',
-])
 const readOnlyTools = new Set(['video_project_read', 'video_tree_read'])
 const projectTool = {
   name: 'cutroom_project',
@@ -92,7 +60,7 @@ const projectTool = {
       brief: {
         type: 'string',
         description:
-          'Original user request for precision_start, only for a locally enabled managed project.',
+          'For open, create or status include a short current creative brief for relevant preferences. For precision_start supply the original request on an enabled managed project.',
       },
       key: { type: 'string' },
       subjectId: {
@@ -141,34 +109,11 @@ const skillTool = {
       reference: {
         type: 'string',
         description:
-          'Optional linked references/ path with optional #ID anchor (e.g. "references/styles/industrial-hardware.md#IH1").',
+          'Optional linked references/ or data/*.zh-CN.json path with optional #ID anchor (e.g. "references/styles/industrial-hardware.md#IH1").',
       },
     },
   },
 }
-const EXTERNAL_MCP_SKILL_HEADER = [
-  '## External MCP Execution Contract',
-  DIRECTOR_PROTOCOL,
-  '- Step 0: Call `cutroom_project({ action: "status" })` first; if unbound, call `list` then `open` / `create`.',
-  '- Read video_handoff_read(view=task, feedback) before editing and after every batch. Explicit continuation uses video_handoff_note(taskAction.kind=takeover). For pending_confirmation STOP the affected edit, ask in this conversation (card or plain text), wait for the actual reply, send video_edit_apply(decision={taskId,epoch,questionId,choice,reply}), then re-preview. Never self-approve or wait for a desktop prompt.',
-  '- Standalone MCP exposes 34 tools (without internal `ask_user_question`, `todo_write`, `video_motion_propose`, or `video_start_precision_edit`). Use your host UI for questions/progress and Cutroom direct transaction tools (`video_edit_preview` -> `video_edit_apply`, `video_motion_begin` -> `object` -> `inspect` -> `finish`).',
-  '- Load linked `references/*.md#ID` recipes via `cutroom_skill({ action: "read", name, reference })`.',
-  '- Record key creative decisions via `video_handoff_note` so switching back to Cutroom Desktop stays seamless.',
-  '',
-].join('\n')
-
-function externalSkillName(name: string): string {
-  return name.startsWith('cutroom-') ? name : `cutroom-${name}`
-}
-
-function adaptSkillBodyForExternalMcp(body: string): string {
-  const rewritten = body.replace(
-    /skill\(\s*["']([^"']+)["']\s*,\s*reference\s*=\s*["']([^"']+)["']\s*\)/g,
-    'cutroom_skill({ action: "read", name: "$1", reference: "$2" })',
-  )
-  return `${EXTERNAL_MCP_SKILL_HEADER}\n${rewritten}`
-}
-
 const resources = [
   ['tree', 'Project film structure tree'],
   ['transcripts', 'Cached source transcripts'],
@@ -210,6 +155,7 @@ function access(
     case 'video_resource_read':
     case 'video_scene3d_read':
     case 'video_motion_read':
+    case 'video_motion_inspect_film':
     case 'video_motion_inspect':
       return null
     case 'platform_list':
@@ -521,6 +467,36 @@ export class ExternalMcpSession {
       content: adaptSkillBodyForExternalMcp(target.content),
     })
   }
+  private async preferences(
+    binding: ProjectBinding,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ) {
+    if (
+      !this.projects?.creatorContext ||
+      this.role !== 'editor' ||
+      this.selectionFailed ||
+      this.reviewOnly ||
+      this.reviewTicket ||
+      this.project !== binding
+    )
+      return {}
+    const selected = this.selection
+    const brief =
+      typeof args.brief === 'string' ? args.brief.slice(0, 1600) : ''
+    const result = await this.projects
+      .creatorContext(binding, brief)
+      .catch(() => undefined)
+    await this.check(binding, signal)
+    if (
+      !result ||
+      selected !== this.selection ||
+      this.selectionFailed ||
+      this.reviewOnly
+    )
+      return {}
+    return { creatorContext: result }
+  }
   private async lifecycle(args: Record<string, unknown>, signal: AbortSignal) {
     if (!this.projects)
       return denied('unavailable', '未连接 Cutroom 工程服务。')
@@ -763,6 +739,7 @@ export class ExternalMcpSession {
         ? []
         : this.projectSkillsSummary(this.project.path)
       return textResult({
+        ...(await this.preferences(current, args, signal)),
         reviewOnly: this.reviewOnly,
         review: {
           protocol: 1,
@@ -925,6 +902,7 @@ export class ExternalMcpSession {
         focus: args.focus === true,
       })
     return textResult({
+      ...(await this.preferences(selected, args, signal)),
       reviewOnly,
       projectId: selected.projectId,
       sessionId: selected.sessionId,

@@ -40,12 +40,12 @@ Read wording locks, protected facts and reading windows before correcting a cue.
 
 1. **Read Audio & Captions**: Inspect current timeline clips, `sourceIn`/`timelineStart`/`speed`, existing subtitles, and caption presets via `video_project_read`.
 2. **Transcribe or Normalize**: Run `video_transcribe({ assetId, includeTokens: true })` (or reuse `wordTimestamps` / `subtitleCues` / `subtitlesSrt` returned directly by `video_synthesize_speech` for voiceover shorts). Normalize brand terms, numbers, and punctuation without altering spoken meaning.
-3. **Apply Cues or Targeted Updates** (replace `<subtitle-id>` with the real ID from `video_project_read`; UTF-16 offsets `8..13` slice `"9.2 秒"` in `"实测响应缩短到 9.2 秒"`):
+3. **Apply cues or targeted updates.** Replace the example subtitle ID with the current ID from video_project_read. UTF-16 offsets 8 through 13, with an exclusive end, select the number and unit in this example. See [Mandarin caption fixtures](data/examples.zh-CN.json) for CJK spacing and highlights.
    ```json
    {
      "type": "updateSubtitle",
      "subtitleId": "<subtitle-id>",
-     "text": "实测响应缩短到 9.2 秒",
+     "text": "Latency 9.2 s",
      "highlight": {
        "color": "#FACC15",
        "words": [{ "from": 8, "to": 13, "start": 0.84, "end": 1.42 }]

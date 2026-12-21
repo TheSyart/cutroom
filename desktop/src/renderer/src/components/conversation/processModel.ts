@@ -16,10 +16,11 @@
 import type { ProcessDisplay } from '../../composables/useUiPreferences'
 
 type TurnOpenerSource =
-  | { kind: 'user'; steering: boolean }
-  | { kind: 'context'; producer: string }
+  { kind: 'user'; steering: boolean } | { kind: 'context'; producer: string }
 
-function turnOpener(_events: readonly TurnOpenerSource[]): 'subagent' | 'job' | null {
+function turnOpener(
+  _events: readonly TurnOpenerSource[],
+): 'subagent' | 'job' | null {
   return null
 }
 import { conversationContextKey, deepEqual } from '../../conversation/assembler'

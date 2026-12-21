@@ -1,3 +1,7 @@
+import type {
+  ProductionReviewOptions,
+  ProductionStageResult,
+} from './production/staging'
 import type { SessionHandle as Agent } from '../harness/session-handle'
 import type { ApprovalService } from '../harness/approval/service'
 import type { AttachmentStore } from '../attachments/store'
@@ -111,7 +115,8 @@ export interface VideoProjectToolDeps {
     generation: number,
     project: import('./types').VideoProject,
     signal: AbortSignal,
-  ): Promise<{ generation: number; runId: string }>
+    review?: ProductionReviewOptions,
+  ): Promise<ProductionStageResult>
   focusDraft?(agent: Agent): Promise<
     | {
         treatmentApproved?: boolean
@@ -146,9 +151,11 @@ export interface VideoProjectToolDeps {
     addLibraryAsset?: VideoProjectService['addLibraryAsset']
     removeLibraryAsset?: VideoProjectService['removeLibraryAsset']
     inspectTimelineFrames?: VideoProjectService['inspectTimelineFrames']
+    renderJobs?: VideoProjectService['renderJobs']
     commitEditDraft?: VideoProjectService['commitEditDraft']
     mutateBatch?: VideoProjectService['mutateBatch']
     importAssets?: VideoProjectService['importAssets']
+    deriveNarrationTake?: VideoProjectService['deriveNarrationTake']
     reconnectLinkedVideos?: VideoProjectService['reconnectLinkedVideos']
     getProjectManifest?: VideoProjectService['getProjectManifest']
     updateProjectSettings?: VideoProjectService['updateProjectSettings']

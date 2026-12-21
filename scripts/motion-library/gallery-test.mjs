@@ -79,7 +79,7 @@ try {
   await p.waitForSelector('.preview canvas[data-rendered-id]', {
     timeout: 8000,
   })
-  assert.equal(await p.locator('[data-style-option]').count(), 335)
+  assert.equal(await p.locator('[data-style-option]').count(), 337)
   const rows = []
   for (const id of catalog.keys()) {
     const result = await p.evaluate(async (id) => {

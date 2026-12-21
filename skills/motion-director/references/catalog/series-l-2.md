@@ -1,29 +1,21 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 2/6: L8–L17)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L8` 电视新闻包装
-- `#L9` 卫星地图简报
-- `#L10` 工程方案比较墙
-- `#L11` 激光点云扫描
-- `#L12` 白模投影
-- `#L13` 数据实体化
-- `#L14` 爆炸图拆解
-- `#L15` 显微镜故事
-- `#L16` 档案灯箱
-- `#L17` 蜡笔儿童绘本
+- `#L8` Broadcast News Package
+- `#L9` Satellite Briefing
+- `#L10` Engineering Briefing Board
+- `#L11` LiDAR Survey
+- `#L12` Projection on White Model
+- `#L13` Data Physicalization
+- `#L14` Exploded Teardown
+- `#L15` Microscope Story
+- `#L16` Archive Light Table
+- `#L17` Crayon Picture Book
 
-### L8 · 电视新闻包装
-
-#### L8 电视新闻包装（Broadcast News Package）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：一周四条 AI 新闻，一整套电视台包装：串联单、标题条、翻牌价格表、规格卡。
-- 适合：新闻快讯式的开场
-
-#### 风格提示词
+### L8 · Broadcast News Package
 
 #### Broadcast News Package — Style Prompt
 
@@ -42,13 +34,13 @@ Not **Caption News** (that is captions-first social video: huge slammed captions
 
 #### 2. Frame and layout (1920×1080)
 
-| Zone              | Position                                                                    | Content                                                                                                                   |
-| ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Content           | x 96–1824, y 56–840                                                         | the full-frame graphic; when a strap is up, nothing important below y 840                                                 |
-| Lower-third strap | tab x 96 y 856, 48 high; strap x 96 y 904, 1250×104, + 120 px ink end block | category tab (accent, ink text, Chinese + English), headline in Chinese 50 px + one English line 27 px                    |
-| Source line       | right-aligned at x 1836, y 950 / 978                                        | `SOURCE: …` mono 13 px + Chinese 16 px, 75 % opacity; English ≤ 36 characters or it slides under the strap's end block    |
-| Channel bug       | top right, plate centre (1739, 86), 0.327 of the sting plate                | the plate plus `AI NEWS`                                                                                                  |
-| Corner tag        | top left x 96 y 56, 330×64                                                  | `ILLUSTRATION / 示意 · AI 生成画面` on generated plates, `SCHEMATIC / 示意图` on schematic charts; flips in and out 0.2 s |
+| Zone              | Position                                                                    | Content                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Content           | x 96–1824, y 56–840                                                         | the full-frame graphic; when a strap is up, nothing important below y 840                                              |
+| Lower-third strap | tab x 96 y 856, 48 high; strap x 96 y 904, 1250×104, + 120 px ink end block | category tab (accent, ink text, Chinese + English), headline in Chinese 50 px + one English line 27 px                 |
+| Source line       | right-aligned at x 1836, y 950 / 978                                        | `SOURCE: …` mono 13 px + Chinese 16 px, 75 % opacity; English ≤ 36 characters or it slides under the strap's end block |
+| Channel bug       | top right, plate centre (1739, 86), 0.327 of the sting plate                | the plate plus `AI NEWS`                                                                                               |
+| Corner tag        | top left x 96 y 56, 330×64                                                  | `ILLUSTRATION / AI illustration` on generated plates, `SCHEMATIC` on schematic charts; flips in and out 0.2 s          |
 
 Content layers sit lower than a subtitled layout would put them (a 60–110 px downward shift) so the bottom strap does not leave an empty band above it. When you remove subtitles and the crawl, re-lay the page; never leave the space they used.
 
@@ -59,7 +51,7 @@ Content layers sit lower than a subtitled layout would put them (a 60–110 px d
 | Sting             | 0–1.5 s                                                                                                                                                                                                                                                                                                        | two accent slashes (0.04, 0.10 s) → the plate slams in with an overshoot, an impact ring and shake (0.16–0.42) → letters drop in one by one → wordmark and dateline open from the centre → a glint → the plate flies to the top right and **becomes the bug** while a vertical band wipes into the first shot. A hit within 0.4 s                                                                                                                                                                       |
 | Brand plate       | parallelogram 520×180, accent gradient, ink and gold bars at the left, name in condensed 800                                                                                                                                                                                                                   | the same object is the sting, the bug, the desk front and the end card                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Rundown           | left: date block (big numerals, month, week); right: three rows, 1024×140, number block in accent                                                                                                                                                                                                              | rows flip in vertically on the beat (back ease) with a glint; at the close the same object returns and each row is ticked                                                                                                                                                                                                                                                                                                                                                                               |
-| Lower-third strap | see §2                                                                                                                                                                                                                                                                                                         | enters with the first story, flips (new words up from below, old up and out, 0.32 s; the tab flashes white when the category changes), leaves with a slide when the recap starts. A **profile** version (tab `人物 PROFILE`) names a speaker                                                                                                                                                                                                                                                            |
+| Lower-third strap | see §2                                                                                                                                                                                                                                                                                                         | enters with the first story, flips (new words up from below, old up and out, 0.32 s; the tab flashes white when the category changes), leaves with a slide when the recap starts. A **profile** version (tab `people PROFILE`) names a speaker                                                                                                                                                                                                                                                          |
 | Split-flap board  | tiles 220×130, top and bottom halves clipped separately                                                                                                                                                                                                                                                        | old value and new value on the same board, so the change reads in one look; ×2 / +x % called out to the right                                                                                                                                                                                                                                                                                                                                                                                           |
 | Threshold chart   | line from the peak, the threshold as a dashed gold line                                                                                                                                                                                                                                                        | the line head advances one trading day per step; the last step crosses the threshold in accent with a shake and a ring; the readout panel slides in after; axes show only what the data supports                                                                                                                                                                                                                                                                                                        |
 | Bars              | grow from a zero line downward for losses, values roll                                                                                                                                                                                                                                                         | a reference line at the shared threshold plus a badge                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -121,7 +113,7 @@ Master −14 LUFS, true peak −1.2 dB (`core/render/mux.sh`). Samples: VSCO 2 C
 #### 9. Native moves
 
 1. **Sting becomes the bug** — the brand plate slams in, then flies to the corner and stays there for the whole bulletin; opening and programme are one object.
-2. **Strap tab = category** — the strap's tab changes category (模型 MODELS, 市场 MARKETS, 监管 POLICY …) with a white flash when a new story starts; no separate item cards between stories.
+2. **Strap tab = category** — the strap's tab changes category (MODELS, MARKETS, POLICY …) with a white flash when a new story starts; no separate item cards between stories.
 3. **Rundown, then ticked off** — the same list opens and closes the bulletin; at the end each row gets its tick.
 4. **Spec card** — a launch reduced to its proportions: the whole and the part on one scale, then what it runs on, joined by a bracket to the total.
 5. **Strap that never leaves** — one strap group from the first story to the recap; words flip, the strap itself never exits mid-programme.
@@ -135,13 +127,13 @@ Where each move lives in the demo's code: DEMO.md (upstream only, `DEMO.md`) (bu
 
 #### 10. Material
 
-1. **Facts first.** Every on-screen number and every sentence of the voice comes from an official source (the company's own page, the exchange's data, the institution's press release or speech), recorded in `demo/FACTS.md` with claim, URL, quoted wording and any arithmetic. When a fact exists only in a news report, attribute it on screen and in the voice ("据…报道 / … reports") and keep to the plain claim; never put a single report's allegations about a real company or person on screen.
+1. **Facts first.** Every on-screen number and every sentence of the voice comes from an official source (the company's own page, the exchange's data, the institution's press release or speech), recorded in `demo/FACTS.md` with claim, URL, quoted wording and any arithmetic. When a fact exists only in a news report, attribute it on screen and in the voice ("according to…report / … reports") and keep to the plain claim; never put a single report's allegations about a real company or person on screen.
 2. **Data.** Draw charts from real series only; when you have just a few reported numbers, draw a _schematic_ line, tag it `SCHEMATIC`, and label only what you know. Exchange closes: the exchange itself, the central bank's statistics portal, or a market-data file whose source you log.
 3. **Pictures: ask in this order.**
    a. **The user's own images** — photos, b-roll stills, their logo and colours (the package is rebuilt around their brand). Use these first.
    b. **Generated illustrative plates**, if the user wants them. Before generating, tell the user how many images and what each shows (one line per plate). With the Codex CLI installed and able to generate images, `demo/tools/gen_image.py` (driven by `demo/tools/gen_plates.sh`) makes them and saves JPEGs to `demo/assets/plates/`. With any other image tool (an API or a web app), give the user the prompts and the target file names; they generate the images and drop them into `demo/assets/plates/`. Prompts ask for no text, letters, logos, flags or people.
    c. **No generated images**: public-domain, CC0 or CC BY photographs (licences below), or abstract backgrounds drawn in code (gradients, grids, light fins — the package already carries the frame).
-   Whatever the source: every word on screen is typeset in code, never baked into an image; a generated plate is only ever an illustration behind a graphic, tagged `ILLUSTRATION / 示意` for as long as it is visible, and never stands in for the event, a place in the news, or a person. No generated anchor.
+   Whatever the source: every word on screen is typeset in code, never baked into an image; a generated plate is only ever an illustration behind a graphic, tagged `ILLUSTRATION / illustration` for as long as it is visible, and never stands in for the event, a place in the news, or a person. No generated anchor.
 4. **Photo and footage licences** (judge each file on its own page, not the search result):
    - **Wikimedia Commons**: CC0, public domain or CC BY (credit author, title, licence on the end card and in `CREDITS`). Not used: CC BY-SA, "no known restrictions", unclear licences, YouTube re-uploads, colourised or "restored" versions.
    - **U.S. federal agencies** (NASA, NOAA, NARA, USGS…): public domain; check the page does not credit a contractor or third party.
@@ -161,7 +153,7 @@ Where each move lives in the demo's code: DEMO.md (upstream only, `DEMO.md`) (bu
 - **Masked type peeking in.** A push-in title clipped by a mask shows its top edge before it moves if the travel distance doesn't clear the mask; start it fully below and don't draw at progress 0.
 - **Words stronger than the source.** "Request for information" is not "investigation" or "penalty"; write "no fine, no case opened" or "for the first time" only if a source says so — and check the institution's own pages, which can contradict a report ("first requests" may have gone out months earlier).
 - **Thresholds depend on the reference.** "Bear market" = −20 % from _which_ high? Name the reference on the axis; from a different peak the claim can be false.
-- **Attribute what only a report says.** When the official source does not name the companies, the graphic carries "据… 报道 / reported by …" and so does the voice.
+- **Attribute what only a report says.** When the official source does not name the companies, the graphic carries "reported by …" and so does the voice.
 - **A schematic posing as data.** Rolling counters on a close price flash values that never existed; set the close with a mask push instead. Don't label axes the data doesn't support.
 - **Source lines under the strap.** Right-aligned mono 13 px: ≤ 36 characters.
 - **Stamps over key words.** A stamp hit can mask the voice ("fines"); take the brass off the stamp and low-pass its clack.
@@ -182,21 +174,11 @@ Decide per film: the channel's name, plate and accent colour; how many items (on
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Week in AI
 
-### L9 · 卫星地图简报
-
-#### L9 卫星地图简报（Satellite Briefing）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：卫星照着地图去找咸海，找到的是沙漠；只有筑了坝的那一块回来了。
-- 适合：讲地点、范围
-
-#### 风格提示词
+### L9 · Satellite Briefing
 
 #### Satellite Briefing — Style Prompt
 
@@ -313,21 +295,11 @@ The agent decides the place or places, whether there is a claim layer, which dat
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Map Still Says Sea
 
-### L10 · 工程方案比较墙
-
-#### L10 工程方案比较墙（Engineering Briefing Board）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：一条河要架桥，四种桥型在一面简报墙上逐个受检，拍板的是桥下要过的船。
-- 适合：几个方案放在一起比
-
-#### 风格提示词
+### L10 · Engineering Briefing Board
 
 #### Engineering Briefing Board — Style Prompt
 
@@ -439,7 +411,7 @@ A minimal world (`node demo/kit/batch.mjs park.json`; `fetch_fonts.py park.json`
   "elements": [
     {
       "type": "tag",
-      "text": "地下车库",
+      "text": "underground garage",
       "xy": [560, 800],
       "size": 60,
       "arrive": { "t": 0.2, "kind": "swing" }
@@ -456,7 +428,7 @@ A minimal world (`node demo/kit/batch.mjs park.json`; `fetch_fonts.py park.json`
     {
       "type": "ink",
       "kind": "write",
-      "text": "120 米",
+      "text": "120  m",
       "xy": [1360, 940],
       "size": 100,
       "color": "blue",
@@ -464,7 +436,7 @@ A minimal world (`node demo/kit/batch.mjs park.json`; `fetch_fonts.py park.json`
     },
     {
       "type": "stamp",
-      "text": "首选",
+      "text": "preferred",
       "xy": [1500, 700],
       "size": 110,
       "rot": -8,
@@ -486,21 +458,11 @@ The agent decides per film: structure, which objects are photographed, plan vs e
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Ship Decides
 
-### L11 · 激光点云扫描
-
-#### L11 激光点云扫描（LiDAR Survey）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：激光点云剥掉一片森林的树冠，露出当年农田的石墙：3.4 公里。
-- 适合：科技感，"扫一遍"
-
-#### 风格提示词
+### L11 · LiDAR Survey
 
 #### LiDAR Survey — Style Prompt
 
@@ -619,21 +581,11 @@ The agent decides the place and dataset, which classes to peel or keep, the fron
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Fields Under the Forest
 
-### L12 · 白模投影
-
-#### L12 白模投影（Projection on White Model）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：投影机把数据一层层刷上鹿特丹白模：从 1940 年的空洞到今天的塔楼。
-- 适合：把数据投到白色模型上
-
-#### 风格提示词
+### L12 · Projection on White Model
 
 #### Projection on White Model — Style Prompt
 
@@ -749,21 +701,11 @@ Decide per film: place and scale, which layers in what order, their colours, the
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 How a Flattened City Grew Back
 
-### L13 · 数据实体化
-
-#### L13 数据实体化（Data Physicalization）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：十二年风电和太阳能装机叠成实物，绕表盘升成两条螺旋，2021 年太阳能反超。
-- 适合：数字变成一堆实物
-
-#### 风格提示词
+### L13 · Data Physicalization
 
 #### Data Physicalization — Style Prompt
 
@@ -803,7 +745,7 @@ Example (our demo): sweep #C4BEB4, walnut base, aluminium #C8CCD1 (metal), acryl
 
 - **Roles**: a light grotesk for numbers (e.g. Inter 200–300; the hero reading 130–170 px, a stack reading 46–56 px); a sans for labels and verdicts in the film's language (e.g. Noto Sans SC 500, 24–46 px); a monospace for units, years and source lines (20–24 px); a serif only for the title. OFL, self-hosted, CJK subset.
 - **A reading** = a dot on the object, a 1.4 px leader, a small swatch of the series' material, the category line, then the value and unit, on a translucent paper plate (~84 %). Two readings of one pair stack in one column, larger value on top.
-- **The source line** (dataset, publisher, year, licence, e.g. "数据：IRENA (2026)，经 Our World in Data 整理 · CC BY 4.0") is in frame with the data, small (20–22 px, ink at ~60 %) in a corner away from the subtitles, at least from the first reading to the summary, and on the title card.
+- **The source line** (dataset, publisher, year, licence, e.g. "data:IRENA (2026),via Our World in Data compiled · CC BY 4.0") is in frame with the data, small (20–22 px, ink at ~60 %) in a corner away from the subtitles, at least from the first reading to the summary, and on the title card.
 - **A verdict** sits in the upper-left third on its own plate in the accent colour, underlined by a growing rule; it appears only after the readings it judges have been still for ≥ 2.5 s.
 - **Subtitles**: bottom-left, a 2 px ink rule and a paper plate fading right; if the film is bilingual, the film's language on top; each line one line only, measured with the real font (`nowrap`), split into two cues rather than wrapped. Hold ≥ max(1.8 s, speech + 0.6 s).
 - Labels hold ≥ CJK characters ÷ 4.5 + 1.5 s / letters ÷ 15 + 1.5 s; a counter reports its landing value; nothing below 20 px.
@@ -866,7 +808,7 @@ The subject fills at least a third of the frame height at key moments; readings 
 
 #### Sources, licences, facts
 
-- **Statistics for a new topic**: Our World in Data (each chart's "About this data" names the original source; CC BY 4.0 — credit both), World Bank Open Data (CC BY 4.0), Eurostat (CC BY 4.0), US Census / BLS / EIA (public domain); UN Data, IRENA, IEA free tables and other national statistics offices (e.g. 国家统计局): check each dataset's terms. Search the portal for the indicator, download the CSV, keep the file and its metadata in the project's `data/`.
+- **Statistics for a new topic**: Our World in Data (each chart's "About this data" names the original source; CC BY 4.0 — credit both), World Bank Open Data (CC BY 4.0), Eurostat (CC BY 4.0), US Census / BLS / EIA (public domain); UN Data, IRENA, IEA free tables and other national statistics offices (e.g. National Bureau of Statistics): check each dataset's terms. Search the portal for the indicator, download the CSV, keep the file and its metadata in the project's `data/`.
 - **Licences**: CC0, public domain and CC BY are fine with a credit. ODbL, CC BY-SA, "no known restrictions" or "free for non-commercial use" are not CC0: name the terms to the user and ask before using them. Textures and HDRIs: Poly Haven / ambientCG (CC0).
 - **The user's own numbers** (annual report, ESG data, sales): ask for them and for the document they come from; never invent or round them into a better story. Never let generated images stand in for real data or material.
 - **Keep a FACTS.md in the project folder** — each on-screen number and spoken claim, its source URL, the quoted wording or row, and how any derived value (ratio, difference, units per piece) was computed — and deliver it with the film.
@@ -883,21 +825,11 @@ Decided per film: the unit and its materials, the base and its shape, which seri
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Two Spirals
 
-### L14 · 爆炸图拆解
-
-#### L14 爆炸图拆解（Exploded Teardown）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：开源键盘的一半在一次环绕中逐层拆开，看到主控再合拢，标上真实尺寸。
-- 适合：拆开看里面，比如 AI 由哪几部分组成
-
-#### 风格提示词
+### L14 · Exploded Teardown
 
 #### Exploded Teardown — Style Prompt
 
@@ -1025,21 +957,11 @@ Decided per film: which product and revision, which layers to separate and in wh
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 21 Keys, Opened
 
-### L15 · 显微镜故事
-
-#### L15 显微镜故事（Microscope Story）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：一镜从肝组织玻片推到单个细胞核，两个圆逐像素数出 2.4 倍的蓝。
-- 适合：一层层放大，讲眼睛、神经这类感知科普很合适
-
-#### 风格提示词
+### L15 · Microscope Story
 
 #### Microscope Story — Style Prompt
 
@@ -1148,21 +1070,11 @@ The agent decides the specimen, the stain or modality, what is counted, the came
 
 How our demo was made (story, shots, score, title card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Measured Blue
 
-### L16 · 档案灯箱
-
-#### L16 档案灯箱（Archive Light Table）
-
-- 分类：L Lemo-Opuscar · 实证影像
-- 长什么样：电报说最长飞了 57 秒；放大镜下，莱特兄弟的底片和档案说是 59 秒。
-- 适合：翻旧资料、回忆
-
-#### 风格提示词
+### L16 · Archive Light Table
 
 #### Archive Light Table — Style Prompt
 
@@ -1272,21 +1184,11 @@ The agent decides the objects, their order, the story, which native moves to spe
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Two Seconds Short
 
-### L17 · 蜡笔儿童绘本
-
-#### L17 蜡笔儿童绘本（Crayon Picture Book）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：月亮失眠了，小女孩爬上屋顶给它唱摇篮曲。
-- 适合：温暖、童年、回忆
-
-#### 风格提示词
+### L17 · Crayon Picture Book
 
 #### Crayon Picture Book — Style Prompt
 
@@ -1396,8 +1298,6 @@ You decide the structure, the characters (or none), the page, the opening, the e
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Moon Can't Sleep

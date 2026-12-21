@@ -1,10 +1,10 @@
 # Cutroom 实时动效库
 
-374 个编号映射到 335 张主卡。正式组件按需编译自内置 Skill 的 references/draw.md。缩略图只绘制当前可见项，详情使用 Canvas 或 Three.js，播放时无需 MP4。下载的 .draw.js 是 Cutroom 绘制函数体，宿主提供 root、t、frame、gsap、cm，root 内含 1920×1080 的 canvas。默认 6 秒，共 180 帧。MF1 小克手绘剪辑小剧场为 900 帧，MF2 鱼眼短信为 60 帧。MF2 在宽屏中居中保留原画幅。可调整 params.zoom 和 params.speed，建议 0.8–1.2。音轨单独存放，项目使用时须单独导入。跨平台字体可能不同。
+376 个编号映射到 337 张主卡。正式组件按需编译自内置 Skill 的 references/draw.md 和 references/draw-crafted/ 分卷。缩略图只绘制当前可见项，详情使用 Canvas 或 Three.js，播放时无需 MP4。下载的 .draw.js 是 Cutroom 绘制函数体，宿主提供 root、t、frame、gsap、cm，root 内含 1920×1080 的 canvas。默认 6 秒，共 180 帧。MF1 小克手绘剪辑小剧场为 900 帧，MF2 鱼眼短信为 60 帧。EV1 模型评分柱 270 帧，EV2 帕累托前沿 360 帧。两款评测仅供 Agent 参考改写，示例数据不可直接进入项目。技能返回的 source 指向实际绘制文件，其中精制条目位于 references/draw-crafted/。MF2 在宽屏中居中保留原画幅。可调整 params.zoom 和 params.speed，建议 0.8–1.2。音轨单独存放，项目使用时须单独导入。跨平台字体可能不同。
 
 ## 复用
 
-在仓库根目录用 Node 24 加载 scripts/motion-library/library.mjs 中的 recipe('IH1',{speed:1.05,zoom:0.9}).scene 获取已通过 motionSceneSchema 解析的场景。按编号读取 references/draw.md#IH1，再读取同一文件的 #shared 和 parts 各节即可获得相同源码。三维配方通过 cm.webgl 执行。插入工程时仍需适配口播、登记对象并复核组合效果。
+在仓库根目录用 Node 24 加载 scripts/motion-library/library.mjs 中的 recipe('IH1',{speed:1.05,zoom:0.9}).scene 获取已通过 motionSceneSchema 解析的场景。按 video_resource_read 的 detail 回执读取 reference 和 source，再按需读取 references/draw.md 的 #shared 和 parts 各节即可获得相同源码。canDirectPrepare 为 false 时跳过试演和直接套用，改写后记录 designBrief.referenceIds 和 referenceNote。三维配方通过 cm.webgl 执行。插入工程时仍需适配口播、登记对象并复核组合效果。
 
 ## 重建和验收
 
@@ -27,7 +27,7 @@ node scripts/motion-library/preview.mjs 在 127.0.0.1:18373/live.html 提供单�
 
 ## CR-REUSE v1.1
 
-修改配方后运行 `node scripts/motion-library/build-index.mjs`。根构建会检查清单是否与内置源码同步。旧编号保留，排序按家族去重。内外 Agent 使用已有的四个资源工具和动效工作流，参数定义见 [contracts.ts](../../packages/core/src/editing/reuse/contracts.ts)。
+修改配方后运行 `node scripts/motion-library/build-index.mjs`。这一步同时更新索引和主技能文档里的绘制分卷链接。根构建会检查两者与内置源码是否同步。旧编号保留，排序按家族去重。内外 Agent 使用已有的四个资源工具和动效工作流，参数定义见 [contracts.ts](../../packages/core/src/editing/reuse/contracts.ts)。
 
 - 发现候选用 `video_resource_search` 的 `discover`。检索仅发出当前工程、会话及版本有效的引用。待审结果单列。原文件、音色和旧组件的使用沿用各自权限。
 - 试演使用同一 queryId、bindings、工程版本或精剪代次。将 `audition` 的回执传给 `compare`。校验通过只表示试片可以检查，选择依据由实际审片者提供。变速和逐段口播对齐分开使用。内置配方按 3 个有序时间点匹配，横屏 stage 以外返回适配提示。

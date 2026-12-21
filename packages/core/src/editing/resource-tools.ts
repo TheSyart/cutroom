@@ -1,3 +1,4 @@
+import { caseNote } from './reuse/case-note'
 import { withReuse } from './reuse/router'
 import { acceptProof, candidateVersion, ownerId } from './reuse/jobs'
 import { childCheck, selfCheck, submitChildCheck } from './review/asset-check'
@@ -776,7 +777,7 @@ export function createResourceTools(
       timeoutMs: 900_000,
       category: 'editing',
       description:
-        'Self-check via review. For each registered object pass objectId and its viewPilotId as pilotId, providing separate review.views.front/side/back observations. On awaiting_independent use requestAssetReview:checkId alone in the embedded agent. External hosts use cutroom_project action dispatch_review with subjectId=checkId and sha256. Without a trusted child retain a preview. Child submits only independentCheck:{checkId,review}. Approved reusable items archive automatically. If archival fails, retry the original self-check. Pass pilotId plus review for a reusable Blender/Remotion source. The exact reviewed MP4 must be reproducible from declared dependencies in a fresh checkout. To review any original, pass review with its exact sha256, verdict, reusable and concrete observed evidence. Passing reusable alternatives are archived even if never selected. Use resourceId for an existing library original, or assetId plus logo for an imported project logo (variant original, transparent or palette with sourceUrl and originalResourceId for derivatives). Omit review to archive pending, never to claim approval. Save one pending alternative by candidateId, one verifiable generated project asset by assetId, OR extract/save a reusable Character Voice (pass assetId + asVoice with optional start/end seconds, 2-30s clean speech) to the shared Global Resource Library. Does not place a clip.',
+        'Self-check via review. For each registered object pass objectId and its viewPilotId as pilotId, providing separate review.views.front/side/back observations. On awaiting_independent use requestAssetReview:checkId alone in the embedded agent. External hosts use cutroom_project action dispatch_review with subjectId=checkId and sha256. Without a trusted child retain a preview. Child submits only independentCheck:{checkId,review}. Approved reusable items archive automatically. If archival fails, retry the original self-check. For a reusable visual case pass pilotId, review and caseStudy {title,lesson,purpose,medium,technique?} with non-private labels. Check the image for sensitive material. Both adopted and unused reviewed alternatives can be collected. Case previews contain no audio or production inputs. For a reusable Blender/Remotion component omit caseStudy. The exact reviewed MP4 must be reproducible from declared dependencies in a fresh checkout. To review any original, pass review with its exact sha256, verdict, reusable and concrete observed evidence. Passing reusable alternatives are archived even if never selected. Use resourceId for an existing library original, or assetId plus logo for an imported project logo (variant original, transparent or palette with sourceUrl and originalResourceId for derivatives). Omit review to archive pending, never to claim approval. Save one pending alternative by candidateId, one verifiable generated project asset by assetId, OR extract/save a reusable Character Voice (pass assetId + asVoice with optional start/end seconds, 2-30s clean speech) to the shared Global Resource Library. Does not place a clip.',
       input: z
         .object({
           candidateId: digest.optional(),
@@ -785,6 +786,7 @@ export function createResourceTools(
           requestAssetReview: z.uuid().optional(),
           independentCheck: childCheck.optional(),
           objectId: label.optional(),
+          caseStudy: caseNote.optional(),
           review: resourceReview.optional(),
           pilotId: label.optional(),
           resourceId: digest.optional(),
@@ -806,6 +808,18 @@ export function createResourceTools(
       isConcurrencySafe: () => false,
       execute: async (args, ctx) => {
         const s = await deps.service.inspect(agentOf(ctx).session.id)
+        if (
+          args.caseStudy &&
+          (!args.pilotId ||
+            !args.review ||
+            args.objectId ||
+            args.assetId ||
+            args.resourceId ||
+            args.candidateId ||
+            args.asVoice ||
+            args.logo)
+        )
+          throw new ToolError('案例只能引用已复核的试拍。', 'invalid_resource')
         const archive = async (target: typeof args, proof?: OriginalProof) => {
           const args = target
           if (args.pilotId) {
@@ -821,6 +835,26 @@ export function createResourceTools(
                 '请单独指定试拍和复核记录。',
                 'invalid_resource',
               )
+            if (args.caseStudy) {
+              if (!proof)
+                throw new ToolError(
+                  '案例需要独立复核。',
+                  'resource_review_required',
+                )
+              const { collectCase } = await import('./reuse/cases')
+              return JSON.stringify({
+                ref: await collectCase(
+                  library.reuseRoot,
+                  s,
+                  args.pilotId,
+                  proof,
+                  args.caseStudy,
+                  ctx.signal,
+                  (await deps.service.analysisStatus().catch(() => null))
+                    ?.ffmpegPath ?? undefined,
+                ),
+              })
+            }
             return JSON.stringify(
               await library.components.collect(
                 s,

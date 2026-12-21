@@ -26,31 +26,38 @@
     last = frame
   }
   onmessage = async (e) => {
-    if (parent === window || e.source !== parent || e.origin !== new URL(location.href).origin) return
+    if (
+      parent === window ||
+      e.source !== parent ||
+      e.origin !== new URL(location.href).origin
+    )
+      return
     try {
-    const { scene, frame, zoom } = e.data
-    if (scene) {
-      clean.splice(0).forEach((f) => f())
-      const objects = structuredClone(scene.objects)
-      objects[0].draw = objects[0].draw.replace(
-        '"zoom":1,',
-        '"zoom":' + Number(zoom) + ',',
-      )
-      window.paint(objects, {
-        width: 1920,
-        height: 1080,
-        pixelWidth: Math.min(1920, Math.ceil(innerWidth * devicePixelRatio)),
-        scale: innerWidth / 1920,
-        duration: 6,
-        zones: {},
-        background: '#fff',
-        mode: scene.mode,
-      })
-      last = -1
+      const { scene, frame, zoom } = e.data
+      if (scene) {
+        clean.splice(0).forEach((f) => f())
+        const objects = structuredClone(scene.objects)
+        objects[0].draw = objects[0].draw.replace(
+          '"zoom":1,',
+          '"zoom":' + Number(zoom) + ',',
+        )
+        window.paint(objects, {
+          width: 1920,
+          height: 1080,
+          pixelWidth: Math.min(1920, Math.ceil(innerWidth * devicePixelRatio)),
+          scale: innerWidth / 1920,
+          duration: 6,
+          zones: {},
+          background: '#fff',
+          mode: scene.mode,
+        })
+        last = -1
+      }
+      await show(frame)
+      parent.postMessage({ frame }, e.origin)
+    } catch (error) {
+      parent.postMessage({ error: String(error) }, e.origin)
     }
-    await show(frame)
-    parent.postMessage({frame},e.origin)
-    }catch(error){parent.postMessage({error:String(error)},e.origin)}
   }
   parent.postMessage({ ready: true }, '*')
 </script>

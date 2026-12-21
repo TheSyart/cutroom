@@ -257,7 +257,7 @@ describe.skipIf(!ffmpeg)(
           [15, undefined],
           [0, undefined],
         ])
-        expect(infer.mock.calls[1]![0].text).toContain('节录')
+        expect(infer.mock.calls[1]![0].text).toContain('[excerpt]')
         expect(infer.mock.calls[2]![0].text).toContain(detail)
         const record = JSON.parse(
           await readFile(

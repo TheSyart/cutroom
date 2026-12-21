@@ -163,7 +163,10 @@ describe.skipIf(!ffmpeg)('Cutroom project covers', () => {
     } finally {
       release()
       receipt = await turn
-      agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      agent.session.append('turn/end', {
+        turn: 1,
+        reason: { kind: 'completed' },
+      })
     }
     const { project } = await api.videoProject.inspect(binding.sessionId)
     expect(project.assets).toHaveLength(2)

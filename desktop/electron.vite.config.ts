@@ -6,6 +6,13 @@ import vue from '@vitejs/plugin-vue'
 import { rendererCspPlugin } from './src/shared/vite-csp-plugin'
 
 const repoRoot = resolve(__dirname, '..')
+// Keep production validation with its parent schema in both processes.
+// A split here would evaluate dependent Zod declarations before initialization.
+const sharedProductionSchema = (id: string) =>
+  /\/editing\/(production\/(?:retime-)?schema|reuse\/contracts|caption-highlight)\.ts$/.test(
+    id,
+  )
+
 // SEC-05: the production CSP in the build, the dev policy (HMR) in the dev
 // server; EMPEROR_CSP_REPORT_ONLY=1 only reports violations.
 const csp = rendererCspPlugin({
@@ -26,10 +33,12 @@ export default defineConfig({
             if (id.endsWith('/editing/reuse/catalog.json'))
               return 'reuse-catalog'
             if (id.includes('/node_modules/zod/')) return 'validation'
-            // Keep shared project schemas and the mutation context below the
-            // director layer. Motion authoring imports both at runtime.
+            // Editing commands and director review both use narration bindings.
+            // Keep them beside the schemas to avoid a director ↔ motion import.
             if (
-              id.endsWith('/packages/core/src/editing/production/schema.ts') ||
+              sharedProductionSchema(id) ||
+              id.endsWith('/packages/core/src/editing/narration-bindings.ts') ||
+              id.endsWith('/packages/core/src/editing/narration-take.ts') ||
               id.endsWith('/packages/core/src/editing/mcp-operation.ts') ||
               id.endsWith('/packages/core/src/llm/error.ts')
             )
@@ -107,8 +116,8 @@ export default defineConfig({
             if (
               id.includes('/node_modules/zod/') ||
               id.endsWith('/renderer/src/csp-zod.ts') ||
-              id.endsWith('/editing/production/schema.ts') ||
-              /\/editing\/(motion-schema|motion-constants|motion-event-clock|motion-part-animation|motion-3d-schema|canvas-size|reference-plan|narration-binding(?:s|-schema)|audio-gain(?:-schema)?|caption-highlight|camera-schema|shot-direction|types)\.ts$/.test(
+              sharedProductionSchema(id) ||
+              /\/editing\/(motion-schema|motion-constants|motion-event-clock|motion-part-animation|motion-3d-schema|canvas-size|reference-plan|narration-binding(?:s|-schema)|narration-take|audio-gain(?:-schema)?|camera-schema|shot-direction|types)\.ts$/.test(
                 id,
               )
             )

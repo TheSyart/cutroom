@@ -1,3 +1,4 @@
+import { reviewRole, reviewSheetsLayout } from './review-instructions'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -120,8 +121,7 @@ export async function withCodexReview<T>(
       ephemeral: true,
       sandbox: 'read-only',
       approvalPolicy: 'never',
-      baseInstructions:
-        '你是独立媒体审查员，只按请求核对所给媒体并返回 JSON。禁止使用工具或访问其他资料。',
+      baseInstructions: 'You are an independent media reviewer. ' + reviewRole,
     })
     thread = started.thread.id
     if (!thread || started.model !== input.model)
@@ -133,10 +133,7 @@ export async function withCodexReview<T>(
         const images = w.ffmpegPath
           ? await reviewSheets(w.frames, w.ffmpegPath, signal)
           : w.frames
-        const layout =
-          images === w.frames
-            ? ''
-            : 'PNG 每张五列三行，从左到右逐行连续；末尾 JPEG 各为一帧。逐格看，visibleFrames 为实见帧数，缺失报 unreadable。'
+        const layout = images === w.frames ? '' : reviewSheetsLayout
         const items: object[] = [{ type: 'text', text: layout + w.text }]
         for (const [i, b] of [
           ...images,

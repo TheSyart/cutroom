@@ -1,3 +1,4 @@
+import { recordNarrationTake } from '../narration-record'
 import { synthesizeMacSpeech } from '../analysis/macos-speech'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, unlink } from 'node:fs/promises'
@@ -335,6 +336,7 @@ export class ProjectAnalysis {
           id: assetId,
           kind: 'audio',
           path: relPath,
+          narrationTake: recordNarrationTake(input.text, generated),
           origin: {
             kind: 'generated',
             provider: generated.provider,

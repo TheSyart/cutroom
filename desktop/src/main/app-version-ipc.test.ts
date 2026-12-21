@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 // REL-05: the renderer reads the version of the running app from main
 // (app.getVersion()), never from a string written into the preload.
 import { readFileSync } from 'node:fs'
@@ -51,9 +52,12 @@ describe('the app version over IPC (REL-05 test 5)', () => {
     expect(version).not.toHaveBeenCalled()
   })
 
-  it('ships 0.2.1: desktop, Core and both lockfiles agree', () => {
+  it('ships 0.3.0 across desktop, Core, MCP and both lockfiles', () => {
     const desktop = readJson(resolve(desktopRoot, 'package.json'))
     const core = readJson(resolve(repoRoot, 'packages', 'core', 'package.json'))
+    const mcp = readJson(
+      resolve(repoRoot, 'packages', 'cutroom-mcp', 'package.json'),
+    )
     const desktopLock = readJson(resolve(desktopRoot, 'package-lock.json')) as {
       version?: string
       packages?: Record<string, { version?: string }>
@@ -62,11 +66,33 @@ describe('the app version over IPC (REL-05 test 5)', () => {
       packages?: Record<string, { version?: string }>
     }
 
-    expect(desktop.version).toBe('0.2.1')
-    expect(core.version).toBe('0.2.1')
-    expect(desktopLock.version).toBe('0.2.1')
-    expect(desktopLock.packages?.['']?.version).toBe('0.2.1')
-    expect(desktopLock.packages?.['../packages/core']?.version).toBe('0.2.1')
-    expect(rootLock.packages?.['packages/core']?.version).toBe('0.2.1')
+    expect(desktop.version).toBe('0.3.0')
+    expect(mcp.version).toBe(desktop.version)
+    expect(
+      execFileSync(
+        process.execPath,
+        [
+          resolve(
+            repoRoot,
+            'packages',
+            'cutroom-mcp',
+            'bin',
+            'cutroom-mcp.mjs',
+          ),
+          '--version',
+        ],
+        { encoding: 'utf8' },
+      ).trim(),
+    ).toBe(desktop.version)
+    expect(rootLock.packages?.['packages/cutroom-mcp']?.version).toBe(
+      desktop.version,
+    )
+    expect(core.version).toBe(desktop.version)
+    expect(desktopLock.version).toBe(desktop.version)
+    expect(desktopLock.packages?.['']?.version).toBe(desktop.version)
+    expect(desktopLock.packages?.['../packages/core']?.version).toBe(
+      desktop.version,
+    )
+    expect(rootLock.packages?.['packages/core']?.version).toBe(desktop.version)
   })
 })

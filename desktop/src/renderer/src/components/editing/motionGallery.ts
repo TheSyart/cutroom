@@ -1,15 +1,13 @@
 import { createPortViews } from './motionPortViews'
 import { shallowRef } from 'vue'
 import { desktopBridge } from '../../api/desktopBridge'
-import families from '../../../../../../skills/motion-director/recipes/families.txt?raw'
+import families from '../../../../../../skills/motion-director/data/families.zh-CN.json'
 import type { createGl } from './recipeGl'
 export const groups = new Map<
   string,
   { name: string; ids: string[]; variants: string[] }
 >()
-for (const line of families.trim().split(/\r?\n/)) {
-  const [name, keys, , labels] = line.split('|')
-  const group = { name, ids: keys.split(' '), variants: labels.split('、') }
+for (const group of Object.values(families)) {
   for (const id of group.ids) groups.set(id, group)
 }
 export function createGallery() {

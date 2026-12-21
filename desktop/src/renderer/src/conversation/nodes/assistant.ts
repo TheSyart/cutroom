@@ -1,7 +1,6 @@
 // Per-step assistant Definition: streamed chunks fold into blocks,
-// `assistant/message` finalizes, a retry/fallback discards the failed
-// attempt's partial output, and a step or turn that closes without a message
-// freezes the partial as interrupted.
+// A final message replaces streamed blocks. Closing a step or turn
+// without a message freezes the partial response as interrupted.
 import type { TokenUsage } from '@emperor/core/runtime-contract'
 import type {
   ConversationDefinition,
@@ -52,14 +51,6 @@ function initialState(
     firstTokenTime: undefined,
     final: undefined,
     usage: undefined,
-  }
-}
-
-/** A failed attempt's partial output never belongs to the settled step. */
-function resetForRetry(state: AssistantState): AssistantState {
-  return {
-    ...initialState(state.turn, state.step, state.stepStartTime),
-    firstTokenTime: state.firstTokenTime,
   }
 }
 

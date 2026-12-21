@@ -71,8 +71,16 @@ export function takeSelection(project: VideoProject) {
   const base = pictureKey(project)
   const prior = project.production?.pilots.filter((v) => v.clipId) ?? []
   const legacy = new Map<string, boolean>()
-  return (pilot: Pilot) => {
-    const matches = prior.filter((v) => sameShot(v, pilot))
+  return (pilot: Pilot, replaceClipId?: string) => {
+    const matches = prior.filter(
+      (v) =>
+        sameShot(v, pilot) ||
+        (replaceClipId &&
+          v.clipId === replaceClipId &&
+          v.sourceId === pilot.sourceId &&
+          project.clips.find((c) => c.id === v.clipId)?.timelineStart ===
+            pilot.start),
+    )
     const current = matches[0]
     const bound = !!current && placed(project, current)
     let fresh = pilot.base === base || pilot.switchBase === base
@@ -92,12 +100,21 @@ export function carryTakes(
   before: VideoProject,
   after: VideoProject,
   shot?: Pilot,
+  retimedClipId?: string,
 ) {
   if (!before.production?.pilots.length || !after.production) return
   const inspect = takeSelection(before)
   const eligible = new Set(
     before.production.pilots
-      .filter((v) => (!shot || sameShot(v, shot)) && !inspect(v).stale)
+      .filter(
+        (v) =>
+          (!shot ||
+            sameShot(v, shot) ||
+            (retimedClipId &&
+              v.sourceId === shot.sourceId &&
+              v.start === shot.start)) &&
+          !inspect(v, retimedClipId).stale,
+      )
       .map((v) => v.id),
   )
   const next = pictureKey(videoProjectSchema.parse(after))

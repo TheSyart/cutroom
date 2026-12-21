@@ -123,7 +123,9 @@ async function main() {
   const output = resolve(__dirname, '..', 'dist', 'packaged-smoke')
   mkdirSync(output, { recursive: true })
   if (env.CUTROOM_VERIFY_MOTION_LIBRARY === '1') {
-    const { sheet, checks, installed, galleryCaptures } = record.motion
+    const { sheet, checks, installed, galleryCaptures, shots } = record.motion
+    if (new Set(shots.map((shot) => shot.id)).size !== artifact.shots)
+      throw Error('Incomplete shot playback checks')
     const ids = Object.keys(
       require('../../packages/core/src/editing/reuse/port-lock.json'),
     )
@@ -150,11 +152,17 @@ async function main() {
     )
     writeFileSync(
       join(output, name + '.json'),
-      JSON.stringify({ artifact, installed, checks, galleryCaptures }, null, 2),
+      JSON.stringify(
+        { artifact, installed, checks, shots, galleryCaptures },
+        null,
+        2,
+      ),
     )
     console.log(
       'Motion gallery checks',
       checks.length,
+      'camera shots',
+      shots.length,
       'local ports',
       installed.length,
     )

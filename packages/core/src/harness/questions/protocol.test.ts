@@ -261,8 +261,9 @@ it('runs both caption questions through IPC and reopens their persisted receipts
   try {
     const agent = api.host.agentFor(owner)
     agent.session.append('turn/start', { turn: 1 })
-    const toolResults: Array<Awaited<ReturnType<typeof api.host.tools.execute>>> =
-      []
+    const toolResults: Array<
+      Awaited<ReturnType<typeof api.host.tools.execute>>
+    > = []
     const run = (async () => {
       for (const { id, question, options, multiSelect } of templates) {
         toolResults.push(

@@ -4,6 +4,7 @@ import {
   type ToolRunContext,
   zodParameters,
 } from '../../harness/tools/definition'
+import { casePreview, setCaseListed } from './cases'
 import { projectOperation } from '../mcp-operation'
 import type { VideoProjectToolDeps } from '../project-tool-types'
 import {
@@ -25,6 +26,8 @@ import { compare, verify, type Receipt } from './compare'
 import { audition, renderPackage } from './audition'
 import {
   shown,
+  recordVisit,
+  usage,
   enabled,
   enqueueAccepted,
   ownerId,
@@ -93,7 +96,19 @@ async function route(
   }
   tool.signal.throwIfAborted()
   const archiveOwner = ownerId(project)
-  if (req.mode === 'discover') return discover(scope, req)
+  if (req.mode === 'discover') {
+    const page = await discover(scope, req)
+    if (!snap.readOnlyReason)
+      recordVisit(
+        root,
+        archiveOwner,
+        page.hits.map((h) => h.ref),
+        'shown',
+      )
+    return page
+  }
+  if (req.mode === 'usage')
+    return { entries: usage(root, snap.project, req.id) }
   if (req.mode === 'archive_status')
     return { jobs: status(root, archiveOwner, req.jobId) }
   if (req.mode === 'detail' || req.mode === 'compare') {
@@ -106,12 +121,29 @@ async function route(
         ),
       )
     }
+    const previews = new Map<string, string>()
+    for (const ref of req.refs)
+      if (ref.kind === 'case')
+        previews.set(ref.id, await casePreview(root, ref))
+    if (!snap.readOnlyReason)
+      recordVisit(root, archiveOwner, req.refs, 'inspected')
     return hits.map((h) => {
+      if (h.ref.kind === 'shot' || h.ref.kind === 'case')
+        return {
+          ...h,
+          ...(h.ref.kind === 'case' ? { media: previews.get(h.ref.id) } : {}),
+          canDirectPrepare: false,
+          adaptGuide:
+            h.ref.kind === 'shot'
+              ? 'Read camera-and-transitions ' +
+                h.reference +
+                '. Adapt the idea to the available views, layers and shot boundaries. Cite the ID and version. Do not insert study media.'
+              : 'Use this reviewed example as a reference only. Recheck the present facts and assets. Cite its ID and version without copying private inputs.',
+        }
       const item = h.ref.scope === 'builtin' ? recipes.get(h.ref.id) : undefined
       const port = item && portFor(item.id)
       const sourceFile =
-        item &&
-        typeof (item as { sourceFile?: string }).sourceFile === 'string'
+        item && typeof (item as { sourceFile?: string }).sourceFile === 'string'
           ? (item as { sourceFile?: string }).sourceFile!
           : 'references/draw.md'
       const tier = item
@@ -145,13 +177,20 @@ async function route(
                     fallbackSource: sourceAnchor,
                   }
                 : {}),
-              canDirectPrepare: true,
+              canDirectPrepare: h.usageMode !== 'reference_adapt',
               adaptGuide:
-                tier === 'style_guide'
-                  ? `【风格规范参考（轻量画廊草图）】该款核心技法位于 ${item.ref}（${sourceAnchor} 仅为轻量预览草图，非完整成品建模）。请优先读取 ${item.ref} 掌握材质、配色与镜头语法，再用 video_motion_begin/object 精制贴合当前剧情的原生动效，并在 designBrief.referenceIds 登记 ["${item.id}"]。`
-                  : `【精细原版/旗舰（${tier}）】16:9 stage 且无需改写文案/数据时，可直接 video_resource_use(audition→prepare)；` +
-                    `需贴合具体口播文案、数据、竖屏或 overlay 时，读取 motion-director 的 ${item.ref} 与 ${sourceAnchor}（含 shared/依赖块），` +
-                    `吸收其精细结构、色板与运镜语法编写 video_motion_begin/object，并在 designBrief.referenceIds 登记 ["${item.id}"]。`,
+                (item.referenceOnly
+                  ? 'Reference adaptation only. Recompute the comparison, speech and composition with this project’s evidence. Never put the sample on the timeline. Use native layers or a registered production flow. '
+                  : tier === 'style_guide'
+                    ? 'The preview is a sketch. Use the style reference for material, palette and motion before building the scene. '
+                    : 'Use audition and prepare only for a matching 16:9 stage with unchanged copy and data. Adapt custom copy, data, overlays and other aspect ratios. ') +
+                'Read motion-director ' +
+                item.ref +
+                ', ' +
+                sourceAnchor +
+                ' and references/draw.md#shared. For native work use video_motion_begin and video_motion_object with designBrief.referenceIds ["' +
+                item.id +
+                '"] and explain the change in referenceNote.',
               events: item.events,
               trackHash: item.track,
               parameters: { speed: [0.8, 1.2], zoom: [0.8, 1.2] },
@@ -181,6 +220,8 @@ async function route(
     return prior.response
   }
   async function execute() {
+    if (req.mode === 'case_visibility')
+      return setCaseListed(root, req.ref, req.listed, project)
     if (
       req.mode === 'nominate' ||
       req.mode === 'retry' ||
@@ -210,6 +251,11 @@ async function route(
       throw new ToolError('试演未启用。', 'preview_unavailable')
     const refs = req.mode === 'prepare' ? [req.ref] : req.refs
     const { hits, q } = lookup(scope.owner, req.queryId, refs)
+    if (hits.some((h) => h.usageMode === 'reference_adapt'))
+      throw new ToolError(
+        '该示例仅供参考改写。请用 video_resource_read 的 detail 查看源码和改写方法。',
+        'unsupported_slot',
+      )
     if (hits.some((h) => !['ready', 'project_only'].includes(h.access)))
       throw new ToolError('候选尚不可用。', 'resource_review_required')
     const b = req.bindings ?? bindings.parse({})
@@ -311,13 +357,13 @@ const schemas: Record<string, z.ZodType<Request>> = {
 }
 const hints: Record<string, string> = {
   video_resource_search:
-    'mode=discover with intent {goal,kinds,query?,events?,avoid?,localOnly?} searches the built-in 374-style motion library (with tags, 11 scene presets: 开场钩子/概念讲解/数据对比/代码与界面/流程与时间线/字效与金句/转场与镜头/情绪与氛围/东方国风/机械与3D/角色与叙事, and useHint), current project and reviewed personal library. Search kinds:["recipe","native","component"] BEFORE authoring any new motion scene. Return refs with queryId. Use localOnly:false for permitted sound searches after local misses.',
+    'mode=discover with intent {goal,kinds?,query?,events?,avoid?,scope?,purpose?,technique?,medium?,localOnly?} searches recipes, native scenes, components, shots, reviewed cases and media. Use a targeted lookup for a new creative decision. Skip mechanical fixes. Use localOnly:false for permitted sound searches after local misses.',
   video_resource_read:
-    'mode=detail or compare with queryId,refs (returns desc, fit, tags, scenes, useHint, palette, reference, source references/draw.md#<ID>, and adaptGuide for direct reuse vs reference-guided authoring); for compare pass matching evidenceIds. mode=archive_status lists archive jobs.',
+    'mode=detail or compare with queryId,refs (returns desc, fit, tags, scenes, useHint, palette, reference, exact source, canDirectPrepare and adaptGuide. When canDirectPrepare=false, read the cited references and adapt without audition or prepare); for compare pass matching evidenceIds. mode=archive_status lists archive jobs. mode=usage with optional id reports viewing, application and delivery separately for this project.',
   video_resource_use:
-    'mode=audition with refs or prepare with ref and decision {reason,auditionId} for direct reuse of matching 16:9 stage recipes/ports or personal archives. Include queryId,requestId,expectedRevision (draft: runId,generation), identical bindings. For bespoke script-specific scenes (custom copy/data/overlay/vertical), read detail + references/draw.md#<ID> to adapt via video_motion_begin(designBrief.referenceIds) + video_motion_object instead of forcing prepare.',
+    'mode=audition with refs or prepare with ref and decision {reason,auditionId} for direct reuse of matching 16:9 stage recipes/ports or personal archives. Include queryId,requestId,expectedRevision (draft: runId,generation), identical bindings. For bespoke script-specific scenes (custom copy/data/overlay/vertical), read detail + its source and reference to adapt via video_motion_begin(designBrief.referenceIds) + video_motion_object instead of forcing prepare.',
   video_resource_collect:
-    'mode=nominate with sceneId or retry/withdraw/restore with jobId. Include expectedRevision and requestId. This never grants approval.',
+    'mode=case_visibility with ref,listed on a case collected by this project or mode=nominate with sceneId or retry/withdraw/restore with jobId. Include expectedRevision and requestId. This never grants approval.',
 }
 // Keep object-root schemas for host adapters that reject top-level unions.
 // Strict branch validation is repeated at execution for direct host callers.

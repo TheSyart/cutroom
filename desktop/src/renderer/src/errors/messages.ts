@@ -72,6 +72,12 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_project_name: '项目名称不能为空，且不能超过 200 个字符。',
   stale_revision: '工程或试演版本已变化，请重新检索后再试。',
   missing_dependency: '动效所需的素材或参数不完整，请检查后再试。',
+  memory_unavailable: '暂时无法打开本机创作记忆，请检查数据目录并重试。',
+  production_job_conflict:
+    '渲染请求与当前任务或工程版本不一致，请先核对制作记录。',
+  production_job_missing: '找不到这次渲染，请检查工程中的试片和作业状态。',
+  production_queue_full: '正在处理的渲染任务已满，请稍后再试或先取消已有任务。',
+  retime_conflict: '这次替换会影响受保护的内容，请先调整衔接或时长安排。',
   revision_conflict: '工程已在其他位置更新，请重新加载后再编辑。',
   analysis_unavailable: '媒体分析服务不可用，请重启应用后重试。',
   analysis_cancelled: '媒体分析已取消。',
@@ -166,6 +172,8 @@ export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   asset_changed: '素材在分析期间改变，请重试。',
   invalid_analysis_path: '分析缓存目录不可用。',
   empty_video_project: '请先添加需要导出的片段。',
+  invalid_generated_audio:
+    '这段生成的音频无法处理，请检查原始录音、时间戳和停顿范围。',
   invalid_audio: '这个音频素材没有可用的音轨，请检查文件。',
   media_check_failed: '无法检查媒体，请检查素材与 FFmpeg 后重试。',
   master_peak_exceeded: '编码后的真峰值超过工程上限，请检查混音设置后重试。',

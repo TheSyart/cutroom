@@ -27,7 +27,7 @@ async function flush(): Promise<void> {
   }
 }
 
-describe('MotionStylePicker & 374-style catalog', () => {
+describe('MotionStylePicker & 376-style catalog', () => {
   it('finds both MotionFace scenes through their shared and individual keywords', () => {
     const ids = (query: string) =>
       filterMotionStyles('ALL', query).map((item) => item.id)
@@ -37,19 +37,19 @@ describe('MotionStylePicker & 374-style catalog', () => {
     expect(ids('fisheye')).toContain('MF2')
   })
 
-  it('exposes all 374 concrete styles across 11 series tabs plus ALL with rgb palettes', () => {
-    expect(MOTION_STYLE_ITEMS).toHaveLength(374)
+  it('exposes all 376 concrete styles across 11 series tabs plus ALL with rgb palettes', () => {
+    expect(MOTION_STYLE_ITEMS).toHaveLength(376)
     expect(MOTION_STYLE_SERIES).toHaveLength(12)
     expect(MOTION_STYLE_SERIES[0]).toEqual({
       id: 'ALL',
       name: '全部风格',
-      count: 374,
+      count: 376,
     })
     const sum = MOTION_STYLE_SERIES.slice(1).reduce(
       (acc, s) => acc + s.count,
       0,
     )
-    expect(sum).toBe(374)
+    expect(sum).toBe(376)
     for (const item of MOTION_STYLE_ITEMS) {
       expect(item.id.length).toBeGreaterThan(0)
       expect(item.name.length).toBeGreaterThan(0)
@@ -88,19 +88,19 @@ describe('MotionStylePicker & 374-style catalog', () => {
 
     expect(
       document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('374 / 374 款')
+    ).toContain('376 / 376 款')
 
     const dialog = document.querySelector('dialog.cr-catalog')!
-    expect(dialog.getAttribute('aria-label')).toBe('动效库')
-    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(335)
-    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(335)
+    expect(dialog.getAttribute('aria-label')).toBe('动效系列')
+    expect(dialog.querySelectorAll('[data-style-option]')).toHaveLength(337)
+    expect(dialog.querySelectorAll('.cr-visual-card canvas')).toHaveLength(337)
 
     // Switch to Z series (15 styles)
     document.querySelector<HTMLButtonElement>('[data-series-tab="Z"]')!.click()
     await flush()
     expect(
       document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('15 / 374 款')
+    ).toContain('15 / 376 款')
 
     // Switch to ALL and search B6
     document
@@ -236,9 +236,7 @@ describe('MotionStylePicker & 374-style catalog', () => {
       .querySelector<HTMLButtonElement>('[data-tier-tab="CRAFTED"]')!
       .click()
     await flush()
-    expect(
-      document.querySelector('[data-style-option="IH1"]'),
-    ).not.toBeNull()
+    expect(document.querySelector('[data-style-option="IH1"]')).not.toBeNull()
     expect(document.querySelector('[data-style-option="L1"]')).toBeNull()
 
     // Filter by scene preset 机械与3D within CRAFTED
@@ -271,8 +269,15 @@ describe('MotionStylePicker & 374-style catalog', () => {
     expect(directive).toContain('B6')
     expect(directive).toContain('references/catalog/series-ag.md#B6')
     expect(directive).toContain('CN1')
+    expect(directive).toContain('reference and source')
+    expect(directive).not.toContain('references/draw.md#B6')
+    const pair = formatMotionStyleDirective(['EV1', 'EV2'])
+    expect(pair).toContain('references/draw-crafted/benchmark.md#EV1')
+    expect(pair).toContain('references/draw-crafted/benchmark.md#EV2')
+    expect(pair).toContain('for adaptation only')
+    expect(pair).toContain('referenceNote')
     const once = prependMotionStyleDirective('做一段 10 秒开场动画', ['B6'])
-    expect(once).toMatch(/^\[指定动效风格：B6 .+\]\n做一段 10 秒开场动画$/)
+    expect(once).toMatch(/^\[Motion references B6 .+\]\n做一段 10 秒开场动画$/)
     expect(prependMotionStyleDirective(once, ['B6'])).toBe(once)
   })
 })

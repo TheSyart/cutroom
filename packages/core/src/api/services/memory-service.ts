@@ -34,7 +34,6 @@ import type { ProjectStore } from '../../projects/store'
 
 import type { Session } from '../../session-log/session'
 import { LOG_FILE } from '../../session-log/store'
-import type { SessionEvent } from '../../session-log/types'
 import type { SessionStore } from '../../sessions/store'
 import { relativePortableOrAbsolute } from '../../util/paths'
 

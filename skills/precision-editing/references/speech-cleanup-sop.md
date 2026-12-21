@@ -13,29 +13,29 @@ Detailed keep/cut decision standards, substantive whitelists, and breath-guard r
 ### P1 · Fillers & Substantive Whitelist
 
 - **Always cut (`high` confidence)**:
-  - Standalone meaningless filler particles: `"嗯"`, `"呃"`, `"额"`, `"啊"`, `"诶"`, `"哎"`, `"哦"`, `"嘛"`, `"嘶"`.
-  - Stuttered double-hedges: `"那那"`, `"就是就是"`, `"那个那个"`, `"然后然后"`, `"但是但是"`, `"还有还有"`, `"这个这个"`.
-  - Trailing hesitation drawls: `"……然后呢（停顿）……"`, `"……就是说（停顿）……"`.
+  - Standalone particles with no meaning in context. See data/speech.zh-CN.json#particles.
+  - Stuttered double hedges. See the stutteredHedges group.
+  - Drawn-out hesitation before an abandoned thought. Compare the drawls group.
 - **Context-check before cutting (`medium` confidence — never blind-cut)**:
   - **KEEP substantive usages**:
-    - Demonstrative + noun: `"那个方案"`, `"这个套餐"`, `"那三档"`;
-    - Copula / emphasis: `"5 小时就是 4817 万"`, `"这就是原因"`;
-    - Clear logical pivots: `"先用起来，然后不够再升档"`, `"其实单位成本很接近"`.
+    - A demonstrative that selects a particular noun or tier.
+    - A copula or emphasis that ties a number to its interpretation.
+    - A meaningful pivot linking conditions or showing disagreement.
   - **CUT pure verbal tics**:
-    - Sentence-initial empty starters (`"那我们来看…"`, `"那旧的 99 元…"`, `"那大家…"`) preceded by a pause and carrying no referent — cut cleanly with `guardSeconds: 0.02` so the following consonant stays crisp.
+    - For a context-free opening after a pause, trim the empty starter with guardSeconds set to 0.02 and listen for the next consonant.
 
 ### P2 · Explicit & Implicit Self-Corrections
 
-- **Explicit corrections**: Whenever the speaker says `"不对"`, `"说错了"`, `"讲错了"`, `"重来"`, `"不是"`, `"等等"`, or `"重新说"`, cut **both** the correction cue AND the entire mistaken preceding phrase up to the first word of the clean retake.
-- **Implicit rapid restarts (most frequently missed in Chinese speech!)**: Speakers often re-say a number, brand name, or phrase without saying `"不对"`:
-  - `"那本期关于 kimi q 本期关于 kimi k3 本期关于 kimi k3.1 pro"` -> keep only `"本期关于 kimi k3.1 pro"`.
-  - `"或者说月持不 或者说月持不够的重度 或者说月持不住 或者说月持不够的重度个人用户"` -> keep only `"或者说月持不够的重度个人用户"`.
-  - `"经常撞到 pro 限额的 那经常撞到 pro 限制再考虑扩仓"` -> keep only `"经常撞到 pro 限制再考虑扩仓"`.
-  - `"我们的观察值大概增加了 我们的观值 我们的观察值约增加了 33%"` -> keep only `"我们的观察值约增加了 33%"`.
+- **Explicit corrections.** When a speaker abandons a wrong phrase, remove that phrase and the correction cue up to the clean restart. Check for a real correction before acting on correctionCues. A negation or a request to wait can be meaningful.
+- **Implicit rapid restarts.** Listen for repeated numbers, brand names and phrases with no correction cue. Compare the four raw/keep pairs in data/speech.zh-CN.json#restarts.
+  - A brand or model is restarted twice before the full designation arrives.
+  - Several partial predicates precede the final complete phrase about a heavy user.
+  - Two nearly synonymous limits compete. Preserve the version leading to the recommendation.
+  - A statistic is restarted until the complete subject, direction and percentage are audible.
 
 ### P3 · Repeated Take Selection
 
-- ASR often splits two repeated takes with `"。"` or `"？"` (e.g., `"那老用户呢，可以保留原有资格。"` -> `"但是老用户呢，可以保留原有资格。"` or `"那月值呢？"` -> `"那月值呢？"`).
+- ASR can separate successive takes with a period or question mark. Check identical questions and repeated answers with different initial conjunctions. Use the punctuationPairs group for Mandarin examples.
 - **Selection rule**:
   1. Keep the single take with complete information, clear articulation, and zero hesitation (almost always the **final** take).
   2. If the final take slurs or drops a word while the earlier take is crisp and complete, keep the earlier take and cut the later one.

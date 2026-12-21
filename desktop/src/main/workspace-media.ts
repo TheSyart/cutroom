@@ -84,7 +84,20 @@ export async function workspaceMediaResponse(
     : null
   if (!grant || size === null)
     return new Response('media not found', { status: 404 })
-  const file = { absPath: grant.absPath, mimeType: grant.mimeType, size }
+  return streamMediaFile(
+    request,
+    { absPath: grant.absPath, mimeType: grant.mimeType, size },
+    allowOrigin,
+  )
+}
+
+// Callers resolve and authorize the file first. Stream both project media
+// and packaged previews with identical seek, cancellation and HEAD behavior.
+export function streamMediaFile(
+  request: Request,
+  file: { absPath: string; mimeType: string; size: number },
+  allowOrigin: string | null = null,
+): Response {
   const headers: Record<string, string> = {
     'content-type': file.mimeType,
     'accept-ranges': 'bytes',

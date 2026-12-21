@@ -1,5 +1,6 @@
 /** Real Chromium profile round trip. Both Electron processes use a throwaway macOS home. */
 import assert from 'node:assert/strict'
+import { enterWorkbench, projectAction } from '../fullstack/workbench.mjs'
 import { createCipheriv, randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -179,7 +180,9 @@ try {
     timeout: 30000,
   })
   const page = await app.firstWindow({ timeout: 30000 })
-  await page.getByTestId('recent-project-fixture').waitFor({ timeout: 30000 })
+  await enterWorkbench(page)
+  await projectAction(page, 'manage-all')
+  await page.getByTestId('recent-project-fixture').waitFor({ timeout: 8000 })
   const state = await app.evaluate(({ app }) => ({
     app: app.getName(),
     userData: app.getPath('userData'),
@@ -201,13 +204,13 @@ try {
     asr: await window.emperor.invokeCore('videoProject.analysisStatus'),
   }))
   check(
-    'saved preferences, recent project, model and transcription credentials',
+    'preserves preferences and ASR but retires legacy chat credentials',
     () => {
       assert.equal(current.theme, 'light')
-      assert.equal(
-        current.model.models.find((entry) => entry.entryId === model.entryId)
-          ?.apiKey,
-        '***ABCD',
+      assert.deepEqual(current.model.models, [])
+      assert.equal(current.model.activeModelId, null)
+      assert.ok(
+        !JSON.stringify(current.model).includes('fixture-model-key-ABCD'),
       )
       assert.equal(current.asr.funAsrConfigured, true)
       assert.equal(current.asr.modelPath, join(target, whisper))

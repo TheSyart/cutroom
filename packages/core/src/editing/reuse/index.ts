@@ -3,7 +3,8 @@ import { portFor } from './ports'
 import { recipes, hash, recipeFrames } from './recipe'
 import type { Entry } from './contracts'
 import { createRequire } from 'node:module'
-import { mkdirSync } from 'node:fs'
+import { shotEntries } from './shots'
+import { mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 export const SCENE_PRESETS = [
@@ -19,11 +20,14 @@ export const SCENE_PRESETS = [
   '机械与3D',
   '角色与叙事',
 ] as const
-export function craftTierOf(r: {
-  id: string
-  crafted?: boolean
-  body?: string
-}, hasLocalPort: boolean): 'full_port' | 'full_source' | 'crafted' | 'style_guide' {
+export function craftTierOf(
+  r: {
+    id: string
+    crafted?: boolean
+    body?: string
+  },
+  hasLocalPort: boolean,
+): 'full_port' | 'full_source' | 'crafted' | 'style_guide' {
   if (hasLocalPort) return 'full_port'
   if (r.crafted) return 'crafted'
   if ((r.body?.length ?? 0) >= 3500) return 'full_source'
@@ -69,9 +73,15 @@ export const builtin: Entry[] = [...recipes.values()].map((r) => {
     durationMs: Math.round((recipeFrames(r.id) * 1000) / MOTION_FPS),
     engine: r.gl ? 'webgl' : 'canvas',
     editable: true,
-    access: 'ready',
+    ...(r.id === 'EV1'
+      ? { purpose: '强调细节', medium: '三维 / 实拍' }
+      : r.id === 'EV2'
+        ? { purpose: '建立联系', medium: '分层二维' }
+        : {}),
+    access: r.referenceOnly ? 'reference_only' : 'ready',
   }
 })
+export const catalogEntries = [...builtin, ...shotEntries]
 export function database<T>(
   root: string,
   name: 'index' | 'ledger',
@@ -90,16 +100,48 @@ export function database<T>(
   }
 }
 // Derived data is replaceable. No project objects, private terms or review proofs here.
+const compiled = new Map(catalogEntries.map((e) => [e, JSON.stringify(e)]))
+const projected = new Map<
+  string,
+  { signature: string; stamp: string; revision: string }
+>()
+function stamp(root: string) {
+  const info = statSync(join(root, 'index.sqlite'), { throwIfNoEntry: false })
+  return info ? [info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':') : ''
+}
+const staticDigest = hash(JSON.stringify([...compiled.values()]))
 export function refresh(root: string, changes: Entry[]) {
-  const rows = changes
-    .filter(
-      (e) =>
-        e.ref.scope === 'builtin' ||
-        (e.ref.scope === 'personal' && e.access === 'ready'),
-    )
-    .map((e) => [e.ref.kind + ':' + e.ref.id, JSON.stringify(e)] as const)
+  const included = changes.filter(
+    (e) =>
+      e.ref.scope === 'builtin' ||
+      (e.ref.scope === 'personal' && e.access === 'ready'),
+  )
+  const stable =
+    included.length >= catalogEntries.length &&
+    catalogEntries.every((e, i) => included[i] === e)
+  const signature = hash(
+    JSON.stringify(
+      stable
+        ? [staticDigest, ...included.slice(catalogEntries.length)]
+        : included,
+    ),
+  )
+  const cached = projected.get(root)
+  if (
+    cached?.signature === signature &&
+    cached.stamp &&
+    stamp(root) === cached.stamp
+  )
+    return cached.revision
+  const rows = included.map(
+    (e) =>
+      [
+        e.ref.kind + ':' + e.ref.id,
+        compiled.get(e) ?? JSON.stringify(e),
+      ] as const,
+  )
   const revision = hash(JSON.stringify(rows))
-  return database(root, 'index', (db) => {
+  database(root, 'index', (db) => {
     db.exec(
       'CREATE TABLE IF NOT EXISTS projection (k TEXT PRIMARY KEY,data TEXT); BEGIN IMMEDIATE',
     )
@@ -117,6 +159,8 @@ export function refresh(root: string, changes: Entry[]) {
     for (const k of prior.keys())
       db.prepare('DELETE FROM projection WHERE k=?').run(k!)
     db.exec('COMMIT')
-    return revision
   })
+  if (projected.size >= 32) projected.delete(projected.keys().next().value!)
+  projected.set(root, { signature, stamp: stamp(root), revision })
+  return revision
 }

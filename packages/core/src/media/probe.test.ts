@@ -60,3 +60,17 @@ describe('parseFfprobeJson', () => {
     expect(out.duration).toBe(42)
   })
 })
+
+it('recognizes complete SDR signal tags without treating an HDR or partial tag as SDR', () => {
+  const picture = {
+    codec_type: 'video',
+    color_space: 'bt709',
+    color_transfer: 'bt709',
+    color_primaries: 'bt709',
+  }
+  const read = (fields: object) =>
+    parseFfprobeJson(JSON.stringify({ streams: [{ ...picture, ...fields }] }))
+  expect(read({}).rec709).toBe(true)
+  expect(read({ color_transfer: 'smpte2084' }).rec709).toBeUndefined()
+  expect(read({ color_primaries: undefined }).rec709).toBeUndefined()
+})

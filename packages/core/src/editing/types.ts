@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { cameraClipSchema, cameraCommandSchemas } from './camera-schema'
 import { clipDuckingSchema, clipGainKeyframesSchema } from './audio-gain-schema'
 import { shotDirectionSchema } from './shot-direction'
+import { narrationTakeSchema } from './narration-take'
 import { narrationBindingSchema } from './narration-binding-schema'
 import {
   captionHighlightSchema,
@@ -183,6 +184,7 @@ export const videoAssetSchema = z
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
     generation: generatedImageMetadataSchema.optional(),
+    narrationTake: narrationTakeSchema.optional(),
     origin: z
       .discriminatedUnion('kind', [
         z.object({ kind: z.literal('imported') }).strict(),
@@ -710,6 +712,23 @@ export const videoProjectCommandSchema = z.discriminatedUnion('type', [
       offset: finite.min(-600).max(600),
     })
     .strict(),
+  z.strictObject({
+    type: z.literal('replaceNarrationTake'),
+    segmentId: id,
+    assetId: id,
+    cueTimes: z
+      .array(
+        z.strictObject({
+          subtitleId: id,
+          startSec: finite.min(0).max(86400),
+          endSec: finite.positive().max(86400),
+          highlight: captionHighlightSchema.optional(),
+        }),
+      )
+      .min(1)
+      .max(101)
+      .optional(),
+  }),
   setReferencePlanSchema,
   ...cameraCommandSchemas,
   z

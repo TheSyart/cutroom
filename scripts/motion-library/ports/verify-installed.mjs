@@ -18,8 +18,8 @@ const pins = createRequire(import.meta.url)(
 )
 const inventory = []
 assert.deepEqual(new Set(recipes.keys()), new Set(catalog.keys()))
-assert.equal(recipes.size, 374)
-assert.equal(new Set([...catalog.values()].map((x) => x.familyId)).size, 335)
+assert.equal(recipes.size, 376)
+assert.equal(new Set([...catalog.values()].map((x) => x.familyId)).size, 337)
 assert.equal(Object.keys(pins).length, 101)
 assert.equal(resolveRecipe('MF1').durationFrames, 900)
 assert.equal(resolveRecipe('MF2').durationFrames, 60)

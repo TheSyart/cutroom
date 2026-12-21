@@ -1,9 +1,6 @@
 // State-only Definitions: cumulative ledgers read backward by other
 // Definitions through `reader.previous(kind)`.
-import type {
-  SessionEventMap,
-  WireSessionEvent,
-} from '@emperor/core/runtime-contract'
+import type { SessionEventMap } from '@emperor/core/runtime-contract'
 import type {
   ConversationDefinition,
   ConversationPreviousContext,

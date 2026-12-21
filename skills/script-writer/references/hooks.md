@@ -1,37 +1,24 @@
-# 开头选择
+# Opening design
 
-### H1 · 开头选择
+### H1 · Select a mechanism
 
-以下为 16 个样本的创作归纳。按题意选机制，不照搬画面。先写第一句和首帧，再指定首次变化与声音，最后标出兑现段。
+These are observations from sixteen samples. The times locate the studied passage. They do not prescribe a hook length. Write the first line, frame, change, sound and payoff for the current audience.
 
-- 01 扩散模型 · 像素读数转坐标，保持同一张图的身份。样本回看 18.9s。
-
-- 02 声音设计 · 近似画面留给观众比较，再分离听觉变量。样本回看 12.7s。
-
-- 03 模型评测 · 榜单先给判断，再换散点展示取舍。样本回看 31.4s。
-
-- 04 分层动画 · 手势指出对象，再沿深度拉开图层。样本回看 15.7s。
-
-- 05 三维合成 · 先看贴地效果，再显出空间参照。样本回看 41.8s。
-
-- 06 节奏短片 · 字形承担节拍，句子完成时切物体。样本回看 5.79s。
-
-- 07 议题叙事 · 视觉母题带出线索，出处单独核实。样本回看 3.1s。
-
-- 08 工作流教程 · 先把繁琐工作推到眼前，再展示替代操作。样本回看 24.8s。
-
-- 09 幕后揭示 · 用同一屏幕连起操作和结果。样本回看 6.13s。
-
-- 10 双风格教学 · 角色动作接样片，再回工具示范。样本回看 15.53s。
-
-- 11 长教程 · 从图表锁定目标再展示可运行结果。样本回看 57.9s。
-
-- 12 机位预演 · 同一动作对白模和成片，突出可控制的部分。样本回看 17.08s。
-
-- 13 无旁白对照 · 固定列顺序，同时间对照，防止错配。样本回看 8.75s。
-
-- 14 语言模型 · 先让观众猜词，再数匹配次数。样本回看 46.57s。
-
-- 15 创作方法 · 从大量样本里挑出一个目标，再拆操作。样本回看 24.2s。
-
-- 16 路径可视化 · 端点不变，先看路径，再拆局部方向。样本回看 53.1s。
+| Sample               | Approach                                                                             | Review time |
+| -------------------- | ------------------------------------------------------------------------------------ | ----------- |
+| 01 Diffusion         | Read a pixel, turn its value into a coordinate and keep the same image recognizable. | 18.9 s      |
+| 02 Sound             | Let the viewer compare similar pictures, then isolate the audible variable.          | 12.7 s      |
+| 03 Model evaluation  | Invite a ranking judgment, then use a scatter plot to expose a tradeoff.             | 31.4 s      |
+| 04 Layered animation | Point at the object, then separate its layers in depth.                              | 15.7 s      |
+| 05 Compositing       | Show ground contact before revealing the spatial reference.                          | 41.8 s      |
+| 06 Rhythm            | Carry the beat in the letterforms and cut to an object at the end of the phrase.     | 5.79 s      |
+| 07 Issue             | Let a visual motif lead to a clue. Verify attribution separately.                    | 3.1 s       |
+| 08 Workflow          | Make the tedious task tangible before showing the alternative action.                | 24.8 s      |
+| 09 Behind the scenes | Keep action and result on the same screen.                                           | 6.13 s      |
+| 10 Two styles        | Connect a character gesture to the sample, then return to the tool.                  | 15.53 s     |
+| 11 Long tutorial     | Select the target on a diagram and show working output.                              | 57.9 s      |
+| 12 Camera planning   | Compare the same action in a white model and in the final shot.                      | 17.08 s     |
+| 13 Silent comparison | Keep column order and compare the same instant.                                      | 8.75 s      |
+| 14 Language models   | Invite a word prediction, then count matches.                                        | 46.57 s     |
+| 15 Creative method   | Select one subject from many samples and break down the technique.                   | 24.2 s      |
+| 16 Paths             | Keep endpoints fixed, show the route, then inspect local directions.                 | 53.1 s      |

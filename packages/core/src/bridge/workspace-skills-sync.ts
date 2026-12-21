@@ -7,6 +7,10 @@
 import { createHash } from 'node:crypto'
 import {
   cpSync,
+  readdirSync,
+  renameSync,
+  mkdtempSync,
+  writeFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -52,6 +56,40 @@ export function workspaceSkillsTargetDir(
     : join(workspaceDir, '.agents', 'skills')
 }
 
+const receipt = '.cutroom-managed'
+function contentDigest(folder: string): string {
+  const hash = createHash('sha256')
+  function walk(dir: string, prefix = '') {
+    for (const name of readdirSync(dir).sort()) {
+      if (!prefix && name === receipt) continue
+      const path = join(dir, name)
+      const stat = lstatSync(path)
+      if (stat.isDirectory()) walk(path, prefix + name + '/')
+      else if (stat.isFile())
+        hash
+          .update(JSON.stringify([prefix + name, stat.size]))
+          .update(readFileSync(path))
+      else throw Error('A managed skill must contain only regular files')
+    }
+  }
+  walk(folder)
+  return hash.digest('hex')
+}
+function installedDigest(folder: string) {
+  const marker = join(folder, receipt)
+  if (
+    !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() ||
+    !lstatSync(marker, { throwIfNoEntry: false })?.isFile()
+  )
+    return
+  const digest = readFileSync(marker, 'utf8')
+  try {
+    return contentDigest(folder) === digest ? digest : undefined
+  } catch {
+    return
+  }
+}
+
 export function syncWorkspaceSkills(
   workspaceDir: string,
   cliId: CliBridgeId,
@@ -68,15 +106,32 @@ export function syncWorkspaceSkills(
     const src = join(sourceRoot, skillName)
     if (!existsSync(join(src, 'SKILL.md'))) continue
     const dest = join(targetRoot, skillName)
-    try {
-      const stat = lstatSync(dest)
-      if (stat.isSymbolicLink() || stat.isFile() || stat.isDirectory()) {
-        rmSync(dest, { recursive: true, force: true })
+    // Do not delete user-authored or locally edited skills in a shared workspace.
+    const existing = lstatSync(dest, { throwIfNoEntry: false })
+    const previous = existing ? installedDigest(dest) : undefined
+    if (existing && !previous) continue
+    const digest = contentDigest(src)
+    if (previous !== digest) {
+      const staging = mkdtempSync(join(targetRoot, '.cutroom-sync-'))
+      const old = join(staging, 'previous'),
+        next = join(staging, 'next')
+      try {
+        cpSync(src, next, { recursive: true })
+        if (contentDigest(next) !== digest)
+          throw Error('Skill changed during sync')
+        writeFileSync(join(next, receipt), digest, { flag: 'wx' })
+        if (previous) renameSync(dest, old)
+        try {
+          renameSync(next, dest)
+        } catch (cause) {
+          if (previous) renameSync(old, dest)
+          throw cause
+        }
+        if (previous) rmSync(old, { recursive: true })
+      } finally {
+        if (!existsSync(old)) rmSync(staging, { recursive: true, force: true })
       }
-    } catch {
-      // Destination does not exist yet.
     }
-    cpSync(src, dest, { recursive: true, force: true })
     synced.push(skillName)
   }
   return synced
@@ -97,11 +152,11 @@ export function inspectSyncedWorkspaceSkills(
   const targetRoot = workspaceSkillsTargetDir(workspaceDir, cliId)
   return CUTROOM_BRIDGE_SKILLS.map((name) => {
     const file = join(targetRoot, name, 'SKILL.md')
-    if (!existsSync(file)) {
+    const digest = installedDigest(join(targetRoot, name))
+    if (!digest || !existsSync(file)) {
       return { name, source: 'missing', path: file, sha256: null }
     }
-    const body = readFileSync(file, 'utf8')
-    const sha256 = createHash('sha256').update(body).digest('hex').slice(0, 16)
+    const sha256 = digest.slice(0, 16)
     return { name, source: 'synced_builtin', path: file, sha256 }
   })
 }

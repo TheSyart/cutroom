@@ -18,7 +18,7 @@ import { UpdateUrlPolicy } from './http'
 // release must have, and the SHA256SUMS.txt / Electron marker formats that
 // REL-05's release pipeline writes.
 
-const GITHUB = 'https://github.com/TheSyart/emperor-agent/releases/download'
+const GITHUB = 'https://github.com/TheSyart/cutroom/releases/download'
 
 function release(
   tag: string,
@@ -41,7 +41,7 @@ function release(
     name: `Cutroom ${tag}`,
     draft: options.draft ?? false,
     prerelease: options.prerelease ?? preview,
-    html_url: `https://github.com/TheSyart/emperor-agent/releases/tag/${tag}`,
+    html_url: `https://github.com/TheSyart/cutroom/releases/tag/${tag}`,
     published_at: '2026-10-21T08:00:00Z',
     body: options.body ?? '',
     assets: names.map((name, index) => ({
@@ -146,7 +146,7 @@ describe('the release list', () => {
       version: '0.2.1',
       tag: 'v0.2.1',
       channel: 'stable',
-      notesUrl: 'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+      notesUrl: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
       asset: { name: 'Cutroom-0.2.1-macos-arm64.dmg', size: 1000 },
     })
     expect(update.assetUrl).toBe(

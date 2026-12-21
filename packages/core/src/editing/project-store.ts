@@ -1,3 +1,4 @@
+import { RenderJobs } from './production/render-jobs'
 import { type ProjectBaseSettingsPatch } from './project-manifest'
 import { EditingMediaCache } from './media-cache'
 import { type PreviewQuality } from './preview-quality'
@@ -49,6 +50,7 @@ export type {
 } from './project-store/contracts'
 
 export class VideoProjectService {
+  readonly renderJobs = new RenderJobs()
   private readonly services: ProjectStoreServices
   readonly motion: MotionAuthoring
   readonly mediaCache: EditingMediaCache
@@ -105,10 +107,9 @@ export class VideoProjectService {
   }
 
   open(input: VideoProjectOpenInput) {
-    return this.services.workspace.open(input).then((s) => {
-      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
-      return s
-    })
+    return this.services.workspace
+      .open(input)
+      .then((s) => this.observeAccepted(s))
   }
 
   /** Read the bound project without writing metadata or touching history. */
@@ -298,6 +299,12 @@ export class VideoProjectService {
     return this.services.resources.imageReference(snapshot, ref, signal)
   }
 
+  deriveNarrationTake(
+    ...args: Parameters<ProjectAssetImports['deriveNarrationTake']>
+  ) {
+    return this.services.imported.deriveNarrationTake(...args)
+  }
+
   importAssets(...args: Parameters<ProjectAssetImports['importAssets']>) {
     return this.services.imported.importAssets(...args)
   }
@@ -321,16 +328,29 @@ export class VideoProjectService {
   }
 
   mutate(...args: Parameters<ProjectMutations['mutate']>) {
-    return this.services.mutations.mutate(...args)
+    return this.services.mutations
+      .mutate(...args)
+      .then((s) => this.observeAccepted(s))
   }
 
   mutateBatch(...args: Parameters<ProjectMutations['mutateBatch']>) {
-    return this.services.mutations.mutateBatch(...args)
+    return this.services.mutations
+      .mutateBatch(...args)
+      .then((s) => this.observeAccepted(s))
+  }
+
+  private observeAccepted<S extends import('./types').VideoProjectResult>(
+    s: S,
+  ) {
+    if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
+    return s
   }
 
   /** Commit a completed draft as a single compare-and-swap and undo step. */
   commitEditDraft(input: VideoProjectCommitDraftInput) {
-    return this.services.mutations.commitEditDraft(input)
+    return this.services.mutations
+      .commitEditDraft(input)
+      .then((s) => this.observeAccepted(s))
   }
 
   undo(
@@ -339,10 +359,9 @@ export class VideoProjectService {
       source?: 'agent-edit'
     },
   ) {
-    return this.services.history.undo(input).then((s) => {
-      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
-      return s
-    })
+    return this.services.history
+      .undo(input)
+      .then((s) => this.observeAccepted(s))
   }
 
   redo(
@@ -351,10 +370,9 @@ export class VideoProjectService {
       source?: 'agent-edit'
     },
   ) {
-    return this.services.history.redo(input).then((s) => {
-      if (!s.readOnlyReason) this.services.options.onReuseSnapshot?.(s)
-      return s
-    })
+    return this.services.history
+      .redo(input)
+      .then((s) => this.observeAccepted(s))
   }
 
   analysisStatus() {

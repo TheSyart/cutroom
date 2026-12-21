@@ -2149,7 +2149,9 @@ it('places an overlay through the precision preview, stage and workspace-read to
           name,
           arguments: input,
           signal: new AbortController().signal,
-          agent: { id: sessionId } as import('../harness/session-handle').SessionHandle,
+          agent: {
+            id: sessionId,
+          } as import('../harness/session-handle').SessionHandle,
           deferContext: vi.fn(),
           concludeTurn: vi.fn(),
         }),
@@ -2409,7 +2411,9 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
           name: tool.name,
           arguments: input,
           signal: new AbortController().signal,
-          agent: { id: sessionId } as import('../harness/session-handle').SessionHandle,
+          agent: {
+            id: sessionId,
+          } as import('../harness/session-handle').SessionHandle,
           deferContext: vi.fn(),
           concludeTurn: vi.fn(),
         }),
@@ -2535,7 +2539,9 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
             name,
             arguments: input,
             signal: new AbortController().signal,
-            agent: { id: sessionId } as import('../harness/session-handle').SessionHandle,
+            agent: {
+              id: sessionId,
+            } as import('../harness/session-handle').SessionHandle,
             deferContext: vi.fn(),
             concludeTurn: vi.fn(),
           }),
@@ -2862,7 +2868,9 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
             name,
             arguments: input,
             signal: new AbortController().signal,
-            agent: { id: sessionId } as import('../harness/session-handle').SessionHandle,
+            agent: {
+              id: sessionId,
+            } as import('../harness/session-handle').SessionHandle,
             deferContext: vi.fn(),
             concludeTurn: vi.fn(),
           }),
@@ -2936,7 +2944,9 @@ it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
       name: compare.name,
       arguments: args,
       signal: new AbortController().signal,
-      agent: { id: sessionId } as import('../harness/session-handle').SessionHandle,
+      agent: {
+        id: sessionId,
+      } as import('../harness/session-handle').SessionHandle,
       deferContext: vi.fn(),
       concludeTurn: vi.fn(),
     })
@@ -3005,15 +3015,20 @@ it.each([true, false])(
           note: '演示稿',
         },
         signal,
-        (candidate) =>
-          service.stageProduction(
-            sessionId,
-            recipient.scope,
-            run.runId,
-            snapshot.generation,
-            candidate,
-            signal,
-          ),
+        {
+          preview: async () => {
+            throw Error('Registration must not request a timeline review')
+          },
+          apply: (candidate) =>
+            service.stageProduction(
+              sessionId,
+              recipient.scope,
+              run.runId,
+              snapshot.generation,
+              candidate,
+              signal,
+            ),
+        },
       )
     expect(await save()).toMatchObject({
       status: 'staged',
@@ -3029,3 +3044,77 @@ it.each([true, false])(
     })
   },
 )
+
+it('previews a structural production candidate and only stages the reviewed generation', async () => {
+  const { service, projects, project, sessionId } = await fixture(true)
+  const assetId = project.assets[0]!.id
+  await projects.mutate({
+    sessionId,
+    expectedRevision: project.revision,
+    command: { type: 'addClip', assetId },
+  })
+  const { runId } = await service.create(sessionId, '重新编排试片', 'new', true)
+  await service.propose(sessionId, recipient.scope, treatment)
+  await service.decide(sessionId, runId, 'allowed-once')
+  const original = await service.source(sessionId, recipient.scope)
+  const { emptyProduction } = await import('./production/schema')
+  const candidate = (start: number) => ({
+    ...applyDraftCommands(original.project, [
+      {
+        type: 'assembleRoughCut',
+        allowNonLinear: true,
+        beats: [
+          { assetId, sourceIn: start, sourceOut: 2 },
+          { assetId, sourceIn: 0, sourceOut: 1 },
+        ],
+      },
+    ]).project,
+    production: emptyProduction(),
+  })
+  const send = (
+    draft: ReturnType<typeof candidate>,
+    review?: import('./production/staging').ProductionReviewOptions,
+  ) =>
+    service.stageProduction(
+      sessionId,
+      recipient.scope,
+      runId,
+      original.generation,
+      draft,
+      new AbortController().signal,
+      review,
+    )
+  const proposal = candidate(1)
+  const preview = await send(proposal, { preview: true })
+  const id = preview.narrativeReview!.proposalId
+  expect(preview.narrativeReview?.reasons).toContain('开场倒叙或段落调序')
+  expect((await service.source(sessionId, recipient.scope)).generation).toBe(
+    original.generation,
+  )
+  const confirm = vi.fn(async () => {})
+  await expect(send(proposal)).rejects.toMatchObject({
+    code: 'narrative_preview_required',
+  })
+  await expect(send(candidate(1.2), { id, confirm })).rejects.toMatchObject({
+    code: 'narrative_preview_required',
+  })
+  expect(confirm).not.toHaveBeenCalled()
+  await expect(send(proposal, { id })).rejects.toMatchObject({
+    code: 'narrative_confirmation_required',
+  })
+  expect((await send(proposal, { id, confirm })).generation).toBe(
+    original.generation + 1,
+  )
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(
+    (await service.source(sessionId, recipient.scope)).project.clips.map(
+      (c) => c.sourceIn,
+    ),
+  ).toEqual([1, 0])
+  expect((await projects.inspect(sessionId)).project.clips).toMatchObject([
+    { sourceIn: 0, sourceOut: 2 },
+  ])
+  await expect(send(proposal, { id, confirm })).rejects.toMatchObject({
+    code: 'draft_generation_conflict',
+  })
+})

@@ -3,6 +3,8 @@ const text = z.string().trim().min(1).max(512)
 const key = z.string().trim().min(1).max(128)
 const kind = z.enum([
   'recipe',
+  'shot',
+  'case',
   'native',
   'component',
   'audio',
@@ -27,8 +29,12 @@ export const intent = z
     kinds: z
       .array(kind)
       .min(1)
-      .max(7)
-      .default(['recipe', 'native', 'component']),
+      .max(9)
+      .default(['recipe', 'native', 'component', 'shot', 'case']),
+    purpose: key.optional(),
+    medium: key.optional(),
+    technique: key.optional(),
+    scope: reference.shape.scope.optional(),
     preferredIds: z.array(key).max(12).default([]),
     events: z.array(event).max(24).default([]),
     durationMs: revision.min(1).max(3600000).optional(),
@@ -56,6 +62,7 @@ export const search = z.strictObject({
 })
 const queryId = z.uuid()
 export const read = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('usage'), id: key.optional() }),
   z.strictObject({ mode: z.literal('detail'), queryId, refs }),
   z.strictObject({
     mode: z.literal('compare'),
@@ -107,6 +114,13 @@ export const use = z
   )
 export const collect = z.discriminatedUnion('mode', [
   z.strictObject({
+    mode: z.literal('case_visibility'),
+    expectedRevision: revision,
+    requestId: key,
+    ref: reference,
+    listed: z.boolean(),
+  }),
+  z.strictObject({
     mode: z.literal('nominate'),
     requestId: key,
     expectedRevision: revision,
@@ -126,11 +140,7 @@ export type Request =
   | z.infer<typeof collect>
 export type Access =
   'ready' | 'needs_review' | 'project_only' | 'reference_only' | 'blocked'
-export type CraftTier =
-  | 'full_port'
-  | 'full_source'
-  | 'crafted'
-  | 'style_guide'
+export type CraftTier = 'full_port' | 'full_source' | 'crafted' | 'style_guide'
 export type Entry = {
   ref: Ref
   label: string
@@ -142,6 +152,17 @@ export type Entry = {
   editable: boolean
   reason?: string
   durationMs?: number
+  caseStudy?: {
+    approval: 'creator' | 'independent'
+    sourceVersion: string
+    references: Ref[]
+    pilotId?: string
+    sourceId?: string
+    currentlyPlaced?: boolean
+  }
+  purpose?: string
+  medium?: string
+  technique?: string
   category?: string
   desc?: string
   fit?: string

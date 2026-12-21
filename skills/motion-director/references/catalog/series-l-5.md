@@ -1,30 +1,22 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 5/6: L42–L52)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L42` 暗色科技发布
-- `#L43` 活体实机录屏
-- `#L44` 科幻全息界面
-- `#L45` 1930s 橡皮管卡通
-- `#L46` 80 年代赛璐璐动画
-- `#L47` 科幻情景喜剧卡通
-- `#L48` 50s 扁平卡通
-- `#L49` 16-bit 像素 RPG
+- `#L42` Dark Tech Keynote
+- `#L43` Living Screencast
+- `#L44` Sci-fi Hologram HUD
+- `#L45` 1930s Rubber Hose Cartoon
+- `#L46` 80s Cel Anime
+- `#L47` Sci-Fi Sitcom Toon
+- `#L48` Mid-century Cartoon
+- `#L49` 16-bit Pixel RPG
 - `#L50` HD-2D
-- `#L51` 微游戏快闪
-- `#L52` 综艺节奏扁平
+- `#L51` Microgame Frenzy
+- `#L52` Game Show Flat
 
-### L42 · 暗色科技发布
-
-#### L42 暗色科技发布（Dark Tech Keynote）
-
-- 分类：L Lemo-Opuscar · 信息与发布
-- 长什么样：虚构 app Tidy 的发布片：被埋掉的光标一键把几百个窗口归位。
-- 适合：发布会感
-
-#### 风格提示词
+### L42 · Dark Tech Keynote
 
 #### Dark Tech Keynote — Style Prompt
 
@@ -142,21 +134,11 @@ You decide the product's verb, the protagonist element (or none), the problem im
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Room to Think
 
-### L43 · 活体实机录屏
-
-#### L43 活体实机录屏（Living Screencast）
-
-- 分类：L Lemo-Opuscar · 信息与发布
-- 长什么样：像素小人 Clawd 搬进 Claude 应用，一镜到底演示 Plan 模式和自检。
-- 适合：录屏加一个动画角色，演示"我"怎么用 AI 工具
-
-#### 风格提示词
+### L43 · Living Screencast
 
 #### Living Screencast — Style Prompt
 
@@ -282,21 +264,11 @@ You decide the features and their order, the mascot (the product's own, or an or
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Clawd Moves In
 
-### L44 · 科幻全息界面
-
-#### L44 科幻全息界面（Sci-fi Hologram HUD）
-
-- 分类：L Lemo-Opuscar · 信息与发布
-- 长什么样：电助力车被扫描成全息线框，目标框依次锁定电池、电机、刹车。
-- 适合：未来感
-
-#### 风格提示词
+### L44 · Sci-fi Hologram HUD
 
 #### Sci-fi Hologram HUD — Style Prompt
 
@@ -426,21 +398,11 @@ Swapping `demo/content.json` and rebuilding is a technical check that the engine
 
 How our demo was made (story, shots, score, end card, build, content fields): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Volt · Spec Scan
 
-### L45 · 1930s 橡皮管卡通
-
-#### L45 1930s 橡皮管卡通（1930s Rubber Hose Cartoon）
-
-- 分类：L Lemo-Opuscar · 卡通与动画
-- 长什么样：一只咖啡杯满厨房追一块逃跑的方糖。
-- 适合：复古卡通、搞笑
-
-#### 风格提示词
+### L45 · 1930s Rubber Hose Cartoon
 
 #### 1930s Rubber Hose Cartoon — Style Prompt
 
@@ -553,21 +515,11 @@ You decide the location (or several), the cast, the structure, the opening, the 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Coffee Cup Chase
 
-### L46 · 80 年代赛璐璐动画
-
-#### L46 80 年代赛璐璐动画（80s Cel Anime）
-
-- 分类：L Lemo-Opuscar · 卡通与动画
-- 长什么样：快递少女骑车穿过雨后霓虹都市，赶在黎明发射前送到一盘磁带。
-- 适合：霓虹城市、怀旧
-
-#### 风格提示词
+### L46 · 80s Cel Anime
 
 #### 80s Cel Anime — Style Prompt
 
@@ -580,14 +532,14 @@ Four layers, and the contrast between them is the look:
 
 - **Background painting**: soft airbrushed gradients, glowing windows, wet reflections; painted once at load (colour + emissive pair), then only slid.
 - **Cel** (characters, vehicles, props): flat fills, **hard-edged** shadow and highlight shapes, **coloured** outlines, never pure black; stepped at 12 or 8 fps.
-- **Light**: backlit cel (透過光): signs, lamps, title letters glowing _through_ the frame; flares, halation.
+- **Light**: backlit cel (transmitted light): signs, lamps, title letters glowing _through_ the frame; flares, halation.
 - **Playback**: videotape on a CRT: chroma bleed, scanlines, grille, phosphor glow, darkened corners, faint noise.
 
 If a frame looks like modern digital anime, one layer is missing. Not moe anime (round eyes, giant irises, hatched blush), not vector clip-art (uniform black lines, gradients in shapes), not a film-print pastiche (no gate weave or scratches: this is tape).
 
 #### 2. Materials & rendering
 
-**Cel rendering.** Fill, then a **hard** shadow crescent, then a **hard** highlight crescent, then the coloured outline. No gradients inside a cel shape (exception: one "harmony" painted still at a peak). Automatic shading: clip to the shape and fill `shape − shape shifted toward the light` with the shadow colour (even-odd); the same shifted away for the highlight and for a saturated neon **rim light** (2–4 px). Add hand-placed cast shadows. Outlines ~2–3 px at 1080p, scaled down (0.45–0.8×) in extreme close-ups. **Colour models per lighting** (色指定): define each character in daylight, derive other sets by multiplying lit / shadow / line separately, plus a backlit silhouette set with a warm rim.
+**Cel rendering.** Fill, then a **hard** shadow crescent, then a **hard** highlight crescent, then the coloured outline. No gradients inside a cel shape (exception: one "harmony" painted still at a peak). Automatic shading: clip to the shape and fill `shape − shape shifted toward the light` with the shadow colour (even-odd); the same shifted away for the highlight and for a saturated neon **rim light** (2–4 px). Add hand-placed cast shadows. Outlines ~2–3 px at 1080p, scaled down (0.45–0.8×) in extreme close-ups. **Colour models per lighting** (color design): define each character in daylight, derive other sets by multiplying lit / shadow / line separately, plus a backlit silhouette set with a warm rim.
 
 **People the 80s way.** Construct the head (sphere + jaw): long egg-shaped face, soft-point chin, far eye foreshortened with a cheekbone turn in 3/4. **Almond** eyes near the vertical middle of the head, a thick upper lash line flicking outward, a tall oval layered iris, two highlights, long thin brows. Nose = a shadow plane + one stroke; one faint blush layer, never hatched. Hair in overlapping locks with sharp uneven tips over a wider dark under-layer, a continuous "angel ring" highlight with a zigzag lower edge. Lines: skin thin warm dark brown, hair dark purple; only hard props near-black. Emotion lives in brows, lid height, iris size, mouth corners and shoulders. Build and approve a **model sheet** first; draw every shot from the same head function.
 
@@ -688,21 +640,11 @@ You decide the structure, the characters, the world, the opening, the ending, th
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 City Lights, 1987
 
-### L47 · 科幻情景喜剧卡通
-
-#### L47 科幻情景喜剧卡通（Sci-Fi Sitcom Toon）
-
-- 分类：L Lemo-Opuscar · 卡通与动画
-- 长什么样：厌世天才开传送门只想买杯咖啡，却穿过越来越离谱的平行宇宙。
-- 适合：轻松搞笑
-
-#### 风格提示词
+### L47 · Sci-Fi Sitcom Toon
 
 #### Sci-Fi Sitcom Toon — Style Prompt
 
@@ -825,21 +767,11 @@ You decide the premise, the cast, the worlds, the jokes, the opening, the ending
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Coffee Run
 
-### L48 · 50s 扁平卡通
-
-#### L48 50s 扁平卡通（Mid-century Cartoon）
-
-- 分类：L Lemo-Opuscar · 卡通与动画
-- 长什么样：用 50 年代教育片的口吻，三步教你装好一台扫地机。
-- 适合：老科普片的感觉，感知科普很合适
-
-#### 风格提示词
+### L48 · Mid-century Cartoon
 
 #### Mid-century Cartoon — Style Prompt
 
@@ -965,21 +897,11 @@ Swapping `demo/content.json` and rebuilding is a technical check that the engine
 
 How our demo was made (story, shots, score, end card, build, content fields): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Meet Pip
 
-### L49 · 16-bit 像素 RPG
-
-#### L49 16-bit 像素 RPG（16-bit Pixel RPG）
-
-- 分类：L Lemo-Opuscar · 游戏
-- 长什么样：勇士在最终 Boss 门前存档，存档画面闪回一路冒险。
-- 适合：学习像打怪升级
-
-#### 风格提示词
+### L49 · 16-bit Pixel RPG
 
 #### 16-bit Pixel RPG — Style Prompt
 
@@ -1097,21 +1019,11 @@ You decide which game system the topic hides, the characters, the eras, the pale
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Last Save Point
 
 ### L50 · HD-2D
-
-#### L50 HD-2D
-
-- 分类：L Lemo-Opuscar · 游戏
-- 长什么样：灯塔熄灭，孙女提着最后一簇火穿过夜林、爬上风暴悬崖。
-- 适合：像素加光影，有电影感
-
-#### 风格提示词
 
 #### HD-2D — Style Prompt
 
@@ -1223,21 +1135,11 @@ You decide the places, the characters, the light the story turns on, the chapter
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Lampbearer
 
-### L51 · 微游戏快闪
-
-#### L51 微游戏快闪（Microgame Frenzy）
-
-- 分类：L Lemo-Opuscar · 游戏
-- 长什么样：见习宇航员闯五秒训练营，越来越快，Boss 关亲手降落回地球。
-- 适合：快节奏，一连串小场景
-
-#### 风格提示词
+### L51 · Microgame Frenzy
 
 #### Microgame Frenzy — Style Prompt
 
@@ -1360,21 +1262,11 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Five-Second Astronaut
 
-### L52 · 综艺节奏扁平
-
-#### L52 综艺节奏扁平（Game Show Flat）
-
-- 分类：L Lemo-Opuscar · 游戏
-- 长什么样：把 AI 发展史做成一局节奏游戏，模型踩着拍登场，最后发成绩单。
-- 适合：综艺感
-
-#### 风格提示词
+### L52 · Game Show Flat
 
 #### Game Show Flat — Style Prompt
 
@@ -1493,8 +1385,6 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Rhythm of AI, 1997 → 2026

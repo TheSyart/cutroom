@@ -51,11 +51,11 @@ it('keeps creative rework separate from source branch rehearsals in the director
     const revision = await read('D5')
     const endings = await read('D6')
     expect(pilots).toContain('cueVariant')
-    expect(pilots).not.toContain('创意判断与返工')
-    expect(revision).toContain('看懂但想离开')
+    expect(pilots).not.toContain('Creative judgment and revision')
+    expect(revision).toContain('Understood but ready to leave')
     expect(revision).not.toContain('cueVariant')
     expect(revision).not.toContain('### D6')
-    expect(endings).toContain('首尾审片')
+    expect(endings).toContain('Opening and ending review')
     expect(endings).not.toContain('### D5')
     expect(endings).not.toContain('### D7')
     const director = await skill.read('editorial-director')
@@ -72,15 +72,15 @@ it('routes visual-first reviews to an independent, topic-neutral D7 section', as
     const ref = 'references/direction-and-review.md#D7'
     const body = await skill.read('editorial-director', ref)
     expect(await skill.read('editorial-director')).toContain(ref)
-    expect(body).toContain('局部与整体')
-    expect(body).toContain('先封存感受')
+    expect(body).toContain('The part and the whole')
+    expect(body).toContain('Record the first impression')
     expect(body).not.toMatch(/### D[1-6]|流匹配|Flow Matching|Skydive|罗盘/)
     const roles = [
-      ['concept-explainer', '独立样本并列'],
-      ['script-writer', '更大结果|大变化'],
-      ['motion-director', '过程状态'],
-      ['camera-and-transitions', '固定参照'],
-      ['audio-designer', '空间响应'],
+      ['concept-explainer', 'independent samples side by side'],
+      ['script-writer', 'larger result'],
+      ['motion-director', 'intermediate state'],
+      ['camera-and-transitions', 'fixed reference'],
+      ['audio-designer', 'wider space through changes in distance'],
     ] as const
     for (const [role, signal] of roles) {
       expect(await skill.read(role)).toMatch(new RegExp(signal))
@@ -98,7 +98,7 @@ it('reads progressive-disclosure reference sections by id across the specialist 
     ).toContain('script.spoken')
     expect(
       await skill.read('concept-explainer', 'references/demo.md#C1'),
-    ).toContain('桌角')
+    ).toContain('desk corner')
     expect(
       await skill.read(
         'editorial-director',
@@ -148,7 +148,7 @@ it('reads progressive-disclosure reference sections by id across the specialist 
 
     expect(
       await skill.read('video-cover', 'references/cinematic-tech.md#V1'),
-    ).toContain('五大视觉支柱')
+    ).toContain('Five visual pillars')
     expect(
       await skill.read('video-cover', 'references/cinematic-tech.md#V2'),
     ).toContain('cinematic-tech')
@@ -206,7 +206,7 @@ it('SK-01/02/03 & motion-director: executable JSON examples in SKILL.md files pa
       subtitleEx.highlight.words[0]!.from,
       subtitleEx.highlight.words[0]!.to,
     ),
-  ).toBe('9.2 秒')
+  ).toBe('9.2 s')
   expect(
     validCaptionHighlight({
       start: 0,
@@ -280,5 +280,64 @@ it('PR-04: reports loaded skill source and SHA-256 digest across built-in overri
   } finally {
     rmSync(stateRoot, { recursive: true, force: true })
     rmSync(projectRoot, { recursive: true, force: true })
+  }
+})
+
+it('reads separate localized examples by ID without mixing them into production instructions', async () => {
+  const skill = await reader()
+  try {
+    const get = async (name: string, ref: string) =>
+      JSON.parse(await skill.read(name, 'data/' + ref + '.zh-CN.json'))
+    const read = async (name: string, file: string, id: string) => {
+      const result = JSON.parse(
+        await skill.read(name, 'data/' + file + '.zh-CN.json#' + id),
+      )
+      expect(result).toMatchObject({ kind: 'locale_data', language: 'zh-CN' })
+      return result.data
+    }
+    const sub = await read('subtitle-craft', 'examples', 'highlight')
+    expect(
+      sub.text.slice(sub.highlight.words[0].from, sub.highlight.words[0].to),
+    ).toBe('9.2 秒')
+    expect(() => agentEditCommandSchema.parse(sub)).not.toThrow()
+    expect(
+      (await read('audio-designer', 'narration', 'firstRead')).instruct,
+    ).toContain('轻轻')
+    expect(await read('precision-editing', 'speech', 'particles')).toContain(
+      '嗯',
+    )
+    expect((await read('camera-and-transitions', 'shots', 'CAM08')).id).toBe(
+      'CAM08',
+    )
+    expect((await read('motion-director', 'crafted', 'EV1')).name).toContain(
+      '评分柱',
+    )
+    expect((await read('motion-director', 'crafted', 'EV2')).name).toContain(
+      '前沿',
+    )
+    expect((await get('motion-director', 'crafted')).data.ids).toContain('EV2')
+    for (const ref of [
+      'data/../SKILL.md',
+      'data/private.zh-CN.json',
+      'data/labels.zh-CN.json#constructor',
+      'data/labels.zh-CN.json#missing',
+      'data/labels.zh-CN.json.txt',
+    ]) {
+      await expect(skill.read('motion-director', ref)).rejects.toThrow()
+    }
+    for (const [name, ref, id] of [
+      ['audio-designer', 'narration', 'N4'],
+      ['camera-and-transitions', 'shot-library', 'CAM08'],
+      ['motion-director', 'styles/benchmark', 'EV1'],
+      ['motion-director', 'styles/benchmark', 'EV2'],
+      ['motion-director', 'hybrid-production', 'P1'],
+      ['motion-director', 'hybrid-production', 'P2'],
+    ] as const) {
+      const part = await skill.read(name, 'references/' + ref + '.md#' + id)
+      expect(part).toContain('### ' + id + ' · ')
+      expect(part).not.toMatch(/\p{Script=Han}/u)
+    }
+  } finally {
+    rmSync(skill.stateRoot, { recursive: true, force: true })
   }
 })

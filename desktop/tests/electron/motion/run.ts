@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import {
+  enterWorkbench,
+  projectAction,
+  installFixtureCli,
+  fixtureEnv,
+} from '../fullstack/workbench.mjs'
+import {
   citePlayerRange,
+  exportMovie,
   openRootPlayer,
   projectEdit,
 } from '../editing/project-actions'
@@ -26,14 +33,15 @@ const desktop = resolve(__dirname, '..')
 const output = resolve(
   process.env.CUTROOM_ACCEPTANCE_OUTPUT || join(desktop, 'out-e2e', 'motion'),
 )
-const home = process.env.CUTROOM_E2E_STATE || process.env.EMPEROR_CONFIG_DIR!
 const real = Boolean(process.env.CUTROOM_MOTION_REAL_PROFILE)
+const root = process.env.CUTROOM_E2E_STATE || process.env.EMPEROR_CONFIG_DIR!
+const home = real && process.env.CUTROOM_E2E_STATE ? root : join(root, 'state')
 const spoken = process.env.CUTROOM_MOTION_SPEECH
 const tag = real ? 'live-model' : spoken ? 'spoken' : 'studio'
 mkdirSync(output, { recursive: true })
 const projectRoot = mkdtempSync(join(output, tag + '-project-'))
 let project: string
-const outMovie = join(projectRoot, tag + '.mp4')
+const outMovie = join(projectRoot, tag, tag + '.mp4')
 const timeline = () =>
   JSON.parse(readFileSync(join(project, 'timeline.json'), 'utf8'))
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -41,6 +49,16 @@ const trace: { status: string; seq: number; frame: number; id?: string }[] = []
 async function wait(check: () => unknown | Promise<unknown>, ms = 30000) {
   const end = Date.now() + ms
   while (Date.now() < end) {
+    if (
+      !real &&
+      existsSync(join(home, '..', 'fixture-account', 'test-cli-error'))
+    )
+      throw Error(
+        readFileSync(
+          join(home, '..', 'fixture-account', 'test-cli-error'),
+          'utf8',
+        ),
+      )
     if (await check()) return
     await pause(80)
   }
@@ -73,6 +91,7 @@ async function launch() {
         (p): p is [string, string] => typeof p[1] === 'string',
       ),
     ),
+    ...(!real ? fixtureEnv(home) : {}),
     CUTROOM_DATA_DIR: home,
     CUTROOM_PROJECTS_DIR: projectRoot,
     CUTROOM_CACHE_DIR: join(home, 'caches'),
@@ -112,7 +131,7 @@ async function launch() {
     return { width: contentWidth!, height: contentHeight! }
   }, windowId)
   await page.setViewportSize(size)
-  await page.getByTestId('open-folder').waitFor({ timeout: 60000 })
+  await enterWorkbench(page)
   return { app, page }
 }
 
@@ -341,15 +360,8 @@ async function verifySpokenClipMove(page: Page) {
   }
 }
 
-async function motionStyleTrigger(page: Page) {
-  if (
-    !(await page.getByTestId('editor-agent-composer').isVisible()) &&
-    (await page
-      .getByTestId('editor-agent-toggle')
-      .getAttribute('aria-pressed')) === 'false'
-  ) {
-    await page.getByTestId('editor-agent-toggle').click()
-  }
+async function creativeLibraryTrigger(page: Page) {
+  await page.getByTestId('editor-agent-composer').waitFor()
   return page.getByTestId('topbar-utility-group')
 }
 
@@ -361,7 +373,8 @@ async function main() {
   const fake = session.fake
   let recording = false
   try {
-    await page.getByTestId('new-project').click()
+    await projectAction(page, 'new-project')
+    await page.getByTestId('editor-agent-composer').waitFor()
     await page.locator('.editor-workspace').waitFor()
     const created = readdirSync(projectRoot).filter((name) =>
       existsSync(join(projectRoot, name, 'timeline.json')),
@@ -380,7 +393,7 @@ async function main() {
       size: page.viewportSize()!,
     })
     recording = true
-    const styleTrigger = await motionStyleTrigger(page)
+    const styleTrigger = await creativeLibraryTrigger(page)
     await styleTrigger.waitFor()
     const tool = (name: string, args: Record<string, unknown>) => ({
       tools: [{ name, args }],
@@ -397,12 +410,25 @@ async function main() {
       head: number
       afterSeq?: number
       afterHead?: number
-      resumeHead?: number
-      resumeFrame?: number
+      returnHead?: number
+      returnFrame?: number
     }[] = []
     const readScrubber = async () =>
       Number(await page.locator('.playback-scrubber').inputValue())
     const steps: Step[] = [
+      () =>
+        tool('video_motion_propose', {
+          summary: '从 Agent 到工具，再回到 Agent',
+          scenes: [
+            {
+              name: '一次工具调用',
+              mode: spoken ? 'overlay' : 'fullscreen',
+              startSeconds: base / 30,
+              durationSeconds: spoken ? 3.2 : 8,
+              intent: '逐步呈现请求和返回',
+            },
+          ],
+        }),
       () =>
         tool('video_motion_begin', {
           sceneId: 'round-trip',
@@ -468,6 +494,14 @@ async function main() {
         }
         if (i === 4 && !spoken) {
           await openRootPlayer(page)
+          const pauseButton = page.getByRole('button', {
+            name: '暂停',
+            exact: true,
+          })
+          if (await pauseButton.isVisible()) await pauseButton.click()
+          await page
+            .getByRole('button', { name: '播放', exact: true })
+            .waitFor()
           await page
             .getByRole('slider', { name: '播放位置' })
             .evaluate((el) => {
@@ -475,12 +509,7 @@ async function main() {
               input.value = '5'
               input.dispatchEvent(new Event('input', { bubbles: true }))
             })
-          await wait(
-            async () =>
-              (await page
-                .getByTestId('motion-follow')
-                .getAttribute('aria-pressed')) === 'false',
-          )
+          await wait(async () => Math.abs((await readScrubber()) - 5) < 0.04)
           const head = await readScrubber()
           assert.ok(
             Math.abs(head - 5) < 0.04,
@@ -502,12 +531,6 @@ async function main() {
             held.head,
             'Agent drawing displaced the manual playhead',
           )
-          assert.equal(
-            await page
-              .getByTestId('motion-follow')
-              .getAttribute('aria-pressed'),
-            'false',
-          )
         }
         if (i === 6 && !spoken) {
           const latest = [...trace]
@@ -515,25 +538,36 @@ async function main() {
             .find((e) => e.status === 'drawing')
           assert.ok(latest)
           assert.equal(latest.seq, input.expectedSeq)
-          await page.getByTestId('motion-follow').click()
+          // The cinema player exposes a scrubber instead of a follow button.
+          // Confirm the held position survives more than one incoming step, then
+          // seek back to the drawing frame and verify the actual displayed frame.
+          assert.equal(await readScrubber(), takeovers[0]!.head)
+          await page.locator('.playback-scrubber').evaluate((el, frame) => {
+            ;(el as HTMLInputElement).value = String(
+              Math.ceil((frame * 100) / 30) / 100,
+            )
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+          }, latest.frame)
           await wait(
             async () =>
               Math.abs((await readScrubber()) - latest.frame / 30) <= 0.011,
           )
-          assert.equal(
-            await page
-              .getByTestId('motion-follow')
-              .getAttribute('aria-pressed'),
-            'true',
-          )
+          await page
+            .locator(
+              '[data-testid="motion-preview"] img[data-motion-frame="' +
+                latest.frame +
+                '"]',
+            )
+            .first()
+            .waitFor()
           assert.ok(
             await page
               .getByRole('button', { name: '播放', exact: true })
               .isVisible(),
-            'Resume unexpectedly started playback',
+            'Scrubbing unexpectedly started playback',
           )
-          takeovers[0]!.resumeFrame = latest.frame
-          takeovers[0]!.resumeHead = await readScrubber()
+          takeovers[0]!.returnFrame = latest.frame
+          takeovers[0]!.returnHead = await readScrubber()
         }
         await pause(i < 4 ? 650 : 250)
         return tool('video_motion_object', {
@@ -572,7 +606,7 @@ async function main() {
     let approvedDrawing = false
     await wait(
       async () => {
-        if (real && !approvedDrawing) {
+        if (!approvedDrawing) {
           const expand = page
             .getByTestId('editor-agent-composer')
             .getByRole('button', { name: /展开/ })
@@ -657,23 +691,21 @@ async function main() {
     await app.close()
     ;({ app, page } = await launch())
     await pick(app, project)
-    await page.getByTestId('open-folder').click()
+    await projectAction(page, 'open-folder')
     await page.locator('.editor-workspace').waitFor()
-    const reopenedStyleTrigger = await motionStyleTrigger(page)
+    const reopenedStyleTrigger = await creativeLibraryTrigger(page)
     await reopenedStyleTrigger.waitFor()
     assert.deepEqual(timeline().motionScenes, stored)
-    await pick(app, outMovie, true)
-    await page.getByTestId('editor-export').click()
-    await wait(() => existsSync(outMovie), 95000)
-    const exportDialog = page.getByRole('dialog', { name: '导出 MP4' })
-    if (await exportDialog.isVisible()) {
-      await exportDialog.getByText('MP4 已导出', { exact: true }).waitFor()
-      await exportDialog
-        .getByRole('button', { name: '关闭', exact: true })
-        .last()
-        .click()
-      await exportDialog.waitFor({ state: 'hidden' })
-    }
+    await pick(app, projectRoot)
+    await exportMovie(page, projectRoot, tag)
+    assert.ok(existsSync(outMovie))
+    await openRootPlayer(page)
+    const pausePlayback = page.getByRole('button', {
+      name: '暂停',
+      exact: true,
+    })
+    if (await pausePlayback.isVisible()) await pausePlayback.click()
+    await page.getByRole('button', { name: '播放', exact: true }).waitFor()
     const stream = JSON.parse(
       execFileSync(
         'ffprobe',
@@ -768,28 +800,7 @@ async function launchAfterConfig() {
   const fake = real
     ? null
     : await startFakeModel({ agentTool: 'video_project_read' })
-  if (fake)
-    writeFileSync(
-      join(home, 'model_config.json'),
-      JSON.stringify({
-        schemaVersion: 2,
-        activeModelId: 'motion-test',
-        models: [
-          {
-            entryId: 'motion-test',
-            provider: 'deepseek',
-            protocol: 'openai',
-            modelId: 'deepseek-chat',
-            displayName: '本地验收模型',
-            apiBase: fake.apiBase,
-            apiKey: 'sk-fake',
-            contextWindowTokens: 128000,
-            maxTokens: 4096,
-            reasoningEffort: null,
-          },
-        ],
-      }),
-    )
+  if (fake) installFixtureCli(desktop, home, fake.apiBase)
   return { ...(await launch()), fake }
 }
 void main().catch((e) => {

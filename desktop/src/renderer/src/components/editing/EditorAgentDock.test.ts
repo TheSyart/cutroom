@@ -16,8 +16,10 @@ import {
   restoreTakeover,
 } from '../conversation/takeover/takeoverModel'
 import EditorAgentDock from './EditorAgentDock.vue'
+import { pendingShotFor, selectShot } from './shotSelection'
 import {
   resetSelectedMotionStylesForTests,
+  selectedMotionStyleIdsFor,
   setSelectedMotionStyleIds,
 } from './motionStyleSelection'
 import { composerView } from '../composer/editor/editorTesting'
@@ -163,6 +165,7 @@ beforeEach(() => {
   const focus = editorAgentFocus.value
   if (focus) clearEditorAgentFocus(focus.id)
   resetSelectedMotionStylesForTests()
+  selectShot('session-1')
   root = document.body
   mountPoint = document.createElement('div')
   root.append(mountPoint)
@@ -372,9 +375,63 @@ describe('editing agent dock', () => {
     const submitted = mock.invokeCore.mock.calls.find(
       ([key]) => key === 'chat.submit',
     )?.[1]
-    expect(submitted?.content).toContain('[指定动效风格：B6 ')
+    expect(submitted?.content).toContain('[Motion references B6 ')
     expect(submitted?.content).toContain('references/catalog/series-ag.md#B6')
     expect(submitted?.content).toContain('做一段开场动效')
+  })
+
+  it('sends only the requested photography and example references and consumes them on admission', async () => {
+    await mount()
+    const chat = deferOperation('chat.submit')
+    selectShot('session-1', 'CAM08')
+    setSelectedMotionStyleIds('session-1', ['EV1', 'EV2', 'B6'])
+    await writeDraft('用这个镜头展示我的产品')
+    expect(root.querySelector('[data-testid="pinned-shot-CAM08"]')).toBeTruthy()
+    agentButton('send').click()
+    const submitted = mock.invokeCore.mock.calls.find(
+      ([key]) => key === 'chat.submit',
+    )?.[1]
+    expect(submitted.content).toContain('references/shot-library.md#CAM08')
+    expect(submitted.content).toContain(
+      'references/draw-crafted/benchmark.md#EV1',
+    )
+    expect(submitted.content).toContain(
+      'references/draw-crafted/benchmark.md#EV2',
+    )
+    expect(submitted.content).toContain('for adaptation only')
+    expect(submitted.content).toContain('single image')
+    expect(submitted.content).toContain('用这个镜头展示我的产品')
+    expect(submitted.displayContent).toContain('[镜头: CAM08 环绕]')
+    expect(submitted.displayContent).not.toContain('references/')
+    expect(submitted.attachments).toBeUndefined()
+    expect(pendingShotFor('session-1')).toBeDefined()
+    admitMessage(submittedClientMessageId())
+    expect(pendingShotFor('session-1')).toBeUndefined()
+    expect(selectedMotionStyleIdsFor('session-1')).toEqual(['B6'])
+    selectShot('session-1', 'CAM08')
+    chat.resolve(undefined)
+    await nextTick()
+    expect(pendingShotFor('session-1')?.shot.id).toBe('CAM08')
+  })
+
+  it('keeps the draft and references after a rejected send and removes the shot independently', async () => {
+    await mount()
+    const chat = deferOperation('chat.submit')
+    selectShot('session-1', 'CAM11')
+    setSelectedMotionStyleIds('session-1', ['EV1'])
+    await writeDraft('只拍我的小车')
+    agentButton('send').click()
+    chat.reject(new Error('未发出'))
+    await vi.waitFor(() =>
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe('未发出'),
+    )
+    expect(draftValue()).toBe('只拍我的小车')
+    expect(selectedMotionStyleIdsFor('session-1')).toEqual(['EV1'])
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="pinned-shot-CAM11"]')!
+      .click()
+    expect(pendingShotFor('session-1')).toBeUndefined()
+    expect(selectedMotionStyleIdsFor('session-1')).toEqual(['EV1'])
   })
 
   it('binds the original timeline and composer to the workspace session', async () => {

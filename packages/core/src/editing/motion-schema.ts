@@ -1,5 +1,6 @@
 import { partAnimationSchema, partEventStarts } from './motion-part-animation'
 import { scene3dSchema } from './motion-3d-schema'
+import { reference as libraryReference } from './reuse/contracts'
 import { z } from 'zod'
 
 const legacyMotionIntensitySchema = z.enum(['none', 'low', 'medium', 'high'])
@@ -248,6 +249,7 @@ export const motionDesignBriefSchema = z
     palette: z.array(hexColor).min(1).max(12),
     subject: id.optional(),
     referenceIds: z.array(id).max(8).optional(),
+    references: z.array(libraryReference).max(8).optional(),
     referenceNote: z.string().trim().min(1).max(300).optional(),
     holds: z
       .array(

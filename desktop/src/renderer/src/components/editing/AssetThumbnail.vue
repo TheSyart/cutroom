@@ -68,6 +68,7 @@ const showFallback = computed(
     </span>
     <template v-else-if="!showFallback && media.url.value">
       <img
+        crossorigin="anonymous"
         :src="media.url.value"
         :alt="asset.displayName"
         loading="lazy"

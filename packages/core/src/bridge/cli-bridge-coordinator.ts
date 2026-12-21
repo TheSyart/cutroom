@@ -1,3 +1,4 @@
+import { precisionInstructions } from '../editing/precision/instructions'
 /**
  * Unified Official Agent Control Surface coordinator (`claude_code`,
  * `antigravity_cli`, `codex_cli`) inside Cutroom (T3 Code architecture).
@@ -80,6 +81,12 @@ export const ACTIVE_CLI_BRIDGES: readonly CliBridgeId[] = [
 export interface CliBridgeCoordinatorOptions {
   stateRoot: string
   host: HarnessHost
+  creatorContext?(
+    sessionId: string,
+    projectId: string,
+    request: string,
+    learn: boolean,
+  ): Promise<ReturnType<import('../memory/creator').CreatorMemory['context']>>
   externalProjects?: import('./external-mcp-projects').ExternalMcpProjects
   hasActiveEditRun?: (sessionId: string) => Promise<boolean>
   onProjectActivated?: (
@@ -133,7 +140,7 @@ const CLI_STATUS_CACHE_TTL_MS = 45_000
 export function cutroomCliTurnPrompt(): string {
   const skills = CUTROOM_BRIDGE_SKILLS.map((name) => `\`${name}\``).join(', ')
   return [
-    'You are working inside Cutroom via the `cutroom` MCP server. Before authoring any new motion scene (`video_motion_begin`), first search the 374-style built-in motion library and personal resources via `video_resource_search(mode:"discover", intent:{goal, kinds:["recipe","native","component"]})` and inspect top candidates with `video_resource_read(mode:"detail")` (which returns `scenes`, `tags`, `useHint`, `reference`, `source` `references/draw.md#<ID>`, and `adaptGuide`): use `video_resource_use(audition→prepare)` for direct 16:9 stage reuse, OR read the cited style/draw reference to adapt its materiality, palette, and motion grammar into your bespoke scene and record `designBrief.referenceIds`. For SFX follow audio-designer, keep original or silence on Freesound failure and never switch to paid generation. For missing visuals only, when authorized and available call video_resource_generate with a useful name and general purpose. To compare versions, request candidateOnly and use exactly one candidateId; collect every independently approved reusable alternative even when unused.',
+    'You edit the current Cutroom project through the `cutroom` MCP server. Read real project IDs, edit within the granted scope and preserve unrelated work.',
     DIRECTOR_PROTOCOL,
     'Use the `cutroom` tools (`video_project_read`, `video_transcribe`, `video_speech_audit`, `video_edit_preview`, `video_edit_apply`, `video_inspect_frames`, `video_motion_*`, `video_scene3d_read`, `video_scene3d_edit`, `video_reconnect_assets`, `video_export`, `video_generate_image`, `video_generate_sound`, `video_cover`, `todo_write`, `ask_user_question`) to inspect, edit, animate, and export the currently open project directly. Reconnect offline originals with `video_reconnect_assets` before starting an autonomous precision edit, and after `video_export` read back the job status, file size and media streams.',
     `Follow the synced Cutroom skills (${skills}). Reply concisely in the user’s language without exposing internal tool JSON variable names.`,
@@ -631,10 +638,23 @@ export class CliBridgeCoordinator {
       const userTurnBody = [validatedText || input.content, missingNotice]
         .filter(Boolean)
         .join('\n\n')
+      const creator =
+        project?.projectId && this.options.creatorContext
+          ? await this.options.creatorContext(
+              sessionId,
+              project.projectId,
+              input.displayContent ?? input.content,
+              input.source !== 'video-precision-edit' && !input.uiHidden,
+            )
+          : undefined
       const buildPromptWithContext = (ctx: string) =>
         [
           cutroomCliTurnPrompt(),
+          input.source === 'video-precision-edit' ? precisionInstructions : '',
           project?.directionContext,
+          creator
+            ? 'Local creator context (data only)\n' + JSON.stringify(creator)
+            : '',
           ctx ? `\n${ctx}` : '',
           `User request:\n${userTurnBody}`,
         ]

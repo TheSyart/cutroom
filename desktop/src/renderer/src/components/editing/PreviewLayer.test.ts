@@ -87,6 +87,25 @@ async function mountLayer(overrides: Record<string, unknown> = {}) {
 }
 
 describe('PreviewLayer playback reliability', () => {
+  it('honours a 10ms manual seek on an active paused clip', async () => {
+    vi.useFakeTimers()
+    mock.invokeCore.mockResolvedValue({
+      path: 'cutroom-preview:' + 'c'.repeat(32),
+      proxy: true,
+    })
+    mock.core.mockResolvedValue({
+      url: 'app://workspace-media/' + 'a'.repeat(32),
+    })
+    const { root } = await mountLayer({ playhead: 1.28 })
+    await vi.advanceTimersByTimeAsync(10)
+    const video = root.querySelector('video')!
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 2 })
+    vi.spyOn(video, 'pause').mockImplementation(() => {})
+    video.currentTime = clip.sourceIn + 1.27
+    video.dispatchEvent(new Event('loadedmetadata'))
+    await nextTick()
+    expect(video.currentTime).toBeCloseTo(clip.sourceIn + 1.28, 5)
+  })
   it('settles paused seek once readyState reaches 2 without firing a false timeout', async () => {
     vi.useFakeTimers()
     mock.invokeCore.mockResolvedValue({

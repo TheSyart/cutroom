@@ -64,7 +64,7 @@ const { resolve, join } = require('node:path'),
       await p.getByText('跳过指引').click()
     videos.length = 0
     const open = async () => {
-      await group.locator('button').first().click()
+      await group.getByRole('button', { name: /动效/ }).click()
       await p.waitForSelector('.preview .motion-surface[data-rendered-id]')
     }
     await open()

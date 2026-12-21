@@ -145,8 +145,7 @@ for (const theme of ['dark', 'light'] as const) {
         ts: Date.now(),
         version: '0.2.1',
         tag: 'v0.2.1',
-        notesUrl:
-          'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+        notesUrl: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
       }),
     )
     await expect(bell).toHaveAccessibleName(/通知，\d+ 条未读/)

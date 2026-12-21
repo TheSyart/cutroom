@@ -4,6 +4,7 @@ import type {
   NarrativeCaption,
 } from './narrative-review-types'
 export type { NarrativeReview } from './narrative-review-types'
+import { narrationSourceSpans } from './narration-bindings'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { EmperorError } from '../errors'
@@ -75,13 +76,53 @@ const intersects = (a: Range, b: Range) =>
 
 /** A primary picture cut or a standalone voice recording can carry the narrative.
  * Picture-in-picture, still overlays and music mixed over the picture do not reorder it. */
-function sequence(project: VideoProject): Span[] {
+function sequence(project: VideoProject, previous?: VideoProject): Span[] {
   const assets = new Map(project.assets.map((a) => [a.id, a]))
   const main = project.tracks.find((t) => t.index === 0)?.id
   const spoken = project.clips.filter(
     (c) => assets.get(c.assetId)?.kind !== 'image',
   )
-  return spansInOrder(spoken.filter((c) => c.trackId === main))
+  const track = spoken.filter((c) => c.trackId === main)
+  if (
+    !previous ||
+    !track.some((c) => assets.get(c.assetId)?.narrationTake?.edit)
+  )
+    return spansInOrder(track)
+  // Preserve the original source coordinates, including the real holes, so protection
+  // of a named passage still works. Never classify a whole new performance as silence.
+  const priorClips = new Map(previous.clips.map((c) => [c.id, c]))
+  const priorAssets = new Map(previous.assets.map((a) => [a.id, a]))
+  return spansInOrder(
+    track.flatMap((c) => {
+      const old = priorClips.get(c.id),
+        take = assets.get(c.assetId)
+      if (
+        !old ||
+        old.assetId === c.assetId ||
+        old.sourceIn !== 0 ||
+        old.speed !== 1 ||
+        c.speed !== 1 ||
+        c.sourceIn !== 0 ||
+        take?.duration !== c.sourceOut ||
+        old.sourceOut !== priorAssets.get(old.assetId)?.duration
+      )
+        return [c]
+      const spans = narrationSourceSpans(priorAssets.get(old.assetId), take)
+      if (!spans) return [c]
+      let cursor = c.timelineStart
+      return spans.map(({ start, end }) => {
+        const part = {
+          ...c,
+          assetId: old.assetId,
+          sourceIn: start,
+          sourceOut: end,
+          timelineStart: cursor,
+        }
+        cursor += end - start
+        return part
+      })
+    }),
+  )
 }
 
 function spansInOrder(clips: VideoProject['clips']): Span[] {
@@ -429,7 +470,7 @@ async function compareTrack(
   context: NarrativeContext,
 ): Promise<NarrativeReview | undefined> {
   const before = sequence(context.before)
-  const after = sequence(context.after)
+  const after = sequence(context.after, context.before)
   if (signature(before) === signature(after)) return
   const reasons = structureChanges(before, after)
   const reference = before.slice()

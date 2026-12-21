@@ -1,10 +1,10 @@
 # Open-Source Style Catalog Attribution & Free-Sharing Notice
 
-This catalog integrates the 342 community code-animation style prompts from [XiaoyeCodes/code-animation-prompts](https://github.com/XiaoyeCodes/code-animation-prompts) alongside Cutroom's 30 native 2.5D/3D combat recipes, strictly for free open-source use and sharing.
+This catalog integrates the 342 community code-animation style prompts from [XiaoyeCodes/code-animation-prompts](https://github.com/XiaoyeCodes/code-animation-prompts) alongside Cutroom's 32 native examples and two MotionFace studies, strictly for free open-source use and sharing.
 
 ## Free-Sharing Terms
 
-- Original community collection compiled by Bilibili creator **俯仰观照** and packaged by **XiaoyeCodes**: free to use, adapt, and share; MUST NOT be packaged or sold as paid courses or paid skills.
+- Original community collection compiled by Bilibili creator **Fuyang Guanzhao** (original display name in data/catalog.zh-CN.json#credit) and packaged by **XiaoyeCodes**. The collection is free to use, adapt and share. Do not package or sell it as paid courses or paid skills.
 
 ## Third-Party MIT Licenses
 

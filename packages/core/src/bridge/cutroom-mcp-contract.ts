@@ -33,6 +33,10 @@ export interface ExternalMcpProjects {
       identity: string
     }[]
   >
+  creatorContext?(
+    binding: ProjectBinding,
+    brief: string,
+  ): Promise<ReturnType<import('../memory/creator').CreatorMemory['context']>>
   inspect(sessionId: string): Promise<ProjectBinding>
   open(path: string): Promise<ProjectBinding>
   create(name: string): Promise<ProjectBinding>

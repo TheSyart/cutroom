@@ -1,98 +1,63 @@
-# `cinematic-tech` — 电影感真人科技封面规范
+# Cinematic technology covers
 
-> Progressive disclosure file for `video-cover`. Load targeted sections via `#V1`, `#V2`, `#V3`.
+Read V1 for composition, V2 for ratio changes and V3 for review.
 
-## Index
+### V1 · Five visual pillars and three compositions
 
-- `#V1` 五大视觉支柱与三大构图母型
-- `#V2` 五种比例重构图与专用提示词蓝图
-- `#V3` 双尺度视觉验收与返修防线
+#### Headline
 
----
+Use a very heavy poster sans with tight spacing and a 9–11 degree right slant. In landscape, keep one line near the top with a 3–6% top margin, 88–95% width and about 25–32% frame height. Solid white #FFFFFF and a soft deep shadow keep the surface bright. Avoid a silver gradient or beveled outline. Place the headline in front of the background and behind the head. Hair can overlap 8–16% of the lower edge of central or right glyphs. Keep numerals, key strokes and abbreviations intact. Adjust position before scale. A small white italic version or year sits at the upper right only when supplied and space allows.
 
-### V1 · 五大视觉支柱与三大构图母型
+#### Presenter
 
-#### 1. 顶部标题质感（Top Hero Headline）
+Use the user's selected portrait or a real project frame with role identity. Preserve hairline, eye spacing, glasses and frame tilt, natural skin texture, clothes and microphone. Keep natural shoulder exits in a close or half-length view. Use a warm gold rim on hair and profile. A reaching hand grips a real edge, paper bends and props cast short contact shadows. Avoid smoothing, face reshaping and a detached portrait column.
 
-- **字形与压迫感**：**超粗特黑海报标题体**（Ultra-Black / Extra-Heavy 级厚重无衬线，类似思源黑体 Heavy / 庞门正道标题体），笔画厚实饱满、极紧字距、整体向右微倾 `~9°–11°`；紧贴画面最上沿（顶边距仅 `3%–6%`），横版跨幅 `88%–95%`、字高霸气占顶部约 `25%–32%`。
-- **实心纯白质感（防灰发暗红线）**：表面为**极高亮度实心纯白 `#FFFFFF`**，通透锐利，严禁发灰、严禁做成银灰金属渐变或塑料斜面立体字；仅靠背后干净厚重的深色柔投影在暗室、蓝天或冷蓝背景上瞬间跳出。
-- **景深穿插（发梢压字）**：大字置于背景之前、人物之后；人物头顶发梢轻压中间或右侧字底沿 `8%–16%`，拉开强烈三层空间感。绝不遮挡 `AI`、`4` 或核心偏旁；若遮挡优先微调标题高度或人物站位，不缩扁人脸。
-- **右上角标（可选）**：仅当 brief 明确给出版本号或年份（如 `Gemini 4`、`2026`）时，以小号实心纯白粗斜体紧贴主标题**右上方**顶边（绝不放到主标题下方）；长标题满行时省略角标。
+#### Scene
 
-#### 2. 中间人物（User-Specified Photographic Presenter）
+Stage a new place specific to the topic. Aim for the selective focus of f/1.8–2.8 with enough context to recognize the setting. Keep highlights clear of the headline. Separate warm skin, rim light and yellow brush from a dark wood study, deep blue sky or cobalt studio through value or temperature.
 
-- **身份来源（Cutroom 红线）**：人物必须由用户指定（通过 `video_import_assets` 导入用户人像或引用当前工程实拍出镜帧作为 `role: "identity"`），严禁预设任何固定私人肖像或擅自套用他人脸。
-- **真实摄影质感**：特写至半身，肩臂自然出画；严格保留用户参考图的发际线、眼距神态、眼镜框形与倾角、真实皮肤纹理及自然服饰/领夹麦细节；严禁 AI 磨皮塑胶脸、大眼瘦脸或“左字右证件照”式割裂排版。
-- **暖金轮廓逆光（Golden Rim Light）**：在发梢与侧脸边缘打出一道清晰暖金色逆光轮廓，把暗色头发与肤色从背景中干净剥离。
-- **前景动作与受力**：手势和道具向镜头前探，受力点与接触阴影真实自然（手指握实道具、纸张弯曲分离、手托设备边缘等）。
+#### Marks
 
-#### 3. 背景（Cinematic Depth Backdrop）
+Use thick glossy white ceramic squircles with broad edge reflections, a hint of environment on the sides, raised colored enamel and a short contact shadow. Verify the brand shape and orientation. Avoid stickers, neon rims, chrome, decorative orbits and fabricated marks.
 
-- **电影景深**：中等大光圈虚化（`f/1.8–f/2.8` 质感），既有环境叙事又保证顶部大字背后明暗干净、无杂乱亮斑；每换一期必重新设计匹配选题的场景，禁止机械照搬旧模板。
-- **冷暖撞色**：人物暖肤色 + 暖金轮廓光 + 明黄小标题，与背景形成明确冷暖或明暗张力（暗木暖灯工作室 / 高饱和深蓝晴空实景 / 深钴蓝科技暗室）。
+#### Subtitle
 
-#### 4. 其他 Logo 质感（3D Glossy Ceramic Squircle Tiles）
+For a requested badge use a rough #FFD800 dry brush turned counterclockwise 5–9 degrees. Set 2–10 characters on one or two short lines of heavy italic #0B0D10, leaving clear padding and broken outer bristles. Avoid the face, gripping fingers and evidence. Mirror the placement according to the weight of the scene.
 
-- **统一物理材质**：厚实、圆角饱满的**白色亮釉陶瓷/烤漆超椭圆方砖（Squircle）**，带温润宽边高光与轻微环境色侧壁反光；品牌彩色图形以**有厚度的搪瓷立体浮雕**压印在白瓷正面并投下短而真实的接触影。
-- **三大出场方式**：
-  - **单品手持大块（母型 A）**：单手托举占横幅 `28%–35%` 宽的大号白瓷主标；仅在需要型号/版本标签时于右上角贴一枚精致圆角黑底白字小标，否则不加多余黑框；
-  - **多标错落环绕（母型 B）**：1 大主标 + 2–3 小辅标沿人物左右轮廓高低远近错落悬浮、角度各异，无轨道线、无等大网格、无底座；
-  - **设备双侧锚定（母型 C）**：1–2 枚中号白瓷工具图标浮于前景设备或视觉奇观左右两侧，不遮挡核心画面。
-- **红线**：严禁扁平贴纸、金属镜面、霓虹发光描边或凭空编造未核实的品牌图形。
+| Composition | Stage and attention                                                                                                                                      | Marks and badge                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A           | A single review or walkthrough in a warm, dark study. The presenter stands slightly left of center and gestures toward the lens.                         | Rest one large tile, 28–35% of landscape width, on a hand. Use a small black corner tag only for an authorized version. Keep the badge to the right. |
+| B           | For a collection or savings story, stage the benefit in the foreground of a vivid real setting. Keep the presenter central.                              | Stagger one large and two or three smaller marks on both sides with varied angle and depth. Keep the badge beside the face above the hands.          |
+| C           | For a visual demonstration use a cool dark studio. Warm light rims a presenter leaning in from the right as the actual result emerges from a lit device. | Anchor one or two medium tiles to either side of the device. Put the badge under the headline at upper left.                                         |
 
-#### 5. 小标题（Yellow Dry-Brush Accent Badge）
+### V2 · Recompose five ratios and write the prompt
 
-- **固定形态**：高饱和明黄（`#FFD800`）粗糙**干刷笔触横幅块**，逆时针微倾 `-5°` 至 `-9°`，边缘保留自然飞白毛边；内部为极粗纯黑斜体字（`#0B0D10`，1–2 短行，共 2–10 字，四周留白饱满）。
-- **智能镜像避让**：人物居中/偏左（母型 A/B）时贴**右侧**脸旁与前景道具之间的负空间；人物偏右且左侧为视觉奇观（母型 C）时镜像贴**左上角**主标题正下方。绝不压脸、绝不遮关键手指；禁止红框爆炸贴、白描边人像与廉价箭头。
+Derive every ratio from the same approved master. Preserve identity, expression, wardrobe, central action, authorized brands, spelling, case and line breaks.
 
-#### 三大构图母型决策表
+| Ratio | Framing                                                                                         | Secondary elements                                                                                                            |
+| ----- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 16:9  | Let the headline span the image. Shift the presenter slightly left for A or B and right for C.  | Allow the gesture and device to extend. Keep open space beside the face.                                                      |
+| 4:3   | Retain the hair overlap. Bring face and props toward the center.                                | Compress side space, retain both hands, leave clearance for the badge.                                                        |
+| 1:1   | Place the subject off center. Let shoulders exit naturally. Reserve the lower third for action. | Stagger the marks by height and put the badge across the upper middle.                                                        |
+| 3:4   | Reserve about a quarter for the title. Move from the face into action at chest or desk level.   | Stack marks on each side. Keep the badge beside the face or below the main mark.                                              |
+| 9:16  | Respect status and playback areas. Keep a close face below the headline.                        | Stagger marks around the shoulders. Shift the badge below the gesture or onto a clear chest area away from platform controls. |
 
-| 母型                                 | 适用选题                                            | 典型布景与主体动线                                                                                                                                                          |
-| ------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **母型 A · 棚拍单品手持**            | 单款旗舰产品深测、保姆级教程、新模型/工具发布       | 暖暗景深工作室 + 左上暖黄台灯实景光；人物居中偏左，一手近景高情绪手势，另一手托举超大白瓷主标；黄标贴主标右侧                                                               |
-| **母型 B · 实景动作 + 多标环绕**     | 会员全权益、多工具合集、省钱/变现/对比指南          | 高饱和真实主题外景（深蓝晴空衬白字）；人物居中穿契合服装，双手近景演示核心收益；1 大 + 2–3 小白瓷图标左右错落悬浮；黄标贴右侧脸旁                                           |
-| **母型 C · 破屏视觉奇观 + 侧身反应** | 创意 AI 实操、工作流魔法效果、生图/动画/Live2D 演示 | 深钴蓝冷调科技影棚与暖金轮廓光人物冷暖对撞；人物居右侧身靠近露惊喜/玩味神态；前景手持设备，视觉成果从发光屏幕立体破屏跃出；1–2 枚白瓷图标锚定两侧；黄标镜像落于左上主标题下 |
-
----
-
-### V2 · 五种比例重构图与专用提示词蓝图
-
-#### 五种比例重构图规则
-
-每次扩比例都从同一张已确认母版独立重构图，严格保留人物身份、表情、服装、核心动作、品牌清单与逐字文案：
-
-| 比例   | 标题与人物排布                                                                     | 背景、Logo 与黄底小标题                                                           |
-| ------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `16:9` | 上方 `~1/3` 满幅白字（`85%–94%` 宽），发梢轻压字底；人物居中偏左（A/B）或偏右（C） | 近景手势/设备充分展开；白瓷 Logo 左右错落或单手托举；黄标贴脸侧负空间             |
-| `4:3`  | 保持发梢压字，人物与前景道具向画面中心适度聚拢                                     | 收紧两侧留白；黄标紧贴脸旁但保持边距，双手与核心道具完整入画                      |
-| `1:1`  | 顶部满幅大标题，人物略偏左/右、肩线自然出画，底部 `1/3` 留给近景手势或设备         | 图标按高低层次分列两侧，黄标占对侧中上空位，避免底部拥挤                          |
-| `3:4`  | 上方 `~1/4` 放标题，中部特写人脸，向下自然延伸胸前动作/桌面/平板画面               | 图标沿人物两侧竖向错开；黄标优先放脸侧中段或主标下方，近景完整保留                |
-| `9:16` | 顶部预留状态栏安全区，主标题下接人脸特写，底部预留平台控件安全区                   | 图标沿脸与肩部竖向错落分布；黄标可移至手势下沿或胸前净区，绝不被点赞栏/进度条遮挡 |
-
-#### `cinematic-tech` 提示词组装蓝图
+Adapt this cinematic-tech brief to the authorized subject.
 
 ```text
-Style: cinematic-tech（电影感真人科技封面，原生满幅重构图，目标比例 <RATIO>）.
-Archetype & scene: <母型 A/B/C>；<本期主题实景/影棚景深、冷暖对比、顶部干净衬底与统一主光方向>.
-5 visual pillars:
-1) Top headline: 紧贴画面最上沿（顶边距 3%–6%）跨幅 88%–95% 的单行**超粗特黑海报体**（Ultra-Black/Heavy 级厚重笔画、极紧字距、微右倾 ~10°、字高占顶部约 25%–32%），极高亮度**实心纯白(#FFFFFF)**配深邃柔投影（严禁发灰/银灰金属感或斜面描边）；位于人物头后，发梢轻压中间/右侧字底沿 8%–16% 且绝不遮挡关键笔画。<可选小号纯白粗斜体角标紧贴主标题右上方>.
-2) Presenter (identity-locked): 严格还原输入 identity 图中的出镜者真实五官、眼镜、发丝与肤质（不磨皮、不变形），肩臂自然出画，带清晰暖金色发丝/侧脸轮廓逆光；<表情与近景双手道具受力动作>.
-3) Backdrop: <具体大光圈虚化背景层次，与人物暖光形成高反差>.
-4) 3D logo tiles: <逐个列出本期品牌图标、大小主次与左右位置>；统一厚实圆角白色亮釉陶瓷方砖（Squircle），宽柔边缘高光与环境色侧壁反光，彩色品牌图形作有厚度的搪瓷立体浮雕并带真实短接触影；禁止扁平贴纸与霓虹描边。
-5) Yellow subtitle badge: 明黄(#FFD800)粗糙干刷笔触斜贴块（逆时针微倾 ~7°），内排极粗纯黑(#0B0D10)斜体短字，留白饱满、边缘保留飞白毛边，置于<避开人脸与手势的负空间>.
-Text (verbatim allowlist): 主标题 / 可选右上角标 / 可选黄底小标题 / 可选道具角标（逐字照写，保留大小写与换行）.
-Constraints: 图像与文字一体渲染；零未列文字、水印或伪字；人物解剖与握持阴影自然；主体与文字留足 >=5% 安全边距。
+Compose a full-bleed <RATIO> photograph using composition <A/B/C>.
+Stage <specific setting and depth> with <light direction and contrast>.
+Set the exact white headline in heavy italic type behind the hair, keeping essential strokes clear.
+Match the identity reference and show <expression, hand contact and action>.
+Use <verified brands, positions and relative sizes> as raised enamel on glossy white ceramic.
+Place the requested yellow brush and short black text in <clear area>.
+Render only the following verbatim text, preserving case and line breaks.
+<approved headline, optional version, subtitle and authorized prop tag>
+Keep critical details inside a five percent safe area. Avoid other text or watermarks.
 ```
 
----
+### V3 · Check at two scales and repair
 
-### V3 · 双尺度视觉验收与返修防线
-
-1. **像素与比例核验**：核对每张输出文件的实际宽高像素，`width / height` 与目标比例相对误差 `<= 0.1%`（显式像素要求须 100% 精确）。
-2. **原图 + 缩略图双尺度目视核验**（经 `video_inspect_frames({ assetId, times: [0] })` 查看，并评估缩至 ~320px 宽时的手机信息流可读性）：
-   - **顶部白字**：超粗特黑海报体、极紧字距、实心亮白 `#FFFFFF`（绝不发灰偏细）、紧贴上沿压迫感强、投影清晰、发梢未遮住 `AI`/数字/关键偏旁，角标位于右上方；
-   - **中间人物**：与用户提供的 `identity` 参考脸型/镜框/肤质一致，暖金轮廓逆光清晰，手指与握持自然无畸变；
-   - **背景**：符合本期主题、顶部干净衬字、无无关杂物或旧参考串味；
-   - **白瓷立体 Logo**：厚实亮釉质感统一、官方图形方向配色准确、非扁平贴纸；
-   - **黄底干刷小标题**：明黄干刷边缘自然、黑字粗壮清晰、未遮脸/手指/道具。
-3. **跨比例一致性与返修上限**：多比例并排核对人脸是否拉伸、服装动作是否一致；仅用 `video_cover({ action: "retry", setId, baseVariantId, ratios: [failedRatio], instruction })` 定点返修问题比例，同一缺陷最多返修 2 次，仍未消除则呈现最佳候选与取舍请用户拍板。
+1. Read every file's actual width and height. Allow up to 0.1% relative ratio error from rounding. Explicit pixel dimensions must match exactly.
+2. Inspect the original via video_inspect_frames({assetId,times:[0]}) and a feed-size view about 320 pixels wide. Read every glyph. Check headline brightness, key strokes, shadow and upper-right tag. Compare face, glasses, expression, golden rim, anatomy and grip against the reference. Check scene relevance, mark orientation, enamel color, brush texture and overlap.
+3. Compare ratios side by side for stretched faces or altered action, clothing and text. Retry the failed ratio alone using video_cover({action:"retry",setId,baseVariantId,ratios:[failedRatio],instruction}). Limit the same defect to two repairs. If it persists present the best candidate and the tradeoff for the user's decision.

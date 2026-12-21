@@ -1,3 +1,4 @@
+import { externalToolCount } from './external-contract'
 import {
   inspectCodexTomlEntry,
   updateCodexToml,
@@ -505,7 +506,7 @@ export function inspectExternalAgentPlugin(
       targetPaths: [p.pluginDir],
       components: [
         'plugin.json & Cutroom 品牌图标',
-        'cutroom-mcp 本地桥接服务（34 个剪辑/动效/封面工具）',
+        `cutroom-mcp 本地桥接服务（${externalToolCount} 个剪辑/动效/封面工具）`,
         `rules/AGENTS.md 路由规则`,
         `${expectedSkillsCount} 项 cutroom-* 专业创作技能`,
       ],

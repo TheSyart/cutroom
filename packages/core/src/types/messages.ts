@@ -68,12 +68,7 @@ export interface ToolMessageSource {
 }
 
 export type ContextForm =
-  | 'instructions'
-  | 'catalog'
-  | 'snapshot'
-  | 'notice'
-  | 'relay'
-  | 'recall'
+  'instructions' | 'catalog' | 'snapshot' | 'notice' | 'relay' | 'recall'
 
 export interface ContextMessageSource {
   kind: 'context'
@@ -158,11 +153,7 @@ export interface ToolResultBlock {
 }
 
 export type ContentBlock =
-  | TextBlock
-  | ReasoningBlock
-  | ImageBlock
-  | ToolCallBlock
-  | ToolResultBlock
+  TextBlock | ReasoningBlock | ImageBlock | ToolCallBlock | ToolResultBlock
 
 export type ContentBlockType = ContentBlock['type']
 

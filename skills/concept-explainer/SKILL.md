@@ -1,33 +1,25 @@
 ---
 name: concept-explainer
-description: 选题写稿、已有文稿、实拍或动效制作时识别复杂概念、误解和因果关系，按受众及真实语音窗口分级，设计可理解的演示。
+description: Identify likely misconceptions in a topic, script, footage or animation. Design a demonstration at the right depth for the audience, evidence and available speech window.
 ---
 
-# 让观众看懂一个变化
+# Make a change understandable
 
-## 让关键证据成为最想看的一刻
+The writer, editor or motion director may request this analysis. Start with existing concepts and scene.shot. Reuse the ID when audience, meaning, question and context agree. Return a recommendation to the caller. Do not start another writing loop, paid generation or a timeline edit.
 
-从一个可追踪的例子走向整体时，先确定哪条关系在新尺度下仍成立，哪些条件不能省。在现有 experiment 里把第一次可见的影响和最后的整体证据连起来。分清逐步传递、独立样本并列和视角揭示，别把“同时发生”演成“一个引发全部”。多对象要来自同一规则，允许不同起点、约束和结果。只验证过个例时，整体标明示意或收回推断。复看能否从大画面找回一个小例子，反向说对它的作用。
+## Find the decisive evidence
 
-把现有 experiment 的 misreading 和 payoff 放回片段首尾。入口先给足以产生两种合理预期的证据，初学者即使不知道术语也能选边。终点让两种预期会产生不同结果的那一处清楚可见。若还可以被原误解解释，就把变化演到它真正影响下一步为止。描述性或无法对照的概念，以揭开隐藏结构、认出来源或看全关系代替猜题。末尾由个例推广时显示成立条件和代表性，示意保持为示意。不得为戏剧性捏造反常结果、规模或必然性。
+List unfamiliar terms, invisible steps, changes of scale, surprising causes, missing denominators and objects a viewer might confuse. Test assumptions, counterexamples and the limits of the evidence. Flag uncertainty. Scrutinize absolute claims in labels, legends and metaphors. Keep simplifications in locked speech within their original scope.
 
-从观众能预判、又可能猜错的现象入手。让揭晓发生在一个可以看见的事件上。比如解释共振，同样的轻推换个时机，摆幅开始出现差异。控制其他条件，给观众看出差异的机会，再命名。没有反转时，可以让隐蔽的作用过程或微小变化的累积成为看点，不能制造假悬念。
+Start with the plausible alternative a beginner might believe. Where would its prediction differ? Show enough of the initial condition to let the viewer choose, then reveal the event that distinguishes the explanations. If either reading still fits, follow the change into its consequence. For resonance, hold the swing and push strength fixed and change timing. Give the eye time to compare amplitude. For a descriptive idea, reveal a hidden structure or rebuild the object. Avoid invented suspense.
 
-对跨尺度、连续更新或统计规律，追问“上一步的结果交给了谁”。选一个样本，演到下一次状态如何发生，再展示更大范围。若切换样本、时间或统计总体，先交代它和旧对象的联系，不能让一次局部推断冒充整段过程。仅在比较证据的时段锁定共同尺度，其他时段可用镜头揭示关系。
+Follow one example into the larger result. Distinguish propagation, independent samples side by side and a change of viewpoint. Simultaneity alone cannot support causation. Keep the common rule clear while allowing different starts and constraints. If evidence covers only one example, label any general view illustrative. A viewer should be able to locate the original detail in the wider view and retell its role.
 
-逐字核查新增标题、图例和隐喻的边界。对“必然、全部、只能”试找一个反例。若有反例，缩小到可观察的条件。锁定原话有简化时，不把简化升级为定律。遮掉解释性大字后，观众应能用动作复述关键一步。
+## Choose depth and design a shot
 
+- Use deep for a non-obvious mechanism essential to the conclusion, short for one supporting contrast, label for a familiar object missing a name and none for an understood or irrelevant mention. Give a reason. A decorative push or a new caption adds no explanatory evidence.
+- In a deep experiment supply anchor, variable, before, after, misreading and payoff. The payoff segment references this concept and includes shots. Preserve demonstration and limit. Do not lower depth to bypass validation. Short explanations need no invented experiment.
+- Lock the comparison scale while the evidence is being read. Change one condition and show its effect. For updates and statistics, track where each contribution comes from and where each result goes next. Explain changes of sample, time or population. State the boundary between a model and reality. Place each beat in the shot's question, answer, evidence, action and sound fields. Keep diagram labels separate from speech captions.
+- For existing speech, read retained dialogue and pauses. Borrow only authorized, unlocked neighboring time on the same topic. If time is still short, demonstrate one link well. Preserve pace, words, later lines and completed edits.
 
-## 单变量演示
-深讲先列出观众最可能相信的另一种解释。假如它成立，观众会在哪一步看到不同的结果？选能看出这个差别的具体事件。试着用误解重讲一遍画面，若从头到尾仍说得通，就换证据。结构问题可看接触前的空位，数量问题可追问每一份来自哪里。
-能合理做因果对照时，固定对象和参照系，改变一个条件，有失败例时以相同尺度重放两种状态。不可做因果对照的内容，用分解或重建说明结构，注明假设。
-每个 deep 概念在已有概念记录加 experiment，填 anchor（始终可识别的主体或参照）、variable（变化条件）、before、after（可看见的两种状态）、misreading（要排除的误读）、payoff（兑现段 ID）。该段 concepts 引用本概念并写 shots。短解释不用凑实验。禁止为了通过校验降低深度。
-例如同一只蝴蝶沿同一路径飞行，第一遍光标按旧截图点空，第二遍位置随画面更新。不能同时把蝴蝶放慢。红线表示位置差，横轴才是时间。用示意片讲机制，不把人为轨迹当产品实测。
-
-文稿、剪辑导演、动效导演均可发起。先查当前制作稿 concepts 和 scene.shot。按受众、问题、术语含义、上下文以及可用时间复用。重复提及沿用 ID，换语义才另建。返回建议给发起方，禁止递归启动写稿、付费生成或时间线编辑。
-
-- 扫描陌生术语、不可见过程、跨尺度跳变、反直觉因果、缺少分母的数值和貌似同义的对象。问一句“观众可能把什么当成什么”。先核查事实、条件和反例，再选演示。不能核实则注明疑点，避免断言。
-- deep 深度演示用于决定主结论且难以直觉理解的机制。short 短演示用于单一差异或辅助关系。label 文字提示用于只缺名称的熟悉对象。none 用于已懂或与结论无关的提及。写明理由。分级只控制解释量，主体仍要推进，禁止把装饰性推镜或换字幕算作演示。
-- 因果对照先固定参照物，呈现初态，改变一个条件，让观众预测，再展示结果。按需要给反例和术语。把每一拍交给现有镜头的问题、答案、证据、动作和声音字段。图中标签不写入口播字幕。说明示意和现实的差异。见 [演示检验](references/demo.md#C1)。
-- 有原声时先读取保留语句和停顿。时间不足只借同话题且未锁定的相邻窗口，再不足只留一个关键因果。禁止变速、改话、移动下句或覆盖已剪内容。
-- 独立审片先看画面复述谁改变、为什么、结果如何，再核对口播与事实。核心因果看反列为必须返修并定位时段。复述正确不能代替事实核实。
+For the [demonstration check](references/demo.md#C1), have a fresh reviewer retell the change and its cause with the headings hidden, then compare against speech and facts. A reversed central cause requires a time-specific revision. Correct recall alone cannot verify the underlying claim. Use the [locale example](data/examples.zh-CN.json) for sample tokens.

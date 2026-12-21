@@ -1,3 +1,4 @@
+import { reviewSheetsLayout } from './review-instructions'
 import { reviewSheets } from './review-sheets'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -173,10 +174,7 @@ export async function withReviewChild<T>(
           const images = window.ffmpegPath
             ? await reviewSheets(window.frames, window.ffmpegPath, signal)
             : window.frames
-          const layout =
-            images === window.frames
-              ? ''
-              : '画面按附件顺序连续播放。前面的 PNG 每张为五列三行的连续帧，从左到右逐行看，每格为一帧。末尾如有 JPEG 则每张是一帧。按实际收到的格数和单帧总数报告 visibleFrames，缺图、空白占位或看不清时如实报告 unreadable。时间数组逐格对应，原声按同一时间轴连续。'
+          const layout = images === window.frames ? '' : reviewSheetsLayout
           answer = ''
           const response = await rpc('session/prompt', {
             sessionId: session,

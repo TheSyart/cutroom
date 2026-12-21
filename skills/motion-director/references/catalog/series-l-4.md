@@ -1,31 +1,23 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 4/6: L30–L41)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L30` 木刻版画
-- `#L31` 铜版画
-- `#L32` 丝印旅行海报
-- `#L33` 瑞士动态排版
-- `#L34` 60s 间谍片头
-- `#L35` 装饰艺术
-- `#L36` 蓝图 / 工程制图
-- `#L37` 彩色玻璃窗
-- `#L38` 象形运动图形
-- `#L39` ASCII / CRT 终端
-- `#L40` 数据叙事
-- `#L41` 等距信息图
+- `#L30` Woodcut Print
+- `#L31` Copperplate Engraving
+- `#L32` Silkscreen Travel Poster
+- `#L33` Swiss Motion Graphics
+- `#L34` 60s Spy Title Sequence
+- `#L35` Art Deco
+- `#L36` Blueprint
+- `#L37` Stained Glass
+- `#L38` Pictogram Motion
+- `#L39` ASCII / CRT Terminal
+- `#L40` Data Storytelling
+- `#L41` Isometric Infographic
 
-### L30 · 木刻版画
-
-#### L30 木刻版画（Woodcut Print）
-
-- 分类：L Lemo-Opuscar · 印刷与版画
-- 长什么样：村子用一整个冬天铸一口钟，钟声第一次响起，雪停了。
-- 适合：粗犷、有力量
-
-#### 风格提示词
+### L30 · Woodcut Print
 
 #### Woodcut Print — Style Prompt
 
@@ -148,21 +140,11 @@ You decide the story, characters (or none), plates, opening, ending, camera path
 
 How our demo was made (story, shots, score, end card, build, engine reference): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Bell Founder
 
-### L31 · 铜版画
-
-#### L31 铜版画（Copperplate Engraving）
-
-- 分类：L Lemo-Opuscar · 印刷与版画
-- 长什么样：一张博物志图版自己刻出来：雕刀推开铜版，蜜蜂一线线成形，最后手工水彩上色。
-- 适合：精细，像老科普书插图
-
-#### 风格提示词
+### L31 · Copperplate Engraving
 
 #### Copperplate Engraving — Style Prompt
 
@@ -286,21 +268,11 @@ Swapping `demo/content.json` and rebuilding is a technical check that the engine
 
 How our demo was made (story, shots, score, end card, build, content fields): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Honeybee, Plate VII
 
-### L32 · 丝印旅行海报
-
-#### L32 丝印旅行海报（Silkscreen Travel Poster）
-
-- 分类：L Lemo-Opuscar · 印刷与版画
-- 长什么样：三条步道各一张丝印海报，一色一刮印出来，再沿山脊一镜到底从正午爬到黄昏。
-- 适合：海报、标题、封面
-
-#### 风格提示词
+### L32 · Silkscreen Travel Poster
 
 #### Silkscreen Travel Poster — Style Prompt
 
@@ -443,21 +415,11 @@ Swapping `demo/content.json` and rebuilding is a technical check that the engine
 
 How our demo was made (story, shots, score, end card, build, content fields): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Three Trails
 
-### L33 · 瑞士动态排版
-
-#### L33 瑞士动态排版（Swiss Motion Graphics）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：一张音乐会海报按瑞士设计的五条规则自己排版，第五条是只打破一条。
-- 适合：干净的文字排版
-
-#### 风格提示词
+### L33 · Swiss Motion Graphics
 
 #### Swiss Motion Graphics — Style Prompt
 
@@ -573,21 +535,11 @@ You decide the system, what the grid means, the exception (or none), the signal 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Five Rules for a Poster
 
-### L34 · 60s 间谍片头
-
-#### L34 60s 间谍片头（60s Spy Title Sequence）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：虚构 1964 年间谍片的片头：追一把被偷的钥匙，几何碎片最后拼成片名。
-- 适合：片头、悬念
-
-#### 风格提示词
+### L34 · 60s Spy Title Sequence
 
 #### 60s Spy Title Sequence — Style Prompt
 
@@ -704,21 +656,11 @@ You decide what is pursued, by whom, the locations (as credits), the inks, the o
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Velvet Cipher
 
-### L35 · 装饰艺术
-
-#### L35 装饰艺术（Art Deco）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：1930 年的大饭店，门童赶在午夜前把一封信送上顶楼。
-- 适合：华丽
-
-#### 风格提示词
+### L35 · Art Deco
 
 #### Art Deco — Style Prompt
 
@@ -831,21 +773,11 @@ You decide the structure, the characters (or none), the settings, the opening, t
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Midnight at the Starlight Hotel
 
-### L36 · 蓝图 / 工程制图
-
-#### L36 蓝图 / 工程制图（Blueprint）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：发明家的蓝图自己画出一台接云机器，修订云线变成了真的雨云。
-- 适合：讲原理、讲结构
-
-#### 风格提示词
+### L36 · Blueprint
 
 #### Blueprint — Style Prompt
 
@@ -966,21 +898,11 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Patent Pending: The Cloud Catcher
 
-### L37 · 彩色玻璃窗
-
-#### L37 彩色玻璃窗（Stained Glass）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：阳光从清晨移到黄昏，照到哪一格花窗，哪一格的故事就动起来。
-- 适合：光、庄重
-
-#### 风格提示词
+### L37 · Stained Glass
 
 #### Stained Glass — Style Prompt
 
@@ -1104,21 +1026,11 @@ You decide the window (lancets, a rose, a medallion, a clerestory), the subjects
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Dragon of the East Window
 
-### L38 · 象形运动图形
-
-#### L38 象形运动图形（Pictogram Motion）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：2026 亚运会 43 个大项，几何象形人卡着节拍快闪。
-- 适合：小图标卡点，讲步骤、讲数字
-
-#### 风格提示词
+### L38 · Pictogram Motion
 
 #### Pictogram Motion — Style Prompt
 
@@ -1239,21 +1151,11 @@ You decide the items, grouping, verbs, palette, chapter order, any long take, th
 
 How our demo was made (story, shots, score, end card, build, engine reference): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Aichi-Nagoya 2026 — All 43 Sports
 
-### L39 · ASCII / CRT 终端
-
-#### L39 ASCII / CRT 终端（ASCII / CRT Terminal）
-
-- 分类：L Lemo-Opuscar · 图形与排版
-- 长什么样：月球基地的 AI 沉睡 40 年后被唤醒，用字符画出“家”来回复。
-- 适合：讲代码、讲 AI，和样片库 E3 字符画一起看
-
-#### 风格提示词
+### L39 · ASCII / CRT Terminal
 
 #### ASCII / CRT Terminal: Style Prompt
 
@@ -1369,21 +1271,11 @@ You decide who types, what the screen is for, the grids, the opening, the ending
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Tranquility.log
 
-### L40 · 数据叙事
-
-#### L40 数据叙事（Data Storytelling）
-
-- 分类：L Lemo-Opuscar · 信息与发布
-- 长什么样：一百年的夏季气温，图表本身就是故事。
-- 适合：用图表讲故事
-
-#### 风格提示词
+### L40 · Data Storytelling
 
 #### Data Storytelling — Style Prompt
 
@@ -1507,21 +1399,11 @@ You decide the dataset, the chart, the human scale, the notes, the opening, the 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 A Hundred Summers
 
-### L41 · 等距信息图
-
-#### L41 等距信息图（Isometric Infographic）
-
-- 分类：L Lemo-Opuscar · 信息与发布
-- 长什么样：一杯咖啡从种植园到你手里的旅程。
-- 适合：一个小世界、一套流程
-
-#### 风格提示词
+### L41 · Isometric Infographic
 
 #### Isometric Infographic — Style Prompt
 
@@ -1639,8 +1521,6 @@ You decide the system, the board (or several), whether there is a tracked subjec
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 From Bean to Cup

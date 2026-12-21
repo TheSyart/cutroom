@@ -1,0 +1,19 @@
+{
+  "flight": {
+    "id": "flight",
+    "term": "反馈延迟",
+    "depth": "deep",
+    "question": "为何点空",
+    "reason": "位置变化不可从数字直观看出",
+    "demonstration": "同一路径飞两遍",
+    "limit": "轨迹是示意",
+    "experiment": {
+      "anchor": "同一飞行轨迹",
+      "variable": "是否持续更新目标位置",
+      "before": "光标停在旧坐标",
+      "after": "光标转向当前位置",
+      "misreading": "第二次只是飞得更慢",
+      "payoff": "seg3"
+    }
+  }
+}

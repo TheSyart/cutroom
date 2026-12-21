@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useSlots, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronLeft, X } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import LiquidGlassLayer from '../ui/LiquidGlassLayer.vue'
 import SearchField from '../ui/SearchField.vue'
 
-defineProps<{
+const props = defineProps<{
   title: string
   placeholder: string
   detailLabel: string
   standalone?: boolean
+  expanded?: boolean
+  catalogClass?: string
   searchTestId?: string
 }>()
-const emit = defineEmits<{ close: []; back: [] }>()
+const emit = defineEmits<{ close: []; back: []; collapse: [] }>()
+const slots = useSlots()
 const query = defineModel<string>({ required: true })
 const dialog = ref<HTMLDialogElement>()
 const search = ref<InstanceType<typeof SearchField>>()
@@ -49,8 +52,15 @@ async function focusSearch() {
   search.value?.focus()
 }
 
+function cancel(e: Event) {
+  if (!props.expanded) return
+  e.preventDefault()
+  emit('collapse')
+}
+
 function keyboard(e: KeyboardEvent) {
   if (
+    !!slots.content ||
     e.key !== '/' ||
     e.metaKey ||
     e.altKey ||
@@ -62,6 +72,7 @@ function keyboard(e: KeyboardEvent) {
   )
     return
   e.preventDefault()
+  if (props.expanded) emit('collapse')
   void focusSearch()
 }
 
@@ -78,14 +89,19 @@ defineExpose({ close, resetList, showDetail, focusSearch })
       ref="dialog"
       class="cr-catalog"
       data-glass-host=""
-      :class="{ 'cr-page': standalone }"
+      :class="[
+        catalogClass,
+        { 'cr-page': standalone, 'cr-expanded': expanded },
+      ]"
       :data-view="view"
       :aria-label="title"
+      @cancel="cancel"
       @close="emit('close')"
       @keydown="keyboard"
     >
       <LiquidGlassLayer preset="modal" />
-      <div class="cr-surface">
+      <slot v-if="$slots.content" name="content" />
+      <div v-else class="cr-surface">
         <slot name="appbar" />
         <header class="cr-head">
           <div class="cr-title-group">

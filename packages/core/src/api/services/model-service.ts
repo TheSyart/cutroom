@@ -23,7 +23,6 @@ import {
   type CliBridgeProviderId,
   type ModelAuthMode,
   type ModelConfig,
-  type ModelEntry,
   type ModelEntryDraft,
   type ModelEntryMetadata,
   type ModelEntryV2,
@@ -118,8 +117,10 @@ export interface RejectedModelEntryPayload {
   reason: string
 }
 
-export interface ModelEntryPayload
-  extends Omit<ModelEntryV2, 'apiKey' | 'legacy'> {
+export interface ModelEntryPayload extends Omit<
+  ModelEntryV2,
+  'apiKey' | 'legacy'
+> {
   apiKey: string
   effectiveDisplayName: string
   resolvedProfile: ResolvedModelProfile
@@ -247,7 +248,8 @@ function computeAcpAvailability(
     return {
       usable: false,
       reason: 'no_model',
-      message: '尚未接入内部 ACP 模型，可前往「设置 › ACP」接入本地 CLI 或使用外部 Agent（MCP）。',
+      message:
+        '尚未接入内部 ACP 模型，可前往「设置 › ACP」接入本地 CLI 或使用外部 Agent（MCP）。',
     }
   }
   const cli = entry.cliBridge?.cli ?? (entry.provider as CliBridgeProviderId)

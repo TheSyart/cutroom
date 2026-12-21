@@ -183,7 +183,15 @@ async function setup() {
         String(await execute(input, 'host/review/child')),
       )
       expect(receipt).toEqual({ status: 'passed', checkId, archived: true })
-      expect(lib.search().some((item) => item.id === sha256)).toBe(true)
+      // A case is automatically published from the original request. The
+      // reviewer receives only a receipt and can't expose the pilot as stock.
+      if (args.caseStudy) {
+        const { listCases } = await import('./reuse/cases')
+        expect(listCases(lib.reuseRoot)).toHaveLength(1)
+      }
+      expect(lib.search().some((item) => item.id === sha256)).toBe(
+        !args.caseStudy,
+      )
       result = await execute(args, 'host/main')
     }
     if (typeof result !== 'string') throw new Error('expected JSON')
@@ -642,3 +650,152 @@ it('scopes discovery snapshots, preserves legacy results and rejects forged refs
   ).toThrow()
   expect((await run('search', a.sessionId, { kind: 'audio' })).total).toBe(0)
 })
+
+it.skipIf(!findExecutable('ffmpeg') || !findExecutable('ffprobe'))(
+  'publishes one reference from a reviewed unused pilot, with no shared recording, source pointers or duplicated entry on retry',
+  async () => {
+    const { service, projects, run, lib, root } = await setup()
+    vi.stubEnv('CUTROOM_DATA_DIR', root)
+    try {
+      const { storeFile } = await import('./production/files')
+      const { listCases, casePreview } = await import('./reuse/cases')
+      const { digest } = await import('./review/tasks')
+      const { catalogEntries } = await import('./reuse')
+      const { sessionId, projectPath, project } = projects[0]!
+      const filmed = join(root, 'candidate.mp4')
+      execFileSync(findExecutable('ffmpeg')!, [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=blue:s=160x90:r=30:d=0.8',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=f=350:d=0.8:r=48000',
+        '-c:v',
+        'libx264',
+        '-c:a',
+        'aac',
+        filmed,
+      ])
+      const bytes = await readFile(filmed)
+      const src = Buffer.from('private chart code')
+      const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
+      const sha256 = sha(bytes)
+      await storeFile(projectPath, src, sha(src))
+      await storeFile(projectPath, bytes, sha256, true)
+      const files = [
+        { path: 'private.js', sha256: sha(src), bytes: src.length },
+      ]
+      const version = digest([files, []])
+      const draft = structuredClone(project)
+      draft.production = {
+        schemaVersion: 1,
+        events: [],
+        groups: [],
+        sources: [
+          {
+            id: 'private-src',
+            engine: 'custom',
+            fps: 30,
+            entry: 'private.js',
+            head: version,
+            versions: [{ id: version, files, bindings: [], note: 'private' }],
+          },
+        ],
+        pilots: [
+          {
+            id: 'private-pilot',
+            sourceId: 'private-src',
+            concept: 'blue chart',
+            version,
+            sha256,
+            start: 0,
+            end: 0.8,
+            width: 160,
+            height: 90,
+            duration: 0.8,
+            hasAudio: true,
+            bytes: bytes.length,
+            base: sha(src),
+            references: [catalogEntries.find((e) => e.ref.id === 'EV1')!.ref],
+          },
+        ],
+      }
+      await service.commitEditDraft({
+        sessionId,
+        expectedRevision: project.revision,
+        draft,
+        mutation: { source: 'agent-edit', summary: 'Store a candidate only' },
+      })
+      const review = {
+        sha256,
+        verdict: 'passed',
+        evidence: 'Fixture of an untitled blue frame',
+        reusable: true,
+      }
+      const example = {
+        pilotId: 'private-pilot',
+        review,
+        caseStudy: {
+          title: '评分柱备选',
+          purpose: '对比',
+          medium: '分层二维',
+          lesson: '按同一标尺读数',
+        },
+      }
+      await expect(
+        run('collect', sessionId, {
+          ...example,
+          review: { ...review, verdict: 'rejected' },
+        }),
+      ).rejects.toThrow()
+      await expect(
+        run('collect', sessionId, {
+          ...example,
+          review: { ...review, sha256: 'f'.repeat(64) },
+        }),
+      ).rejects.toThrow()
+      expect(listCases(lib.reuseRoot)).toEqual([])
+      const result = await run('collect', sessionId, example)
+      expect(result.ref).toMatchObject({ kind: 'case', scope: 'personal' })
+      expect(await run('collect', sessionId, example)).toEqual(result)
+      const owner = await service.inspect(sessionId)
+      expect(owner.project.clips).toEqual([])
+      const items = listCases(lib.reuseRoot, owner.project)
+      expect(items).toHaveLength(1)
+      expect(items[0]?.caseStudy).toMatchObject({
+        pilotId: example.pilotId,
+        currentlyPlaced: false,
+        approval: 'independent',
+      })
+      const next = await run('search', projects[1]!.sessionId, {
+        mode: 'discover',
+        intent: { goal: '评分柱', kinds: ['case'] },
+      })
+      expect(next.hits[0].ref).toEqual(result.ref)
+      expect(JSON.stringify(next.hits)).not.toContain('private-')
+      const file = await casePreview(lib.reuseRoot, result.ref)
+      expect(
+        execFileSync(
+          findExecutable('ffprobe')!,
+          [
+            '-v',
+            'error',
+            '-show_entries',
+            'stream=codec_type',
+            '-of',
+            'csv=p=0',
+            file,
+          ],
+          { encoding: 'utf8' },
+        ).trim(),
+      ).toBe('video')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  },
+  20000,
+)

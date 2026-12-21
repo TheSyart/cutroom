@@ -42,8 +42,14 @@ export function prepare(
     throw new ToolError('该配方需要适配画幅或图层。', 'unsupported_ratio')
   let scene: MotionScene
   if (ref.scope === 'builtin') {
-    if (recipes.get(ref.id)?.version !== ref.version)
+    const item = recipes.get(ref.id)
+    if (item?.version !== ref.version)
       throw new ToolError('配方已变化。', 'stale_revision')
+    if (item.referenceOnly)
+      throw new ToolError(
+        '该示例仅供参考改写，请读取制作方法和源码。',
+        'unsupported_slot',
+      )
     if (b.assetId || b.subject)
       throw new ToolError('该内置款未声明替换槽位。', 'unsupported_slot')
     scene = resolveRecipe(ref.id, { speed: b.speed, zoom: b.zoom })

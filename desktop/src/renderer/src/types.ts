@@ -42,12 +42,7 @@ import type {
 export type ProviderBillingCategory = 'acp' | 'coding_plan' | 'api_key'
 
 export type ContextBreakdownCategoryKey =
-  | 'system'
-  | 'tools'
-  | 'messages'
-  | 'tool_results'
-  | 'thinking'
-  | 'other'
+  'system' | 'tools' | 'messages' | 'tool_results' | 'thinking' | 'other'
 
 export interface ContextBreakdownCategory {
   key: ContextBreakdownCategoryKey

@@ -1,492 +1,196 @@
 # Series K · Cartoon & Character Aesthetics (38 Styles)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#K1` 扁平矢量
-- `#K2` Q 版
-- `#K3` 卡哇伊
-- `#K4` 极简线条小人
-- `#K5` 孟菲斯扁平人
-- `#K6` 清线漫画
-- `#K7` 日式动画
-- `#K8` 绘本
-- `#K9` 涂鸦
-- `#K10` 粉笔黑板
-- `#K11` 手账笔记
-- `#K12` 报纸四格
-- `#K13` 美漫网点
-- `#K14` 波普
-- `#K15` 橡皮管 1930
-- `#K16` 中世纪现代
-- `#K17` 几何
-- `#K18` 水彩
-- `#K19` 厚涂
-- `#K20` 剪纸
-- `#K21` 手工纸艺
-- `#K22` 折纸
-- `#K23` 拼贴
-- `#K24` 粘土
-- `#K25` 皮克斯式 3D
-- `#K26` 卡通渲染 3D
-- `#K27` 低多边形
-- `#K28` 像素
-- `#K29` 蓝图
-- `#K30` 说明书线稿
-- `#K31` 平铺整理
-- `#K32` 积木
-- `#K33` 地铁图
-- `#K34` 赛博霓虹
-- `#K35` 旧学院风
-- `#K36` 丝网印刷
-- `#K37` 哥特
-- `#K38` 情景喜剧
+- `#K1` Flat vector
+- `#K2` Super-deformed figures
+- `#K3` Kawaii
+- `#K4` Stick figures
+- `#K5` Memphis figures
+- `#K6` Clear line comics
+- `#K7` Anime
+- `#K8` Picture book
+- `#K9` Doodles
+- `#K10` Blackboard chalk
+- `#K11` Notebook
+- `#K12` Newspaper strip
+- `#K13` Halftone comics
+- `#K14` Pop art
+- `#K15` Rubber hose
+- `#K16` Mid-century modern
+- `#K17` Geometric forms
+- `#K18` Watercolor
+- `#K19` Impasto
+- `#K20` Paper cuts
+- `#K21` Craft paper
+- `#K22` Origami
+- `#K23` Collage
+- `#K24` Clay
+- `#K25` Sculpted 3D
+- `#K26` Toon shading
+- `#K27` Low poly
+- `#K28` Pixel art
+- `#K29` Blueprint
+- `#K30` Instruction manual
+- `#K31` Knolling
+- `#K32` Toy bricks
+- `#K33` Metro map
+- `#K34` Cyberpunk neon
+- `#K35` Dark academia
+- `#K36` Screen print
+- `#K37` Gothic
+- `#K38` Sitcom
 
-### K1 · 扁平矢量
+### K1 · Flat vector
 
-#### K1 扁平矢量
+Build the character from bright flat fills with a single stroke weight and no shading. Establish the pose in silhouette before adding a mouth.
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：线条粗细一致，平涂没有阴影，颜色干净明亮
+### K2 · Super-deformed figures
 
-#### 风格提示词
+Enlarge the head, shorten the limbs and shift the center of mass down. Anticipate each step with one clear whole-body lean.
 
-扁平矢量插画，平涂，统一线宽，无阴影 / flat vector, consistent line weight, no shading
+### K3 · Kawaii
 
-### K2 · Q 版
+Use round features, tiny highlights and a small pastel palette. Let a blink and a slight cheek lift carry the reaction.
 
-#### K2 Q 版
+### K4 · Stick figures
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：大头小身子，短手短脚，大眼睛，颜色软
+Keep limbs as clean, constant-width lines and joints easy to track. Change the relationship between hands and object before changing expression.
 
-#### 风格提示词
+### K5 · Memphis figures
 
-Q 版，大头小身，短四肢，大眼睛，柔和配色 / chibi, big head small body, pastel
+Use long flexible limbs and large blocks of unexpected color. Pose the torso and hands as one readable graphic gesture against sparse Memphis motifs.
 
-### K3 · 卡哇伊
+### K6 · Clear line comics
 
-#### K3 卡哇伊
+Outline each plane with an even, unbroken line. Keep backgrounds legible and reserve variation for movement and color.
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：圆滚滚，豆豆眼，小嘴巴，粉嫩色
+### K7 · Anime
 
-#### 风格提示词
+Separate shadows into two or three flat cel shapes. Hold the body pose while eyes, hair or a sleeve carry the follow-through.
 
-圆润造型，豆豆眼，小嘴，粉彩 / kawaii, rounded, dot eyes, pastel
+### K8 · Picture book
 
-### K4 · 极简线条小人
+Use a textured page, softened outlines and a generous gutter. Arrange the character so the gaze leads toward the page turn.
 
-#### K4 极简线条小人
+### K9 · Doodles
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：几根线就是一个人，背景空
+Build from loose marks with a stable silhouette. Redraw a few contours on held frames while preserving joint positions.
 
-#### 风格提示词
+### K10 · Blackboard chalk
 
-极简线条，单色，留白 / minimalist line, monochrome
+Let pale chalk grain break against a dark board. Trace from the hand outward, erase the example and leave a faint residue.
 
-### K5 · 孟菲斯扁平人
+### K11 · Notebook
 
-#### K5 孟菲斯扁平人
+Let a handwritten line guide the gaze to a taped sketch. Add one margin annotation only after the sketch reads.
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：大公司宣传图里那种手脚很长的扁平小人
+### K12 · Newspaper strip
 
-#### 风格提示词
+Use four equal newspaper panels. Preserve left-to-right order and carry a recognizably repeated prop through setup, turn and reply.
 
-corporate memphis, flat vector people
+### K13 · Halftone comics
 
-### K6 · 清线漫画
+Lay halftone screens beneath black contours. Change dot density in the shadow and use a single force line to lead into the impact.
 
-#### K6 清线漫画
+### K14 · Pop art
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：线条均匀，平涂，像《丁丁历险记》
+Use hard primary color fields, enlarged dots and simplified repeated portraits. Change one expression while the grid holds still.
 
-#### 风格提示词
+### K15 · Rubber hose
 
-清线风格，均匀线条，平涂 / ligne claire
+Animate curved, jointless limbs in broad arcs. Keep gloves and feet clear during the fastest elastic recoil.
 
-### K7 · 日式动画
+### K16 · Mid-century modern
 
-#### K7 日式动画
+Build asymmetric silhouettes from mid-century blocks with muted orange, teal and warm neutrals. Give each pose a distinct negative space.
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：大眼睛，头发有造型，线条干净，镜头感强
+### K17 · Geometric forms
 
-#### 风格提示词
+Derive head, shoulders and props from a few repeated geometric forms. Animate their shared pivot and hold the final alignment.
 
-日式动画赛璐璐，大眼睛，干净线条 / anime cel
+### K18 · Watercolor
 
-### K8 · 绘本
+Lay pale transparent washes beneath a spare contour. Let the wet edge spread briefly before the next area fills.
 
-#### K8 绘本
+### K19 · Impasto
 
-- 分类：K 卡通画风 · 适合做"我"的
-- 长什么样：形状软，有纸的纹理，暖色
+Use broad opaque strokes whose raised edges catch side light. Preserve the direction of the brush through a turn.
 
-#### 风格提示词
+### K20 · Paper cuts
 
-儿童绘本插画，柔和造型，纸张纹理，暖色 / children's book
+Cut silhouettes from colored sheets. Keep the edge hard and use the same small shadow offset across overlapping joints.
 
-### K9 · 涂鸦
+### K21 · Craft paper
 
-#### K9 涂鸦
+Give folded tabs visible thickness and a dry fibrous surface. Pivot around a real seam and let a cast shadow cross the receiving sheet.
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：线条松、歪，能看见草稿线
-- 适合：讲"以前的我"、自嘲
+### K22 · Origami
 
-#### 风格提示词
+Show one crease at a time. Rotate a rigid paper face about the crease and preserve the visible reverse color until it closes.
 
-线条松、歪，能看见草稿线
+### K23 · Collage
 
-### K10 · 粉笔黑板
+Combine torn photographs and printed paper at distinct scales. Keep one continuous silhouette across the cut.
 
-#### K10 粉笔黑板
+### K24 · Clay
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：黑底彩色粉笔，手绘的温度
-- 适合：讲道理、科普
+Retain thumbprints, soft dents and short contact shadows. Animate on held exposures. Shift weight before a limb leaves the ground.
 
-#### 风格提示词
+### K25 · Sculpted 3D
 
-黑底彩色粉笔，手绘的温度
+Use an original rounded 3D figure with expressive brows, a readable eye line and broad soft lighting. Check cheek volume and finger contact through the turn.
 
-### K11 · 手账笔记
+### K26 · Toon shading
 
-#### K11 手账笔记
+Use stepped light bands and a stable outline around a real volume. Verify that the shadow boundary follows the surface.
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：像学生笔记，有勾画、有便利贴
-- 适合：列方法、列步骤
+### K27 · Low poly
 
-#### 风格提示词
+Construct large facets and let the changing surface normal reveal the turn. Keep the silhouette cleaner than the interior.
 
-像学生笔记，有勾画、有便利贴
+### K28 · Pixel art
 
-### K12 · 报纸四格
+Work on a small integer grid with a restricted palette. Snap extremities to pixels and test the motion at native scale.
 
-#### K12 报纸四格
+### K29 · Blueprint
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：黑白线条，几格讲一个小笑话
-- 适合：轻松的小段子
+Draw isometric technical views on a blue grid. Anchor dimension lines to the actual part and separate the next component along its axis.
 
-#### 风格提示词
+### K30 · Instruction manual
 
-黑白线条，几格讲一个小笑话
+Use a spare assembly drawing with a single stroke weight. Indicate which part moves and show the completed fit before the next step.
 
-### K13 · 美漫网点
+### K31 · Knolling
 
-#### K13 美漫网点
+Photograph or draw objects from above. Align their edges, keep spacing regular and lift only the piece being named.
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：粗线条，网点，速度线，对比强
-- 适合：讲"卖课的人"这种带点讽刺的段落
+### K32 · Toy bricks
 
-#### 风格提示词
+Snap simple toy bricks to a common unit. Show the studs approaching sockets and stop at contact before rotating the assembly.
 
-粗线条，网点，速度线，对比强
+### K33 · Metro map
 
-### K14 · 波普
+Treat the limbs or path as a transit diagram. Use consistent line angles, clear interchange nodes and a unique moving stop marker.
 
-#### K14 波普
+### K34 · Cyberpunk neon
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：粗线，圆点，对话框，红黄蓝
-- 适合：抓眼球的转折
+Reserve saturated neon for a few contours against a dark field. Let an actual light source change the reflected edge as the subject moves.
 
-#### 风格提示词
+### K35 · Dark academia
 
-粗线，圆点，对话框，红黄蓝
+Pair sepia and brown with yellowed paper, book edges and narrow pools of light. Let a hand or page turn motivate motion.
 
-### K15 · 橡皮管 1930
+### K36 · Screen print
 
-#### K15 橡皮管 1930
+Separate the image into flat ink passes. Register the main contour accurately and offset a second pass slightly on the outer edge.
 
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：手脚像橡皮管，饼形眼睛，黑白或旧色
-- 适合：复古、好玩
+### K37 · Gothic
 
-#### 风格提示词
+Use tall tapered silhouettes, black, violet and deep red. Delay the first bright detail until the eye reaches the pointed arch.
 
-手脚像橡皮管，饼形眼睛，黑白或旧色
+### K38 · Sitcom
 
-### K16 · 中世纪现代
-
-#### K16 中世纪现代
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：几何、平、颜色少而大胆，像 50 年代广告
-- 适合：有设计感的讲解
-
-#### 风格提示词
-
-几何、平、颜色少而大胆，像 50 年代广告
-
-### K17 · 几何
-
-#### K17 几何
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：用圆、方、三角拼出来
-- 适合：讲结构、讲系统
-
-#### 风格提示词
-
-用圆、方、三角拼出来
-
-### K18 · 水彩
-
-#### K18 水彩
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：边缘晕开，纸纹，颜色淡
-- 适合：讲情绪、讲回忆
-
-#### 风格提示词
-
-边缘晕开，纸纹，颜色淡
-
-### K19 · 厚涂
-
-#### K19 厚涂
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：能看见笔触，层次丰富
-- 适合：情绪高的画面
-
-#### 风格提示词
-
-能看见笔触，层次丰富
-
-### K20 · 剪纸
-
-#### K20 剪纸
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：一层层纸片，边缘看得见，有一点阴影
-- 适合：讲故事
-
-#### 风格提示词
-
-一层层纸片，边缘看得见，有一点阴影
-
-### K21 · 手工纸艺
-
-#### K21 手工纸艺
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：手作、纸工艺的质感
-- 适合：温暖的科普
-
-#### 风格提示词
-
-手作、纸工艺的质感
-
-### K22 · 折纸
-
-#### K22 折纸
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：折出来的纸
-- 适合：讲变化、讲"折叠"
-
-#### 风格提示词
-
-折出来的纸
-
-### K23 · 拼贴
-
-#### K23 拼贴
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：撕边、照片、混材料
-- 适合：讲很多东西混在一起的段落
-
-#### 风格提示词
-
-撕边、照片、混材料
-
-### K24 · 粘土
-
-#### K24 粘土
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：手指印，手作纹理，圆润
-- 适合：轻松好玩
-
-#### 风格提示词
-
-手指印，手作纹理，圆润
-
-### K25 · 皮克斯式 3D
-
-#### K25 皮克斯式 3D
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：比例夸张、大眼睛、圆润、质感好
-- 适合：角色高光时刻
-
-#### 风格提示词
-
-比例夸张、大眼睛、圆润、质感好
-
-### K26 · 卡通渲染 3D
-
-#### K26 卡通渲染 3D
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：3D 模型但阴影是硬边，有黑描边
-- 适合：想要 3D 但要卡通感
-
-#### 风格提示词
-
-3D 模型但阴影是硬边，有黑描边
-
-### K27 · 低多边形
-
-#### K27 低多边形
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：很少的面拼出来的 3D
-- 适合：科技感
-
-#### 风格提示词
-
-很少的面拼出来的 3D
-
-### K28 · 像素
-
-#### K28 像素
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：方块像素，颜色少
-- 适合：游戏感、复古
-
-#### 风格提示词
-
-方块像素，颜色少
-
-### K29 · 蓝图
-
-#### K29 蓝图
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：技术图纸，等距视角
-- 适合：讲工具的结构
-
-#### 风格提示词
-
-技术图纸，等距视角
-
-### K30 · 说明书线稿
-
-#### K30 说明书线稿
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：像宜家说明书，极简线条
-- 适合：讲步骤
-
-#### 风格提示词
-
-像宜家说明书，极简线条
-
-### K31 · 平铺整理
-
-#### K31 平铺整理
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：东西整整齐齐摆在桌面上，俯拍
-- 适合：展示"我的工具箱"
-
-#### 风格提示词
-
-东西整整齐齐摆在桌面上，俯拍
-
-### K32 · 积木
-
-#### K32 积木
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：乐高一样的积木
-- 适合：讲"一块块搭起来的系统"
-
-#### 风格提示词
-
-乐高一样的积木
-
-### K33 · 地铁图
-
-#### K33 地铁图
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：像地铁线路图
-- 适合：讲流程、讲路线
-
-#### 风格提示词
-
-像地铁线路图
-
-### K34 · 赛博霓虹
-
-#### K34 赛博霓虹
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：深色底，霓虹光
-- 适合：讲未来
-
-#### 风格提示词
-
-深色底，霓虹光
-
-### K35 · 旧学院风
-
-#### K35 旧学院风
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：泛黄、棕褐、老书的感觉
-- 适合：讲历史
-
-#### 风格提示词
-
-泛黄、棕褐、老书的感觉
-
-### K36 · 丝网印刷
-
-#### K36 丝网印刷
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：套色、平涂、有点错位
-- 适合：有设计感的海报画面
-
-#### 风格提示词
-
-套色、平涂、有点错位
-
-### K37 · 哥特
-
-#### K37 哥特
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：细长、尖、黑紫暗红
-- 适合：讲恐惧、讲黑暗面
-
-#### 风格提示词
-
-细长、尖、黑紫暗红
-
-### K38 · 情景喜剧
-
-#### K38 情景喜剧
-
-- 分类：K 卡通画风 · 画面风格
-- 长什么样：像《辛普森一家》，平涂，动作少
-- 适合：生活小场景
-
-#### 风格提示词
-
-像《辛普森一家》，平涂，动作少
+Stage original flat characters in a stable room. Use a pause, a held glance and a small mouth change for a comic response.

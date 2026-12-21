@@ -811,6 +811,12 @@ async function renderVideoFiles(
           clip.volume > 0,
       }
     })
+    // The canvas/overlay filter graph drops primaries and transfer metadata.
+    // Only propagate the tag if every input picture agrees. Never relabel HDR.
+    const pictures = sources.filter((s) => s.kind !== 'audio')
+    const rec709 =
+      pictures.length > 0 &&
+      pictures.every((s) => files.get(s.clip.assetId)?.rec709)
     const clipInputs = buildClipInputs(sources, FPS)
     inputs.push(...clipInputs.args)
     filters.push(...clipInputs.filters)
@@ -1541,6 +1547,19 @@ async function renderVideoFiles(
                 ]
               : ['-map', audioMap, '-t', time(outputDuration)]),
             ...videoEncoderArgs(codec, quality, bitrateBps, hardware),
+            ...(rec709
+              ? [
+                  '-colorspace',
+                  'bt709',
+                  '-color_trc',
+                  'bt709',
+                  '-color_primaries',
+                  'bt709',
+                  '-bsf:v',
+                  codec +
+                    '_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
+                ]
+              : []),
             '-pix_fmt',
             'yuv420p',
             '-threads',

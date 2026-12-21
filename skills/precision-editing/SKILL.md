@@ -36,13 +36,13 @@ Read task, version and feedback before staging. Preserve locked wording, require
 
 ### The 5 Speech Defect Classes to Eliminate
 
-1. **Fillers (`filler`)**: Standalone meaningless particles (`"嗯"`, `"啊"`, `"呃"`, `"额"`, `"诶"`, `"哎"`, `"哦"`, `"嘶"`) and stuttered hedges (`"那那"`, `"就是就是"`, `"那个那个"`, `"但是但是"`). Keep substantive words (`"那个方案"`, `"这就是原因"` — see `references/speech-cleanup-sop.md#P1`).
+1. **Fillers (filler)** include standalone empty particles and repeated hedges. Keep meaningful demonstratives and emphasis. Consult references/speech-cleanup-sop.md#P1.
 2. **Misspoken Self-Corrections (`misspoken`)**:
-   - Explicit corrections (`"不对"`, `"说错了"`, `"重来"`, `"不是"`, `"等等"`) MUST remove both the cue word and the entire mistaken preceding phrase.
-   - **Implicit rapid restarts** (e.g. `"kimi q -> kimi k3 -> kimi k3.1 pro"`, `"月持不 -> 月持不住 -> 月持不够"`, `"撞到 pro 限额 -> 撞到 pro 限制"`): keep ONLY the final clean delivery.
+   - For a genuine explicit self-correction remove both the correction cue and the complete discarded phrase.
+   - **Implicit rapid restarts** often revise a name, model tier or number without a cue. Keep the final coherent delivery, for example the corrected K3.1 Pro after two abandoned names.
 3. **Repeated Sentences (`sentence_repeat`)**: Consecutive repeated or paraphrased takes (even across ASR periods/question marks or breaths) — keep the single clearest, most fluent delivery (usually the last take).
 4. **Long Dead-Air Silences (`long_pause`)**: Treat `>= 0.55s` as a **detection candidate threshold**, NOT a mechanical zero-out rule. Tighten genuine dead-air stalls down to a natural `0.18–0.24s` breath, while intentionally preserving earned dramatic beats, punchline suspenses, or natural reaction pauses (`0.35–0.90s`) and noting the editorial reason.
-5. **Stutters & False Starts (`stutter` / `false_start`)**: Unpunctuated restarts (e.g. `"那你可以在那你可以在一个套餐..."`) and abandoned half-sentences.
+5. **Stutters and false starts (stutter or false_start)** include unpunctuated restart chains and abandoned partial sentences.
 
 ### Structural vs In-Order Cleanup Routing
 
@@ -54,7 +54,7 @@ Read task, version and feedback before staging. Preserve locked wording, require
 1. **Diagnose at Word Level**:
    - Direct editing: `video_transcribe({ assetId, detectIssues: true, includeTokens: false })` (add `start`, `end`, `includeTokens: true` for 10ms boundary checks).
    - Autonomous precision run: `video_analyze_workspace({})` first.
-2. **Semantic Triage**: Include all `confidence: "high"` defects; evaluate `medium` sentence-initial connectors (`"那"`, `"就是"`, `"然后"`, `"其实"`) by semantic necessity; catch cross-sentence paraphrases algorithms miss.
+2. **Semantic triage.** Account for all high-confidence defects, judge medium-confidence sentence starters by meaning and find paraphrases that cross sentence boundaries.
 3. **Batch Cut in Source Coordinates**:
    ```json
    {
@@ -80,7 +80,7 @@ Read task, version and feedback before staging. Preserve locked wording, require
 ## 6. Pre-Delivery Checklist & Reference Index
 
 - [ ] `video_speech_audit` reports `highIssues === 0`, `subtitleMismatches === 0`, and zero unmotivated `longPauses` (any retained narrative/reaction pauses explicitly noted).
-- [ ] All `splicePairs` checked for causal continuity and zero dangling pronouns (`"这种"`, `"他"`, `"这件事"`).
+- [ ] Check every splicePairs entry for causal continuity and an identifiable referent for each pronoun.
 - [ ] Zero `narrative_backward_jump`, `narrative_duplicate_source`, `narrative_micro_fragment` (`< 0.55s`), or `subtitle_duplicate_clause`.
 - [ ] Any user-flagged segment (e.g., `1:00–1:16`) verified clean at 10ms token resolution.
 
@@ -89,3 +89,5 @@ Read task, version and feedback before staging. Preserve locked wording, require
 - [references/narrative-structure.md](references/narrative-structure.md) — `#N1` Beat Sheet & Rough Cut, `#N2` Continuity & Splice-Pair Laws, `#N3` Pre-Submission Structural Review
 - [references/speech-cleanup-sop.md](references/speech-cleanup-sop.md) — `#P1` Fillers & Substantive Whitelist, `#P2` Explicit & Implicit Self-Corrections, `#P3` Repeated Take Selection, `#P4` Dead-Air & Breath Formula, `#P5` Anti-Pop Guards & Micro-Fragments
 - [references/review-and-pacing.md](references/review-and-pacing.md) — `#Q1` Mandatory Audit Loop, `#Q2` Targeted Segment Rework SOP, `#Q3` Audio-Subtitle Fidelity & Pacing Targets
+
+For Mandarin use the [speech lexicon and verified sample pairs](data/speech.zh-CN.json). These examples guide listening. Never remove a word from a dictionary match alone.

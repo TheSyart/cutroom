@@ -1,53 +1,42 @@
 # Series A–G · Code Samples & One-Take B6 (27 Styles)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#A1` 字雨
-- `#A2` 光标打字
-- `#A3` 大字冲击
-- `#A4` 字的隧道
-- `#A5` 字散了再聚
-- `#B1` 流动的丝线
-- `#B2` 萤火光尘
-- `#B3` 粒子聚形
-- `#B4` 星空连线
-- `#B5` 呼吸的圆
-- `#C1` 水墨晕开
-- `#C2` 一笔画
-- `#C3` 心里的等高线
-- `#C4` 涟漪
-- `#D1` 雨窗
-- `#D2` 窗光与尘
-- `#D3` 雪与火星
-- `#D4` 天亮
-- `#E1` 极简几何
-- `#E2` 剪纸层叠
-- `#E3` 字符画
-- `#F1` 图表生长
-- `#F2` 关系图
-- `#F3` 分屏对比
-- `#G1` 老胶片
-- `#G2` 信号故障
-- `#B6` 光速穿梭·爆炸·重聚
+- `#A1` Falling type
+- `#A2` Typing cursor
+- `#A3` Type impact
+- `#A4` Type tunnel
+- `#A5` Text dispersal and reunion
+- `#B1` Flowing filaments
+- `#B2` Fireflies and light dust
+- `#B3` Particles into silhouettes
+- `#B4` Connected stars
+- `#B5` Breathing circle
+- `#C1` Ink diffusion
+- `#C2` Continuous line
+- `#C3` Emotional contours
+- `#C4` Ripples
+- `#D1` Rain on a window
+- `#D2` Window light and dust
+- `#D3` Snow and sparks
+- `#D4` Dawn
+- `#E1` Minimal geometry
+- `#E2` Layered paper cuts
+- `#E3` Character art
+- `#F1` Growing charts
+- `#F2` Network diagram
+- `#F3` Split comparison
+- `#G1` Aged film
+- `#G2` Signal failure
+- `#B6` Flight, burst and reunion
 
-### A1 · 字雨
+### A1 · Falling type
 
-#### A1 字雨
+Drop repeated phrases like rain. Let the growing pile carry the feeling of pressure. Preserve one readable example before increasing density.
 
-- 分类：A–G 代码样片 · A 字
-- 长什么样：话像雨一样落下来，越积越多。
-- 适合：被说教、重复的话、压力
-- 关键词：字雨、落下、堆积
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"字雨"的动画：话像雨一样落下来，越积越多。
-适合讲：被说教、重复的话、压力
-关键词：字雨、落下、堆积
-
-下面是我们自己写的参考实现：一个绘制函数 S.A1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for A1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.A1 = (c, w, h, t, s) => {
@@ -109,22 +98,11 @@ S.A1 = (c, w, h, t, s) => {
 }
 ```
 
-### A2 · 光标打字
+### A2 · Typing cursor
 
-#### A2 光标打字
+Type a thought on a dark field, pause on the decisive word and backspace to a safer sentence. The blinking cursor carries the hesitation.
 
-- 分类：A–G 代码样片 · A 字
-- 长什么样：黑底一个光标，一字一字打，打了又删。
-- 适合：说不出口的话、心里的独白
-- 关键词：打字、光标、删掉
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"光标打字"的动画：黑底一个光标，一字一字打，打了又删。
-适合讲：说不出口的话、心里的独白
-关键词：打字、光标、删掉
-
-下面是我们自己写的参考实现：一个绘制函数 S.A2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for A2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.A2 = (c, w, h, t, s) => {
@@ -134,11 +112,11 @@ S.A2 = (c, w, h, t, s) => {
       str = ''
     const st = [[0, '']]
     const ops = [
-      ['type', '我其实一直想跟你说'],
+      ['type', 'I wanted to tell you'],
       ['wait', 1.1],
       ['del', 6],
       ['wait', 0.5],
-      ['type', '没事。'],
+      ['type', 'Never mind.'],
       ['wait', 1.6],
       ['del', 3],
       ['wait', 0.4],
@@ -193,34 +171,23 @@ S.A2 = (c, w, h, t, s) => {
 }
 ```
 
-### A3 · 大字冲击
+### A3 · Type impact
 
-#### A3 大字冲击
+Strike the frame with one short word per beat. Arrange the landing points to make a readable sentence and save the strongest scale for the turn.
 
-- 分类：A–G 代码样片 · A 字
-- 长什么样：一个词一个词砸进画面，跟着节拍。
-- 适合：情绪爆发、金句、MV 副歌
-- 关键词：大字、砸下来、跟节拍
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"大字冲击"的动画：一个词一个词砸进画面，跟着节拍。
-适合讲：情绪爆发、金句、MV 副歌
-关键词：大字、砸下来、跟节拍
-
-下面是我们自己写的参考实现：一个绘制函数 S.A3(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for A3 and rebuild mutable state from a fixed seed.
 
 ```js
 S.A3 = (c, w, h, t, s) => {
   const L = [
-    ['你', 0.17, 0.33, 0.3, 0],
-    ['懂', 0.4, 0.3, 0.22, 0],
-    ['什么', 0.7, 0.33, 0.17, 0],
-    ['我', 0.19, 0.64, 0.2, 0],
-    ['都是', 0.43, 0.62, 0.14, 0],
-    ['为你好', 0.63, 0.84, 0.16, 1],
-    ['听话', 0.8, 0.6, 0.13, 0],
-    ['！', 0.9, 0.84, 0.22, 1],
+    ['You', 0.17, 0.33, 0.3, 0],
+    ['know', 0.4, 0.3, 0.22, 0],
+    ['what', 0.7, 0.33, 0.17, 0],
+    ['Me', 0.19, 0.64, 0.2, 0],
+    ['all', 0.43, 0.62, 0.14, 0],
+    ['for you', 0.63, 0.84, 0.16, 1],
+    ['Listen', 0.8, 0.6, 0.13, 0],
+    ['!', 0.9, 0.84, 0.22, 1],
   ]
   const beat = 0.4,
     len = L.length * beat + 1.4,
@@ -257,22 +224,11 @@ S.A3 = (c, w, h, t, s) => {
 }
 ```
 
-### A4 · 字的隧道
+### A4 · Type tunnel
 
-#### A4 字的隧道
+Arrange repeated type in receding rings. Advance through the center and stagger the near and far rings to preserve depth.
 
-- 分类：A–G 代码样片 · A 字
-- 长什么样：字排成一圈一圈，镜头往里钻。
-- 适合：想不通、越想越深
-- 关键词：隧道、旋转、往里钻
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"字的隧道"的动画：字排成一圈一圈，镜头往里钻。
-适合讲：想不通、越想越深
-关键词：隧道、旋转、往里钻
-
-下面是我们自己写的参考实现：一个绘制函数 S.A4(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for A4 and rebuild mutable state from a fixed seed.
 
 ```js
 S.A4 = (c, w, h, t, s) => {
@@ -280,7 +236,7 @@ S.A4 = (c, w, h, t, s) => {
   c.fillRect(0, 0, w, h)
   const N = 14,
     R = Math.hypot(w, h) * 0.5,
-    txt = '为什么是我为什么不能说为什么'
+    txt = 'Why me Why stay silent Why'
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   for (let i = 0; i < N; i++) {
@@ -306,28 +262,17 @@ S.A4 = (c, w, h, t, s) => {
 }
 ```
 
-### A5 · 字散了再聚
+### A5 · Text dispersal and reunion
 
-#### A5 字散了再聚
+Rasterize two different sentences, assign stable point correspondences and disperse the first into the second. Hold both extremes long enough to read.
 
-- 分类：A–G 代码样片 · A 字
-- 长什么样：一句话散成粒子，聚成另一句话。
-- 适合：转念、换一种理解
-- 关键词：散开、聚成、变成
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"字散了再聚"的动画：一句话散成粒子，聚成另一句话。
-适合讲：转念、换一种理解
-关键词：散开、聚成、变成
-
-下面是我们自己写的参考实现：一个绘制函数 S.A5(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for A5 and rebuild mutable state from a fixed seed.
 
 ```js
 S.A5 = (c, w, h, t, s, dpr) => {
   if (!s.init) {
     s.init = 1
-    const P = ['都是我的错', '那不是我的错'],
+    const P = ['All my fault', 'It was not my fault'],
       pts = []
     for (const p of P) {
       const [oc, ox] = offscreen(w, h, 1),
@@ -416,22 +361,11 @@ S.A5 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### B1 · 流动的丝线
+### B1 · Flowing filaments
 
-#### B1 流动的丝线
+Seed many thin filaments into a common flow field. Vary phase gradually across neighbors so the wind has a visible direction.
 
-- 分类：A–G 代码样片 · B 粒子
-- 长什么样：无数细线跟着看不见的风流动。
-- 适合：思绪、情绪在流、平静下来
-- 关键词：流动、丝线、风
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"流动的丝线"的动画：无数细线跟着看不见的风流动。
-适合讲：思绪、情绪在流、平静下来
-关键词：流动、丝线、风
-
-下面是我们自己写的参考实现：一个绘制函数 S.B1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for B1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.B1 = (c, w, h, t, s, dpr) => {
@@ -473,22 +407,11 @@ S.B1 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### B2 · 萤火光尘
+### B2 · Fireflies and light dust
 
-#### B2 萤火光尘
+Raise warm motes through a darker field. Let larger foreground points move faster and keep the quiet center clear.
 
-- 分类：A–G 代码样片 · B 粒子
-- 长什么样：暖色光点慢慢往上飘，有远有近。
-- 适合：温暖、回忆、找回光
-- 关键词：萤火、光尘、暖
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"萤火光尘"的动画：暖色光点慢慢往上飘，有远有近。
-适合讲：温暖、回忆、找回光
-关键词：萤火、光尘、暖
-
-下面是我们自己写的参考实现：一个绘制函数 S.B2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for B2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.B2 = (c, w, h, t, s) => {
@@ -546,38 +469,11 @@ S.B2 = (c, w, h, t, s) => {
 }
 ```
 
-### B3 · 粒子聚形
+### B3 · Particles into silhouettes
 
-#### B3 粒子聚形
+Use a shared population of 5,000 particles to connect four silhouettes in a 19.2 s study. Hold the heart, house, person and final approved glyph in turn. Sample the first three by rejection in a normalized square. For the last, sample the opaque pixels of a bold 340 px glyph on a 400 by 400 offscreen canvas. Shuffle each point set once using the same fixed seed.
 
-- 分类：A–G 代码样片 · B 粒子
-- 长什么样：粒子聚成心、房子、人，再散开。
-- 适合：讲具体的东西：家、关系、一个人
-- 关键词：聚成、形状、散开
-
-#### 风格提示词
-
-> 这一条的提示词是重新写过的详细版：画面规则、颜色、时间轴都写死了，DeepSeek 和 Opus 5.5 都能直接用。{{ }} 里是要你自己填的内容。
-
-你是一位前端动效工程师。请写**一个完整的 index.html 文件**：只用原生 HTML + JavaScript + Canvas 2D，不要任何外部库、字体文件或图片。做一段"粒子聚形"动画：几千颗发光的小粒子聚成一个形状，停住，散开，沿弧线流向下一个形状再聚拢，循环。
-
-#### 内容
-
-- 四个形状依次是：心 → 房子 → 人 → 一个汉字（{{默认：家}}）。
-- 每个形状停住时，画面下方出现一行字幕，四句依次是：{{四句，用｜分开。默认：先有一颗心｜再有一个房子｜里面住进一个人｜合起来叫家}}。
-
-#### 输出要求（必须照做）
-
-1. 只输出一个 html 代码块，不要解释。代码必须完整可运行：不要用省略号，不要写"其余同上""此处略"。
-2. canvas 固定 1920×1080；用 CSS 让它在窗口里等比缩放并居中，多出来的部分是黑边。
-3. 画面是时间 t（秒）的纯函数 `draw(t)`。不要用 `Math.random`；所有随机都用带种子的 mulberry32(2026)，并且只在启动时生成一次。不要在 draw 里累积状态（不要用"上一帧的残影"）。这样同一个 t 每次画出来都一模一样。
-4. 默认循环播放（requestAnimationFrame，t = 已播放的秒数）；按空格暂停/继续；网址带 `?t=3.3` 时只显示第 3.3 秒那一帧（静止）。
-
-#### 常量
-
-N = 5000 颗粒子；每个形状一个周期 PER = 4.8 秒，共 4 个形状，总循环 19.2 秒；形状的缩放 SC = 1080 × 0.36；形状中心在 (960, 520)。
-
-#### 形状（坐标在 [-1,1] 的方块里，y 向下）
+Each 4.8 s cycle holds to 2.4 s, morphs by 4.2 s and rests until 4.8 s. For eased progress e, use the quadratic curve (1-e)^2 A + 2(1-e)e C + e^2 B with C offset from the midpoint by a seeded radial vector of length 0.35 + 0.9m. Scale by 1080 times 0.36 about (960,520). Add a restrained zoom of 1 + 0.015 sin(0.33t) about (960,540). Use additive points of radius 1.1–2.7 and interpolate through #F08A8A, #F1C070, #A9C6FF and #F6EBD0. Test the heart at 1.8 s and the open arc at 3.3 s.
 
 ```js
 const heart = (x, y) => {
@@ -596,59 +492,11 @@ const person = (x, y) =>
   (y >= -0.28 && y <= 0.85 && Math.abs(x) <= 0.25 + (y + 0.28) * 0.2)
 ```
 
-- 心、房子、人：在 [-1,1]² 里用带种子的随机点做"拒绝采样"，落在形状里的留下，凑够 N 个。
-- 汉字：用一个 400×400 的离屏 canvas 画白色粗体字（`bold 340px "Noto Serif SC","Songti SC","SimSun",serif`，水平居中，`textBaseline='middle'`，y=210）；`getImageData` 之后每隔 2 个像素取一个 alpha>128 的点，换算到 [-1,1]；用带种子的洗牌后取 N 个（不够就重复取，并加 ±0.004 的抖动）。
-- 四组目标点各自洗牌一次。第 i 颗粒子在四个形状里分别去各自的第 i 个目标点——所以看起来是"同一批粒子在换形状"。
+### B4 · Connected stars
 
-#### 每颗粒子的固定参数（启动时生成一次）
+Join neighboring points into a network as they drift. Keep one warm node recognizable before and after its connections change.
 
-角度 `a`（0–2π）、幅度 `m`（0–1）、相位 `ph`（0–2π）、闪烁频率 `f`（0.6–1.6）、大小 `s`（0–1）、是否带光晕 `glow`（20% 为 true）。
-
-#### 位置（核心，照这个算）
-
-设 k = floor(t / PER) % 4（当前形状），n = (k+1) % 4（下一个形状），q = t % PER（形状内的时间）；A = 第 k 个形状里第 i 个目标点，B = 第 n 个形状里的第 i 个目标点。
-
-- 进度 e = smoothstep(2.4, 4.2, q)。q 在 0–2.4 秒时 e=0（停住）；2.4–4.2 秒在变形；4.2–4.8 秒 e=1（落定）。
-- 控制点 C = (A+B)/2 + (cos a, sin a) × (0.35 + 0.9·m)。
-- 位置 P = (1−e)²·A + 2(1−e)e·C + e²·B（二次贝塞尔，所以粒子走弧线，先炸开再汇聚）。
-- 微动：P 再加 (cos(ph + 1.3t), sin(1.7·ph + 1.1t)) × 0.012 × (1 − sin(π·e))。
-- 屏幕坐标 = (960 + P.x × SC, 520 + P.y × SC)；整体再以画面中心 (960, 540) 为基准乘 zoom = 1 + 0.015·sin(0.33t)。
-
-#### 怎么画
-
-1. **背景**：#07080C 铺满；中心一个径向渐变（半径 800）从 `rgba(40,46,66,0.30)` 到 `rgba(7,8,12,0)`；再画 220 颗固定位置的暗星点（启动时随机一次，透明度 0.15–0.4，随 t 轻微闪烁）。
-2. **粒子**：用 `globalCompositeOperation = 'lighter'` 叠加发光。颜色：心 #F08A8A，房子 #F1C070，人 #A9C6FF，汉字 #F6EBD0；变形时按 e 在"当前形状的颜色"和"下一个形状的颜色"之间线性混合。
-3. 每颗粒子的亮度 L = 0.75 + 0.25·sin(f·t + ph)；半径 r = 1.1 + 1.6·s（像素）；基础透明度 0.55·L。
-4. **拖尾**：每颗粒子画 3 次，分别在时间 t、t−0.045、t−0.09（用同一个位置函数重新算，不要保存历史）；透明度依次 ×1、×0.5、×0.25，半径依次 ×1、×0.8、×0.6。
-5. **光晕**：glow=true 的粒子再多画一个半径 ×3、透明度 0.05 的大圆。
-6. **字幕**：每个形状停住时（q 从 0.3 到 1.0 淡入，q 从 2.1 到 2.5 淡出），在 (960, 960) 居中显示该形状对应的那一句，衬线体 46px，颜色 #EDE6D6，最大透明度 0.85。
-
-#### 不要
-
-爆炸的闪光、镜头光晕、彩虹色、第二种背景、实时计时器驱动的随机、在 `draw` 里保存上一帧的状态。
-
-#### 写完后自己过一遍（不要输出）
-
-- 同一个 t 刷新两次，画面是否一模一样？
-- t=1.8 时看到的是不是一颗由粒子拼成的心？t=3.3 时是不是正在炸开、向房子流去？
-- 一帧画 5000×3 次粒子，会不会卡？卡的话可以把光晕只给 glow 粒子画。
-
-### B4 · 星空连线
-
-#### B4 星空连线
-
-- 分类：A–G 代码样片 · B 粒子
-- 长什么样：点和点连成网，中间那颗暖的是你。
-- 适合：人和人的关系、联结、孤独
-- 关键词：星座、连线、网
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"星空连线"的动画：点和点连成网，中间那颗暖的是你。
-适合讲：人和人的关系、联结、孤独
-关键词：星座、连线、网
-
-下面是我们自己写的参考实现：一个绘制函数 S.B4(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for B4 and rebuild mutable state from a fixed seed.
 
 ```js
 S.B4 = (c, w, h, t, s) => {
@@ -712,22 +560,11 @@ S.B4 = (c, w, h, t, s) => {
 }
 ```
 
-### B5 · 呼吸的圆
+### B5 · Breathing circle
 
-#### B5 呼吸的圆
+Breathe the same particle field in and out. Couple the direction label to the actual change in radius, leaving room at both extremes.
 
-- 分类：A–G 代码样片 · B 粒子
-- 长什么样：一团粒子跟着呼吸胀大、缩小。
-- 适合：安抚、慢下来、冥想
-- 关键词：呼吸、胀缩、慢
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"呼吸的圆"的动画：一团粒子跟着呼吸胀大、缩小。
-适合讲：安抚、慢下来、冥想
-关键词：呼吸、胀缩、慢
-
-下面是我们自己写的参考实现：一个绘制函数 S.B5(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for B5 and rebuild mutable state from a fixed seed.
 
 ```js
 S.B5 = (c, w, h, t, s) => {
@@ -752,26 +589,15 @@ S.B5 = (c, w, h, t, s) => {
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillStyle = 'rgba(220,240,235,.55)'
-  c.fillText(rising ? '吸气' : '呼气', w / 2, h / 2 + Math.min(w, h) * 0.42)
+  c.fillText(rising ? 'Inhale' : 'Exhale', w / 2, h / 2 + Math.min(w, h) * 0.42)
 }
 ```
 
-### C1 · 水墨晕开
+### C1 · Ink diffusion
 
-#### C1 水墨晕开
+Accumulate irregular diluted ink edges into a pool on rice paper. Preserve one dry edge and place the seal after the wash.
 
-- 分类：A–G 代码样片 · C 线与墨
-- 长什么样：墨在宣纸上一团一团晕开。
-- 适合：中国感、回忆、哀伤
-- 关键词：水墨、晕开、宣纸
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"水墨晕开"的动画：墨在宣纸上一团一团晕开。
-适合讲：中国感、回忆、哀伤
-关键词：水墨、晕开、宣纸
-
-下面是我们自己写的参考实现：一个绘制函数 S.C1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for C1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.C1 = (c, w, h, t, s, dpr) => {
@@ -833,7 +659,7 @@ S.C1 = (c, w, h, t, s, dpr) => {
   c.font = `700 ${sz * 0.38}px ${SERIF}`
   c.textAlign = 'center'
   c.textBaseline = 'middle'
-  c.fillText('俯仰', sx + sz / 2, sy + sz / 2)
+  c.fillText('Studio', sx + sz / 2, sy + sz / 2)
   const f = ss(8.6, 10, tm)
   if (f > 0) {
     c.globalAlpha = f
@@ -843,22 +669,11 @@ S.C1 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### C2 · 一笔画
+### C2 · Continuous line
 
-#### C2 一笔画
+Use one uninterrupted pen stroke to connect a mountain ridge, a sun and a small figure. Follow the moving endpoint instead of fading complete objects in.
 
-- 分类：A–G 代码样片 · C 线与墨
-- 长什么样：一根线慢慢画出山、太阳和一个小人。
-- 适合：讲一个人、一件事的轮廓
-- 关键词：一笔画、线描、生长
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"一笔画"的动画：一根线慢慢画出山、太阳和一个小人。
-适合讲：讲一个人、一件事的轮廓
-关键词：一笔画、线描、生长
-
-下面是我们自己写的参考实现：一个绘制函数 S.C2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for C2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.C2 = (c, w, h, t, s) => {
@@ -946,22 +761,11 @@ S.C2 = (c, w, h, t, s) => {
 }
 ```
 
-### C3 · 心里的等高线
+### C3 · Emotional contours
 
-#### C3 心里的等高线
+Sample one smooth field at several heights. Let neighboring contours rise and fall together and avoid swapping their order.
 
-- 分类：A–G 代码样片 · C 线与墨
-- 长什么样：像地图上的等高线，一直在起伏。
-- 适合：情绪起伏、心里的地形
-- 关键词：等高线、地形、起伏
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"心里的等高线"的动画：像地图上的等高线，一直在起伏。
-适合讲：情绪起伏、心里的地形
-关键词：等高线、地形、起伏
-
-下面是我们自己写的参考实现：一个绘制函数 S.C3(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for C3 and rebuild mutable state from a fixed seed.
 
 ```js
 S.C3 = (c, w, h, t, s) => {
@@ -1041,22 +845,11 @@ S.C3 = (c, w, h, t, s) => {
 }
 ```
 
-### C4 · 涟漪
+### C4 · Ripples
 
-#### C4 涟漪
+Track the falling drop to the water. Start widening rings at contact and let each lose energy as it travels.
 
-- 分类：A–G 代码样片 · C 线与墨
-- 长什么样：一滴落下，一圈圈荡开。
-- 适合：一句话的影响、余波
-- 关键词：涟漪、水滴、扩散
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"涟漪"的动画：一滴落下，一圈圈荡开。
-适合讲：一句话的影响、余波
-关键词：涟漪、水滴、扩散
-
-下面是我们自己写的参考实现：一个绘制函数 S.C4(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for C4 and rebuild mutable state from a fixed seed.
 
 ```js
 S.C4 = (c, w, h, t, s) => {
@@ -1088,22 +881,11 @@ S.C4 = (c, w, h, t, s) => {
 }
 ```
 
-### D1 · 雨窗
+### D1 · Rain on a window
 
-#### D1 雨窗
+Keep water beads sharp on the glass against defocused night lights. A narrow trail should change the light behind it.
 
-- 分类：A–G 代码样片 · D 光与天气
-- 长什么样：玻璃上的雨滴，后面是虚化的夜灯。
-- 适合：等待、夜里、想念
-- 关键词：雨窗、夜、虚化灯光
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"雨窗"的动画：玻璃上的雨滴，后面是虚化的夜灯。
-适合讲：等待、夜里、想念
-关键词：雨窗、夜、虚化灯光
-
-下面是我们自己写的参考实现：一个绘制函数 S.D1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for D1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.D1 = (c, w, h, t, s, dpr) => {
@@ -1182,22 +964,11 @@ S.D1 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### D2 · 窗光与尘
+### D2 · Window light and dust
 
-#### D2 窗光与尘
+Define the beam with the window frame and let faint dust drift across it. Make each mote visible only where light reaches it.
 
-- 分类：A–G 代码样片 · D 光与天气
-- 长什么样：一束光从窗照进来，灰尘在光里飘。
-- 适合：安静、时间、老房子
-- 关键词：窗光、灰尘、光束
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"窗光与尘"的动画：一束光从窗照进来，灰尘在光里飘。
-适合讲：安静、时间、老房子
-关键词：窗光、灰尘、光束
-
-下面是我们自己写的参考实现：一个绘制函数 S.D2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for D2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.D2 = (c, w, h, t, s) => {
@@ -1260,22 +1031,11 @@ S.D2 = (c, w, h, t, s) => {
 }
 ```
 
-### D3 · 雪与火星
+### D3 · Snow and sparks
 
-#### D3 雪与火星
+Separate dark falling snow from warm rising sparks with opposing speeds. Keep wind direction shared across both.
 
-- 分类：A–G 代码样片 · D 光与天气
-- 长什么样：雪往下落，几点火星往上飘。
-- 适合：告别、结束、冷里的一点热
-- 关键词：雪、火星、往上飘
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"雪与火星"的动画：雪往下落，几点火星往上飘。
-适合讲：告别、结束、冷里的一点热
-关键词：雪、火星、往上飘
-
-下面是我们自己写的参考实现：一个绘制函数 S.D3(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for D3 and rebuild mutable state from a fixed seed.
 
 ```js
 S.D3 = (c, w, h, t, s) => {
@@ -1309,22 +1069,11 @@ S.D3 = (c, w, h, t, s) => {
 }
 ```
 
-### D4 · 天亮
+### D4 · Dawn
 
-#### D4 天亮
+Shift the sky from deep blue toward warm light at the horizon. Raise the sun after its influence is already visible on the ground.
 
-- 分类：A–G 代码样片 · D 光与天气
-- 长什么样：天从深蓝慢慢变暖，太阳升起来。
-- 适合：结尾、希望、重新开始
-- 关键词：日出、渐变、天亮
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"天亮"的动画：天从深蓝慢慢变暖，太阳升起来。
-适合讲：结尾、希望、重新开始
-关键词：日出、渐变、天亮
-
-下面是我们自己写的参考实现：一个绘制函数 S.D4(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for D4 and rebuild mutable state from a fixed seed.
 
 ```js
 S.D4 = (c, w, h, t, s) => {
@@ -1379,22 +1128,11 @@ S.D4 = (c, w, h, t, s) => {
 }
 ```
 
-### E1 · 极简几何
+### E1 · Minimal geometry
 
-#### E1 极简几何
+Alternate a rolling circle, falling block and growing semicircle. Give each a separate cause and settle it on a common plane.
 
-- 分类：A–G 代码样片 · E 图形与纸
-- 长什么样：圆、方、半圆在纯色上滚、落、长出来。
-- 适合：把复杂的事讲清楚
-- 关键词：几何、扁平、色块
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"极简几何"的动画：圆、方、半圆在纯色上滚、落、长出来。
-适合讲：把复杂的事讲清楚
-关键词：几何、扁平、色块
-
-下面是我们自己写的参考实现：一个绘制函数 S.E1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for E1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.E1 = (c, w, h, t, s) => {
@@ -1441,22 +1179,11 @@ S.E1 = (c, w, h, t, s) => {
 }
 ```
 
-### E2 · 剪纸层叠
+### E2 · Layered paper cuts
 
-#### E2 剪纸层叠
+Stack cut sheets with a consistent shadow direction. Pan them at different speeds according to depth and preserve the front edge in silhouette.
 
-- 分类：A–G 代码样片 · E 图形与纸
-- 长什么样：一层层纸片有阴影，前快后慢地移动。
-- 适合：童年、故事、温柔的段落
-- 关键词：剪纸、纸片、层叠
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"剪纸层叠"的动画：一层层纸片有阴影，前快后慢地移动。
-适合讲：童年、故事、温柔的段落
-关键词：剪纸、纸片、层叠
-
-下面是我们自己写的参考实现：一个绘制函数 S.E2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for E2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.E2 = (c, w, h, t, s, dpr) => {
@@ -1528,22 +1255,11 @@ S.E2 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### E3 · 字符画
+### E3 · Character art
 
-#### E3 字符画
+Quantize light into a limited character ramp on a fixed grid. Review at viewing distance to ensure that the subject reads through the letters.
 
-- 分类：A–G 代码样片 · E 图形与纸
-- 长什么样：画面全是字符拼成的，像老电脑屏幕。
-- 适合：科技、冷、记忆碎片
-- 关键词：字符画、终端、像素
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"字符画"的动画：画面全是字符拼成的，像老电脑屏幕。
-适合讲：科技、冷、记忆碎片
-关键词：字符画、终端、像素
-
-下面是我们自己写的参考实现：一个绘制函数 S.E3(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for E3 and rebuild mutable state from a fixed seed.
 
 ```js
 S.E3 = (c, w, h, t, s) => {
@@ -1577,28 +1293,17 @@ S.E3 = (c, w, h, t, s) => {
 }
 ```
 
-### F1 · 图表生长
+### F1 · Growing charts
 
-#### F1 图表生长
+Establish one baseline, grow bars under verified values and stop the numbers at their true endpoints. Only join ordered observations when a line has meaning.
 
-- 分类：A–G 代码样片 · F 讲解
-- 长什么样：柱子一根根长出来，数字跳动，再连成线。
-- 适合：讲数据、研究结论
-- 关键词：图表、数字、生长
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"图表生长"的动画：柱子一根根长出来，数字跳动，再连成线。
-适合讲：讲数据、研究结论
-关键词：图表、数字、生长
-
-下面是我们自己写的参考实现：一个绘制函数 S.F1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for F1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.F1 = (c, w, h, t, s) => {
   const tm = t % 8.5,
     V = [12, 19, 27, 33, 41, 58],
-    N = ['小学', '初中', '高中', '大学', '工作', '现在'],
+    N = ['Primary', 'Middle', 'High', 'College', 'Work', 'Now'],
     fade = 1 - ss(7.6, 8.5, tm)
   c.fillStyle = '#0f1418'
   c.fillRect(0, 0, w, h)
@@ -1612,7 +1317,7 @@ S.F1 = (c, w, h, t, s) => {
   c.font = `500 ${fs}px ${SANS}`
   c.textBaseline = 'alphabetic'
   c.textAlign = 'left'
-  c.fillText('示例数据：心里那句话想说出口的次数', l, h * 0.11)
+  c.fillText('Illustration: times the words almost came out', l, h * 0.11)
   c.strokeStyle = '#2c3640'
   c.lineWidth = 1
   for (let k = 0; k <= 3; k++) {
@@ -1660,22 +1365,11 @@ S.F1 = (c, w, h, t, s) => {
 }
 ```
 
-### F2 · 关系图
+### F2 · Network diagram
 
-#### F2 关系图
+Place the subjects first, trace one directed edge, then reveal its label. Keep the central node stable and distinguish the reply by color.
 
-- 分类：A–G 代码样片 · F 讲解
-- 长什么样：人和人之间的箭头一条条画出来，箭头上写着那句话。
-- 适合：家里的关系、因果
-- 关键词：节点、箭头、关系图
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"关系图"的动画：人和人之间的箭头一条条画出来，箭头上写着那句话。
-适合讲：家里的关系、因果
-关键词：节点、箭头、关系图
-
-下面是我们自己写的参考实现：一个绘制函数 S.F2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for F2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.F2 = (c, w, h, t, s) => {
@@ -1684,20 +1378,20 @@ S.F2 = (c, w, h, t, s) => {
     m = Math.min(w, h),
     fs = Math.max(10, m / 20)
   const Nd = {
-    我: [0.5, 0.55],
-    爸爸: [0.22, 0.3],
-    妈妈: [0.78, 0.3],
-    奶奶: [0.5, 0.12],
-    学校: [0.2, 0.82],
-    工作: [0.8, 0.82],
+    Me: [0.5, 0.55],
+    Dad: [0.22, 0.3],
+    Mom: [0.78, 0.3],
+    Gran: [0.5, 0.12],
+    School: [0.2, 0.82],
+    Work: [0.8, 0.82],
   }
   const E = [
-    ['爸爸', '我', '为你好', 1],
-    ['妈妈', '我', '听话', 1.8],
-    ['奶奶', '爸爸', '吃苦', 2.6],
-    ['我', '学校', '要争气', 3.4],
-    ['我', '工作', '不能软弱', 4.2],
-    ['我', '妈妈', '说不出口', 5.2],
+    ['Dad', 'Me', 'for you', 1],
+    ['Mom', 'Me', 'Listen', 1.8],
+    ['Gran', 'Dad', 'Endure', 2.6],
+    ['Me', 'School', 'Do well', 3.4],
+    ['Me', 'Work', 'Be strong', 4.2],
+    ['Me', 'Mom', 'Unspoken', 5.2],
   ]
   c.fillStyle = '#0e1116'
   c.fillRect(0, 0, w, h)
@@ -1716,7 +1410,7 @@ S.F2 = (c, w, h, t, s) => {
       ey = B[1] - Math.sin(an) * R,
       cx = lerp(sx, ex, p),
       cy = lerp(sy, ey, p)
-    const warm = lab === '说不出口'
+    const warm = lab === 'Unspoken'
     c.strokeStyle = warm ? '#f1b25c' : '#7c8798'
     c.lineWidth = 1.4
     if (warm) c.setLineDash([5, 5])
@@ -1747,7 +1441,7 @@ S.F2 = (c, w, h, t, s) => {
     const p = eBack((tm - i * 0.12) / 0.5)
     if (p <= 0) return
     const [x, y] = at(k)
-    const me = k === '我'
+    const me = k === 'Me'
     c.fillStyle = me ? '#f1b25c' : '#161b23'
     c.strokeStyle = me ? '#f1b25c' : '#cfd6e0'
     c.lineWidth = 1.2
@@ -1765,22 +1459,11 @@ S.F2 = (c, w, h, t, s) => {
 }
 ```
 
-### F3 · 分屏对比
+### F3 · Split comparison
 
-#### F3 分屏对比
+Use a single divider and a matched landmark for the earlier and later state. Check that the visible difference survives a change of split position.
 
-- 分类：A–G 代码样片 · F 讲解
-- 长什么样：左边以前，右边现在，中间一条线。
-- 适合：以前和现在、父母和孩子
-- 关键词：分屏、对比、左右
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"分屏对比"的动画：左边以前，右边现在，中间一条线。
-适合讲：以前和现在、父母和孩子
-关键词：分屏、对比、左右
-
-下面是我们自己写的参考实现：一个绘制函数 S.F3(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for F3 and rebuild mutable state from a fixed seed.
 
 ```js
 S.F3 = (c, w, h, t, s) => {
@@ -1813,7 +1496,7 @@ S.F3 = (c, w, h, t, s) => {
   c.font = `700 ${fs}px ${SERIF}`
   c.textAlign = 'left'
   c.textBaseline = 'top'
-  c.fillText('以前', m * 0.06, m * 0.06)
+  c.fillText('Before', m * 0.06, m * 0.06)
   c.restore()
   c.save()
   c.beginPath()
@@ -1848,29 +1531,18 @@ S.F3 = (c, w, h, t, s) => {
   c.font = `700 ${fs}px ${SERIF}`
   c.textAlign = 'right'
   c.textBaseline = 'top'
-  c.fillText('现在', w - m * 0.06, m * 0.06)
+  c.fillText('Now', w - m * 0.06, m * 0.06)
   c.restore()
   c.fillStyle = 'rgba(255,255,255,.7)'
   c.fillRect(dx - 0.5, 0, 1, h)
 }
 ```
 
-### G1 · 老胶片
+### G1 · Aged film
 
-#### G1 老胶片
+Add a small amount of gate movement, grain, flicker, scratches and side leakage. Keep the damage behind the essential evidence.
 
-- 分类：A–G 代码样片 · G 质感
-- 长什么样：颗粒、闪烁、划痕、边上的漏光。
-- 适合：回忆、旧时光、整片的统一质感
-- 关键词：胶片、颗粒、漏光
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"老胶片"的动画：颗粒、闪烁、划痕、边上的漏光。
-适合讲：回忆、旧时光、整片的统一质感
-关键词：胶片、颗粒、漏光
-
-下面是我们自己写的参考实现：一个绘制函数 S.G1(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for G1 and rebuild mutable state from a fixed seed.
 
 ```js
 S.G1 = (c, w, h, t, s, dpr) => {
@@ -1953,22 +1625,11 @@ S.G1 = (c, w, h, t, s, dpr) => {
 }
 ```
 
-### G2 · 信号故障
+### G2 · Signal failure
 
-#### G2 信号故障
+Separate the color channels briefly and shift a few horizontal strips. Restore the exact sentence and full contrast after the break.
 
-- 分类：A–G 代码样片 · G 质感
-- 长什么样：画面错位、颜色分离，突然闪一下。
-- 适合：崩溃、混乱、话被打断
-- 关键词：故障、错位、干扰
-
-#### 风格提示词
-
-用代码（Canvas 2D）画一段"信号故障"的动画：画面错位、颜色分离，突然闪一下。
-适合讲：崩溃、混乱、话被打断
-关键词：故障、错位、干扰
-
-下面是我们自己写的参考实现：一个绘制函数 S.G2(c, w, h, t, s)，c 是 canvas 的 2D context，w/h 是宽高，t 是秒，s 是给这个函数存状态用的空对象。公共的小工具函数在同一文件夹的 _公共函数.js 里。
+The historical Canvas 2D sketch uses context c, dimensions w and h, seconds t and state s. For deterministic seeking, consult the active drawing returned for G2 and rebuild mutable state from a fixed seed.
 
 ```js
 S.G2 = (c, w, h, t, s) => {
@@ -1987,9 +1648,9 @@ S.G2 = (c, w, h, t, s) => {
   c.textBaseline = 'middle'
   c.globalCompositeOperation = 'lighter'
   c.fillStyle = '#ff2b2b'
-  c.fillText('我没事。', w / 2 - dx, h / 2)
+  c.fillText('I am fine.', w / 2 - dx, h / 2)
   c.fillStyle = '#00e1ff'
-  c.fillText('我没事。', w / 2 + dx, h / 2)
+  c.fillText('I am fine.', w / 2 + dx, h / 2)
   c.globalCompositeOperation = 'source-over'
   if (burst) {
     for (let k = 0; k < 7; k++) {
@@ -2011,7 +1672,7 @@ S.G2 = (c, w, h, t, s) => {
     c.fillStyle = 'rgba(230,230,235,.8)'
     c.font = `400 ${fs * 0.22}px ${SANS}`
     c.fillText(
-      '（其实不是）',
+      '(Actually)',
       w / 2 + (Math.random() - 0.5) * 8,
       h / 2 + fs * 0.78,
     )
@@ -2021,31 +1682,11 @@ S.G2 = (c, w, h, t, s) => {
 }
 ```
 
-### B6 · 光速穿梭·爆炸·重聚
+### B6 · Flight, burst and reunion
 
-#### B6 光速穿梭·爆炸·重聚
+Run one 12-second camera path through a field of 4,000 particles. Work at 1920 by 1080 with tunnel length 6,000 and focal length 900. Seed angle, radius, depth and burst direction once. Project X and Y from the current camera using (960 + f X / d, 540 + f Y / d), rejecting points behind the near plane.
 
-> 同一份提示词，分别交给 Opus 5.5（High）和 DeepSeek-V4.1-Flash（1017，High）做出来的结果就在这个文件夹里。{{ }} 里是要你自己填的内容。
-
-你是一位前端动效工程师。请写**一个完整的 index.html 文件**：只用原生 HTML + JavaScript + Canvas 2D，不要任何外部库、字体文件或图片。做一段 12 秒、**一镜到底**的动画：光速穿梭 → 连闯 5 个光环 → 刹车、粒子被吸向中心 → 爆炸 → 碎片旋转着重聚成标题字。整段是一台摄像机在 3D 空间里一直向前飞，**从头到尾不切镜**；同一批 4000 颗粒子先是星光线，后来变成爆炸的碎片，最后拼成标题。
-
-#### 内容
-
-- 标题：{{默认：俯仰观照}}
-- 副标：{{默认：于江流见瞬息，于树木见永恒}}
-
-#### 输出要求（必须照做）
-
-1. 只输出一个 html 代码块，不要解释。代码必须完整可运行：不要用省略号，不要写"其余同上""此处略"。
-2. canvas 固定 1920×1080；用 CSS 让它在窗口里等比缩放并居中，多出来的部分是黑边。
-3. 画面是时间 t（秒）的纯函数 `draw(t)`。不要用 `Math.random`；所有随机都用带种子的 mulberry32(7)，只在启动时生成一次。不要在 draw 里保存上一帧的状态。同一个 t 每次画出来都一模一样。
-4. 默认循环播放（requestAnimationFrame，t = 已播放秒数，对 12 取余）；按空格暂停/继续；网址带 `?t=5.7` 时只显示第 5.7 秒那一帧（静止）。
-
-#### 常量
-
-W=1920，H=1080，屏幕中心 (960,540)；N=4000 颗粒子；总长 12 秒；隧道长度 L=6000；基础焦距 F0=900。
-
-#### 镜头（相机沿 z 轴前进。先把这几个函数写对）
+Pass five alternating cyan and amber rings at t = 3.3 + 0.42k for k from 0 through 4. Pulse focal length by 260 exp(-9 dt) after each crossing. Contract the field radially to 8% between 5 and 5.6 s. Emit the burst at 5.6 s, with a decaying lens kick of 520 exp(-6 dt) and vibration of 22 exp(-3.2 dt) pixels. Hide the rings during the recoil. After 8 s, spiral the same points into a sampled title silhouette. Look for radial streaks at 2.8 s, a white core at 5.3 s, release at 5.7 s, visible spiral at 9.5 s and a readable title by 10.8 s. Fade down from 11.4 s.
 
 ```js
 const V0 = 80,
@@ -2060,75 +1701,15 @@ const Z5 = z1(5.0),
   Z3 = z1(3),
   ZT = zB - 700
 function camZ(t) {
-  if (t <= 5.0) return z1(t) // 加速到光速
+  if (t <= 5.0) return z1(t) // accelerate through the tunnel
   if (t <= 5.6) {
     const u = (t - 5.0) / 0.6
     return Z5 + 2600 * 0.6 * (u - (u * u) / 2)
-  } // 急刹车
+  } // brake
   if (t <= 8.0) {
     const v = (t - 5.6) / 2.4
     return zB - 2200 * (1 - (1 - v) * (1 - v))
-  } // 爆炸后猛地后撤
-  return zB - 2200 - 120 * (t - 8.0) // 之后慢慢后撤
+  } // recoil after the burst
+  return zB - 2200 - 120 * (t - 8.0) // ease back
 }
 ```
-
-- **5 个光环**：第 k 个（k=0..4）在世界坐标 z = Z3 + 2600·(0.3 + 0.42k)，镜头穿过它的时间 tk = 3.3 + 0.42k；k 为偶数时颜色 (125,249,255)，奇数时 (255,213,154)；半径 R=260。
-- **焦距** f(t) = 900 + 对每个 tk≤t 的环加 260·exp(−9(t−tk)) + （t≥5.6 时再加 520·exp(−6(t−5.6))）——每穿过一个环、以及爆炸的瞬间，画面会猛地"顶"一下。
-- **翻滚** roll(t) = 0.02·sin(1.7t) + （t≥5.6 时再加 0.12·sin(2π·0.9·(t−5.6))·exp(−2.2(t−5.6))）。
-- **抖动**：amp = （t≥5.6 ? 22·exp(−3.2(t−5.6)) : 0），偏移 = (sin(53t)·amp, cos(47t)·amp)。
-- 画粒子、光环、核心和冲击波之前：`ctx.translate(960+抖动x, 540+抖动y); ctx.rotate(roll); ctx.translate(-960, -540)`；画完这些再 `restore`，闪白、字幕等不受翻滚和抖动影响。
-
-#### 投影
-
-一个点在"相机空间"的坐标 (X, Y, d)（d 是它到相机的距离）画在屏幕上：`sx = 960 + f·X/d`，`sy = 540 + f·Y/d`。
-
-#### 每颗粒子的固定参数（启动时生成一次）
-
-- `a`（0–2π）；`rho` = 220 + 1280·rand^0.8；`zw` = rand·L（隧道里的世界深度）；`s`（0–1）；`cls`（15% 为 1，其余为 0）；`ph`（0–2π）；`fq`（0.6–1.6）；
-- 爆炸方向 `dir`：zz = −0.55 + 1.55·rand，φ = rand·2π，rxy = √(1−zz²)，dir = (rxy·cosφ, rxy·sinφ, zz)；
-- 爆炸力度 `mag` = 300 + 2600·rand^1.6；
-- 旋转量 `sw` = (1.2 + 2·rand)·（随机正负号）；
-- 标题目标点 `(tx, ty)`：见下。
-
-#### 标题的目标点
-
-用 1200×400 的离屏 canvas，白色粗体字（`bold 280px "Noto Serif SC","Songti SC","SimSun",serif`，水平居中，`textBaseline='middle'`，位置 (600, 205)）写出标题；每隔 3 个像素取一个 alpha>128 的点，坐标换算成 ((x−600)·2.093, (y−200)·2.093)；带种子洗牌后取 N 个（不够就重复取，并加 ±3 的抖动）。第 i 颗粒子用第 i 个点。
-
-#### 每颗粒子在时间 t 的相机空间位置（写成函数 `place(p, t)`，返回 X, Y, d）
-
-- **t < 5.6（隧道）**：k = 1 − 0.92·smoothstep(5.0, 5.6, t)（5.0–5.6 秒粒子向画面中心收拢）；X = rho·cos(a)·k，Y = rho·sin(a)·k；d = ((zw − camZ(t)) mod L + L) mod L + 60。
-- **5.6 ≤ t ≤ 8（爆炸）**：τ = min(1, (t−5.6)/2.4)，g = 1 − (1−τ)³；世界坐标 X = dir.x·mag·g，Y = dir.y·mag·g，Z = ZC + dir.z·mag·g；d = Z − camZ(t)。
-- **t > 8（重聚）**：e = smoothstep(8, 10, t)；起点 E = (dir.x·mag, dir.y·mag, ZC + dir.z·mag)，终点 Tg = (tx, ty, ZT)；Q = E + (Tg − E)·e；再把 (Q.x, Q.y) 绕原点旋转 θ = sin(π·e)·sw；X, Y = 旋转后的结果，Z = Q.z；d = Z − camZ(t)。
-
-#### 每帧怎么画
-
-1. **背景** #05060A；再画一个中心 (960,540)、半径 700 的径向渐变：从 `rgba(30,60,90, 0.28·sf·(t<5.6 ? 1 : 0.4))` 到 `rgba(5,6,10,0)`。sf = 0.45 + 0.55·clamp(speed/2600, 0, 1)，speed 是相机当前速度：t<3 时 80+2520·(t/3)^2.2；3–5 秒 2600；5–5.6 秒 2600·(1−(t−5)/0.6)；其余 0。
-2. 下面所有东西用 `globalCompositeOperation='lighter'`，`lineCap='round'`。
-3. **粒子**：每颗画成一条线段，从"时间 tp 的屏幕位置"连到"时间 t 的屏幕位置"。tp = max(t − DT, t≥5.6 ? 5.6 : 0)，DT = (t<5.6 ? 0.03 : 0.06 − 0.03·smoothstep(8, 9, t))；tp 时刻用 tp 对应的焦距。只要任一端 d<30，或两端 d 相差超过 500（刚好绕回隧道开头），这一条就不画。
-   - **颜色**：t<5.0：cls=1 为 (255,213,154)，否则 (191,232,255)；5.0–5.6：向白色按 smoothstep(5.0, 5.6, t) 混合；5.6–8：τ<0.4 时从白色混到橙 (255,176,74)，之后从橙混到洋红 (255,61,110)；8–10：从洋红混到暖白 (246,235,208)（按 smoothstep(8,10,t)）；t≥10：暖白。
-   - **透明度**：t<5.6：(1 − d/L)^1.4·(0.25 + 0.55·s)·sf·1.6，限制在 0–1；t≥5.6：0.9·(0.7 + 0.3·sin(fq·t + ph))·(t<8 ? 1−0.4τ : 0.9)。
-   - **线宽**：t<5.6：(0.9 + 1.8·s)·clamp(√(900/d), 0.5, 2.2)；t≥5.6：(2 + 3·s)·clamp(√(900/d), 0.6, 2.2)。
-4. **光环（只在 t<5.6 时画！）**：对每个环，d = 环的 z − camZ(t)；d<40 或 d>5200 不画；否则沿半径 R=260 画一个 96 段的圆：点 = (960 + f·R·cosθ/d, 540 + f·R·sinθ/d)；线宽 clamp(6·900/d, 1.5, 16)，透明度 0.6·clamp(1 − d/5200, 0, 1)；画一遍之后，再用 3 倍线宽、1/4 透明度多画一遍当光晕。
-5. **核心的光**：t≥4.4 且 dc = ZC − camZ(t) > 40 时，画一个白色径向渐变圆（中心 (960,540)，从 `rgba(255,255,255,0.9)` 到透明），半径 = 140000/dc·(0.4 + 0.6·smoothstep(4.4, 5.6, t))·(f/900)，t≥5.6 时再乘 exp(−3(t−5.6))。
-6. **冲击波**：t≥5.6 时，ts = clamp((t−5.6)/1.2, 0, 1)，世界半径 Rw = 3600·(1 − (1−ts)³)；若 ts<1 且 dd = ZC − camZ(t) > 40：画一个白色描边圆，圆心 (960,540)，半径 f·Rw/dd，透明度 0.8·(1−ts)，线宽 1 + 8·(1−ts)。
-7. 取消平移/旋转（`restore`），再依次画：
-   - **闪白**：全屏白色矩形（lighter），透明度 = (t≥5.6 ? 0.95·exp(−9(t−5.6)) : 0.7·smoothstep(5.4, 5.6, t)) + 每个 t≥tk 的环加 0.3·exp(−14(t−tk)) + (t≥10 ? 0.35·exp(−8(t−10)) : 0)，总和限制到 1；
-   - **标题凝固**（source-over）：透明度 0.9·smoothstep(9.7, 10.3, t)·(1 − smoothstep(11.4, 12, t))，在 (960, 545) 居中画标题，`bold 300px` 同样的字体，颜色 #F6EBD0；
-   - **副标**：透明度 0.85·smoothstep(9.6, 10.4, t)·(1 − smoothstep(11.4, 12, t))，在 (960, 790) 居中，衬线体 40px，颜色 #EDE6D6；
-   - **暗角**：径向渐变，半径 400→1150，从 `rgba(0,0,0,0)` 到 `rgba(0,0,0,0.55)`；
-   - **首尾淡入淡出**：黑色全屏矩形，透明度 (1 − smoothstep(0, 0.35, t)) + smoothstep(11.4, 12, t)。
-
-smoothstep(a, b, x)：t = clamp((x−a)/(b−a), 0, 1)，返回 t·t·(3 − 2t)。
-
-#### 不要
-
-`Math.random`；在 `draw` 里保存上一帧的状态；用 DOM 元素做动画；多余的颜色；把光环在爆炸后再画出来（镜头后撤时它们会"迎面"冒出来，必须不画）。
-
-#### 写完后自己过一遍（不要输出）
-
-- 同一个 t 刷新两次，画面是否一模一样？
-- t=2.8 看到的是不是向四周拉长的星光线，中间有几个青色/琥珀色的环？
-- t=5.3 是不是粒子被吸向中心、中心一团白光？t=5.7 是不是一团白色放射状的爆炸？
-- t=9.5 是不是粒子在旋转着收拢？t=10.8 是不是清楚的标题字？
-- 一帧画 4000 条线加 5 个环，会不会卡？

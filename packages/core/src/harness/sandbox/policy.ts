@@ -174,17 +174,6 @@ export function effectiveSandboxMode(
   return undefined
 }
 
-function renderPolicyContext(policy: SandboxExecutionPolicy): string {
-  switch (policy.mode) {
-    case 'read-only':
-      return 'Current file policy: read-only. Sandboxed operations cannot modify files in the standing mode. Do not refuse a required modification from this policy alone: try an available tool normally and follow any denial and escalation guidance it returns.'
-    case 'workspace-write':
-      return `Current file policy: workspace-write. Sandboxed operations may modify files under the session workspace: ${JSON.stringify(policy.workspaceRoot)}. Some platform temporary areas may also be writable.`
-    case 'danger-full-access':
-      return 'Current file policy: danger-full-access. The file sandbox does not restrict file modifications.'
-  }
-}
-
 export interface SandboxPolicyOptions {
   defaultMode: SandboxMode
   /** Fallback root for sessions without a cwd. */

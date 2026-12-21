@@ -1938,8 +1938,7 @@ export async function installVisualCoreBridge(
         channel: 'stable',
         name: 'Emperor Agent v0.2.1',
         publishedAt: '2026-06-25T08:00:00Z',
-        notesUrl:
-          'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+        notesUrl: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
         asset: {
           name: 'Emperor-Agent-0.2.1-macos-arm64.dmg',
           size: 231_467_959,
@@ -2008,7 +2007,7 @@ export async function installVisualCoreBridge(
         },
         feedOverride:
           visualUpdateMode === 'test-feed' || visualUpdateMode === 'outdated'
-            ? 'http://127.0.0.1:8765/repos/TheSyart/emperor-agent/releases'
+            ? 'http://127.0.0.1:8765/repos/TheSyart/cutroom/releases'
             : null,
       }
       function visualUpdateRecord(kind: string): void {

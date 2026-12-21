@@ -36,7 +36,10 @@ export interface TurnFileEntry {
   readonly deletions?: number
 }
 export interface TurnFilesReverted {
-  readonly skipped: readonly { readonly path: string; readonly reason: string }[]
+  readonly skipped: readonly {
+    readonly path: string
+    readonly reason: string
+  }[]
 }
 import type { ConversationTimeline } from './locationIndex'
 import type { MessageReference } from '../types'

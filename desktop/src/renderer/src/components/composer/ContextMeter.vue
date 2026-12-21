@@ -463,9 +463,7 @@ onBeforeUnmount(clearTimers)
               <span>{{ item.label }}</span>
             </span>
             <span class="cat-val">{{ fmt(item.tokens) }}</span>
-            <span class="cat-share">
-              {{ sharePercent(item.tokens) }}%
-            </span>
+            <span class="cat-share"> {{ sharePercent(item.tokens) }}% </span>
           </li>
         </ul>
         <p v-else class="empty-hint">{{ emptyHint }}</p>

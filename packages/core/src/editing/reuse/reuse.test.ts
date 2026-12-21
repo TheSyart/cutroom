@@ -642,22 +642,30 @@ it('exposes rich tags, scene presets, useHint, bilingual retrieval, and avoids f
   const { rank } = await import('./rank')
   const { builtin, SCENE_PRESETS } = await import('./index')
   expect(SCENE_PRESETS).toHaveLength(11)
-  expect(builtin).toHaveLength(374)
+  expect(builtin).toHaveLength(376)
   for (const item of builtin) {
     expect(item.tags?.length ?? 0).toBeGreaterThanOrEqual(3)
     expect(item.scenes?.length ?? 0).toBeGreaterThanOrEqual(1)
     expect(item.useHint?.length ?? 0).toBeGreaterThan(10)
     expect(item.sourceRef).toMatch(
-      new RegExp(`^references/draw(?:-crafted/[a-z0-9-]+)?\\.md#${item.ref.id}$`),
+      new RegExp(
+        `^references/draw(?:-crafted/[a-z0-9-]+)?\\.md#${item.ref.id}$`,
+      ),
     )
     expect(item.craftTier).not.toBe('style_guide')
   }
 
   // Previously zero-hit English creator queries now recall relevant motion styles
   for (const [goal, expectedAny] of [
-    ['software product demo', ['UI1', 'UI2', 'MF1', 'L42', 'L59', 'IH1', 'IH2']],
+    [
+      'software product demo',
+      ['UI1', 'UI2', 'MF1', 'L42', 'L59', 'IH1', 'IH2'],
+    ],
     ['cyberpunk glitch intro', ['R1', 'R2', 'R4', 'CC3', 'G2', 'K34']],
-    ['minimalist kinetic typography', ['KT1', 'KT2', 'M25', 'A1', 'A2', 'A3', 'E1', 'L33']],
+    [
+      'minimalist kinetic typography',
+      ['KT1', 'KT2', 'M25', 'A1', 'A2', 'A3', 'E1', 'L33'],
+    ],
     ['bar chart growth comparison', ['DT1', 'F1', 'F3', 'M22', 'L38']],
     ['hardware teardown 3d', ['IH1', 'M3D1', 'M3D3', 'L14', 'L36']],
   ] as const) {
@@ -693,4 +701,36 @@ it('exposes rich tags, scene presets, useHint, bilingual retrieval, and avoids f
     builtin,
   )
   expect(overlayHits[0]?.usageMode).toBe('reference_adapt')
+})
+
+it('finds comparison examples by intent and keeps demo facts out of project instances', async () => {
+  const { rank } = await import('./rank')
+  const { builtin } = await import('./index')
+  const { prepare } = await import('./instance')
+  const { bindings } = await import('./contracts')
+  const ctx = {
+    snap: { project: { canvas: { fit: 'contain', background: '#000' } } },
+  } as Scope
+  for (const [goal, id, durationMs] of [
+    ['先看两款模型分数并列，再看每次任务谁更便宜', 'EV1', 9000],
+    ['预算有限怎么选，横轴成本纵轴得分，哪些不划算', 'EV2', 12000],
+    ['which reasoning tier gives tied scores for lower cost', 'EV1', 9000],
+    ['两组方案花的钱和表现不一样，哪些值得保留？', 'EV2', 12000],
+  ] as const) {
+    const request = intent.parse({ goal, kinds: ['recipe'] })
+    const [hit] = rank(request, builtin)
+    expect(hit).toMatchObject({
+      ref: { id },
+      durationMs,
+      usageMode: 'reference_adapt',
+      access: 'reference_only',
+      craftTier: 'crafted',
+      reference: 'references/styles/benchmark.md#' + id,
+      sourceRef: 'references/draw-crafted/benchmark.md#' + id,
+    })
+    expect(resolveRecipe(id).durationFrames).toBe(durationMs * 0.03)
+    expect(() => prepare(ctx, hit!.ref, bindings.parse({}), request)).toThrow(
+      '仅供参考改写',
+    )
+  }
 })

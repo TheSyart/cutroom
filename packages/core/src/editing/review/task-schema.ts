@@ -26,7 +26,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
         .boolean()
         .optional()
         .describe(
-          '用户明确要求无人值守且工程已经授权时，在创建普通或托管剪辑任务时设为 true；只在 direction 写无人值守不会启用。',
+          'Set true at ordinary or managed task creation only on an authorized project with an explicit request for unattended work. A direction alone does not enable it.',
         ),
       policy,
       mode: mode.default('ordinary'),
@@ -217,7 +217,9 @@ const feedback = z.object({
   ),
 })
 import { resourceReview, logoInfo } from '../../media/resource-review'
+import { caseNote } from '../reuse/case-note'
 export const archiveTarget = z.object({
+  caseStudy: caseNote.optional(),
   objectId: text.optional(),
   assetId: text.optional(),
   resourceId: text.optional(),

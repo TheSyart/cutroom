@@ -497,3 +497,294 @@ it('retimes an open source sound cue from the same event clock without editing t
   expect(source.versions[0]!.bindings[0]!.needle).toBe('"impact":0')
   expect(source.head).toBe(parent)
 })
+
+it.skipIf(spawnSync('ffmpeg', ['-version']).status !== 0)(
+  'previews and commits a variable length replacement once, ripples in both directions, and preserves a fixed music cue',
+  async () => {
+    const { root, service, sessionId, apply, current } = await setup()
+    const { resolvePictureBoundaries, setPictureTransition } =
+      await import('../picture-boundaries')
+    const { pictureKey } = await import('./takes')
+    await mkdir(join(root, 'production'))
+    await writeFile(join(root, 'production', 'graph.js'), '// data comparison')
+    await apply({
+      kind: 'register',
+      sourceId: 'evaluation',
+      entry: 'graph.js',
+      engine: 'custom',
+      files: ['graph.js'],
+      fps: 30,
+      bindings: [],
+      note: 'Adjustable score and frontier',
+    })
+    const version = (await current()).project.production!.sources[0]!.head
+    const make = async (id: string, duration: number) => {
+      const work = await apply({
+        kind: 'checkout',
+        sourceId: 'evaluation',
+        version,
+      })
+      if (!('directory' in work) || !work.directory)
+        throw Error('missing checkout')
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=160x90:r=30:d=' + duration,
+        '-an',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        join(root, work.directory, id + '.mp4'),
+      ])
+      await apply({
+        kind: 'pilot',
+        id,
+        sourceId: 'evaluation',
+        version,
+        base: work.base,
+        output: work.directory + '/' + id + '.mp4',
+        concept: 'A new price comparison',
+        start: 0,
+        end: duration,
+      })
+    }
+    await make('long', 9.2)
+    await apply({ kind: 'adopt', pilotId: 'long', reason: 'Price tie' })
+    const still = join(root, 'pad.png')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=160x90',
+      '-frames:v',
+      '1',
+      still,
+    ])
+    const music = join(root, 'music.wav')
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=300:duration=0.35',
+      music,
+    ])
+    await service.importAssets({
+      sessionId,
+      expectedRevision: (await current()).project.revision,
+      sourcePaths: [still, music],
+    })
+    const draft = (await current()).project
+    const first = draft.clips[0]!
+    const tail = draft.assets.find((a) => a.kind === 'image')!
+    draft.clips.push(
+      {
+        ...first,
+        id: 'hold',
+        assetId: tail.id,
+        timelineStart: 9.2,
+        sourceOut: 1,
+      },
+      { ...first, id: 'after', timelineStart: 10.2, sourceOut: 0.4 },
+    )
+    const audio = draft.assets.find((a) => a.kind === 'audio')!
+    draft.tracks.push({
+      kind: 'audio',
+      id: 'music',
+      index: draft.tracks.length,
+      name: 'Music',
+    })
+    draft.clips.push({
+      ...first,
+      id: 'downbeat',
+      assetId: audio.id,
+      trackId: 'music',
+      timelineStart: 10.2,
+      sourceOut: 0.35,
+      audioUsage: { role: 'music' },
+    })
+    draft.motionScenes = [
+      {
+        id: 'outro',
+        name: 'tag',
+        startFrame: 306,
+        sourceInFrame: 0,
+        durationFrames: 9,
+        version: 1,
+        mode: 'overlay',
+        objects: [
+          {
+            id: 'tag',
+            name: 'tag',
+            html: '<div></div>',
+            draw: '',
+            markers: [],
+            bounds: { x: 0, y: 0, width: 20, height: 20 },
+          },
+        ],
+        story: 'end',
+      },
+    ]
+    const captions = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: 'c' + count + '-' + i,
+        text: 'value ' + i,
+        start: i + 0.1,
+        end: i + 0.8,
+        highlight: {
+          color: '#ffbb11',
+          words: [{ from: 0, to: 2, start: 0, end: 0.2 }],
+        },
+      }))
+    draft.subtitles = [
+      ...captions(7),
+      { id: 'out', text: 'unrelated', start: 10.2, end: 10.45 },
+    ]
+    draft.annotations = [
+      {
+        id: 'outline',
+        start: 10.25,
+        end: 10.45,
+        x: 0,
+        y: 0,
+        width: 0.5,
+        height: 0.5,
+        kind: 'box',
+        color: '#FFFFFF',
+      },
+    ]
+    const stillState = {
+      zoom: 1,
+      focusX: 0.5,
+      focusY: 0.5,
+      tiltX: 0,
+      tiltY: 0,
+      rotation: 0,
+    }
+    draft.cameraClips = [
+      {
+        id: 'focus',
+        target: { kind: 'clip', clipId: first.id },
+        start: 0,
+        end: 9.2,
+        enter: 0.5,
+        exit: 0.5,
+        from: stillState,
+        to: { ...stillState, zoom: 1.4 },
+        easing: 'ease-in-out',
+      },
+    ]
+    const cut = resolvePictureBoundaries(draft)[0]!
+    setPictureTransition(draft, {
+      type: 'setPictureTransition',
+      boundaryId: cut.id,
+      cutFrame: cut.frame,
+      kind: 'dissolve',
+      durationFrames: 6,
+    })
+    await service.commitEditDraft({
+      sessionId,
+      expectedRevision: draft.revision,
+      draft,
+    })
+    await make('short', 6.8)
+    const before = (await current()).project
+    const plan = {
+      mode: 'ripple',
+      captions: { replaceIds: captions(7).map((c) => c.id), cues: captions(5) },
+    }
+    const change = {
+      kind: 'adopt',
+      pilotId: 'short',
+      replaceClipId: first.id,
+      reason: 'Updated data',
+      retime: plan,
+    }
+    await expect(
+      apply({
+        ...change,
+        retime: { ...plan, protectedIds: ['after', 'downbeat'] },
+      }),
+    ).rejects.toMatchObject({ code: 'retime_conflict' })
+    await expect(
+      apply({ ...change, retime: { ...plan, mode: 'fixed' } }),
+    ).rejects.toMatchObject({ code: 'retime_conflict' })
+    await expect(
+      apply({
+        ...change,
+        retime: {
+          ...plan,
+          mode: 'fixed',
+          elasticHoldId: 'hold',
+          protectedIds: ['after', 'downbeat'],
+        },
+        preview: true,
+      }),
+    ).resolves.toMatchObject({
+      detail: { timing: { delta: -2.4, downstreamShift: 0 } },
+    })
+    await expect(apply({ ...change, preview: true })).resolves.toMatchObject({
+      detail: {
+        timing: {
+          delta: -2.4,
+          downstreamShift: -2.4,
+          captionIds: captions(5).map((c) => c.id),
+        },
+      },
+    })
+    expect((await current()).project).toEqual(before)
+    await apply(change)
+    const after = (await current()).project
+    expect(after.revision).toBe(before.revision + 1)
+    expect(after.clips.map((c) => c.timelineStart)).toEqual([0, 6.8, 7.8, 7.8])
+    expect(after.subtitles.slice(0, 5)).toEqual(captions(5))
+    expect(after.subtitles.at(-1)?.start).toBe(7.8)
+    expect(after.motionScenes?.[0]).toMatchObject({
+      startFrame: 234,
+      version: 2,
+    })
+    expect(after.annotations?.[0]?.start).toBe(7.85)
+    expect(after.cameraClips?.[0]?.end).toBe(6.8)
+    expect(after.pictureTransitions?.[0]?.cutFrame).toBe(204)
+    await expect(
+      runProduction(service, await current(), {
+        ...change,
+        expectedRevision: before.revision,
+      }),
+    ).rejects.toMatchObject({ code: 'revision_conflict' })
+    await service.undo({ sessionId, expectedRevision: after.revision })
+    const undone = (await current()).project
+    expect(undone.production).toEqual(before.production)
+    expect(pictureKey(undone)).toEqual(pictureKey(before))
+    await service.redo({ sessionId, expectedRevision: undone.revision })
+    expect(pictureKey((await current()).project)).toEqual(pictureKey(after))
+    await make('expanded', 9.2)
+    await apply({
+      ...change,
+      pilotId: 'expanded',
+      retime: {
+        mode: 'ripple',
+        captions: {
+          replaceIds: captions(5).map((c) => c.id),
+          cues: captions(7),
+        },
+      },
+    })
+    const expanded = (await current()).project
+    expect(expanded.clips.map((c) => c.timelineStart)).toEqual([
+      0, 9.2, 10.2, 10.2,
+    ])
+    expect(expanded.subtitles).toEqual(before.subtitles)
+    expect(expanded.pictureTransitions).toEqual(before.pictureTransitions)
+    expect(expanded.annotations).toEqual(before.annotations)
+    expect(expanded.motionScenes?.[0]?.startFrame).toBe(306)
+  },
+  30000,
+)

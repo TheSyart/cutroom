@@ -1,3 +1,8 @@
+import { CUTROOM_VERSION } from './release-version.js'
+import {
+  adaptSkillBodyForExternalMcp,
+  namespacedCutroomSkillName,
+} from './external-contract.js'
 /**
  * Single-source-of-truth compiler transforming Cutroom's canonical `skills/`
  * directory into namespaced, external-MCP-ready plugin bundles for both
@@ -6,14 +11,14 @@
  */
 import { DIRECTOR_PROTOCOL } from '../editing/review/director-prompt.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, lstatSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import {
   CUTROOM_BRIDGE_SKILLS,
   defaultCutroomSkillsSourceDir,
 } from './workspace-skills-sync.js'
 
-export const CUTROOM_PLUGIN_VERSION = '0.2.1'
+export const CUTROOM_PLUGIN_VERSION = CUTROOM_VERSION
 
 export type ExternalPluginBundleTarget =
   'antigravity' | 'claude_code' | 'codex' | 'cursor'
@@ -49,9 +54,9 @@ export const CUTROOM_BRAND_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" v
 export const CUTROOM_PLUGIN_AGENTS_RULE = `# Cutroom External Agent Routing Rules
 
 - Activate Cutroom skills ONLY when the user is working on a Cutroom video project, mentions \`@Cutroom\`, or asks to edit, dub, caption, animate, generate covers for, or export a video with Cutroom. Never interfere with unrelated coding tasks.
-- **Step 0 (Project Binding)**: Call \`cutroom_project({ action: "status" })\` before any \`video_*\` tool. If unbound, call \`cutroom_project({ action: "list" })\` then \`open\` (with \`key\`) or \`create\` (with \`name\`). Check \`projectSkills\` in the response for project-private workflows.
+- **Step 0 (Project Binding)**: Call \`cutroom_project({ action: "status", brief: "<current task>" })\` before any \`video_*\` tool. If unbound, call \`cutroom_project({ action: "list" })\` then \`open\` (with \`key\`) or \`create\` (with \`name\`). Check \`projectSkills\` in the response for project-private workflows.
 - ${DIRECTOR_PROTOCOL}
-- **Progressive Skill Recipes**: Load linked \`references/*.md#ID\` recipes on demand via \`cutroom_skill({ action: "read", name, reference })\` (compact ~1.5 KB slices that work across any sandbox).
+- **Progressive Skill Recipes**: Load linked \`references/*.md#ID\` recipes on demand via \`cutroom_skill({ action: "read", name, reference })\` (use data/*.zh-CN.json#ID for localized examples).
 - **Key Guardrails**:
   1. Use native \`addCameraClip\` + \`stage_pip\` (\`video_edit_apply\`) for screencast zoom/dwell/exit instead of offline-baked MP4s.
   2. In \`mode: "overlay"\`, all motion layers (including \`backdrop\`) render ABOVE the main video track — never cover active video clips with an opaque full-frame backdrop.
@@ -59,19 +64,7 @@ export const CUTROOM_PLUGIN_AGENTS_RULE = `# Cutroom External Agent Routing Rule
   4. Verify \`video_export_settings\` (\`brandOutro\`, \`exportSrt\`) before \`video_export\`, inspect composited frames via \`video_inspect_frames({ target: "timeline" })\`, and save handoff continuity via \`video_handoff_note\`.
 `
 
-const EXTERNAL_SKILL_CONTRACT_HEADER = [
-  '## External MCP Execution Contract',
-  DIRECTOR_PROTOCOL,
-  '- **Step 0**: Call `cutroom_project({ action: "status" })` first; if unbound, call `list` then `open` / `create`. Check returned `projectSkills` for project-specific workflows.',
-  '- **Standalone MCP Surface**: Use your host UI for user questions/progress instead of internal `ask_user_question` / `todo_write`, and execute edits via direct transactions (`video_edit_preview` -> `video_edit_apply`, `video_motion_begin` -> `object` -> `inspect` -> `finish`).',
-  '- **On-Demand `#ID` Recipes**: Prefer `cutroom_skill({ action: "read", name, reference })` to fetch compact `#ID` reference slices (or read the bundled `references/` file next to this `SKILL.md`).',
-  '- **Cross-Client Continuity**: Record key creative decisions with `video_handoff_note` so Cutroom Desktop can resume seamlessly.',
-  '',
-].join('\n')
-
-export function namespacedCutroomSkillName(role: string): string {
-  return role.startsWith('cutroom-') ? role : `cutroom-${role}`
-}
+export { namespacedCutroomSkillName } from './external-contract.js'
 
 function transformSkillMarkdown(role: string, raw: string): string {
   const namespaced = namespacedCutroomSkillName(role)
@@ -103,18 +96,12 @@ function transformSkillMarkdown(role: string, raw: string): string {
     updatedFm = `${updatedFm}\ndescription: Cutroom video project workflow (${namespaced}).`
   }
 
-  const rewrittenBody = body.replace(
-    /skill\(\s*["']([^"']+)["']\s*,\s*reference\s*=\s*["']([^"']+)["']\s*\)/g,
-    'cutroom_skill({ action: "read", name: "$1", reference: "$2" })',
-  )
-
   return [
     '---',
     updatedFm.trim(),
     '---',
     '',
-    EXTERNAL_SKILL_CONTRACT_HEADER,
-    rewrittenBody.trimStart(),
+    adaptSkillBodyForExternalMcp(body.trimStart()),
   ].join('\n')
 }
 
@@ -122,16 +109,19 @@ function collectReferenceFiles(
   skillDir: string,
   targetPrefix: string,
 ): CompiledPluginFile[] {
-  const refsRoot = join(skillDir, 'references')
-  if (!existsSync(refsRoot)) return []
   const out: CompiledPluginFile[] = []
-  const walk = (dir: string) => {
+  const walk = (dir: string, locale = false) => {
     for (const entry of readdirSync(dir).sort()) {
       const full = join(dir, entry)
-      const st = statSync(full)
+      const st = lstatSync(full)
       if (st.isDirectory()) {
-        walk(full)
-      } else if (st.isFile() && /\.(md|txt)$/i.test(entry)) {
+        if (!locale) walk(full)
+      } else if (
+        st.isFile() &&
+        (locale
+          ? /^[\w-]+\.zh-CN\.json$/.test(entry)
+          : /\.(md|txt)$/i.test(entry))
+      ) {
         const rel = relative(skillDir, full).split(sep).join('/')
         out.push({
           relativePath: `${targetPrefix}/${rel}`,
@@ -140,7 +130,11 @@ function collectReferenceFiles(
       }
     }
   }
-  walk(refsRoot)
+  for (const name of ['references', 'data']) {
+    const folder = join(skillDir, name)
+    if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())
+      walk(folder, name === 'data')
+  }
   return out
 }
 

@@ -6,12 +6,32 @@ export function recipePlugin(root: string) {
   const key = 'virtual:cutroom-recipes'
   const sources = 'virtual:cutroom-draw-sources'
   const tiers = 'virtual:cutroom-craft-tiers'
+  const shots = 'virtual:cutroom-shots'
   return {
     name: 'cutroom-recipes',
     resolveId(id: string) {
-      if (id === key || id === sources || id === tiers) return '\0' + id
+      if (id === key || id === sources || id === tiers || id === shots)
+        return '\0' + id
     },
     async load(id: string) {
+      if (id === '\0' + shots) {
+        const dir = resolve(root, '../scripts/shot-library')
+        const { allShots: entries } = await import(
+          pathToFileURL(resolve(dir, 'catalog.mjs')).href
+        )
+        const { diagram } = await import(
+          pathToFileURL(resolve(dir, 'diagram.mjs')).href
+        )
+        return (
+          'export default ' +
+          JSON.stringify(
+            entries.map((entry: { id: string; spatial: boolean }) => ({
+              ...entry,
+              diagram: entry.spatial ? diagram(entry.id) : undefined,
+            })),
+          )
+        )
+      }
       if (id !== '\0' + key && id !== '\0' + sources && id !== '\0' + tiers)
         return
       const { sourceFor, ids } = await import(

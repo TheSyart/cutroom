@@ -81,7 +81,7 @@ it('keeps an unanswered grant from an old log readable without taking over the e
         allowedScopes: ['once'],
       },
     )
-    expect((agent.session.events.at(-1)?.type as string)).toBe(
+    expect(agent.session.events.at(-1)?.type as string).toBe(
       'ui/grant-requested',
     )
     expect(api.host.controlPayload(id).pending).toBeNull()

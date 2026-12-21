@@ -1,117 +1,46 @@
 # Series Z · Chinese Traditional Craft (15 Styles)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#Z1` 水墨
-- `#Z2` 工笔
-- `#Z3` 写意
-- `#Z4` 山水
-- `#Z5` 剪纸
-- `#Z6` 年画
-- `#Z7` 皮影
-- `#Z8` 敦煌
-- `#Z9` 青花
-- `#Z10` 木版画
-- `#Z11` 京剧脸谱
-- `#Z12` 书法
-- `#Z13` 水墨漫画
-- `#Z14` 彩铅手绘
-- `#Z15` 温暖水彩科普卡
+- `#Z1` Ink wash
+- `#Z2` Fine brush painting
+- `#Z3` Freehand brushwork
+- `#Z4` Mountain and water
+- `#Z5` Paper cutting
+- `#Z6` New Year prints
+- `#Z7` Shadow puppetry
+- `#Z8` Dunhuang murals
+- `#Z9` Blue and white porcelain
+- `#Z10` Woodblock print
+- `#Z11` Opera masks
+- `#Z12` Calligraphy
+- `#Z13` Ink comics
+- `#Z14` Colored pencils
+- `#Z15` Watercolor science cards
 
-### Z1 · 水墨
+### Z1 · Ink wash
 
-#### Z1 水墨
+Start with warm unmarked paper. Build a bamboo joint with a loaded stroke, release the tip into a leaf and let the wash bleed unevenly into the fibers. Reserve untouched paper for air.
 
-- 分类：Z 中国风 · 中国风
-- 长什么样：水墨晕染，留白，竹林 / ink wash, negative space
+### Z2 · Fine brush painting
 
-#### 风格提示词
+Establish the fine contour, then layer translucent color inside it. Show one petal or feather from outline to finish before advancing.
 
-水墨晕染，留白，竹林 / ink wash, negative space
+### Z3 · Freehand brushwork
 
-### Z2 · 工笔
+Use a loaded brush, a quick change of pressure and a dry tail. Suggest the whole subject with a few directional marks. Preserve the breathing space between them.
 
-#### Z2 工笔
+### Z4 · Mountain and water
 
-- 分类：Z 中国风 · 中国风
-- 长什么样：细腻笔触，色彩鲜艳，牡丹 / gongbi, fine brushwork
+Set near dark rock against a pale distant ridge. Let mist remove an edge and use an unpainted strip for water. Move between layers at different speeds.
 
-#### 风格提示词
+### Z5 · Paper cutting
 
-细腻笔触，色彩鲜艳，牡丹 / gongbi, fine brushwork
+A radial red window cut relies on actual holes. Cache #F1E8D4 paper with 2,000 short fibers 8–34 px long in #B9A98A and #FFFAF0 at 0.05–0.11 opacity. Work around the center of two 1920 by 1080 offscreen sheets.
 
-### Z3 · 写意
-
-#### Z3 写意
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：大笔挥洒，意到笔不到 / xieyi, expressive brush
-
-#### 风格提示词
-
-大笔挥洒，意到笔不到 / xieyi, expressive brush
-
-### Z4 · 山水
-
-#### Z4 山水
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：壮丽山景，流水，古亭 / shan shui, mountains, pavilions
-
-#### 风格提示词
-
-壮丽山景，流水，古亭 / shan shui, mountains, pavilions
-
-### Z5 · 剪纸
-
-#### Z5 剪纸
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：红纸镂空，民间纹样 / Chinese paper cutting
-
-#### 风格提示词
-
-> 这一条的提示词是重新写过的详细版：画面规则、颜色、时间轴都写死了，DeepSeek 和 Opus 5.5 都能直接用。{{ }} 里是要你自己填的内容。
-
-你是一位前端动效工程师。请写**一个完整的 index.html 文件**：只用原生 HTML + JavaScript + Canvas，不要任何外部库、字体文件或图片。做一段"中国剪纸"风格的动画：红纸对折剪出来的圆形镂空窗花，一层层叠在窗户纸上，有投影。
-
-#### 内容
-
-- 主题：{{主题，例：新人的片头}}
-- 总时长：{{秒，默认 12}}
-- 中心要镂出的字：{{默认"囍"}}
-
-#### 输出要求（必须照做）
-
-1. 只输出一个 html 代码块，不要解释。代码必须完整可运行：不要用省略号，不要写"其余同上""此处略"。
-2. canvas 固定 1920×1080，用 CSS 等比缩放居中，多出来的部分是黑边。
-3. 所有画面由函数 `draw(t)` 决定（`t` 是秒）。不要用 `Math.random`；需要随机就用带种子的 mulberry32(seed)，同一个 `t` 每次画出来都一样。
-4. 默认循环播放；空格暂停/继续；网址带 `?t=5` 时只显示第 5 秒那一帧。
-
-#### 颜色
-
-窗户纸 #F1E8D4；主红 #C8102E；深红 #8F0B22。除这三色外不要别的颜色，不要金色、渐变、高光。
-
-#### 怎么画（照这个步骤）
-
-1. **窗户纸**：用 #F1E8D4 铺满，再用带种子的随机画 2000 条长 8–34px 的细短线（一半 #B9A98A、一半 #FFFAF0，透明度 0.05–0.11）当纸纤维。这一层只画一次，放进离屏 canvas 缓存。
-2. **造两张红纸**（各用一个离屏 canvas，大小 1920×1080，坐标原点移到画面中心）：
-   - `layerBase`：深红 #8F0B22 的圆盘，半径 452；用 `destination-out` 挖外缘 48 个半径 10 的小孔（放在半径 428 处），再挖掉半径 400 以内的整个圆（只留一圈深红边）。
-   - `layerTop`：亮红 #C8102E 的圆盘，半径 404；用 `destination-out` 挖下面这些，**每一圈都是"画 1/N，旋转复制 N 份"**：
-     - 外缘 48 个小孔：半径 9，放在 r=378；
-     - 24 个小水滴：从 r=342 到 r=274，宽 22；
-     - 12 片大花瓣：从 r=244 到 r=74，宽 50；
-     - 12 个小菱形：每个先转 π/12，中心在 r=226，宽 32 高 48；
-     - 12 个小圆点：每个先转 π/12，半径 12，放在 r=170；
-     - 12 片内圈花瓣：从 r=78 到 r=148，宽 26；
-     - 再挖掉半径 66 的中心圆；然后用亮红在中心补一个半径 46 的小盘；最后用 `destination-out` 在小盘上写中心的字（粗体 66px，居中）。
-   - 花瓣之间必须留红色的"桥"，不要把红纸挖断。
-3. **四个角花**：用另一个离屏 canvas 画一块"四分之一圆"（半径 250，圆心在画面角上）的亮红，挖：9 个沿弧边的小孔（半径 7）、4 片水滴、一个半径 58 的圆窗。复制到四个角（翻转）。
-4. **合成**：先画窗户纸；再把 `layerBase`、`layerTop`、四个角花依次画上去，每一层画之前设置投影：`shadowColor='rgba(70,12,12,0.38)'`，`shadowBlur=16`，`shadowOffsetX=5`，`shadowOffsetY=9`。
-
-水滴形的路径可以直接用这个函数（原点在窗花中心，y 轴向上为负）：
+Use a dark #8F0B22 disk of radius 452, cut 48 holes of radius 10 at radius 428, then remove the inner disk of radius 400. For the #C8102E top layer use radius 404. Set destination-out and rotate one sector into a full ring. Retain bridges between adjacent openings so the paper remains physically connected. Cut the center lettering out of the sheet. Mirror quarter disks of radius 250 to all four corners, with nine small rim holes, four teardrops and a circular window of radius 58. Composite the dark ring, top sheet and corner cuts over the paper. Give the whole layer one shadow in rgba(70,12,12,0.38) at (5,9) with blur 16.
 
 ```js
 function drop(g, y0, y1, w) {
@@ -132,131 +61,44 @@ function ring(g, n, fn) {
 }
 ```
 
-#### 动起来
+Open the base in 0–0.8 s and start the next disk 0.25 s later. From 1.2 to 4 s reveal holes from outside in. Delay each ring by 0.18 s and enlarge each hole over 0.35 s. Settle the center stamp from 1.15 to 1 in 4–4.4 s. Sway the disk by 0.6 degrees over six seconds and let its shadow drift by two pixels. Inspect the twelvefold symmetry, paper connections and actual transparency.
 
-- 0–0.8 秒：深红底盘从半径 0 展开到满（ease-out）；0.25 秒后亮红主盘同样展开。
-- 1.2–4 秒：镂空由外向内一圈圈"打开"（每个孔的半径从 0 长到目标值，每圈晚 0.18 秒，每个孔 0.35 秒）；因为孔是挖出来的，所以实现时把"孔的半径 × 进度"传给上面的挖孔步骤，每帧重新生成 `layerTop`（可以缓存已经完成的圈）。
-- 4–4.4 秒：中心的字"盖章"：缩放 1.15 → 1.0。
-- 之后整张窗花以 ±0.6° 缓慢摆动（周期 6 秒），影子偏移跟着变 ±2px。
-- 最后一秒保持静止，然后循环。
+### Z6 · New Year prints
 
-#### 不要
+Center a bright, auspicious subject with strong contour and dense flat color. Reveal one printed color plane at a time while keeping the black key plate aligned.
 
-金色、渐变、塑料高光、3D、粒子、发光、过重的阴影、把字写在纸上（必须是镂出来的）。
+### Z7 · Shadow puppetry
 
-#### 写完后自己过一遍（不要输出）
+Light translucent colored hide from behind. Rotate rigid parts at visible joints, keep the control rod plausible and use distance from the screen to soften a departing figure.
 
-- 镂空是 `destination-out` 挖的，不是用底色盖的吗？
-- 12 份是否完全对称？
-- 所有影子是否都向右下？
-- 同一个 `t` 刷新两次，画面是否一模一样？
+### Z8 · Dunhuang murals
 
-### Z6 · 年画
+Use earthy mineral colors, weathered plaster and a long ribbon arc. Keep the body legible while the ribbon continues through a held pose.
 
-#### Z6 年画
+### Z9 · Blue and white porcelain
 
-- 分类：Z 中国风 · 中国风
-- 长什么样：红灯笼，对联，喜庆 / New Year woodblock print
+Apply cobalt washes to a curved porcelain surface. Let the brush pattern wrap around the vessel and carry the glaze reflection over it.
 
-#### 风格提示词
+### Z10 · Woodblock print
 
-红灯笼，对联，喜庆 / New Year woodblock print
+Carve light out of dark blocks. Give parallel cuts a direction, retain rough ink transfer and leave a clean edge where the form must read.
 
-### Z7 · 皮影
+### Z11 · Opera masks
 
-#### Z7 皮影
+Build the mask from its central axis. Pair bold regions across the face and check the intended role and color meaning against a reliable supplied reference.
 
-- 分类：Z 中国风 · 中国风
-- 长什么样：镂空剪影，光后面演，关节能动 / shadow puppetry（动起来见 M12）
+### Z12 · Calligraphy
 
-#### 风格提示词
+Establish stroke order and the pressure of the brush. Let ink pool at a turn and expose paper on a dry, faster exit. Preserve the actual glyph.
 
-镂空剪影，光后面演，关节能动 / shadow puppetry（动起来见 M12）
+### Z13 · Ink comics
 
-### Z8 · 敦煌
+Mix a spare ink contour with a restrained wash. Hold the pose through the setup, then use a decisive brush change for the reaction.
 
-#### Z8 敦煌
+### Z14 · Colored pencils
 
-- 分类：Z 中国风 · 中国风
-- 长什么样：壁画色，飞天，矿物颜料 / Dunhuang mural
+Layer colored pencil hatching over a visible grain. Let the pressure and direction change with the contour of the object.
 
-#### 风格提示词
+### Z15 · Watercolor science cards
 
-壁画色，飞天，矿物颜料 / Dunhuang mural
-
-### Z9 · 青花
-
-#### Z9 青花
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：白底蓝花，瓷器纹样 / blue and white porcelain
-
-#### 风格提示词
-
-白底蓝花，瓷器纹样 / blue and white porcelain
-
-### Z10 · 木版画
-
-#### Z10 木版画
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：木刻线条，套色 / woodblock print
-
-#### 风格提示词
-
-木刻线条，套色 / woodblock print
-
-### Z11 · 京剧脸谱
-
-#### Z11 京剧脸谱
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：脸谱纹样，浓烈色块 / Peking opera mask
-
-#### 风格提示词
-
-脸谱纹样，浓烈色块 / Peking opera mask
-
-### Z12 · 书法
-
-#### Z12 书法
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：毛笔字一笔笔写出来 / calligraphy stroke animation
-
-#### 风格提示词
-
-毛笔字一笔笔写出来 / calligraphy stroke animation
-
-### Z13 · 水墨漫画
-
-#### Z13 水墨漫画
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：毛笔线条加水墨晕染的漫画 / ink-brush comic
-
-#### 风格提示词
-
-毛笔线条加水墨晕染的漫画 / ink-brush comic
-
-### Z14 · 彩铅手绘
-
-#### Z14 彩铅手绘
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：彩铅排线，纸张纹理 / colored pencil on textured paper
-
-#### 风格提示词
-
-彩铅排线，纸张纹理 / colored pencil on textured paper
-
-### Z15 · 温暖水彩科普卡
-
-#### Z15 温暖水彩科普卡
-
-- 分类：Z 中国风 · 中国风
-- 长什么样：柔和水彩晕染，友好易懂的造型，适合做科普卡片 / warm friendly watercolor educational card
-
-#### 风格提示词
-
-柔和水彩晕染，友好易懂的造型，适合做科普卡片 / warm friendly watercolor educational card
+For a teaching card place one friendly shape in a pale warm wash. Add one precise label after the viewer can identify the part.

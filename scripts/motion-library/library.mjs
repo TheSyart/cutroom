@@ -11,19 +11,18 @@ export const sha = (data) => createHash('sha256').update(data).digest('hex')
 export const catalog = new Map(
   MOTION_STYLE_ITEMS.map((s) => [s.id, { ...s, familyId: s.id }]),
 )
-read(dir + '/families.txt')
-  .trim()
-  .split('\n')
-  .forEach((line, i) => {
-    const [name, ids, , variants] = line.split('|')
-    ids.split(' ').forEach((id, j) =>
-      Object.assign(catalog.get(id), {
-        familyId: 'F' + String(i + 1).padStart(2, '0'),
-        familyName: name,
-        variant: variants.split('、')[j],
-      }),
-    )
-  })
+const families = JSON.parse(
+  read('skills/motion-director/data/families.zh-CN.json'),
+)
+for (const [familyId, { name, ids, variants }] of Object.entries(families)) {
+  ids.forEach((id, i) =>
+    Object.assign(catalog.get(id), {
+      familyId,
+      familyName: name,
+      variant: variants[i],
+    }),
+  )
+}
 export const bundle = (contents, platform = 'node') =>
   buildSync({
     stdin: { contents, resolveDir: process.cwd() },

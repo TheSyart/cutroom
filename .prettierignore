@@ -44,3 +44,9 @@
 
 # Unmodified OFL font distribution pinned by provenance.json.
 /desktop/tests/visual/fonts/
+
+# Content-addressed drawing fragments and their generated one-line catalog.
+# build-index.mjs --check verifies the exact payload shared by every host.
+/skills/motion-director/references/draw.md
+/skills/motion-director/references/draw-crafted/
+/packages/core/src/editing/reuse/catalog.json

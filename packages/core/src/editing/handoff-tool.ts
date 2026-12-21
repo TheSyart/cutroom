@@ -1,3 +1,5 @@
+import { narrativeAnswerer } from './narrative-review'
+import type { VideoProject } from './types'
 import { readReceiptMedia } from './review/receipts-read'
 import { sceneReviewSchema, sceneDecisionSchema } from './review/scenes-schema'
 import { sceneReview } from './review/scenes'
@@ -202,7 +204,7 @@ export function createHandoffTool(
   return defineTool({
     name: 'video_handoff_read',
     description:
-      'Use references to find candidate project videos by query, inspect their duration and hash before viewing. Use production to read subjects, events, pilot base and versions. Pass sourceId and optionally version to verify and page files/parameters. Use task for frozen creative standards, resource reservations, comparison history, authorized direction, epoch and outstanding question, reviews for versions and feedback for the repair queue. Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. artifacts lists structured production files by logical role (script, shotbook, brief, review, delivery, reference) plus verified workspace output receipts; pass optional role to filter. documents lists project Markdown/JSON/text/caption documents alongside discovered productionArtifacts. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
+      'Use references to find candidate project videos by query, inspect their duration and hash before viewing. Use production to read subjects, events, pilot base, versions and background renderJobs. Pass sourceId and optionally version to verify and page files/parameters. Use task for frozen creative standards, resource reservations, comparison history, authorized direction, epoch and outstanding question, reviews for versions and feedback for the repair queue. Read this bound project and chat only. history searches original user messages, assistant replies, Ask decisions, todos and tool receipts; pass query or fromSeq, then seq and character offset for an exact long record. artifacts lists structured production files by logical role (script, shotbook, brief, review, delivery, reference) plus verified workspace output receipts; pass optional role to filter. documents lists project Markdown/JSON/text/caption documents alongside discovered productionArtifacts. document pages the original UTF-8 file by path and byte offset. Use video_tree_read for the current resolved scene structure. Follow nextSeq or nextOffset to continue.',
     input,
     category: 'editing',
     isConcurrencySafe: () => true,
@@ -245,6 +247,7 @@ export function createHandoffTool(
         )
         return JSON.stringify({
           ...result,
+          renderJobs: deps.service.renderJobs?.list(snapshot) ?? [],
           runId: target?.runId,
           generation: target?.generation,
         })
@@ -462,6 +465,7 @@ export function createDirectorNoteTool(
     | 'emit'
     | 'focusDraft'
     | 'stageProduction'
+    | 'narrativeQuestions'
     | 'requestAssessment'
     | 'authorizeReview'
   >,
@@ -469,7 +473,7 @@ export function createDirectorNoteTool(
   return defineTool({
     name: 'video_handoff_note',
     description:
-      'Explicit 无人值守 on an authorized project requires taskAction.unattended=true at creation with input=footage or, in managed mode, a validated screenplay for topic with creative or lockedScript with originalWording. Use archive alone to pack, verify, copy or migrate the project via new sibling directory names. Use migrate only on explicit transfer of ownership, never for backup. Use production alone, with expectedRevision (and runId + generation for a draft) from video_handoff_read(view=production). Bind scene/object/part IDs with group, animate and override; events attach motion, camera and sound to dialogue. Register files relative to production/, inspect versioned Remotion/Blender objects by offset, create an isolated variant then render or checkout and render externally. Use cueVariant to apply {time} from a named event to a source binding. Verify each pilot, then adopt just the selected take. On creative tasks use requestAssessment phase blind then informed for each version and revise the actual project. Only for alternatives explicitly requested by the user set policy.creative.alternatives=true and submit taskAction kind direct (taskId,epoch,requestId,decision) to compare candidates. Use requestAssessment alone with versionId and sha256 to request a separate authorized viewer. Before authoring an intentional hold use intent alone (project seconds and cue). Register complete subjects using registerObjects (preview first). Read task for scene fingerprints. Submit sceneReview separately per role with versionId and per-scene items, observations and issues. Only after three failed repairs use sceneDecision and obtain explicit host user confirmation. An invited reviewOnly child must use video_handoff_read(view=media,media={subjectId,sha256,action:claim/read/confirm/status}) for the required windows; a report alone is insufficient. Use assessment alone with the exact version ID and SHA-256, report actual visual and audio coverage. The maker submits role=director after self-check. Only a fresh host subagent on a separate MCP connection under the same host credential may submit role=independent with hostReview {freshContext:true,subagent:true,observations:[{at,kind,detail}]}. Supply video observations for full viewing and audio observations for listening. For each reviewWindows entry in order supply hostReview.changes [{at,before,after}] describing a distinct visible transition at that cue, plus a video observation. For audio films over 8s require hostReview.playback [{start,end,rate:1,sync}] covering the exact duration continuously from 0, each <=8s with a distinct sound-picture observation, only after actual synchronized viewing. Never infer playback from samples. No fallback. Missing evidence permits preview only. Use decision alone for a pending task question during a draft, quoting the latest actual user reply verbatim. Re-read task and preview again. Use taskAction alone to create (requestId UUID, policy.direction, explicit protectedSections), propose a changed policy (explain the change, wait for the user to approve before applying it), takeover only on explicit continuation, claim or record result. Use registerLegacyExportReceipt alone to verify an existing production/导出回执.json without appending a note. Artifacts accept project-relative documents only, never an MP4 path. Otherwise record a concise shared director note (.cutroom/director-notes.json), optionally register/confirm structured production artifacts (.cutroom/production-index.json, e.g. script JSON or SHOTBOOK.md by role), or verify and formally register a whitelisted legacy export receipt (production/导出回执.json) so both the in-app Cutroom Agent and external MCP Agents stay aligned.',
+      'For precision take adoption, preview production.kind=adopt and read any narrativeReview. Fix flagged splices before submitting the identical proposal with narrativeReviewId=proposalId. For a long production render, preview it and use background=true. Poll video_handoff_read view=production. When ready repeat the same render with the jobId and omit background to register the verified pilot. cancelRender takes jobId. Explicit unattended execution on an authorized project requires taskAction.unattended=true at creation with input=footage or, in managed mode, a validated screenplay for topic with creative or lockedScript with originalWording. Use archive alone to pack, verify, copy or migrate the project via new sibling directory names. Use migrate only on explicit transfer of ownership, never for backup. For a changed duration preview adopt with replaceClipId and retime. Use mode ripple or fixed. Match a fixed cut with a rerender or absorb the change in a following still via elasticHoldId. Set protectedIds for anchors. Send captions.replaceIds and captions.cues with local seconds, highlights and rebind for dependencies. Supply local onsets for actions and narration for a bound new take. Check the returned shift and seams before committing. Use production alone, with expectedRevision (and runId + generation for a draft) from video_handoff_read(view=production). Bind scene/object/part IDs with group, animate and override; events attach motion, camera and sound to dialogue. Register files relative to production/. Inspect pinned Blender or Remotion sources and locally approved custom *.cutroom-flow.json workflows before rendering. Use variant for bounded parameters, preview render to check the host and clock, then render and review the resulting pilot. For unsupported tools use checkout and return a pilot from a capable local host. Keep earlier takes when dependencies are unavailable. Use cueVariant to apply {time} from a named event to a source binding. Verify each pilot, then adopt just the selected take. On creative tasks use requestAssessment phase blind then informed for each version and revise the actual project. Only for alternatives explicitly requested by the user set policy.creative.alternatives=true and submit taskAction kind direct (taskId,epoch,requestId,decision) to compare candidates. Use requestAssessment alone with versionId and sha256 to request a separate authorized viewer. Before authoring an intentional hold use intent alone (project seconds and cue). Register complete subjects using registerObjects (preview first). Read task for scene fingerprints. Submit sceneReview separately per role with versionId and per-scene items, observations and issues. Only after three failed repairs use sceneDecision and obtain explicit host user confirmation. An invited reviewOnly child must use video_handoff_read(view=media,media={subjectId,sha256,action:claim/read/confirm/status}) for the required windows; a report alone is insufficient. Use assessment alone with the exact version ID and SHA-256, report actual visual and audio coverage. The maker submits role=director after self-check. Only a fresh host subagent on a separate MCP connection under the same host credential may submit role=independent with hostReview {freshContext:true,subagent:true,observations:[{at,kind,detail}]}. Supply video observations for full viewing and audio observations for listening. For each reviewWindows entry in order supply hostReview.changes [{at,before,after}] describing a distinct visible transition at that cue, plus a video observation. For audio films over 8s require hostReview.playback [{start,end,rate:1,sync}] covering the exact duration continuously from 0, each <=8s with a distinct sound-picture observation, only after actual synchronized viewing. Never infer playback from samples. No fallback. Missing evidence permits preview only. Use decision alone for a pending task question during a draft, quoting the latest actual user reply verbatim. Re-read task and preview again. Use taskAction alone to create (requestId UUID, policy.direction, explicit protectedSections), propose a changed policy (explain the change, wait for the user to approve before applying it), takeover only on explicit continuation, claim or record result. Use registerLegacyExportReceipt alone to verify the existing legacy export receipt under production/ without appending a note. Artifacts accept project-relative documents only, never an MP4 path. Otherwise record a concise shared director note (.cutroom/director-notes.json), optionally register/confirm structured production artifacts (.cutroom/production-index.json, e.g. script JSON or SHOTBOOK.md by role), or verify and formally register a supported legacy export receipt so both the in-app Cutroom Agent and external MCP Agents stay aligned.',
     input: noteInput,
     category: 'editing',
     isConcurrencySafe: () => false,
@@ -522,22 +526,42 @@ export function createDirectorNoteTool(
             '制作目标已切换，请重新读取工程与草稿代次。',
             'draft_generation_conflict',
           )
-        const result = await (
-          await import('./production/service')
-        ).runProduction(
-          deps.service,
-          target ? { ...snapshot, project: target.project } : snapshot,
-          args.production,
-          context.signal,
-          target
-            ? (project) =>
-                deps.stageProduction!(
+        const action = args.production
+        const stage = deps.stageProduction
+        const submit =
+          target && stage
+            ? (project: VideoProject, preview: boolean) =>
+                stage(
                   agent,
                   target.runId,
                   target.generation,
                   project,
                   context.signal,
+                  {
+                    preview,
+                    id:
+                      action.kind === 'adopt'
+                        ? action.narrativeReviewId
+                        : undefined,
+                    confirm: narrativeAnswerer(
+                      deps.narrativeQuestions,
+                      context,
+                    ),
+                  },
                 )
+            : undefined
+        const result = await (
+          await import('./production/service')
+        ).runProduction(
+          deps.service,
+          target ? { ...snapshot, project: target.project } : snapshot,
+          action,
+          context.signal,
+          submit
+            ? {
+                preview: (project) => submit(project, true),
+                apply: (project) => submit(project, false),
+              }
             : undefined,
         )
         if (

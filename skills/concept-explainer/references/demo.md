@@ -1,9 +1,11 @@
-# 演示检验
+# Demonstration tests
 
-### C1 · 演示检验
+### C1 · Can the viewer reconstruct what happened?
 
-相机追踪。锁定桌角。让手机平移，先见虚拟角色相对桌角滑走，再让画面可追踪的多个点带出机位估计，重放同一段移动，角色留在桌面原处。不能暗示单个点就能还原三维机位。只有一句话时用同机位前后叠印。已经展示成功效果且只提名词时，仅标注术语。
+**Camera tracking.** Establish the desk corner as a fixed reference. Move the phone sideways. First let a virtual object slide away from the corner. Reveal multiple trackable points and use them to estimate the camera pose. Replay the same move with the object anchored. A single point cannot determine the full 3D camera pose. With only one line of speech, overlay both outcomes from the same viewpoint. If tracking already works on screen and the audience only needs the name, label it.
 
-下一词预测。让观众先为“生日”选下一个词。固定同一小份示例语料，逐行点亮匹配项，累计后分母保留在画面上，再把计数变成比例。注明样本与上下文窗口，避免把玩具计数当成现代语言模型的完整推理。
+**Next-word prediction.** Invite a guess after the word in data/examples.zh-CN.json#birthday. Use a small fixed corpus, highlight each match, keep the denominator visible and turn counts into proportions. Identify the corpus and context window. Toy counts illustrate conditional frequencies and omit most of the inference process in a modern language model.
 
-复查时隐藏标题。观众只能说出“有个箭头动了”时，重做变化前后的参照关系。已有锁稿出现事实疑点时贴出对应原句与风险，停止把有疑问的表述画成确定事实。
+**Changing targets.** Replay the same flight path at the same speed. First the pointer follows a stale screenshot and misses. Next it follows updated positions. A red segment marks position error. Only the horizontal axis indicates time. Label the path illustrative.
+
+Hide the headings and ask what changed. If the only answer is that an arrow moved, rebuild the before and after around a recognizable reference. Quote and flag questionable locked wording before illustrating it as a certainty.

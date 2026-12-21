@@ -35,5 +35,20 @@ it('lets ordered assessments finish without extending ordinary requests, and kee
       params: { name: 'video_handoff_note', arguments: { production: {} } },
     }),
   ).toBe(960000)
+  const render = (args: Record<string, unknown> = {}) => ({
+    method: 'tools/call',
+    params: {
+      name: 'video_handoff_note',
+      arguments: { production: { kind: 'render', ...args } },
+    },
+  })
+  expect(timeout(render())).toBeGreaterThan(6 * 3600_000)
+  expect(timeout(render(), '1300')).toBe(1300)
+  for (const args of [
+    { preview: true },
+    { background: true },
+    { jobId: 'one' },
+  ])
+    expect(timeout(render(args))).toBe(960000)
   expect(timeout({ method: 'initialize' })).toBe(960000)
 })

@@ -1,10 +1,15 @@
 import { setPictureTransition } from './picture-boundaries'
 import {
   reconcileNarrationBindings,
+  replaceNarrationTake,
   retimeNarrationSegment,
   setNarrationBinding,
 } from './narration-bindings'
-import { coversOutputFrame, DEFAULT_PROJECT_FPS } from './timebase'
+import {
+  coversOutputFrame,
+  DEFAULT_PROJECT_FPS,
+  outputFrameRange,
+} from './timebase'
 import { resolveAudioAction } from './audio-action'
 import {
   clipCaptionHighlight,
@@ -127,40 +132,63 @@ function trackEnd(project: VideoProject, trackId: string): number {
 
 function snapAdjacentTimelineStart(
   project: VideoProject,
-  trackId: string,
+  track: VideoTrack,
   start: number,
   duration: number,
+  fps: number,
   ignoreClipId?: string,
 ): number {
   if (!Number.isFinite(start) || start < 0) return start
   const maxSnap = 0.005
+  const end = start + duration
+  const fits = (t: number) =>
+    t >= 0 && trackHasRoom(project.clips, track.id, t, duration, ignoreClipId)
+  let leftEnd: number | undefined
+  let rightStart: number | undefined
   for (const existing of project.clips) {
-    if (existing.trackId !== trackId || existing.id === ignoreClipId) continue
+    if (existing.trackId !== track.id || existing.id === ignoreClipId) continue
     const iv = clipInterval(existing)
-    if (
-      Math.abs(start - iv.end) > 0 &&
-      Math.abs(start - iv.end) <= maxSnap &&
-      trackHasRoom(project.clips, trackId, iv.end, duration, ignoreClipId)
-    ) {
-      return iv.end
+    if (Math.abs(start - iv.end) <= maxSnap) {
+      if (track.kind === 'audio' && start !== iv.end && fits(iv.end))
+        return iv.end
+      leftEnd = Math.max(leftEnd ?? 0, iv.end)
     }
-    const candidateStart = iv.start - duration
-    if (
-      candidateStart >= 0 &&
-      Math.abs(start + duration - iv.start) > 0 &&
-      Math.abs(start + duration - iv.start) <= maxSnap &&
-      trackHasRoom(
-        project.clips,
-        trackId,
-        candidateStart,
-        duration,
-        ignoreClipId,
-      )
-    ) {
-      return candidateStart
+    if (Math.abs(end - iv.start) <= maxSnap) {
+      const t = iv.start - duration
+      if (track.kind === 'audio' && end !== iv.start && fits(t)) return t
+      rightStart = Math.min(rightStart ?? Infinity, iv.start)
     }
   }
-  return start
+  if (
+    track.kind === 'audio' ||
+    (leftEnd === undefined && rightStart === undefined)
+  )
+    return start
+  const candidates: number[] = []
+  if (leftEnd !== undefined) candidates.push(leftEnd)
+  if (rightStart !== undefined)
+    candidates.push(rightStart === end ? start : rightStart - duration)
+
+  // Even a sub-microsecond snap can uncover a frame at the opposite edge.
+  // Outside the snap window preserve the requested edge's frame.
+  const target = outputFrameRange(leftEnd ?? start, rightStart ?? end, fps)
+  const frameError = (t: number) => {
+    const range = outputFrameRange(t, t + duration, fps)
+    return (
+      Math.abs(range.startFrame - target.startFrame) +
+      Math.abs(range.endFrame - target.endFrame)
+    )
+  }
+  const [best = start] = candidates
+    .filter(fits)
+    .sort(
+      (a, b) =>
+        frameError(a) - frameError(b) ||
+        Math.abs(a - start) - Math.abs(b - start) ||
+        a - b,
+    )
+  // Leave a continuous placement alone if snapping to either edge would break it.
+  return frameError(start) < frameError(best) && fits(start) ? start : best
 }
 
 function assertPlacement(
@@ -785,6 +813,7 @@ export function applyVideoProjectCommand(
         (a) => a.id === cmd.annotationId && a.kind === 'zoom',
       ))
   if (
+    cmd.type !== 'replaceNarrationTake' &&
     cmd.type !== 'setMotionPart' &&
     result.selectedCameraClipId === undefined &&
     !legacyCamera
@@ -815,7 +844,8 @@ export function applyVideoProjectCommand(
     // A camera edit neither moves source time nor changes another scene's authored cue precision.
     trimMainCamerasToProgram(result.project, result.selectedCameraClipId)
   }
-  reconcileNarrationBindings(result.project, current)
+  if (cmd.type !== 'replaceNarrationTake')
+    reconcileNarrationBindings(result.project, current)
   assertValidVideoProject(result.project, 'invalid_edit')
   assertVideoFrameDurations(result.project, fps, current)
   return result
@@ -837,6 +867,10 @@ function applyCommand(
     project.narrationBindings = (project.narrationBindings ?? []).filter(
       (row) => row.segmentId !== command.segmentId,
     )
+    return { project }
+  }
+  if (command.type === 'replaceNarrationTake') {
+    replaceNarrationTake(project, command)
     return { project }
   }
   if (command.type === 'retimeNarrationSegment') {
@@ -989,9 +1023,10 @@ function applyCommand(
     }
     clip.timelineStart = snapAdjacentTimelineStart(
       project,
-      track.id,
+      track,
       clip.timelineStart,
       clipTimelineDuration(clip),
+      fps,
     )
     assertPlacement(
       project,
@@ -1265,9 +1300,10 @@ function applyCommand(
       const duration = clipTimelineDuration(clip)
       const snappedStart = snapAdjacentTimelineStart(
         project,
-        track.id,
+        track,
         command.timelineStart,
         duration,
+        fps,
         clip.id,
       )
       assertPlacement(project, track.id, snappedStart, duration, clip.id)

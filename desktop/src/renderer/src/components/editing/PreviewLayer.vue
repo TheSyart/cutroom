@@ -275,7 +275,10 @@ function settlePosition(): void {
     const target = clampToMedia(mediaElement, wanted)
     wanted = null
     seekRetries = 0
-    if (Math.abs(mediaElement.currentTime - target) > 0.015) {
+    // Do not swallow the scrubber's 10 ms steps while paused. Keep the
+    // playback tolerance for warm standby slots and continuous transport.
+    const tolerance = props.active && !props.playing ? 0.0005 : 0.015
+    if (Math.abs(mediaElement.currentTime - target) > tolerance) {
       seekTarget = target
       mediaElement.currentTime = target
       scheduleSettleCheck()

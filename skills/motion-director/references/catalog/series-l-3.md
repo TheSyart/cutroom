@@ -1,31 +1,23 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 3/6: L18–L29)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L18` 水彩笔刷
-- `#L19` 中国水墨
-- `#L20` 油画厚涂
-- `#L21` 一笔画
-- `#L22` 白板讲解
-- `#L23` 钢笔淡彩
-- `#L24` 皮影戏
-- `#L25` 浮世绘
-- `#L26` 红色窗花剪纸
-- `#L27` 纸雕灯影
-- `#L28` Risograph 丝网印刷
-- `#L29` 复古半调案卷
+- `#L18` Watercolor Brush
+- `#L19` Chinese Ink Wash
+- `#L20` Impasto Oil Painting
+- `#L21` One-line Drawing
+- `#L22` Whiteboard Explainer
+- `#L23` Urban Sketch · Pen & Wash
+- `#L24` Shadow Puppetry
+- `#L25` Ukiyo-e
+- `#L26` Red Paper-cut
+- `#L27` Paper-cut Lightbox
+- `#L28` Risograph Print
+- `#L29` Halftone Dossier
 
-### L18 · 水彩笔刷
-
-#### L18 水彩笔刷（Watercolor Brush）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：跟着降雨从澳洲红色腹地一路画到绿色海岸，一镜到底。
-- 适合：情绪段，温柔
-
-#### 风格提示词
+### L18 · Watercolor Brush
 
 #### Watercolor Brush — Style Prompt
 
@@ -139,21 +131,11 @@ You decide the subject, the structure, what gets painted, the palette logic, whe
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Follow the Rain
 
-### L19 · 中国水墨
-
-#### L19 中国水墨（Chinese Ink Wash）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：侠客踏水过江，一剑断流。
-- 适合：东方意境，和 Z1、M30 一起看
-
-#### 风格提示词
+### L19 · Chinese Ink Wash
 
 #### Chinese Ink Wash — Style Prompt
 
@@ -162,33 +144,33 @@ Follow the Rain
 
 #### 1. Essence, and what it is not
 
-An ink painting (水墨) painted and unrolled before you: black ink on warm rice paper in five tones, plus **one** red, the vermilion seal. No Western outlines: forms are made by **loaded brushstrokes** whose dark edge _is_ the contour (没骨, "boneless" painting), by **wet washes** that bleed into the paper, and by **dry, fast strokes** where the paper shows through the bristle tracks (飞白, "flying white").
+An ink painting painted and unrolled before you: black ink on warm rice paper in five tones, plus **one** red, the vermilion seal. No Western outlines: forms are made by **loaded brushstrokes** whose dark edge _is_ the contour (boneless painting, "boneless" painting), by **wet washes** that bleed into the paper, and by **dry, fast strokes** where the paper shows through the bristle tracks (flying white, "flying white").
 
-Most of the frame is **empty paper** (留白): water, sky, mist, silence. Things are _painted into existence_, not cut to.
+Most of the frame is **empty paper**: water, sky, mist, silence. Things are _painted into existence_, not cut to.
 
 Not watercolour (no colour washes), not vector art with a brush texture (no flat fills or closed outlines), not a calligraphy title sequence.
 
 #### 2. Materials & rendering
 
 - **Paper** is procedural, in the compositor, never a texture file: warm rice paper (around `#F2ECDE`), cloud mottling, long fibres, pulp flecks, grain that fades when zoomed out (or it shimmers), a light vignette; anchored to the world.
-- **Ink** is stroke opacity multiplied onto paper (never an overlay), in five tones (墨分五色):
+- **Ink** is stroke opacity multiplied onto paper (never an overlay), in five tones :
 
-| Tone             | Opacity | Use                                        |
-| ---------------- | ------- | ------------------------------------------ |
-| 焦 jiao (burnt)  | ~.96    | calligraphy, the sharpest lines, moss dots |
-| 浓 nong (thick)  | ~.82    | contours, dark edge of loaded strokes      |
-| 重 zhong (heavy) | ~.60    | secondary lines, folds                     |
-| 淡 dan (light)   | ~.34    | mountain bodies, robe and body washes      |
-| 清 qing (clear)  | ~.16    | far mountains, faces, mist                 |
+| Tone          | Opacity | Use                                        |
+| ------------- | ------- | ------------------------------------------ |
+| jiao (burnt)  | ~.96    | calligraphy, the sharpest lines, moss dots |
+| nong (thick)  | ~.82    | contours, dark edge of loaded strokes      |
+| zhong (heavy) | ~.60    | secondary lines, folds                     |
+| dan (light)   | ~.34    | mountain bodies, robe and body washes      |
+| qing (clear)  | ~.16    | far mountains, faces, mist                 |
 
 - **Brushstroke model**: centreline × pressure profile × width noise, plus 4–60 **bristles** whose ink load drops along the stroke and breaks on long-scale noise. `dry` runs from a solid wet stroke to flying white (dry strokes are bristle tracks only).
 - **Loaded stroke**: bristles darker on one side, so the stroke carries its own contour: this makes bodies, rocks and waves read as ink, not vectors.
 - **Two layers**: the wet one bleeds in the compositor (noisy blur, **edge pigment accumulation**, granulation); the dry one only gets fibre jitter and paper tooth.
 - **Masses**: soft polygons, jittered edges, a gradient; never flat fills.
-- **Landscape**: mountains dissolve downward into mist bands, with 披麻皴 texture and 苔点 moss dots on near ranges only; rocks are outline → axe-cut texture → shadow wash → dots.
+- **Landscape**: mountains dissolve downward into mist bands, with hemp-fiber strokes texture and moss dots on near ranges only; rocks are outline → axe-cut texture → shadow wash → dots.
 - **Water is blank paper**, moved by faint dry streaks and open ink rings. Solid water: Song-dynasty **parallel wave lines** (dense near the edge) or a pale body with a few huge loaded strokes along its face.
 - **Figures are xieyi**: one pale body mass plus two loaded strokes, burnt-ink lines for limbs; features, if ever shown, in 3–5 strokes.
-- **Calligraphy**: an OFL brush font is only a **skeleton**: trace centrelines in stroke order, pressure from glyph thickness, hidden-tip entry (藏锋), tapered exits.
+- **Calligraphy**: an OFL brush font is only a **skeleton**: trace centrelines in stroke order, pressure from glyph thickness, hidden-tip entry, tapered exits.
 
 #### 3. Colour logic
 
@@ -198,8 +180,8 @@ Not watercolour (no colour washes), not vector art with a brush texture (no flat
 
 #### 4. Type & subtitles
 
-- Subtitles are **inscriptions (题跋)**: a classical italic serif (Cormorant Garamond italic), ink-coloured, no box, ≤ 2 lines, placed in each shot's empty paper. A small vermilion square marks the start of each line. They appear wet and dry in a fraction of a second. Hold ≥ max(1.8 s, speech + 0.6 s).
-- Titles are written on the painting itself, in vertical columns in its empty space, with a vermilion 白文 seal drawn by code (lines knocked out of a slightly irregular red square, with ink-paste speckles). They move with the world.
+- Subtitles are **inscriptions (inscription)**: a classical italic serif (Cormorant Garamond italic), ink-coloured, no box, ≤ 2 lines, placed in each shot's empty paper. A small vermilion square marks the start of each line. They appear wet and dry in a fraction of a second. Hold ≥ max(1.8 s, speech + 0.6 s).
+- Titles are written on the painting itself, in vertical columns in its empty space, with a vermilion intaglio seal drawn by code (lines knocked out of a slightly irregular red square, with ink-paste speckles). They move with the world.
 - Screen-space overlays reset the camera transform.
 
 #### 5. Motion quality
@@ -244,7 +226,7 @@ A menu: use the ones your story needs.
 - **One stroke is everything.** _Fits content like:_ a product born from one line; a city growing from a single street; a day beginning with one bird.
 - **Emptiness is matter.** Removing ink reveals paper white. _Fits content like:_ a door opening in a wall; a crowd parting; an absence in a family portrait.
 - **Brush = gesture = action.** Stroke order becomes choreography. _Fits content like:_ a dancer's phrase that spells a word; a signature; a chef's knife work.
-- **Flying white (飞白).** One fast dry stroke across the frame, strongest out of a silence. _Fits content like:_ a sprint finish; a decision; a comet.
+- **Flying white (flying white).** One fast dry stroke across the frame, strongest out of a silence. _Fits content like:_ a sprint finish; a decision; a comet.
 - **Ink bloom transition.** The next scene grows inside a spreading drop with a dark tide-line (noisy radial mask; world-anchored for elements, in the compositor for scenes). _Fits content like:_ memories; seasons; one era giving way to the next.
 - **The handscroll.** One long painting panned right to left, seen whole at last. _Fits content like:_ a history; a supply chain from field to hand; a day in a street.
 - **Splitting a mass.** Halves clipped either side of the cut; one rises and fades, one slumps; splatter stays. _Fits content like:_ breaking a record; a barrier falling; an idea splitting in two.
@@ -274,21 +256,11 @@ You decide the structure, the characters (or none), the landscape, the opening, 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Swordsman and the River
 
-### L20 · 油画厚涂
-
-#### L20 油画厚涂（Impasto Oil Painting）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：灰色雨中广场，第一把红伞撑开，圆舞曲把整个广场刷上颜色。
-- 适合：浓烈的情绪
-
-#### 风格提示词
+### L20 · Impasto Oil Painting
 
 #### Impasto · Palette Knife — Style Prompt
 
@@ -449,21 +421,11 @@ You decide the structure, the cast (or none), the sets, the opening, the ending,
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Colour of Rain
 
-### L21 · 一笔画
-
-#### L21 一笔画（One-line Drawing）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：一根不离纸的线画完一个人的一生，再把笔交给孩子。
-- 适合：一条线讲到底，和样片库 C2、M4 一起看
-
-#### 风格提示词
+### L21 · One-line Drawing
 
 #### One-line Drawing — Style Prompt
 
@@ -578,21 +540,11 @@ You decide what the line draws, whether it reveals one final picture, where it s
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Line That Never Lifted
 
-### L22 · 白板讲解
-
-#### L22 白板讲解（Whiteboard Explainer）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：手机怎么知道你在哪：GPS、原子钟，和相对论每天多出的 38 微秒。
-- 适合：讲道理、讲步骤，就是你发来的那条
-
-#### 风格提示词
+### L22 · Whiteboard Explainer
 
 #### Whiteboard Explainer — Style Prompt
 
@@ -711,21 +663,11 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Einstein in Your Pocket
 
-### L23 · 钢笔淡彩
-
-#### L23 钢笔淡彩（Urban Sketch · Pen & Wash）
-
-- 分类：L Lemo-Opuscar · 手绘与绘画
-- 长什么样：公园只是一张钢笔速写，风把草帽吹到哪里，哪里才有颜色。
-- 适合：生活记录、城市速写
-
-#### 风格提示词
+### L23 · Urban Sketch · Pen & Wash
 
 #### Urban Sketch · Pen & Wash — Style Prompt
 
@@ -853,21 +795,11 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Where the Wind Went
 
-### L24 · 皮影戏
-
-#### L24 皮影戏（Shadow Puppetry）
-
-- 分类：L Lemo-Opuscar · 东方传统
-- 长什么样：十日炙烤大地，后羿张弓射日。
-- 适合：讲故事，和 M12 一起看
-
-#### 风格提示词
+### L24 · Shadow Puppetry
 
 #### Shadow Puppetry — Style Prompt
 
@@ -945,11 +877,11 @@ Puppets in profile; most of the cloth stays empty. When zoomed in, clamp the cam
 
 #### 7. Sound palette
 
-- **Percussion first, not piano and strings** (gong-and-drum pattern thinking, 锣鼓经): low barrel drum, hard high clapper drum (woodblock), cymbals, small gong with rising pitch ("tai"), big gong with falling pitch ("kuang"); also a bamboo clapper board, pellet drum, sanxian pluck, a bamboo flute for quiet.
+- **Percussion first, not piano and strings** (gong-and-drum pattern thinking, percussion score): low barrel drum, hard high clapper drum (woodblock), cymbals, small gong with rising pitch ("tai"), big gong with falling pitch ("kuang"); also a bamboo clapper board, pellet drum, sanxian pluck, a bamboo flute for quiet.
 - **Bowed and reed voices**: a bright nasal fiddle (erhu-like: pitched up, nasal formant, pitch-curve resampling for slides and vibrato), plain pentatonic (**huan-yin**) or sorrowful microtonal (**ku-yin**: raised 4th, lowered 7th); a shrill suona-like reed (oboe + 1.2–3 kHz formant + saturation) at most once.
 - **Techniques, as options**: a single tap inside a silence; one big gong per decisive hit; a heartbeat drum under dread; accelerating rolls into an entrance; one hit per visual step; a gong scrape to change space; a hard stop (≤ 30 ms, tails included).
 - **Silence**: hard-cut the whole bed; at most one sound inside (a breath, a tap, a sizzle).
-- **Foley follows the materials**: wooden clapper (醒木), match strike, lamp "fwoomp" and "pfft" + sizzle, rod taps on cloth, dry leather flaps on lift-off, leather steps, creaks of hide and wood props, leather thwacks, cloth rustle, backstage room tone.
+- **Foley follows the materials**: wooden clapper (wooden clapper), match strike, lamp "fwoomp" and "pfft" + sizzle, rod taps on cloth, dry leather flaps on lift-off, leather steps, creaks of hide and wood props, leather thwacks, cloth rustle, backstage room tone.
 - **Voice**: a storyteller, few short lines, small-theatre reverb; music ducked ~12 dB, foley ~4 dB, voice ≥ 12 dB above the bed; −14 LUFS; check each line with whisper alone and on the final mix.
 
 #### 8. Native moves
@@ -993,21 +925,11 @@ You decide the story, the figures (or none), what the lamp means, what leaves th
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Hou Yi Shoots the Suns
 
-### L25 · 浮世绘
-
-#### L25 浮世绘（Ukiyo-e）
-
-- 分类：L Lemo-Opuscar · 东方传统
-- 长什么样：旅人走向远山，每个镜头都是一幅版画；巨浪是高潮，结尾是远山与整幅画轴拉远。
-- 适合：日式、海浪
-
-#### 风格提示词
+### L25 · Ukiyo-e
 
 #### Ukiyo-e — Style Prompt
 
@@ -1071,7 +993,7 @@ The camera moves _over_ prints and between them; it never rotates in 3D space in
 | Pull-back from one sheet to many                                                   | The series seen whole               | a summary; a timeline; a collection       |
 | Crash-zoom into the texture (grain, specks, fibres)                                | The medium itself becomes the image | a dream; a breakdown; a memory dissolving |
 | Pan across a triptych (three sheets side by side)                                  | One scene too wide for one sheet    | a procession; a battle; a festival        |
-| Hard cut to a blank sheet                                                          | Ma (間), a held breath              | aftermath; a pause before a decision      |
+| Hard cut to a blank sheet                                                          | Ma (ma), a held breath              | aftermath; a pause before a decision      |
 
 Framing: bold cropping and extreme foreground elements (a branch, a post, a lantern crossing the frame) are native; depth by stacking, never by perspective. Allowed transitions: scroll slides, printing reveals, a wash back to paper, a cut to blank. No cross-dissolves, no 3D flips.
 
@@ -1121,21 +1043,11 @@ You decide the constant subject (or none), the number of views, the characters, 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Toward the Mountain
 
-### L26 · 红色窗花剪纸
-
-#### L26 红色窗花剪纸（Red Paper-cut）
-
-- 分类：L Lemo-Opuscar · 东方传统
-- 长什么样：除夕年兽进村，小女孩剪出的大窗花照亮全村，把它吓跑。
-- 适合：年味、中国风
-
-#### 风格提示词
+### L26 · Red Paper-cut
 
 #### Red Paper-cut — Style Prompt
 
@@ -1157,7 +1069,7 @@ Not shadow puppetry: no light behind a screen, no translucent dyed hide, no rods
 - **Folk cutting vocabulary** (`demo/motifs.js`): sawtooth rows (fur, grass, tiles, fringe), serrated edges, crescents (scales, quilting), swirls (joints), clouds, rosettes, plum, coin, tapered slits.
 - **No floating islands.** A closed ring cut would drop its centre out of real paper. Eyes are two crescents (upper and lower lid) that leave bridges, plus a pupil _hole_.
 - Faces never morph: expressions are **swappable face pieces** (smile, surprise, fear, determined, asleep).
-- **The rosette (团花)** is designed as one 45° wedge and mirrored 8× (D4); other folds give 2×, 4× or 6×. Alternate rings of _yang_ cut (band cut away, red lines left) and _yin_ cut (lines cut out of a red field). Fold seams leave faint crease lines: keep them, they are true to the craft.
+- **The rosette (circular floral cut)** is designed as one 45° wedge and mirrored 8× (D4); other folds give 2×, 4× or 6×. Alternate rings of _yang_ cut (band cut away, red lines left) and _yin_ cut (lines cut out of a red field). Fold seams leave faint crease lines: keep them, they are true to the craft.
 - **Light:** front-lit scenes use the paper as is. Night: `frame × lightmap` + warm pools, then **emissive** backlit pieces (light × paper transmission via `multiply`; holes at full light), a two-level bloom and optional rays. Keep bloom low enough that the pattern stays legible at the centre.
 - **Projected pattern:** a piece's hole mask, squashed onto the ground and added with `lighter`; on a character, masked by its layer alpha over a solid warm spot, so cut features still read as holes.
 
@@ -1170,7 +1082,7 @@ Not shadow puppetry: no light behind a screen, no translucent dyed hide, no rods
 
 #### 4. Type & subtitles
 
-- **Subtitles are a paper strip in the world**, e.g. a red banner (横批) darker than the picture's reds so cream text holds, serrated edges, swallow-tail ends; a sturdy OFL serif (e.g. Fraunces SemiBold) around 44 px, low, with a paper shadow. It drops in on two 12 fps steps, like a couplet being pasted. Hold ≥ max(1.8 s, speech + 0.7 s); never overlap.
+- **Subtitles are a paper strip in the world**, e.g. a red banner (horizontal scroll) darker than the picture's reds so cream text holds, serrated edges, swallow-tail ends; a sturdy OFL serif (e.g. Fraunces SemiBold) around 44 px, low, with a paper shadow. It drops in on two 12 fps steps, like a couplet being pasted. Hold ≥ max(1.8 s, speech + 0.7 s); never overlap.
 - **Titles** are cut-out letters (_yang_-cut, counters are real holes) popping in letter by letter on 12 fps steps, with sawtooth border strips and a seal cut by code.
 - Small credits may be printed ink on paper.
 
@@ -1246,26 +1158,16 @@ You decide the structure, the cast (or none), the sets, the paper families, the 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Nian Comes to Town
 
-### L27 · 纸雕灯影
-
-#### L27 纸雕灯影（Paper-cut Lightbox）
-
-- 分类：L Lemo-Opuscar · 东方传统
-- 长什么样：一枚月饼讲中秋的团圆与思念，纸雕灯箱层层透光。
-- 适合：一层层透光，温暖
-
-#### 风格提示词
+### L27 · Paper-cut Lightbox
 
 #### Paper-cut Lightbox — Style Prompt
 
-> A layered paper-cut shadow box (纸雕灯) lit from behind: 6–9 sheets of cut card stacked in a shallow box, a warm light glowing through the paper, windows and moons burning through holes, soft shadows falling from each layer onto the next. The frame is the box; the camera is a macro lens inside a lamp.
-> References (grammar only): commercial paper-cut shadow-box lamps (纸雕灯 / "shadow box lightbox") for the layer stack and backlight; Lotte Reiniger's silhouette films for the cut-out, jointed figure language; Chinese 剪纸 motifs (auspicious clouds, eaves, mountains) as one possible vocabulary. Do not copy any specific lamp design, film frame or character.
+> A layered paper-cut shadow box (paper lantern) lit from behind: 6–9 sheets of cut card stacked in a shallow box, a warm light glowing through the paper, windows and moons burning through holes, soft shadows falling from each layer onto the next. The frame is the box; the camera is a macro lens inside a lamp.
+> References (grammar only): commercial paper-cut shadow-box lamps (paper lantern / "shadow box lightbox") for the layer stack and backlight; Lotte Reiniger's silhouette films for the cut-out, jointed figure language; Chinese paper cutting motifs (auspicious clouds, eaves, mountains) as one possible vocabulary. Do not copy any specific lamp design, film frame or character.
 
 #### 1. Essence, and what it is not
 
@@ -1377,21 +1279,11 @@ You decide the places, the figures (or none), the ladders, the light source, whe
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 A Mooncake's Longing
 
-### L28 · Risograph 丝网印刷
-
-#### L28 Risograph 丝网印刷（Risograph Print）
-
-- 分类：L Lemo-Opuscar · 印刷与版画
-- 长什么样：周日早晨骑车穿过城市：面包店、公园、河边，每到一处加一版油墨，最后三版套印。
-- 适合：杂志感、潮
-
-#### 风格提示词
+### L28 · Risograph Print
 
 #### Risograph Print — Style Prompt
 
@@ -1518,21 +1410,11 @@ You decide the inks and what each plate means, the structure, characters (or non
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Sunday Ride
 
-### L29 · 复古半调案卷
-
-#### L29 复古半调案卷（Halftone Dossier）
-
-- 分类：L Lemo-Opuscar · 印刷与版画
-- 长什么样：橘猫胖橘被立案审查：测试重力、凌晨跑酷，最后无罪释放。
-- 适合：揭秘、档案
-
-#### 风格提示词
+### L29 · Halftone Dossier
 
 #### Halftone Dossier — Style Prompt
 
@@ -1655,8 +1537,6 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Case File: Chubby

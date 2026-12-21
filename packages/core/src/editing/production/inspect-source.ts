@@ -1,3 +1,4 @@
+import { isFlow, inspectFlow } from './flow'
 import { fail } from '../review/tasks'
 import { inScratchCopy, verifyVersion, versionOf } from './files'
 import type { Action, Source } from './schema'
@@ -22,6 +23,14 @@ export async function inspectSource(
   const { engine, entry } = source,
     offset = a.offset ?? 0
   const v = versionOf(source, a.version)
+  if (isFlow(engine, entry)) {
+    return inScratchCopy(root, v, signal, async (directory) => ({
+      engine,
+      entry,
+      preview: a.preview ?? false,
+      ...(await inspectFlow({ directory, entry, signal })),
+    }))
+  }
   if (engine !== 'remotion' && engine !== 'blender')
     return fail(
       '当前引擎请在 production 中读取绑定，使用 checkout 查看实际源文件。',

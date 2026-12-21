@@ -1,3 +1,7 @@
+import type { ProductionDraftTarget } from './staging'
+import { digest } from '../review/task-schema'
+import { retimeTake } from './retime'
+import { isFlow } from './flow'
 import { randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { relative } from 'node:path'
@@ -182,6 +186,7 @@ async function inspectPilot(
     start: a.start,
     end: a.end,
     concept: a.concept,
+    ...(a.references?.length ? { references: a.references } : {}),
     sha256,
     bytes: (await lstat(file)).size,
     duration,
@@ -202,7 +207,10 @@ async function adopt(
   const pilot = p.pilots.find((v) => v.id === a.pilotId)
   if (!pilot || pilot.clipId)
     fail('基版已改变，请重新试拍。', 'revision_conflict')
-  const { current, stale } = takeSelection(draft)(pilot)
+  const { current, stale } = takeSelection(draft)(
+    pilot,
+    a.retime ? a.replaceClipId : undefined,
+  )
   if (
     stale ||
     (current && a.replaceClipId && current.clipId !== a.replaceClipId)
@@ -273,23 +281,40 @@ async function adopt(
     })
   pilot.reasons = a.reason
   s.head = pilot.version
+  let timing: ReturnType<typeof retimeTake> | undefined
   if (replaceClipId) {
     const clip = draft.clips.find((c) => c.id === replaceClipId)
-    if (
-      !clip ||
-      Math.abs(clip.timelineStart - pilot.start) > 1e-6 ||
-      (clip.sourceOut - clip.sourceIn) / clip.speed > pilot.duration + 1e-6 ||
-      Math.abs((clip.sourceOut - clip.sourceIn) / clip.speed - pilot.duration) >
-        1 / fps
-    )
-      fail('替换范围与原镜头不符。')
-    clip.assetId = assetId
-    clip.sourceOut = (clip.sourceOut - clip.sourceIn) / clip.speed
-    clip.sourceIn = 0
-    clip.speed = 1
+    if (!clip) fail('原镜头不存在。', 'production_target_lost')
+    if (a.retime) {
+      if (
+        a.retime.narration &&
+        ctx.missingAssetIds?.includes(a.retime.narration.assetId)
+      )
+        fail('配音素材已离线。', 'asset_missing')
+      timing = retimeTake(draft, clip, pilot, assetId, a.retime)
+    } else {
+      if (
+        Math.abs(clip.timelineStart - pilot.start) > 1e-6 ||
+        (clip.sourceOut - clip.sourceIn) / clip.speed > pilot.duration + 1e-6 ||
+        Math.abs(
+          (clip.sourceOut - clip.sourceIn) / clip.speed - pilot.duration,
+        ) >
+          1 / fps
+      )
+        fail(
+          '替换范围与原镜头不符。请预演带 retime 的联动替换。',
+          'retime_conflict',
+        )
+      clip.assetId = assetId
+      clip.sourceOut = (clip.sourceOut - clip.sourceIn) / clip.speed
+      clip.sourceIn = 0
+      clip.speed = 1
+    }
     if (current) delete current.clipId
     pilot.clipId = clip.id
   } else {
+    if (a.retime)
+      fail('联动替换需要指定原镜头 replaceClipId。', 'retime_conflict')
     const applied = applyVideoProjectCommand(
       draft,
       {
@@ -305,10 +330,11 @@ async function adopt(
     draft.production!.pilots.find((v) => v.id === pilot.id)!.clipId =
       applied.selectedClipId!
   }
-  carryTakes(ctx.project, draft, pilot)
+  carryTakes(ctx.project, draft, pilot, a.retime ? replaceClipId : undefined)
   return {
     draft,
     assetId,
+    timing,
     clipId: draft.production!.pilots.find((v) => v.id === pilot.id)!.clipId,
   }
 }
@@ -318,9 +344,7 @@ export async function runProduction(
   ctx: VideoProjectResult,
   raw: unknown,
   signal?: AbortSignal,
-  stage?: (
-    project: VideoProject,
-  ) => Promise<{ runId: string; generation: number }>,
+  stage?: ProductionDraftTarget,
   source: 'agent-edit' | 'user-ui' = 'agent-edit',
 ) {
   const a = productionAction.parse(raw)
@@ -329,6 +353,13 @@ export async function runProduction(
   if (ctx.readOnlyReason) fail(ctx.readOnlyReason)
   if (ctx.project.revision !== a.expectedRevision)
     fail('工程已更新，请重新读取。', 'revision_conflict')
+  if (a.kind === 'adopt' && a.narrativeReviewId && !stage)
+    fail('精剪目标已切换，请重新预演。', 'draft_generation_conflict')
+  const jobs = service.renderJobs
+  if (a.kind === 'cancelRender') {
+    if (!jobs) fail('当前宿主不支持后台制作。', 'production_unavailable')
+    return jobs.cancel(ctx, a.jobId, a.preview)
+  }
   const task = await currentDirection(ctx)
   if (task) {
     own(ctx, await loadTasks(ctx), task.taskId, task.epoch)
@@ -433,49 +464,111 @@ export async function runProduction(
       let candidate: Pilot
       if (a.kind === 'render') {
         const v = versionOf(source, a.version)
-        if (source.engine !== 'remotion' && source.engine !== 'blender')
+        const flow = isFlow(source.engine, source.entry)
+        if (
+          !flow &&
+          source.engine !== 'remotion' &&
+          source.engine !== 'blender'
+        )
           fail(
             '该引擎请用 checkout，在受信的本机环境渲染后用 pilot 回交。',
             'production_engine_missing',
           )
         if (a.end <= a.start || a.base !== pictureKey(ctx.project))
           fail('基版或试拍区间已变化。', 'revision_conflict')
-        if (a.preview) {
+        if (a.background && a.jobId) fail('收取后台成片时请移除 background。')
+        if (a.preview && !a.jobId) {
           await verifyVersion(root, v)
+          if (flow)
+            return inScratchCopy(root, v, signal, async (directory) => {
+              const { inspectFlow } = await import('./flow')
+              return inspectFlow(
+                { directory, entry: source.entry, signal },
+                {
+                  width: a.width,
+                  height: a.height,
+                  fps: source.fps,
+                  start: a.start,
+                  end: a.end,
+                },
+              )
+            })
           return source.engine === 'remotion'
             ? (await import('./remotion')).probeRemotion()
             : (await import('./blender')).probeBlender()
         }
-        candidate = await inScratchCopy(root, v, signal, async (directory) => {
-          const render =
-            source.engine === 'remotion'
-              ? (await import('./remotion')).renderRemotion
-              : (await import('./blender')).renderBlender
-          const output = 'cutroom-' + randomUUID() + '.mp4'
-          await render({
-            directory,
-            entry: source.entry,
-            start: a.start,
-            end: a.end,
-            width: a.width,
-            height: a.height,
-            fps: source.fps,
-            composition: a.composition,
-            signal,
-            output,
+        const execute = (
+          signal?: AbortSignal,
+          step?: (index: number, count: number, label: string) => void,
+        ) =>
+          inScratchCopy(root, v, signal, async (directory) => {
+            const output = 'cutroom-' + randomUUID() + '.mp4'
+            const options = {
+              directory,
+              entry: source.entry,
+              start: a.start,
+              end: a.end,
+              width: a.width,
+              height: a.height,
+              fps: source.fps,
+              composition: a.composition,
+              signal,
+              output,
+            }
+            let receipt: Pilot['flow']
+            if (flow) {
+              const result = await (
+                await import('./flow')
+              ).renderFlow(options, undefined, step)
+              receipt = result.details
+            } else {
+              const render =
+                source.engine === 'remotion'
+                  ? (await import('./remotion')).renderRemotion
+                  : (await import('./blender')).renderBlender
+              await render(options)
+            }
+            const pilot = await inspectPilot(
+              ctx,
+              source,
+              {
+                ...a,
+                kind: 'pilot',
+                output: relative(root, directory) + '/' + output,
+              },
+              ffmpegPath,
+              signal,
+            )
+            return receipt ? { ...pilot, flow: receipt } : pilot
           })
-          return inspectPilot(
-            ctx,
-            source,
+        if (a.jobId || a.background) {
+          if (!jobs) fail('当前宿主不支持后台制作。', 'production_unavailable')
+          const signature = digest([
             {
               ...a,
-              kind: 'pilot',
-              output: relative(root, directory) + '/' + output,
+              preview: undefined,
+              background: undefined,
+              jobId: undefined,
             },
-            ffmpegPath,
-            signal,
+            currentTask?.taskId,
+            currentTask?.epoch,
+            currentTask?.directionVersion,
+            requestId,
+          ])
+          signal?.throwIfAborted()
+          if (!a.jobId) return jobs.start(ctx, a, signature, execute)
+          const ready = jobs.result(ctx, a.jobId, signature)
+          signal = signal
+            ? AbortSignal.any([signal, ready.signal])
+            : ready.signal
+          candidate = ready.pilot
+          await verifyVersion(root, v)
+          if (
+            (await portableDigest(blob(root, candidate.sha256, true))) !==
+            candidate.sha256
           )
-        })
+            fail('后台试片已离线或损坏。', 'production_file_changed')
+        } else candidate = await execute(signal)
       } else candidate = await inspectPilot(ctx, source, a, ffmpegPath, signal)
       if (requestId) candidate.revisionRequestId = requestId
       p.pilots.push(candidate)
@@ -486,7 +579,11 @@ export async function runProduction(
     const result = await adopt(ctx, draft, a, settings.fps, signal)
     draft = result.draft
     assetId = result.assetId
-    detail = { assetId, clipId: result.clipId }
+    detail = {
+      assetId,
+      clipId: result.clipId,
+      ...(result.timing ? { timing: result.timing } : {}),
+    }
   } else {
     detail = nativeEdit(draft, p, a)
   }
@@ -494,8 +591,25 @@ export async function runProduction(
   assertValidVideoProject(draft)
   if (ctx.project.referencePlan)
     assertReferenceEdit(ctx.project.referencePlan, ctx.project, draft)
+  // A production take can replace protected speech or introduce a splice.
+  // Use the same precision candidate on preview and apply. A preview must
+  // never invoke the writer or consume the background render job.
+  if (stage && a.preview && a.kind === 'adopt') {
+    const proposed = await stage.preview(draft)
+    if (task) {
+      const waiting = await checkDirection(ctx, proposed.narrativeReview, draft)
+      if (waiting) return waiting
+    }
+    return {
+      status: 'preview',
+      revision: ctx.project.revision,
+      ...proposed,
+      detail,
+    }
+  }
   if (stage && !a.preview) {
-    const staged = await stage(draft)
+    const staged = await stage.apply(draft)
+    if (a.kind === 'render' && a.jobId) jobs?.complete(a.jobId)
     return { status: 'staged', ...staged, base: pictureKey(draft), detail }
   }
   const review =
@@ -519,6 +633,7 @@ export async function runProduction(
       summary: '导演制作 · ' + (a.kind === 'adopt' ? '采用试拍' : a.kind),
     },
   })
+  if (a.kind === 'render' && a.jobId) jobs?.complete(a.jobId)
   return {
     status: 'committed',
     revision: saved.project.revision,

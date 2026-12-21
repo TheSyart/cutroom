@@ -2,10 +2,8 @@
 import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EditorTopBar from './EditorTopBar.vue'
-import {
-  resetSelectedMotionStylesForTests,
-  selectedMotionStyleIdsFor,
-} from './motionStyleSelection'
+import { selectShot } from './shotSelection'
+import { resetSelectedMotionStylesForTests } from './motionStyleSelection'
 
 const mock = vi.hoisted(() => ({
   state: null as any,
@@ -89,6 +87,7 @@ afterEach(() => {
   root.remove()
   document.body.innerHTML = ''
   resetSelectedMotionStylesForTests()
+  selectShot('session-1')
   vi.clearAllMocks()
 })
 
@@ -151,8 +150,10 @@ describe('editor top bar', () => {
       '[data-testid="topbar-utility-group"]',
     )!
     expect(
-      librariesGroup.querySelector('[data-testid="motion-style-trigger"]'),
-    ).not.toBeNull()
+      librariesGroup.querySelector(
+        '[data-testid="motion-style-trigger"],[data-testid="shot-library-trigger"]',
+      ),
+    ).toBeNull()
     expect(
       librariesGroup.querySelector('[data-testid="editor-library-button"]'),
     ).not.toBeNull()
@@ -187,35 +188,6 @@ describe('editor top bar', () => {
     await nextTick()
     expect(emitted.openManager).toHaveBeenCalledOnce()
     expect(emitted.openLibrary).toHaveBeenCalledOnce()
-  })
-
-  it('opens the 374-style motion library from the top-right creative libraries capsule and updates shared selection', async () => {
-    await mount()
-    root
-      .querySelector<HTMLButtonElement>('[data-testid="motion-style-trigger"]')!
-      .click()
-    await nextTick()
-    expect(
-      document.querySelector('[data-testid="motion-style-count"]')?.textContent,
-    ).toContain('374 / 374 款')
-
-    const search = document.querySelector<HTMLInputElement>(
-      '[data-testid="motion-style-search"]',
-    )!
-    search.value = 'B6'
-    search.dispatchEvent(new Event('input'))
-    await nextTick()
-
-    document
-      .querySelector<HTMLButtonElement>('[data-style-option="B6"]')!
-      .click()
-    await nextTick()
-    document
-      .querySelector<HTMLButtonElement>('[data-testid="motion-style-apply"]')!
-      .click()
-    await nextTick()
-
-    expect(selectedMotionStyleIdsFor('session-1')).toEqual(['B6'])
   })
 
   it('keeps the export, progress and cancellation attached to the originating project and run', async () => {

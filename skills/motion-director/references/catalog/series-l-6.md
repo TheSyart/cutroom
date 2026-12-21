@@ -1,26 +1,18 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 6/6: L53–L59)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L53` 1920s 默片
-- `#L54` 后室 / 新怪谈
-- `#L55` 积木玩具
-- `#L56` 纸片立体书
-- `#L57` 移轴微缩
-- `#L58` 低多边形等距
-- `#L59` 玻璃质感产品
+- `#L53` 1920s Silent Film
+- `#L54` Liminal Found Footage
+- `#L55` Brick Toy
+- `#L56` Paper Pop-up Book
+- `#L57` Tilt-Shift Miniature
+- `#L58` Low-poly Isometric Island
+- `#L59` Glass Product Render
 
-### L53 · 1920s 默片
-
-#### L53 1920s 默片（1920s Silent Film）
-
-- 分类：L Lemo-Opuscar · 电影与时代
-- 长什么样：面包店学徒追一个滚走的面包，最后掰成两半分给饿肚子的小女孩。
-- 适合：字幕卡、怀旧
-
-#### 风格提示词
+### L53 · 1920s Silent Film
 
 #### 1920s Silent Film — Style Prompt
 
@@ -131,21 +123,11 @@ You decide the genre (comedy, melodrama, adventure, newsreel), the characters, t
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Runaway Loaf
 
-### L54 · 后室 / 新怪谈
-
-#### L54 后室 / 新怪谈（Liminal Found Footage）
-
-- 分类：L Lemo-Opuscar · 电影与时代
-- 长什么样：新夜班员工拍下入职第一晚：无尽的黄色办公空间，和墙上的员工守则。
-- 适合：不安、对未知的害怕
-
-#### 风格提示词
+### L54 · Liminal Found Footage
 
 #### Liminal Found Footage — Style Prompt
 
@@ -271,21 +253,11 @@ All far from our demo:
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Night Shift Orientation
 
-### L55 · 积木玩具
-
-#### L55 积木玩具（Brick Toy）
-
-- 分类：L Lemo-Opuscar · 材质与 3D
-- 长什么样：积木宇航员用零件拼出火箭，飞向积木月亮。
-- 适合：一块块搭，"搭自己的系统"
-
-#### 风格提示词
+### L55 · Brick Toy
 
 #### Brick Toy — Style Prompt
 
@@ -400,21 +372,11 @@ You decide the structure, the characters (or none), the surface and its props, t
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Rocket from Spare Parts
 
-### L56 · 纸片立体书
-
-#### L56 纸片立体书（Paper Pop-up Book）
-
-- 分类：L Lemo-Opuscar · 材质与 3D
-- 长什么样：立体书在书桌上打开，小精灵 Pip 在纸片世界冒险，最后跳出书外。
-- 适合：翻书讲故事
-
-#### 风格提示词
+### L56 · Paper Pop-up Book
 
 #### Paper Pop-up Book — Style Prompt
 
@@ -534,21 +496,11 @@ You decide the book, the room, the characters (or none), the spreads and mechani
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Pip's Paper Adventure
 
-### L57 · 移轴微缩
-
-#### L57 移轴微缩（Tilt-Shift Miniature）
-
-- 分类：L Lemo-Opuscar · 材质与 3D
-- 长什么样：玩具城的早高峰，一切都像模型。
-- 适合：小人国，俯看日常生活
-
-#### 风格提示词
+### L57 · Tilt-Shift Miniature
 
 #### Tilt-Shift Miniature — Style Prompt
 
@@ -656,21 +608,11 @@ You decide the place, the system, the tiny actor, the structure, the opening, th
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Toy Town Rush Hour
 
-### L58 · 低多边形等距
-
-#### L58 低多边形等距（Low-poly Isometric Island）
-
-- 分类：L Lemo-Opuscar · 材质与 3D
-- 长什么样：空海里一格格长出小岛和村庄，每放一块响一个音符，直到星空。
-- 适合：小岛、小世界
-
-#### 风格提示词
+### L58 · Low-poly Isometric Island
 
 #### Low-poly Isometric Island — Style Prompt
 
@@ -783,21 +725,11 @@ You decide the world (island, town, orchard, factory floor, planet), what grows 
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Island That Grew
 
-### L59 · 玻璃质感产品
-
-#### L59 玻璃质感产品（Glass Product Render）
-
-- 分类：L Lemo-Opuscar · 材质与 3D
-- 长什么样：虚构玻璃耳机 Aura 的开箱与特写。
-- 适合：高级的产品感
-
-#### 风格提示词
+### L59 · Glass Product Render
 
 #### Glass Product Render — Style Prompt
 
@@ -908,8 +840,6 @@ You decide the object (always fictional), internals, accent, structure, opening,
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Aura — Hear the Light

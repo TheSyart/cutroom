@@ -58,10 +58,7 @@ import {
   type ProjectOperationCommit,
 } from '../../editing/mcp-operation'
 import type { McpExecution } from '../../bridge/cutroom-mcp-contract'
-import {
-  beginExternalCall,
-  finishBridgeTool,
-} from '../../bridge/tool-history'
+import { beginExternalCall, finishBridgeTool } from '../../bridge/tool-history'
 import {
   extractResultMediaAttachmentIds,
   hashToolArguments,
@@ -69,7 +66,10 @@ import {
   summarizeToolArguments,
 } from '../../bridge/tool-outcomes'
 import type { ResolvedCliAttachment } from '../../bridge/attachment-delivery'
-import { createSessionHandle, type SessionHandle as Agent } from '../session-handle'
+import {
+  createSessionHandle,
+  type SessionHandle as Agent,
+} from '../session-handle'
 import { PermissionPresetService } from '../approval/presets'
 import { ProjectMediaGrants } from '../approval/project-media'
 import { ApprovalService, type ApprovalPolicy } from '../approval/service'
@@ -84,10 +84,7 @@ import { ToolRegistry } from '../tools/registry'
 import { spillSessionDir } from '../tools/spill'
 import { PendingInteractions, type UiAnswers } from './interactions'
 import { HostLifecycle } from './host-lifecycle'
-import {
-  referencesFit,
-  type SubmittedReference,
-} from './message-references'
+import { referencesFit, type SubmittedReference } from './message-references'
 import { REPAIR_CONTRIBUTORS } from './repair-contributors'
 import {
   InvalidSessionError,
@@ -105,9 +102,7 @@ export type HostEventSink = (
 export type RawSessionTap = (sessionId: string, event: SessionEvent) => void
 
 export type WorkingDirectoryChangeReason =
-  | 'worktree-enter'
-  | 'worktree-exit'
-  | 'worktree-resync'
+  'worktree-enter' | 'worktree-exit' | 'worktree-resync'
 
 export interface HarnessHostOptions extends KeptServicesOptions {
   eventSink?: HostEventSink | null

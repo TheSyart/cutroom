@@ -1,3 +1,7 @@
+import type {
+  ProductionReviewOptions,
+  ProductionStageResult,
+} from '../production/staging'
 import { randomUUID } from 'node:crypto'
 import { EmperorError } from '../../errors'
 import { probeMedia } from '../analysis/media-process'
@@ -57,6 +61,8 @@ import type {
   Run,
   Saved,
 } from './run-record'
+
+type ProductionCandidate = { runId: string; project: VideoProject }
 
 export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
   async create(
@@ -937,14 +943,16 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
       protectedSections?: ProtectedSection[]
       confirm?: ConfirmNarrative
     },
+    production?: ProductionCandidate,
   ) {
     // Wait for the human outside the session lock so cancelling or editing the project remains possible.
     if (narrative?.id) {
       const saved = await this.require(sessionId, scope)
       this.assertGeneration(saved.run, expectedGeneration)
-      const { project, captionWarnings } = await this.applyEditingBatch(
+      const { project, captionWarnings } = await this.stageCandidate(
         saved,
         commands,
+        production,
       )
       const review = await this.narrativeFor(
         saved,
@@ -974,8 +982,9 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
       commands,
       signal,
       expectedGeneration,
-      undefined,
+      production?.runId,
       narrative,
+      production,
     )
   }
   private async narrativeFor(
@@ -1046,6 +1055,26 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         ])
       : review
   }
+  private async stageCandidate(
+    saved: Saved,
+    commands: readonly VideoProjectCommand[],
+    production?: ProductionCandidate,
+  ) {
+    if (!production) return this.applyEditingBatch(saved, commands)
+    const before = saved.run.draft
+    this.assertRunId(saved.run, production.runId)
+    if (
+      commands.length ||
+      production.project.projectId !== before.projectId ||
+      production.project.revision !== before.revision ||
+      !production.project.production
+    )
+      fail('精剪制作基版已改变。', 'draft_generation_conflict')
+    return {
+      ...describeDraftChange(before, production.project),
+      captionWarnings: [] as string[],
+    }
+  }
   async stageProduction(
     sessionId: string,
     scope: string,
@@ -1053,17 +1082,30 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
     generation: number,
     project: VideoProject,
     signal: AbortSignal,
-  ) {
-    const result = await this.stageCommands(
+    review?: ProductionReviewOptions,
+  ): Promise<ProductionStageResult> {
+    const target = { runId, project }
+    if (review?.preview) {
+      signal.throwIfAborted()
+      const { narrativeReview } = await this.preview(
+        sessionId,
+        scope,
+        [],
+        generation,
+        undefined,
+        target,
+      )
+      return { generation, runId, narrativeReview }
+    }
+    const result = await this.stage(
       sessionId,
       scope,
       'fine_cut',
       [],
       signal,
       generation,
-      runId,
-      undefined,
-      project,
+      review,
+      target,
     )
     return { generation: result.generation, runId: result.runId }
   }
@@ -1074,17 +1116,17 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
     commands: readonly VideoProjectCommand[],
     signal?: AbortSignal,
     expectedGeneration?: number,
-    motionRunId?: string,
+    expectedRunId?: string,
     narrative?: { id?: string; protectedSections?: ProtectedSection[] },
-    production?: VideoProject,
+    production?: ProductionCandidate,
   ) {
     return this.locked(sessionId, async () => {
       signal?.throwIfAborted()
       const saved = await this.require(sessionId, scope)
       const { run, root } = saved
-      this.assertRunId(run, motionRunId)
+      this.assertRunId(run, expectedRunId)
       if (
-        !motionRunId &&
+        !expectedRunId &&
         commands.some((cmd) => cmd.type === 'upsertMotionScene')
       )
         fail('请使用逐对象动效工具写入场景。', 'motion_authoring_required')
@@ -1092,17 +1134,12 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
       this.assertGeneration(run, expectedGeneration)
       if (run.reviewCount >= reviewLimit(run))
         fail('已达到自动返修上限，请查看现有草稿。', 'edit_review_limit')
-      if (motionRunId) await this.assertSources(saved)
+      if (expectedRunId) await this.assertSources(saved)
       await this.assertPlacementAssets(root, run, commands)
       const before = run.draft
+      const applied = await this.stageCandidate(saved, commands, production)
       if (production) {
-        if (
-          production.projectId !== before.projectId ||
-          production.revision !== before.revision ||
-          !production.production
-        )
-          fail('精剪制作基版已改变。', 'draft_generation_conflict')
-        for (const asset of production.assets) {
+        for (const asset of production.project.assets) {
           if (before.assets.some((a) => a.id === asset.id)) continue
           const sha =
             asset.origin?.kind === 'generated' &&
@@ -1112,7 +1149,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
           if (
             !sha ||
             asset.path !== '.cutroom/production/' + sha + '.mp4' ||
-            !production.production.pilots.some(
+            !production.project.production?.pilots.some(
               (p) => p.sha256 === sha && p.clipId,
             ) ||
             (await mediaFingerprint(root, asset)) !== 'sha256:' + sha
@@ -1121,12 +1158,6 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
           run.fingerprint[asset.id] = 'sha256:' + sha
         }
       }
-      const applied = production
-        ? {
-            ...describeDraftChange(before, production),
-            captionWarnings: [] as string[],
-          }
-        : await this.applyEditingBatch(saved, commands)
       const {
         project: draft,
         selected,
@@ -1159,7 +1190,8 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         (!narrative?.id || narrative.id === run.signedStructure)
       // Motion tools submit their entire candidate directly. A shared
       // approval above binds the exact change even without a separate ID field.
-      if (!alreadySigned && !(directed && motionRunId))
+      // Take adoption has its own preview and must match that reviewed edit.
+      if (!alreadySigned && !(directed && expectedRunId && !production))
         await this.narrative.confirm(sessionId, review, narrative?.id)
       signal?.throwIfAborted()
       if (!equalsTimeline(run.draft, draft)) {
@@ -1209,7 +1241,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
             'stage',
             undefined,
             signal,
-            motionRunId && commands[0]?.type === 'upsertMotionScene'
+            expectedRunId && commands[0]?.type === 'upsertMotionScene'
               ? commands[0].scene.id
               : commands[0]?.type === 'setMotionPart'
                 ? commands[0].sceneId
@@ -1225,7 +1257,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         ...(commands.some(
           (c) => c.type === 'addClip' || c.type === 'upsertMotionScene',
         ) && { placements: mediaPlacements(before, draft, commands) }),
-        ...(motionRunId && commands[0]?.type === 'setMotionPart'
+        ...(expectedRunId && commands[0]?.type === 'setMotionPart'
           ? { motionPartProject: run.draft }
           : {}),
         selected,
@@ -1313,6 +1345,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
     commands: readonly VideoProjectCommand[],
     expectedGeneration?: number,
     protectedSections?: ProtectedSection[],
+    production?: ProductionCandidate,
   ) {
     return this.locked(sessionId, async () => {
       const saved = await this.require(sessionId, scope)
@@ -1327,7 +1360,7 @@ export abstract class DraftLifecycleMixin extends AnalysisLedgerMixin {
         duration,
         previousDuration,
         captionWarnings,
-      } = await this.applyEditingBatch(saved, commands)
+      } = await this.stageCandidate(saved, commands, production)
       if (run.treatment?.referencePlan)
         assertReferenceEdit(run.treatment.referencePlan, run.draft, project)
       this.assertSourceScope(run, commands, project)

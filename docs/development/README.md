@@ -2,7 +2,7 @@
 
 > 文档状态：Active<br>
 > 面向读者：桌面与 Core 开发者<br>
-> 最后核验：2026-12-18<br>
+> 最后核验：2026-12-21<br>
 > 事实源：[根脚本](../../package.json)、[桌面脚本](../../desktop/package.json)、[Electron 验收](../../desktop/tests/electron/)
 
 ## 运行工程
@@ -36,3 +36,15 @@ node desktop/tests/electron/migration-smoke/run.mjs
 迁移冒烟测试建立临时主目录、旧版密封凭据和 Chromium 状态，启动桌面程序，检查旧目录、新目录、独立配置以及重启结果。剪辑交互和动效导出的入口分别为 `node desktop/scripts/e2e-cu.mjs --mode=editing` 与 `--mode=motion`。使用本机 ffmpeg/ffprobe 检查导出，区分界面断言和实际文件产物。单元测试与发布打包使用不同的入口。
 
 Preview 构建使用 `desktop/electron-builder.preview.cjs`。发布所需的产物核对见[发布包不签名](../release/preview-release-runbook.md#发布包不签名)与[Stable 流程](../release/stable-release-runbook.md)。
+
+## 验证创作库与混合制作
+
+先按[镜头预览说明](../../scripts/shot-library/README.md)和[动效说明](../../scripts/motion-library/README.md)核对产物。修改官方角色只编辑仓库 `skills/`，固定指令和参考用英文，语言数据单独存放。变更内置目录后重新生成索引。
+
+```sh
+node scripts/motion-library/build-index.mjs --check
+node --test scripts/shot-library/paths.test.mjs scripts/production-flow.test.mjs
+npm test --workspace @emperor/core -- src/bridge/agent-instructions.test.ts src/editing/production src/editing/reuse src/memory/creator.test.ts
+```
+
+使用隔离的 `CUTROOM_DATA_DIR` 和 `CUTROOM_TRUSTED_FLOWS`，仅在工程副本内重现协作。先比较同源片段的原版、导出与重渲，再改动一项假设数据。检查横竖版、口播、字幕与结论，保留预演和两端回读。在精剪草稿中另测代次冲突，在普通工程中另测撤销与重做。检索、检查、改写和最终采用要分别核对。详细操作见[混合制作](../architecture/hybrid-production.md)。

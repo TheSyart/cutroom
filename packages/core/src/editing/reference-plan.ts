@@ -56,7 +56,7 @@ export const setReferencePlanSchema = z
   })
   .strict()
   .describe(
-    '记录借鉴计划并与剪辑命令同批提交。plan=null 单独结束借鉴，后续普通编辑可恢复全部维度。',
+    'Submit the reference plan and edit commands in one batch. Send plan=null alone to end the plan and restore the full edit scope.',
   )
 
 interface ReferenceWorkspace {

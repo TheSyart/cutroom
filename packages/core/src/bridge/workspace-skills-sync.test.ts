@@ -95,3 +95,41 @@ describe('workspace-skills-sync', () => {
     ).toContain('v2')
   })
 })
+
+it('includes locale data and references in the receipt and preserves local edits and unrelated roles', async () => {
+  const { inspectSyncedWorkspaceSkills } =
+    await import('./workspace-skills-sync')
+  const workspace = makeTempDir(),
+    source = makeTempDir()
+  const target = workspaceSkillsTargetDir(workspace, 'codex_cli')
+  const path = join(source, 'audio-designer')
+  for (const role of ['audio-designer', 'video-cover']) {
+    mkdirSync(join(source, role, 'data'), { recursive: true })
+    writeFileSync(join(source, role, 'SKILL.md'), role)
+  }
+  const local = join(target, 'video-cover')
+  mkdirSync(local, { recursive: true })
+  writeFileSync(join(local, 'SKILL.md'), 'creator instructions')
+  const lang = join(path, 'data', 'voice.zh-CN.json')
+  writeFileSync(lang, '{"name":"first"}')
+  const sync = () => syncWorkspaceSkills(workspace, 'codex_cli', source)
+  expect(sync()).toEqual(['audio-designer'])
+  const receipt = () =>
+    inspectSyncedWorkspaceSkills(workspace, 'codex_cli').find(
+      (x) => x.name === 'audio-designer',
+    )?.sha256
+  const old = receipt()
+  expect(old).toBeTruthy()
+  writeFileSync(lang, '{"name":"second"}')
+  sync()
+  expect(receipt()).not.toBe(old)
+  expect(receipt()).toBeTruthy()
+  const custom = join(target, 'audio-designer', 'SKILL.md')
+  writeFileSync(custom, 'tuned locally')
+  expect(sync()).toEqual([])
+  expect(receipt()).toBeNull()
+  expect(readFileSync(custom, 'utf8')).toBe('tuned locally')
+  expect(readFileSync(join(local, 'SKILL.md'), 'utf8')).toBe(
+    'creator instructions',
+  )
+})

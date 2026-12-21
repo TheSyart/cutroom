@@ -1,5 +1,6 @@
 import { motionHostId, motionResponse } from './motion-host'
 import { app, protocol, net } from 'electron'
+import { stat } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
   appAssetRequestAccess,
@@ -9,7 +10,11 @@ import {
   withContentSecurityPolicy,
 } from './protocol'
 import { rendererContentSecurityPolicy } from '../shared/content-security-policy'
-import { WORKSPACE_MEDIA_HOST, workspaceMediaResponse } from './workspace-media'
+import {
+  WORKSPACE_MEDIA_HOST,
+  workspaceMediaResponse,
+  streamMediaFile,
+} from './workspace-media'
 import { developmentRendererUrl } from './renderer-url'
 import { type DesktopRuntime } from './desktop-runtime'
 
@@ -77,15 +82,26 @@ export function registerAppProtocol(
       if (!mediaPath) return new Response('media not found', { status: 404 })
       return net.fetch(pathToFileURL(mediaPath).toString())
     }
-    if (url.host === 'bundle')
+    if (url.host === 'bundle') {
+      const absPath = resolveAssetPath(url.pathname, rendererRoot)
+      // A file fetch drops the video element's Range header. Chromium then
+      // reports a zero-length seekable range even after playback has started.
+      if (/^\/shot-library\/CAM\d{2}\.mp4$/.test(url.pathname)) {
+        const info = await stat(absPath).catch(() => null)
+        const response = info?.isFile()
+          ? streamMediaFile(request, {
+              absPath,
+              size: info.size,
+              mimeType: 'video/mp4',
+            })
+          : new Response('preview not found', { status: 404 })
+        return withContentSecurityPolicy(response, RENDERER_CSP)
+      }
       return withContentSecurityPolicy(
-        await net.fetch(
-          pathToFileURL(
-            resolveAssetPath(url.pathname, rendererRoot),
-          ).toString(),
-        ),
+        await net.fetch(pathToFileURL(absPath).toString()),
         RENDERER_CSP,
       )
+    }
     return new Response('asset not found', { status: 404 })
   })
 }

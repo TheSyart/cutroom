@@ -1,0 +1,122 @@
+{
+  "series": [
+    ["tutorial", "教程|教学|课程|讲课|tutorial|lesson|course"],
+    [
+      "benchmark",
+      "模型评测|评测|测评|实测|跑分|性价比|评分柱|帕累托|对比.{0,6}模型|模型.{0,6}(?:对比|评分)|benchmark|pareto|model (?:review|comparison)|score bars?"
+    ],
+    ["story", "剧情|短剧|故事|story|drama"],
+    ["interview", "访谈|采访|播客|podcast|interview"]
+  ],
+  "names": {
+    "tutorial": "教程",
+    "benchmark": "模型评测",
+    "story": "故事",
+    "interview": "访谈",
+    "general": "通用",
+    "project": "本工程",
+    "global": "长期偏好"
+  },
+  "skip": "错别字|改个字|只改.{0,4}字|修正拼写|重命名|只看状态|仅导出|typo|spelling|rename only|status only|export only|(?:只|仅)(?:看|查看|检查)(?:文件路径|导出进度|进度|工程路径)|(?:核对|比对|查看)(?:文件)?校验和|check (?:the )?(?:export status|file path|checksum) only",
+  "global": "所有项目|所有视频|任何题材|全局偏好|每次都|across all projects|all my videos",
+  "seriesPreference": "这类|同类|这个系列|本系列|之后|以后|下次|今后|通常|一直|更喜欢|我喜欢|偏好|prefer|always|next time|for this series|going forward|我不喜欢|我一直不用|I dislike|I don.t like",
+  "temporary": "仅这次|只限这次|临时|这一次|这次先|本次先|这次不要|这期不要|这次换|this time|for this one|just today|这次不|仅本次|这期先|这次别|本次别",
+  "reject": "不要记|别记|忘记|不要学习|不要采纳|do not remember|do not learn|forget",
+  "topics": {
+    "motion": "动效|镜头|动画|机位|评分柱|前沿|视觉|画面|运镜|图表|案例|motion|camera|shot|animation|visual|graphic|平面|三维|二维|[23]d|立体|3-d|flat design",
+    "voice": "配音|声音|口播|语气|语调|旁白|音色|朗读|voice|tone|narration|delivery|念稿|播音腔|机器腔|announcer",
+    "caption": "字幕|高亮|caption|subtitle",
+    "music": "音乐|配乐|bgm|music",
+    "script": "文稿|口播稿|台词|脚本|原词|原文|script|wording",
+    "pace": "节奏|停顿|气口|留白|pacing|pause|pace"
+  },
+  "negative": "不喜欢|不想|不够|不要用|别用|不自然|不太自然|不怎么自然|不要自然|do not like|dislike|unnatural|别再用|不要再用|不用|不采用|不希望|不要再做|拒绝|避免|不再用|别再做|avoid |do not use|don.t use|not a fan",
+  "override": "不要|更换|改为|改成|换成|instead|avoid|without|do not",
+  "useOriginal": "原版|原片|original",
+  "skipHistory": "不参考历史|忽略偏好|忽略记忆|这次从零|全新风格|独立审片|不要参考以前|ignore (?:preferences|memory|history)|blind review|independent review|不要参考历史|别参考历史|不沿用|不用历史|(?:do not|don.t) (?:use|apply|follow) (?:my |the )?(?:history|memory|preferences)",
+  "rules": [
+    {
+      "topic": "motion",
+      "match": "(?:原版|原片).{0,20}(?:更好|优先|喜欢|质感|更棒)|(?:参考|喜欢|偏好|优先|远不如).{0,15}(?:原版|原片)|prefer.{0,15}original",
+      "text": "同类制作优先参考原版的材质、机位和动作节奏，按本期内容重做。"
+    },
+    {
+      "topic": "motion",
+      "match": "(?:动效|运镜|镜头).{0,12}(?:克制|少一点|简洁|安静)|(?:少用|不要|减少).{0,8}(?:动效|运镜|动画)|restrained motion|less motion",
+      "text": "控制动效与运镜的频率，优先保证信息可读。"
+    },
+    {
+      "topic": "motion",
+      "match": "(?:喜欢|偏好|用|改成|换成).{0,8}(?:平面|扁平|二维)|prefer flat|flat design",
+      "text": "这类画面优先采用平面或二维图层表达。"
+    },
+    {
+      "topic": "motion",
+      "match": "(?:喜欢|偏好|用|换成).{0,8}(?:三维|立体|3d)|prefer 3d",
+      "text": "有真实深度信息时优先用三维材质与空间运镜。"
+    },
+    {
+      "topic": "voice",
+      "match": "(?:配音|口播|声音|旁白|语调|语气|音频).{0,22}(?:自然|像聊天|别念稿)|(?:自然|口语化).{0,8}(?:配音|语调|语气)|natural (?:voice|delivery|narration)|conversational",
+      "text": "口播语调自然，像对人说话。先试听语气和停顿，再决定是否局部补录。"
+    },
+    {
+      "topic": "voice",
+      "match": "(?:配音|语气|口播|语调|旁白).{0,15}(?:平静|冷静|沉稳|正式)|formal delivery|calm narration",
+      "text": "旁白语气沉稳，重音克制。"
+    },
+    {
+      "topic": "voice",
+      "match": "(?:配音|语气|口播|语调|旁白).{0,15}(?:活泼|兴奋|有活力|热烈)|lively voice",
+      "text": "配音有活力，关键句可以提升情绪。"
+    },
+    {
+      "topic": "pace",
+      "match": "(?:保留|留出|给).{0,10}(?:停顿|气口|留白)|leave room to breathe",
+      "text": "保留有意义的停顿和换气。"
+    },
+    {
+      "topic": "pace",
+      "match": "(?:节奏|剪辑).{0,9}(?:紧凑|加快|快点)|faster pacing",
+      "text": "节奏紧凑，优先精简重复内容。"
+    },
+    {
+      "topic": "music",
+      "match": "不要.{0,5}(?:音乐|配乐|bgm)|无配乐|no music",
+      "text": "优先保留原声，不额外配乐。"
+    },
+    {
+      "topic": "caption",
+      "match": "(?:字幕|高亮).{0,10}(?:简洁|克制|少一点|别花哨)|simple captions",
+      "text": "字幕简洁，少量高亮重点。"
+    },
+    {
+      "topic": "script",
+      "match": "(?:原词|文稿|稿子|原文|脚本|台词).{0,16}(?:不改|别改|不要改|不要动|保留|原样)|(?:保持|保留).{0,5}(?:原词|原文|原声)|keep (?:my|the) wording",
+      "text": "保留原稿原词，删减时同步核对声音与字幕。"
+    }
+  ],
+  "recurring": "多次交付使用过 {label}。仅在新任务适用时参考，重新核对本期素材与数据。",
+  "avoid": [
+    {
+      "topic": "motion",
+      "match": "(?:不喜欢|不要(?:再)?(?:用|做)|不再用|不用|别(?:再)?(?:用|做)|拒绝|避免|不采用|avoid |do not use|don.t use|dislike).{0,5}(?:三维|立体|3d|3-d)",
+      "text": "避免三维表现，根据当前素材重新选择表达方式。"
+    },
+    {
+      "topic": "motion",
+      "match": "(?:不喜欢|不要(?:再)?(?:用|做)|不再用|不用|别(?:再)?(?:用|做)|拒绝|避免|不采用|avoid |do not use|don.t use|dislike).{0,5}(?:平面|扁平|二维|2d|flat design)",
+      "text": "避免采用平面图形的表现手法，先核实本期可用素材。"
+    },
+    {
+      "topic": "voice",
+      "match": "(?:不喜欢|不要(?:再)?(?:用|做)|不再用|不用|别(?:再)?(?:用|做)|拒绝|避免|不采用|avoid |do not use|don.t use|dislike).{0,5}(?:念稿|机器腔|播音腔|announcer|monotone)",
+      "text": "避免念稿或播音腔，先试听关键句的轻重和停顿。"
+    },
+    {
+      "topic": "music",
+      "match": "(?:不喜欢|不要(?:再)?(?:用|做)|不再用|不用|别(?:再)?(?:用|做)|拒绝|避免|不采用|avoid |do not use|don.t use|dislike).{0,5}(?:配乐|音乐|bgm|music)",
+      "text": "优先保留原声，不额外配乐。"
+    }
+  ]
+}

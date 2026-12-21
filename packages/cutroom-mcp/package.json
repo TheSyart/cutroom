@@ -1,6 +1,6 @@
 {
   "name": "cutroom-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "Connect an MCP client to the local Cutroom desktop host",
   "engines": {

@@ -91,7 +91,7 @@ describe('update host options', () => {
       })
 
     await expect(
-      request('https://api.github.com/repos/TheSyart/emperor-agent/releases'),
+      request('https://api.github.com/repos/TheSyart/cutroom/releases'),
     ).rejects.toThrow('outside the configured test update feed')
     await expect(request('http://127.0.0.1:9912/releases')).rejects.toThrow(
       'outside the configured test update feed',
@@ -182,9 +182,7 @@ describe('Electron update transport', () => {
       return request as unknown as ElectronRequestLike
     })
     const response = await transport({
-      url: new URL(
-        'https://api.github.com/repos/TheSyart/emperor-agent/releases',
-      ),
+      url: new URL('https://api.github.com/repos/TheSyart/cutroom/releases'),
       headers: {
         accept: 'application/vnd.github+json',
         'user-agent': 'Emperor-Agent/0.2.0',
@@ -194,7 +192,7 @@ describe('Electron update transport', () => {
     expect(response.statusCode).toBe(200)
     expect(seen).toHaveLength(1)
     expect(seen[0]).toMatchObject({
-      url: 'https://api.github.com/repos/TheSyart/emperor-agent/releases',
+      url: 'https://api.github.com/repos/TheSyart/cutroom/releases',
       method: 'GET',
       redirect: 'manual',
       credentials: 'omit',

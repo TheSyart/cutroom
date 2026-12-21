@@ -1,16 +1,10 @@
 <script setup lang="ts">
 import MotionHover from './MotionHover.vue'
 import MotionViewer from './MotionViewer.vue'
-import {
-  computed,
-  onBeforeUnmount,
-  ref,
-  watch,
-  nextTick,
-  type ObjectDirective,
-} from 'vue'
+import { computed, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { Check, Palette, Plus, RotateCcw, X } from 'lucide-vue-next'
-import { createGallery, groups } from './motionGallery'
+import { groups } from './motionGallery'
+import { useMotionTiles } from './useMotionTiles'
 
 import { useReducedMotion } from '../../composables/useReducedMotion'
 import Button from '../ui/Button.vue'
@@ -35,7 +29,10 @@ const props = defineProps<{
   disabled?: boolean
   hideTrigger?: boolean
 }>()
-const emit = defineEmits<{ 'update:selectedIds': [ids: string[]] }>()
+const emit = defineEmits<{
+  'update:selectedIds': [ids: string[]]
+  handoff: []
+}>()
 const open = defineModel<boolean>('open', { default: false })
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const query = ref('')
@@ -134,7 +131,12 @@ const overview = computed(() => {
       row.push(item)
     })
   }
-  return rows.flat()
+  const all = rows.flat()
+  // Keep the two complementary benchmark references together in the overview.
+  return [
+    ...all.filter((item) => item.referenceOnly),
+    ...all.filter((item) => !item.referenceOnly),
+  ]
 })
 const results = computed(() => {
   const exact = getMotionStyleById(query.value.trim().toUpperCase())
@@ -151,7 +153,8 @@ const results = computed(() => {
       : filterMotionStyles(activeSeries.value, query.value)
   return raw.filter(
     (item) =>
-      (activeScene.value === 'ALL' || item.scenes.includes(activeScene.value)) &&
+      (activeScene.value === 'ALL' ||
+        item.scenes.includes(activeScene.value)) &&
       matchesTier(item, activeTier.value),
   )
 })
@@ -203,9 +206,10 @@ function select(item: MotionStyleItem) {
   focusedId.value = item.id
   void catalog.value?.showDetail()
 }
-function applySingle(item: MotionStyleItem) {
-  emit('update:selectedIds', [item.id])
+function applySelection(item: MotionStyleItem) {
+  if (props.selectedIds.length < 2) emit('update:selectedIds', [item.id])
   open.value = false
+  emit('handoff')
 }
 function toggleCombo(item: MotionStyleItem) {
   const ids = props.selectedIds
@@ -218,43 +222,13 @@ function toggleCombo(item: MotionStyleItem) {
     emit('update:selectedIds', [...ids, item.id])
 }
 
-let gallery: ReturnType<typeof createGallery> | undefined
-function engine() {
-  return (gallery ??= createGallery())
-}
+const { engine, vThumbnail, dispose } = useMotionTiles()
 async function saveSource(id: string) {
   try {
     await engine().download(id)
   } catch {
     failure.value = '源码保存失败，请检查文件名和目录权限后重试。'
   }
-}
-let observer: IntersectionObserver | undefined
-const vThumbnail: ObjectDirective<HTMLCanvasElement, MotionStyleItem> = {
-  mounted(canvas, { value }) {
-    canvas.dataset.styleId = value.id
-    if (typeof IntersectionObserver === 'undefined') return
-    observer ??= new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        const tile = e.target as HTMLCanvasElement
-        tile.width = e.isIntersecting ? 480 : 0
-        if (e.isIntersecting)
-          void engine()
-            .render(
-              tile,
-              tile.dataset.styleId!,
-              tile.dataset.styleId === 'MF2' ? 24 : 138,
-            )
-            .catch(() => {
-              tile.hidden = true
-            })
-      }
-    })
-    observer.observe(canvas)
-  },
-  unmounted(canvas) {
-    observer?.unobserve(canvas)
-  },
 }
 const reducedMotion = useReducedMotion()
 const failure = ref(''),
@@ -331,9 +305,7 @@ function cleanup() {
   clearTimeout(clickTimer)
   stopHover()
   full.value = undefined
-  observer?.disconnect()
-  gallery?.dispose()
-  gallery = undefined
+  dispose()
 }
 watch(open, (v) => {
   if (!v) cleanup()
@@ -362,7 +334,7 @@ onBeforeUnmount(cleanup)
     v-if="open"
     ref="catalog"
     v-model="query"
-    title="动效库"
+    title="动效系列"
     detail-label="风格详情"
     placeholder="搜索风格、编号、场景或用途"
     search-test-id="motion-style-search"
@@ -479,14 +451,16 @@ onBeforeUnmount(cleanup)
                     v-thumbnail="item"
                     width="0"
                     height="270"
-                    aria-hidden="true" />
+                    aria-hidden="true"
+                  />
                   <MotionHover
                     v-if="hovering === item.id"
                     ref="hoverViews"
                     :engine="engine()"
                     :id="item.id"
                     :ratio="ratio"
-                    @failed="stopHover" />
+                    @failed="stopHover"
+                  />
                   <span
                     class="tier-badge"
                     :data-tier-tone="tierTone(item.id)"
@@ -590,6 +564,9 @@ onBeforeUnmount(cleanup)
           <p class="detail-fit">{{ active.fit }}</p>
         </div>
         <div class="detail-block">
+          <p v-if="active.referenceOnly" class="detail-fit">
+            此处为动作示意，制作时请在创作库查阅获认可的原版案例。
+          </p>
           <strong class="detail-label">使用建议</strong>
           <p class="use-hint" data-testid="motion-detail-hint">
             {{ active.useHint }}
@@ -653,11 +630,15 @@ onBeforeUnmount(cleanup)
             class="cr-action"
             variant="primary"
             data-testid="motion-style-apply"
-            @click="
-              selectedIds.length > 1 ? (open = false) : applySingle(active)
-            "
+            @click="applySelection(active)"
           >
-            {{ selectedIds.length > 1 ? '应用组合' : '应用此风格' }}
+            {{
+              selectedIds.length > 1
+                ? '应用组合'
+                : active.referenceOnly
+                  ? '交给 Agent'
+                  : '应用此风格'
+            }}
           </Button>
         </div>
       </footer>

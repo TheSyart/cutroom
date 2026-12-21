@@ -46,31 +46,49 @@ export function createGl() {
   const vector = new THREE.Vector3()
   let state
   function clear() {
+    state?.dispose?.()
+    const maps = new Set()
     state?.scene.traverse((node) => {
       node.geometry?.dispose()
       const materials = Array.isArray(node.material)
         ? node.material
         : [node.material]
-      for (const material of materials) material?.dispose()
+      for (const material of materials) {
+        if (material?.map) maps.add(material.map)
+        material?.dispose()
+      }
     })
+    for (const map of maps) map.dispose()
     state = undefined
   }
   return {
     frame(id, t, zoom, preview, resolution) {
       return {
         webgl(canvas, setup) {
+          const width = preview ? Math.min(3840, resolution || 960) : 480
+          if (renderer.domElement.width !== width)
+            renderer.setSize(width, Math.round((width * 9) / 16), false)
           const key = id + '@' + zoom
           if (key !== state?.key) {
             clear()
-            const built = setup(THREE)
+            // Each recipe starts with the project renderer defaults. A preceding
+            // recipe can opt out of tone mapping or shadows for its own scene.
+            renderer.toneMapping = THREE.ACESFilmicToneMapping
+            renderer.toneMappingExposure = 1.06
+            renderer.shadowMap.enabled = true
+            const built = setup(THREE, {
+              width: 1920,
+              height: 1080,
+              pixelWidth: renderer.domElement.width,
+              pixelHeight: renderer.domElement.height,
+              aspect: 16 / 9,
+              renderer,
+            })
             if (studioEnv && built?.scene && !built.scene.environment) {
               built.scene.environment = studioEnv.texture
             }
             state = { ...built, key }
           }
-          const width = preview ? Math.min(3840, resolution || 960) : 480
-          if (renderer.domElement.width !== width)
-            renderer.setSize(width, Math.round((width * 9) / 16), false)
           state.update(t)
           renderer.render(state.scene, state.camera)
           const ctx = canvas.getContext('2d')

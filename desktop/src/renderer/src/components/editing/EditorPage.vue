@@ -35,6 +35,8 @@ import {
   matchesActiveEditorEvent,
 } from './editorEventFilter'
 import EditorTopBar from './EditorTopBar.vue'
+import LibraryChips from './LibraryChips.vue'
+import { captureLibraryReferences } from './shotSelection'
 import {
   subjects,
   contextFor,
@@ -152,8 +154,8 @@ const {
   changeWorkspaceDir,
 } = useWorkspaceReadiness()
 const filmTree = ref<InstanceType<typeof FilmStructureTree> | null>(null)
-const ResourceLibraryPanel = defineAsyncComponent(
-  () => import('./ResourceLibraryPanel.vue'),
+const CreativeLibrary = defineAsyncComponent(
+  () => import('./CreativeLibrary.vue'),
 )
 const libraryOpen = ref(false)
 const managerOpen = ref(false)
@@ -860,13 +862,25 @@ async function handleDeleteRecent(projectPath: string): Promise<void> {
   workspace.closeProject()
 }
 
+function focusLibraryPrompt() {
+  libraryOpen.value = false
+  chatOpen.value = true
+  if (project.value)
+    requestEditorAgentFocus('composer', undefined, {
+      sessionId: workspace.state.sessionId,
+    })
+  else requestEditorAgentFocus('setup')
+}
+
 async function submitBlankPrompt(): Promise<void> {
   const prompt = blankPrompt.value.trim()
   if (!prompt || blankSubmitting.value) return
+  const pending = captureLibraryReferences(undefined)
   blankSubmitting.value = true
   try {
     const created = await workspace.createProject()
     if (!created || !workspace.state.sessionId) return
+    pending.moveTo(workspace.state.sessionId)
     blankPrompt.value = ''
     if (!chatOpen.value) chatOpen.value = true
     requestEditorAgentFocus('composer', undefined, {
@@ -1340,6 +1354,9 @@ watch(
             @submit.prevent="submitBlankPrompt"
           >
             <LiquidGlassLayer preset="card" />
+            <div class="blank-chips">
+              <LibraryChips :disabled="blankSubmitting" />
+            </div>
             <TextField
               v-model="blankPrompt"
               embedded
@@ -1403,9 +1420,10 @@ watch(
       @installed="void refreshReadiness()"
       @dismissed="void refreshReadiness()"
     />
-    <ResourceLibraryPanel
+    <CreativeLibrary
       v-if="libraryOpen"
-      :standalone="!project"
+      :session-id="project ? workspace.state.sessionId : undefined"
+      @handoff="focusLibraryPrompt"
       :locate="locateLibraryPlacement"
       @close="libraryOpen = false"
     />
@@ -1579,6 +1597,7 @@ watch(
   flex-direction: column;
 }
 .blank-composer {
+  flex-wrap: wrap;
   position: relative;
   display: flex;
   align-items: center;
@@ -1587,6 +1606,15 @@ watch(
   border-radius: var(--r-xl);
   background: rgb(var(--composer-fill));
   box-shadow: var(--composer-edge);
+}
+.blank-chips {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  flex-basis: 100%;
+}
+.blank-chips:empty {
+  display: none;
 }
 .blank-composer:focus-within {
   outline: 2px solid rgb(var(--focus-ring) / 0.6);

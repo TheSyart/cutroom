@@ -207,6 +207,11 @@ export async function startFakeModel(
           served.push({ step, reply })
         }
       }
+      if (request.headers.accept === 'application/json') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify(reply))
+        return
+      }
       response.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-cache',

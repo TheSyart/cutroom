@@ -5,6 +5,7 @@ import {
   copyFile,
   link,
   readFile,
+  writeFile,
   readlink,
   realpath,
   rename,
@@ -33,6 +34,8 @@ import {
 } from '../types'
 import { type VideoProjectImportProgress } from './contracts'
 import { error } from './errors'
+import { shortenNarrationPauses } from '../narration-pauses'
+import type { PauseRequest } from '../narration-take'
 
 import type { ProjectStorePorts } from './ports'
 
@@ -43,6 +46,86 @@ export class ProjectAssetImports {
       'files' | 'history' | 'options' | 'playback' | 'repository'
     >,
   ) {}
+  /** Local derivation only. The original remains in the project and on any existing clips. */
+  async deriveNarrationTake(input: {
+    sessionId: string
+    projectId: string
+    projectPath: string
+    expectedRevision: number
+    text: string
+    request: PauseRequest
+    displayName?: string
+    signal?: AbortSignal
+  }) {
+    const root = await this.services.files.rootForSession(input.sessionId)
+    const project = await this.services.repository.readBoundProject(
+      root,
+      input.sessionId,
+    )
+    if (root !== input.projectPath || project.projectId !== input.projectId)
+      error('配音工程已切换。', 'revision_conflict')
+    this.services.repository.assertRevision(project, input.expectedRevision)
+    const original = project.assets.find((a) => a.id === input.request.assetId)
+    if (
+      !original ||
+      original.kind !== 'audio' ||
+      original.origin?.kind !== 'generated' ||
+      original.origin.operation !== 'synthesizeSpeech' ||
+      original.linkedSource ||
+      original.libraryResourceId
+    )
+      error('仅支持工程内合成的旁白。', 'invalid_generated_audio')
+    const path = await this.services.files.resolveAssetFile(root, original)
+    if (!path || (await stat(path)).size > 128 * 1024 * 1024)
+      error(
+        '找不到可处理的本地配音，或单段大于 128 MiB。',
+        'invalid_generated_audio',
+      )
+    const data = shortenNarrationPauses(
+      original,
+      input.text,
+      input.request,
+      await readFile(path, { signal: input.signal }),
+    )
+    const id = randomUUID()
+    const dir = PROJECT_PRIVATE_DIR + '/voice-staging'
+    await this.services.files.ensureDirectory(root, dir)
+    const stage = this.services.files.assetPath(root, dir + '/' + id + '.wav')
+    try {
+      await writeFile(stage, data.wav, {
+        flag: 'wx',
+        mode: 0o600,
+        signal: input.signal,
+      })
+      const result = await this.importAssets({
+        sessionId: input.sessionId,
+        expectedRevision: input.expectedRevision,
+        source: 'agent-edit',
+        sourcePaths: [stage],
+        signal: input.signal,
+        generatedSound: {
+          id,
+          projectPath: root,
+          projectId: project.projectId,
+          displayName:
+            input.displayName ??
+            original.displayName.slice(0, 140) + ' · 调整停顿',
+          duration: data.duration,
+          narrationTake: data.narrationTake,
+          origin: {
+            kind: 'generated',
+            operation: 'synthesizeSpeech',
+            provider: original.origin.provider,
+            model: original.origin.model,
+          },
+        },
+      })
+      return { ...result, assetId: id }
+    } finally {
+      await unlink(stage).catch(() => {})
+    }
+  }
+
   async importAssets(
     input: VideoProjectImportInput & {
       source?: 'agent-edit' | 'user-ui'
@@ -53,6 +136,7 @@ export class ProjectAssetImports {
         projectPath: string
         displayName: string
         duration: number
+        narrationTake?: VideoAsset['narrationTake']
         origin: Extract<
           NonNullable<VideoAsset['origin']>,
           { kind: 'generated' }
@@ -284,6 +368,7 @@ export class ProjectAssetImports {
           const asset: VideoAsset = {
             id,
             kind: source.kind,
+            ...(sound?.narrationTake && { narrationTake: sound.narrationTake }),
             origin: sound
               ? {
                   ...sound.origin,

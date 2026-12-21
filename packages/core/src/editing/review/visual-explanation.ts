@@ -1,8 +1,21 @@
 import { z } from 'zod'
 import { EmperorError } from '../../errors'
-import type { screenplaySchema } from './screenplay'
 
-type Script = z.infer<typeof screenplaySchema>
+// The screenplay imports experiment below. Read only the fields used for
+// visual verification, without depending on the containing script schema.
+type Script = {
+  concepts: readonly {
+    id: string
+    term: string
+    depth: string
+    experiment?: z.infer<typeof experiment>
+  }[]
+  segments: readonly {
+    id: string
+    concepts: readonly string[]
+    shots: readonly unknown[]
+  }[]
+}
 const detail = z.string().trim().min(2).max(400)
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
 const normalize = (value: string) =>

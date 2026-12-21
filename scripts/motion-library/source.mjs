@@ -10,6 +10,39 @@ const craftedDir = new URL(
   import.meta.url,
 )
 const entries = new Map()
+function localeData(name) {
+  const file = new URL('../data/' + name + '.zh-CN.json', baseFile)
+  return JSON.parse(readFileSync(file, 'utf8'))
+}
+const display = { base: localeData('draw'), crafted: localeData('crafted') }
+
+// Keep executable code independent of translations. Only the original glyph
+// runs are interpolated in JS. Beat labels belong to scene metadata.
+export function localizeDrawing(id, template, data) {
+  return template.replace(/@\{(t\d+)\}/g, (_, key) => {
+    const text = data?.[key]
+    if (
+      typeof text !== 'string' ||
+      !/^[\p{Script=Han}，！？：。【】「」（）、《》～]+$/u.test(text)
+    )
+      throw Error('Invalid drawing text ' + id + '.' + key)
+    return text
+  })
+}
+function localizeMetadata(id, json, data) {
+  const meta = JSON.parse(json)
+  meta.events = meta.events.map((token, index) => {
+    const key = 'beat' + (index + 1)
+    if (
+      token !== '@{' + key + '}' ||
+      typeof data?.[key] !== 'string' ||
+      !data[key]
+    )
+      throw Error('Invalid drawing event ' + id + '.' + key)
+    return data[key]
+  })
+  return meta
+}
 function loadReferenceDoc(fileUrl, sourceFile, allowOverride) {
   const doc = readFileSync(fileUrl, 'utf8')
   if (Buffer.byteLength(doc) > MAX_REFERENCE_BYTES)
@@ -21,9 +54,11 @@ function loadReferenceDoc(fileUrl, sourceFile, allowOverride) {
     if (!body) throw Error('Missing source ' + id + ' in ' + sourceFile)
     if (!allowOverride && entries.has(id))
       throw Error('Duplicate source ' + id + ' in ' + sourceFile)
+    const text = display[allowOverride ? 'crafted' : 'base'][id]
     entries.set(id, {
-      body,
-      meta: json ? JSON.parse(json) : null,
+      body: localizeDrawing(id, body, text),
+      template: body,
+      meta: json ? localizeMetadata(id, json, text) : null,
       sourceFile,
       crafted: allowOverride && /^[A-Z][A-Z0-9]*$/.test(id),
     })
@@ -46,7 +81,7 @@ export const ids = [...entries.keys()].filter((id) =>
 )
 export function sourceFor(id) {
   if (!ids.includes(id)) throw Error('Unknown motion recipe ' + id)
-  const { meta, body, sourceFile, crafted } = entries.get(id)
+  const { meta, body, template, sourceFile, crafted } = entries.get(id)
   const parts = meta.parts ?? []
   const prelude =
     ['shared', ...parts]
@@ -58,5 +93,13 @@ export function sourceFor(id) {
       .join('')
       .replace('cm.webgl', meta.project ? 'const view=cm.webgl' : 'cm.webgl') +
     '\n'
-  return { meta, source: prelude + body, prelude, body, sourceFile, crafted }
+  return {
+    meta,
+    source: prelude + body,
+    prelude,
+    body,
+    template,
+    sourceFile,
+    crafted,
+  }
 }

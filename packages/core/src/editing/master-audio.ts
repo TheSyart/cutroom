@@ -62,8 +62,9 @@ async function sourceFile(root: string, asset: VideoAsset) {
 }
 
 type Clip = VideoProjectResult['project']['clips'][number]
-type MixFiles = Map<string, { path: string; audio: boolean; signature: string }>
-const audioStreams = new Map<string, boolean>()
+type StreamInfo = { audio: boolean; rec709?: boolean }
+type MixFiles = Map<string, StreamInfo & { path: string; signature: string }>
+const streamInfo = new Map<string, StreamInfo>()
 
 export async function inspectMixFiles(
   snapshot: VideoProjectResult,
@@ -106,25 +107,29 @@ export async function inspectMixFiles(
         throw cause
       },
     )
-    let audio = false
-    if (asset.kind !== 'image' && audible.has(asset.id)) {
+    let info: StreamInfo = { audio: false }
+    if (
+      asset.kind === 'video' ||
+      (asset.kind === 'audio' && audible.has(asset.id))
+    ) {
       const key = JSON.stringify([ffprobe, path, signature])
-      const cached = audioStreams.get(key)
-      if (cached !== undefined) audio = cached
+      const cached = streamInfo.get(key)
+      if (cached) info = cached
       else {
         const probe = await probeMediaFile(ffprobe, path, signal)
-        audio = probe.hasAudio
-        if (audioStreams.size >= 512)
-          audioStreams.delete(audioStreams.keys().next().value!)
-        audioStreams.set(key, audio)
+        info = { audio: probe.hasAudio, rec709: probe.rec709 }
+        if (streamInfo.size >= 512)
+          streamInfo.delete(streamInfo.keys().next().value!)
+        streamInfo.set(key, info)
       }
     }
+    const audio = info.audio && audible.has(asset.id)
     if (asset.kind === 'audio' && audible.has(asset.id) && !audio)
       throw new EmperorError(
         `素材「${asset.displayName}」缺少音频流。`,
         'invalid_audio',
       )
-    files.set(asset.id, { path, audio, signature })
+    files.set(asset.id, { path, audio, signature, rec709: info.rec709 })
   }
   return files
 }

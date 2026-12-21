@@ -57,13 +57,6 @@ declare module '../../session-log/types' {
   }
 }
 
-const POLICY_TEXT: Record<ApprovalPolicy, string> = {
-  ask: 'Approval policy: ask. Operations that require approval ask the user; without an available answerer, the request fails closed.',
-  'auto-allow':
-    'Approval policy: auto-allow. Interactive full-access sessions allow sandbox escalation and project media operations automatically. Editorial proposals still require user review.',
-  deny: 'Approval policy: deny. Actions requiring security approval or project media disclosure are rejected automatically. Do not request sandbox escalation.',
-}
-
 export function normalizeApprovalPolicy(
   data: SessionEvent<'approval/policy'>['data'],
   sandbox: SandboxMode | null | undefined,

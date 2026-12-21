@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import manifest from '../package.json' with { type: 'json' }
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -147,7 +148,7 @@ function runBootstrapResponder(root, ready) {
           result: {
             protocolVersion: msg.params?.protocolVersion || '2025-03-26',
             capabilities: { tools: { listChanged: true } },
-            serverInfo: { name: 'cutroom', version: '0.2.1' },
+            serverInfo: { name: 'cutroom', version: manifest.version },
             instructions: SETUP_TEXT,
           },
         })
@@ -224,7 +225,7 @@ function runBootstrapResponder(root, ready) {
 async function run() {
   const args = process.argv.slice(2)
   if (args.includes('--version')) {
-    process.stdout.write('0.2.1\n')
+    process.stdout.write(manifest.version + '\n')
     return
   }
   if (args.includes('--help')) {

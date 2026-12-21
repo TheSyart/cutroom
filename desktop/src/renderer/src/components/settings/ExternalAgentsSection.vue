@@ -52,9 +52,10 @@ function stateBadge(host: ExternalAgentPluginStatus): {
   dot: boolean
 } {
   if (host.installState === 'installed_local') {
+    const version = host.version || overview.value?.pluginVersion
     return {
       tone: 'ok',
-      label: `已安装 v${host.version || overview.value?.pluginVersion || '0.2.1'}`,
+      label: version ? `已安装 v${version}` : '已安装',
       dot: true,
     }
   }

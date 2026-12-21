@@ -1,4 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -34,7 +40,11 @@ describe('ACP-only model_config migration & deprecated LLM cleanup', () => {
           schemaVersion: 2,
           activeModelId: 'legacy-deepseek',
           policy: {
-            fallback: { enabled: true, entryId: 'legacy-openai', triggerOn: ['rate_limit'] },
+            fallback: {
+              enabled: true,
+              entryId: 'legacy-openai',
+              triggerOn: ['rate_limit'],
+            },
             cost: { maxUsdPerAgentTurn: 2 },
           },
           models: [
@@ -147,16 +157,26 @@ describe('ACP-only model_config migration & deprecated LLM cleanup', () => {
       '{"aliyun":{"apiKey":"sealed:aliyun"},"volcengine":{"arkApiKey":"sealed:volc"}}',
     )
     writeFileSync(join(dir, 'video-analysis.json'), '{"language":"zh"}')
-    writeFileSync(join(dir, 'image-generation.json'), '{"preferredProvider":"auto"}')
+    writeFileSync(
+      join(dir, 'image-generation.json'),
+      '{"preferredProvider":"auto"}',
+    )
 
     const removed = await purgeDeprecatedLlmFiles(dir)
-    expect(removed.sort()).toEqual(['oauth_credentials.json', 'web-search.json'])
+    expect(removed.sort()).toEqual([
+      'oauth_credentials.json',
+      'web-search.json',
+    ])
     expect(existsSync(join(dir, 'oauth_credentials.json'))).toBe(false)
     expect(existsSync(join(dir, 'web-search.json'))).toBe(false)
     expect(existsSync(join(dir, 'media_suite_config.json'))).toBe(true)
     expect(existsSync(join(dir, 'video-analysis.json'))).toBe(true)
     expect(existsSync(join(dir, 'image-generation.json'))).toBe(true)
-    expect(readFileSync(join(dir, 'media_suite_config.json'), 'utf8')).toContain('sealed:aliyun')
-    expect(readFileSync(join(dir, 'media_suite_config.json'), 'utf8')).toContain('sealed:volc')
+    expect(
+      readFileSync(join(dir, 'media_suite_config.json'), 'utf8'),
+    ).toContain('sealed:aliyun')
+    expect(
+      readFileSync(join(dir, 'media_suite_config.json'), 'utf8'),
+    ).toContain('sealed:volc')
   })
 })

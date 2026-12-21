@@ -1,16 +1,10 @@
-import {
-  activeEntry,
-  resolveModelAuthMode,
-} from '../../config/model-config'
+import { activeEntry, resolveModelAuthMode } from '../../config/model-config'
 import { ProjectMediaGrants } from '../approval/project-media'
 import {
   createReviewer,
   type IndependentMediaRoute,
 } from '../../editing/production/reviewer'
-import {
-  PLAN_APPROVE_LABEL,
-  PLAN_KEEP_LABEL,
-} from '../projection/interactions'
+import { PLAN_APPROVE_LABEL, PLAN_KEEP_LABEL } from '../projection/interactions'
 import { askNarrative } from '../../editing/narrative-review'
 import { withDirectionScope } from '../../editing/review/agent'
 import { projectOperation } from '../../editing/mcp-operation'
@@ -158,7 +152,14 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
       commitGeneratedAsset: (sessionId, target, write) =>
         this.precisionRuns?.commitGeneratedAsset(sessionId, target, write) ??
         write(),
-      stageProduction: async (agent, runId, generation, project, signal) => {
+      stageProduction: async (
+        agent,
+        runId,
+        generation,
+        project,
+        signal,
+        review,
+      ) => {
         const recipient =
           projectOperation.getStore()?.sessionId === agent.id
             ? this.visionRecipientFor(agent)
@@ -171,6 +172,7 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
           generation,
           project,
           signal,
+          review,
         )
       },
       focusDraft,
@@ -300,7 +302,6 @@ export abstract class VideoToolsInstallerHost extends HarnessHostCore {
   installPrecisionTools(
     precision: Pick<PrecisionToolOptions, 'runs' | 'analysis' | 'start'>,
     factory: typeof createPrecisionTools,
-    _instructions: string,
   ): void {
     if (this.precisionRuns) return
     this.precisionRuns = precision.runs

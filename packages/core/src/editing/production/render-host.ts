@@ -112,7 +112,7 @@ export async function renderInStage<T>(
     (await realpath(dirname(output))) !== dirname(output)
   )
     fail('请写入工作副本内的新 MP4。')
-  const work = await mkdtemp(join(tmpdir(), 'cutroom-render-'))
+  const work = await realpath(await mkdtemp(join(tmpdir(), 'cutroom-render-')))
   try {
     const details = await render(work, startFrame, endFrame)
     input.signal?.throwIfAborted()

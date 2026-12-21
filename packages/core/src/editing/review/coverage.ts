@@ -1,7 +1,7 @@
 import type { Assessment } from './assessment-schema'
 // Both host review routes use the same criteria for a visual explanation.
 export const semanticReviewInstruction =
-  '逐句对照原声、字幕与 reviewWindows，判断观众何时看见新的主体、动作、关系或焦点。changes 只记录与该句对应的主体变化。信息提前全铺、仅字幕更新、背景漂移、无关粒子、装饰性推镜均不算推进。若未推进，before 和 after 原样写同一主体状态，未获有效意图覆盖时列为 required，注明时间、影响和改法，并同步到受影响的幕。只有事先声明且实际清晰可读的停留可以 confirmed。'
+  ' Compare each spoken cue with the audio, captions and reviewWindows. Only log changes in that cue\u2019s subject, action, relationship or focus. Front-loaded answers, captions alone, drifting scenery, unrelated particles and decorative zooms cannot count as progress. Repeat the same subject state in before and after for a hold. Only confirm a legible, predeclared hold. For uncovered stalls mark required with time, impact and repair in both the film and affected scenes.'
 export type Cue = { start: number; end: number; cue: string }
 type Window = { start: number; end: number }
 export function frozenSpeech(holds: Window[], cues: Cue[]) {

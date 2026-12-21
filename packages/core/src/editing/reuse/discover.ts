@@ -1,7 +1,8 @@
+import { listCases } from './cases'
 import { randomUUID } from 'node:crypto'
 import { ToolError } from '../../harness/tools/definition'
 import { resolveAccess } from './access'
-import { builtin, refresh, SCENE_PRESETS } from './index'
+import { catalogEntries, refresh, SCENE_PRESETS } from './index'
 import { hash } from './recipe'
 import { rank, type Hit } from './rank'
 import type { Ref, Request } from './contracts'
@@ -10,6 +11,9 @@ import type { GeneratedResourceLibrary } from '../../media/resource-library'
 import { planReview } from './backfill'
 import { onlineEntries } from './freesound'
 import { published, history } from './jobs'
+const catalogRevision = hash(
+  JSON.stringify(catalogEntries.map((e) => [e.ref, e.label, e.terms])),
+)
 export type Scope = {
   snap: VideoProjectResult
   library: GeneratedResourceLibrary
@@ -92,91 +96,18 @@ export async function discover(ctx: Scope, args: Search) {
       throw new ToolError('查询已变化。', 'stale_revision')
     return page(q, p.offset)
   }
-  const degradedSources: string[] = []
-  const entries = [...builtin]
+  const { entries, media, degradedSources } = await creativeInventory(
+    library,
+    snap,
+  )
   const root = library.reuseRoot
-  try {
-    for (const c of await library.components.search())
-      if (c.verified)
-        entries.push({
-          ref: {
-            scope: 'personal',
-            id: c.componentId,
-            kind: 'component',
-            version: c.version,
-          },
-          label: c.name,
-          terms: c.engine,
-          actions: '',
-          familyId: c.componentId,
-          editable: true,
-          engine: c.engine,
-          access: 'ready',
-        })
-  } catch {
-    degradedSources.push('component')
-  }
-  try {
-    entries.push(...published(root))
-  } catch {
-    degradedSources.push('archive')
-  }
-  const assets = project.assets
-  const indexed = new Set(assets.map((x) => x.libraryResourceId))
-  const media = library.search({ availability: 'listed' })
-  for (const item of media) {
-    if (indexed.has(item.id)) continue
-    entries.push({
-      ref: {
-        scope: 'personal',
-        kind: item.kind,
-        id: item.id,
-        version: item.id,
-      },
-      label: item.name,
-      terms: item.purpose,
-      actions: '',
-      familyId: item.id,
-      editable: false,
-      engine: 'media',
-      access: 'ready',
-    })
-  }
-  for (const a of assets)
-    if (!snap.missingAssetIds?.includes(a.id))
-      entries.push({
-        ref: {
-          kind: a.kind,
-          scope: 'project',
-          id: a.id,
-          version: hash(JSON.stringify(a)),
-        },
-        label: a.displayName,
-        terms: '',
-        actions: '',
-        engine: 'media',
-        familyId: a.libraryResourceId ?? a.id,
-        editable: false,
-        access: 'project_only',
-      })
-  for (const scene of project.motionScenes ?? [])
-    entries.push({
-      ref: {
-        kind: 'native',
-        scope: 'project',
-        id: scene.id,
-        version: hash(JSON.stringify(scene)),
-      },
-      label: scene.name,
-      terms: scene.story,
-      actions: scene.objects.map((o) => o.name).join(' '),
-      familyId: scene.id,
-      engine: 'native',
-      editable: true,
-      access: 'project_only',
-    })
   const indexRevision = hash(
-    JSON.stringify(entries.map((e) => [e.ref, e.label, e.terms])),
+    JSON.stringify([
+      catalogRevision,
+      entries
+        .slice(catalogEntries.length)
+        .map((e) => [e.ref, e.label, e.terms]),
+    ]),
   )
   try {
     refresh(
@@ -222,4 +153,99 @@ export async function discover(ctx: Scope, args: Search) {
   }
   bounded(queries, q.queryId, q)
   return page(q, 0)
+}
+
+// Both the local catalog and the Agent use this inventory. Project-only data
+// bypasses the persistent projection. Playback still requests a scoped grant.
+export async function creativeInventory(
+  library: GeneratedResourceLibrary,
+  snap?: VideoProjectResult,
+) {
+  const project = snap?.project
+  const degradedSources: string[] = []
+  const entries = [...catalogEntries]
+  const root = library.reuseRoot
+  try {
+    for (const c of await library.components.search())
+      if (c.verified)
+        entries.push({
+          ref: {
+            scope: 'personal',
+            id: c.componentId,
+            kind: 'component',
+            version: c.version,
+          },
+          label: c.name,
+          terms: c.engine,
+          actions: '',
+          familyId: c.componentId,
+          editable: true,
+          engine: c.engine,
+          access: 'ready',
+        })
+  } catch {
+    degradedSources.push('component')
+  }
+  try {
+    entries.push(...published(root), ...listCases(root, project))
+  } catch {
+    degradedSources.push('archive')
+  }
+  const assets = project?.assets ?? []
+  const indexed = new Set(assets.map((x) => x.libraryResourceId))
+  const media = library.search({ availability: 'listed' })
+  for (const item of media) {
+    if (indexed.has(item.id)) continue
+    entries.push({
+      ref: {
+        scope: 'personal',
+        kind: item.kind,
+        id: item.id,
+        version: item.id,
+      },
+      label: item.name,
+      desc: item.purpose,
+      terms: item.purpose,
+      actions: '',
+      familyId: item.id,
+      editable: false,
+      engine: 'media',
+      access: 'ready',
+    })
+  }
+  for (const a of assets)
+    if (!snap?.missingAssetIds?.includes(a.id))
+      entries.push({
+        ref: {
+          kind: a.kind,
+          scope: 'project',
+          id: a.id,
+          version: hash(JSON.stringify(a)),
+        },
+        label: a.displayName,
+        terms: '',
+        actions: '',
+        engine: 'media',
+        familyId: a.libraryResourceId ?? a.id,
+        editable: false,
+        access: 'project_only',
+      })
+  for (const scene of project?.motionScenes ?? [])
+    entries.push({
+      ref: {
+        kind: 'native',
+        scope: 'project',
+        id: scene.id,
+        version: hash(JSON.stringify(scene)),
+      },
+      label: scene.name,
+      desc: scene.story,
+      terms: scene.story,
+      actions: scene.objects.map((o) => o.name).join(' '),
+      familyId: scene.id,
+      engine: 'native',
+      editable: true,
+      access: 'project_only',
+    })
+  return { entries, media, degradedSources }
 }

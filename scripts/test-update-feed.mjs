@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 
-export const FEED_PATH = '/repos/TheSyart/emperor-agent/releases'
+export const FEED_PATH = '/repos/TheSyart/cutroom/releases'
 
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
@@ -62,7 +62,7 @@ export async function startTestUpdateFeed(options) {
             name: `Cutroom ${tag}`,
             draft: false,
             prerelease: state.version.includes('-'),
-            html_url: `https://github.com/TheSyart/emperor-agent/releases/tag/${tag}`,
+            html_url: `https://github.com/TheSyart/cutroom/releases/tag/${tag}`,
             published_at: new Date().toISOString(),
             body: state.electron
               ? `Test release.\n\n<!-- emperor-release electron=${state.electron} -->\n`

@@ -110,7 +110,8 @@ function stateBadge(host: ExternalAgentPluginStatus): {
   label: string
 } {
   if (host.installState === 'installed_local') {
-    return { tone: 'ok', label: `已安装 v${host.version || '0.2.1'}` }
+    const version = host.version || props.overview?.pluginVersion
+    return { tone: 'ok', label: version ? `已安装 v${version}` : '已安装' }
   }
   if (host.installState === 'installed_marketplace') {
     return { tone: 'accent', label: '已通过商店安装' }

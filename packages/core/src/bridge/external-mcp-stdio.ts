@@ -17,6 +17,8 @@ function httpTimeout(msg){
   const override=Number(process.env.CUTROOM_MCP_HTTP_TIMEOUT_MS)
   if(Number.isSafeInteger(override)&&override>0&&override<=2147483647)return override
   if(msg?.method==='tools/call'&&((msg.params?.name==='cutroom_project'&&msg.params?.arguments?.action==='dispatch_review')||(msg.params?.name==='video_resource_collect'&&msg.params?.arguments?.requestAssetReview)))return 2*60*60*1000+60000
+  const render=msg?.method==='tools/call'&&msg.params?.name==='video_handoff_note'&&msg.params?.arguments?.production
+  if(render?.kind==='render'&&!render.background&&!render.preview&&!render.jobId)return 6*60*60*1000+60000
   const review=msg?.method==='tools/call'&&msg.params?.name==='video_handoff_note'&&msg.params?.arguments?.requestAssessment
   if(!review||typeof review!=='object')return 960000
   const calls=review.maxCalls??2

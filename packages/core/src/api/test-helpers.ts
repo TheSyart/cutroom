@@ -73,8 +73,7 @@ export function pendingInteractionId(
   name: string,
 ): string {
   const interaction = eventOf(events, name)?.interaction as
-    | { id?: unknown }
-    | undefined
+    { id?: unknown } | undefined
   if (typeof interaction?.id !== 'string')
     throw new Error(`no ${name} interaction`)
   return interaction.id

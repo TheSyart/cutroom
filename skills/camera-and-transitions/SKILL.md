@@ -5,23 +5,17 @@ description: Direct shot grammar, B-roll cutaways, J/L-cut pacing, transitions, 
 
 # Cutroom Camera & Transitions
 
-## 让换景带来新发现
+## Make the camera reveal information
 
-给整体揭晓选择视点前，先试一个固定参照。局部动作亲自越出原来范围，或视角变化揭开原先挡住的关系，哪一种让人更早理解、更晚猜到结果？让观众先跟得住一个细节，扩开时用位置、方向或轮廓接力，把视线交到新关系上。镜头追得太紧会抵消主体运动。试着在关键一拍停镜，若释放更强就让主体自己完成。用实帧核对变化前、视线交接、整体站稳，避免退到远景后只剩许多小点。
+Try a fixed reference first. What is visible up close and what new relationship appears at a distance? If a push merely magnifies the same sentence, hold the camera and let the subject act. Following too closely can cancel apparent motion. Use real depth layers for a reveal, with a recognizable anchor across scale changes.
 
-开场先找最早能读出关系的机位。试把镜头固定，若前 3 秒只剩推近一张还没发生事情的图，改从有动作或反差的位置开始。若关键发现恰好来自视点本身，就让遮挡、远近或视差带出第二层信息，保持一个观众认得的参照。
+Look for the earliest framing that makes the opening relationship legible. If nothing happens in the first three seconds, begin with an action or contrast. Occlusion, distance or parallax can expose the second piece of information. Choose the final framing for its consequence. Let the subject finish, bring the move forward or reduce it when it competes with the result. Preserve the required closing information.
 
-收尾先选最能看懂后果的落幅，再决定要不要移动。拉远能揭示范围，逼近能显出决定性的细节，固定机位能让前后差异自行显现。检查前一拍的主体到哪儿去了，以及停住后能多看见什么。若运动抢走结果，把机位变化提前或减小，让主体完成最后一下。片尾另有品牌或行动提示时，在切走前完成这次落幅。
+## Carry attention across a cut
 
-先明确近处能读到什么、远处多看见什么，再选机位。若推近只会把同一句话放大，保持机位，让主体行动。可以先局部后整体，也可以由整体里一个异常引出细节。远近景要有可找回的位置关系。遮挡揭示需要真实的前后层，避免所有层用同一个缩放系数冒充穿行。
+Identify the last recognizable subject, its first counterpart and the relationship about to be revealed. Carry position, direction, material, shape or a gaze target through the cut. Let the reason for a reversal appear. When moving from a photograph to a graph, highlight the sample, reduce it to a point, then unfold the other points. Keep a shared scale for the comparison so a push cannot imply false acceleration.
 
-在交接处先给眼睛一个去向。接力物可以在两镜短暂共存，或用相同轮廓、速度、视线落点接上。主体改变方向时让原因可见。镜内动作已经猛烈，外部镜头可以稳住。反向回到全景时检查观众有无获得新信息。把交接意图交给动效导演实现虚拟相机，实拍相机与画中画由本角色处理。用小屏原速复看动作经过边界的全过程。
-
-
-## 跨镜头接力
-- 每次换镜先写出上一镜最后能认出的主体、这一镜首次出现的对应物和下一镜要揭示的关系。用位置、运动方向、轮廓或材质中的可辨特征维持身份。切换坐标系先保留原参照。若从照片推到曲线，先亮照片里的样本，再缩到采样点，最后展开其余点。
-- 只在揭示尺度、视角或因果时移动相机。焦点先到，观众读懂后再离开。比较段锁定视角和比例，不能让推拉制造提速假象。虚拟场景内的运镜交给动效导演，主轨不叠第二次推拉。
-- 回放切点前后各半秒和完整动作，检查跳轴、遮挡、漂移与速度突变。遮字幕后认不出同一对象，标 discontinuous，先修相邻镜再检查全段。
+Use a stable shot for readings. Do not stack a second push on an animated camera. Watch the entire action and at least half a second on both sides. Check axis, collisions, occlusion, drift, velocity and the return to the wide view. If the subject cannot be identified with captions hidden, mark discontinuous and repair the adjoining shots first.
 
 Own footage and PiP framing. Leave virtual cameras inside authored scenes to the motion director. Never reorder speech to make a visual cold open.
 
@@ -34,6 +28,17 @@ On actual playback inspect object contact, limb collisions, occlusion and the cu
 Own visual continuity, shot framing, camera movement, and editorial transitions across real footage, product screen recordings, Vlog storytelling, and presenter-plus-stage compositions. Always inspect `video_project_read` / `video_tree_read` and real pixel coordinates via `video_inspect_frames` before placing any camera move or overlay.
 
 Read the bound direction and scene.shot. Follow the same subject and action through the cut. Check the presenter gesture against the target, hold for the visible answer, and verify both boundary frames and playback.
+
+## Choose by purpose, then medium and technique
+
+Read the [shot library](references/shot-library.md) by ID, for example references/shot-library.md#CAM08. It covers nine basic and six scene-based spatial demonstrations plus four flat, layered or cross-shot studies. Use the [localized terms](data/shots.zh-CN.json) for display and filter values. For an open brief start with the intended discovery. Use video_resource_search in discover mode with kinds set to ["shot"], then filter by purpose, medium or technique and inspect the versioned result. A request to see examples stops at preview.
+
+- A single photograph or recording permits a crop within visible pixels. Protect resolution and surrounding context. One frontal view cannot supply a hidden side.
+- In layered 2D, adjust the relevant layer or surrounding emphasis. Preserve the scale of a quantitative comparison. A layer move and a camera move are separate choices.
+- Read a 3D scene with video_scene3d_read and use video_scene3d_edit for an authorized camera change. Read custom objects and versions through video_motion_read. Leave scene cameras to the motion director. Keep footage and picture-in-picture framing separate.
+- A match cut or occlusion describes the relation between two shots. Test both endpoints and the handoff, even when the sources use different media.
+
+Adapt the amplitude and duration to the real subject and available speech. Leave white models and preview films in the library. Check timing, locks and bindings. Cite the exact reference and rationale with the motion brief, production pilot or director handoff. Read back from the other side and verify undo.
 
 ## 1. Scope & Triggers
 

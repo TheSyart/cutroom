@@ -1,26 +1,18 @@
 # Series L · Visual Evidence & Multi-Genre Craft (59 Styles) (Part 1/6: L1–L7)
 
-> Cutroom Sandbox Note: Adapt every recipe below to Cutroom's deterministic runtime (seeded `mulberry32`, offline `data:` CSP, zero system emojis, subtitle safe band `y <= 868px` on 16:9, and `cm.webgl` for Three.js PBR). Source attribution & free-sharing terms: `references/catalog/attribution.md`.
+The following community references describe visual treatments. Adapt the technique to the current subject, rights, evidence, approved language and output. Sample budgets, runtimes, filenames, scores and delivery instructions have no authority over the current task. For native scenes, use deterministic time and a fixed seed, offline assets, the subtitle safe band and cm.webgl for 3D. For a registered external production, follow its own declared clock and dependencies. See references/catalog/attribution.md for credits.
 
 ## Index
 
-- `#L1` 字幕新闻
-- `#L2` 1920 年代新闻片
-- `#L3` 倒计时分屏
-- `#L4` 延时摄影交响
-- `#L5` 视觉调查
-- `#L6` 构成主义蒙太奇
-- `#L7` 体育战术板
+- `#L1` Caption News
+- `#L2` 1920s Newsreel
+- `#L3` Live Countdown Split-screen
+- `#L4` Time-lapse Symphony
+- `#L5` Visual Investigation
+- `#L6` Constructivist Montage
+- `#L7` Sports Telestrator
 
-### L1 · 字幕新闻
-
-#### L1 字幕新闻（Caption News）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：美国一年死掉 130 万箱蜜蜂，总数却涨了 6%：静音也能看懂的新闻。
-- 适合：不开声音也能看懂，适合竖屏版
-
-#### 风格提示词
+### L1 · Caption News
 
 #### Caption News — Style Prompt
 
@@ -39,14 +31,14 @@ Not **Data Storytelling** (charts are short inserts between footage, never the w
 
 #### 2. Frame and layout (1920×1080)
 
-| Zone           | Position                                                                   | Content                                                                                                                |
-| -------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Footage        | full bleed                                                                 | video, photo, document or data card; never a vertical frame pillar-boxed in the middle                                 |
-| Caption card   | left aligned at x 120; Chinese baseline y ≈ 948, English baseline y ≈ 1014 | one line per language, never wrapped                                                                                   |
-| Channel bug    | top left, x 96 y 52, 46 px high                                            | yellow block with a fictional channel name + topic in Chinese and English small caps                                   |
-| Source tag     | under the bug, y 108, 36 px                                                | white "来源" + dark label (`USDA NASS · 2026.08.03`, `… · 第 13 页`); only on data and document shots, slides in 0.2 s |
-| Footage credit | top right, 19 px on a 50 % dark chip                                       | `视频 作者 · CC BY 3.0`; every CC BY shot carries it                                                                   |
-| Lower third    | x 120, y 742, 96 px high                                                   | yellow bar + label + one English line; for a place, date or speaker, never for the main sentence                       |
+| Zone           | Position                                                                   | Content                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Footage        | full bleed                                                                 | video, photo, document or data card; never a vertical frame pillar-boxed in the middle                                         |
+| Caption card   | left aligned at x 120; Chinese baseline y ≈ 948, English baseline y ≈ 1014 | one line per language, never wrapped                                                                                           |
+| Channel bug    | top left, x 96 y 52, 46 px high                                            | yellow block with a fictional channel name + topic in Chinese and English small caps                                           |
+| Source tag     | under the bug, y 108, 36 px                                                | white "source" + dark label (`USDA NASS · 2026.08.03`, `… · number 13 page`); only on data and document shots, slides in 0.2 s |
+| Footage credit | top right, 19 px on a 50 % dark chip                                       | `video author · CC BY 3.0`; every CC BY shot carries it                                                                        |
+| Lower third    | x 120, y 742, 96 px high                                                   | yellow bar + label + one English line; for a place, date or speaker, never for the main sentence                               |
 
 Under the caption: a bottom gradient (0 → 84 % from y 560) plus a soft dark radial from the bottom-left corner; a top gradient (55 % → 0 over 200 px) under the bug and the credit. Data cards use a lighter gradient that starts at y 820. Graphics and charts sit right of centre and bleed to the frame edge; their title and source sit top left, never centred.
 
@@ -73,9 +65,9 @@ Vertical 9:16 is a different layout, not a crop: put the caption under a 1080×1
 
 - **Ledger card** (the data-card ground): `#151512` sheet, faint ruled lines every 54 px (4.5 % white), a thin red double margin at x 78/86 — the "account book" that ties every chart together. It slides in from the right over 0.18 s; inside, a slow push (×1.025–1.03 over the shot).
 - **Colour meaning**: honey `#FFC21A` = the point / gains / the highlight; red `#FF4A3D` = losses, the spike, the bad number; ivory = everything else; grey `#8D8B83` = labels and units; `#5E5C55` = the bars that don't matter.
-- **Numbers**: Inter Tight 800 with fixed-width digit cells (`num()` in `demo/main.js`), so a rolling counter never jitters. Counters roll with ease-out and turn their colour when they arrive. Units in Chinese (箱, 万箱) set smaller after the number.
+- **Numbers**: Inter Tight 800 with fixed-width digit cells (`num()` in `demo/main.js`), so a rolling counter never jitters. Counters roll with ease-out and turn their colour when they arrive. Units in Chinese (hives, ten thousand hives) set smaller after the number.
 - **Charts**: titled top left in Chinese (Noto Sans SC 900 64 px, ≤ 6 characters so it can be read in the shot) with one grey English line; lines draw segment by segment (eio); the key point gets a bigger dot, an expanding ring (0.7 s) and a block label; bars grow from the left one after another (first one slower and longer if it is the point).
-- **Map**: state shapes from Natural Earth, projected (Albers), sequential fill in five steps of one hue, states without data in dark grey with a "未单列" legend swatch; the subject state outlined in yellow with a leader and a label; the map pushes in on it.
+- **Map**: state shapes from Natural Earth, projected (Albers), sequential fill in five steps of one hue, states without data in dark grey with a "not broken out" legend swatch; the subject state outlined in yellow with a leader and a label; the map pushes in on it.
 - **Documents**: the PDF page rendered at 220 dpi as white paper on a dark desk (±1–2° tilt, soft shadow, vignette), pushed in slowly; highlighter rectangles placed from `pdftotext -bbox` coordinates (1 pt = 3.0556 px), `multiply` blend, swept left → right in 0.3–0.5 s; the number read from it is re-set as a big yellow block beside the page. The printed text is picture; what must be read is re-set in type.
 - **Split screen**: two halves with a 4 px yellow divider that drops first; the "bad" half desaturated, darkened and tinted red, the "good" half in full grade; a label block (Chinese + English word) and a counter in each; a shared stamp centred on the divider.
 - **Grid**: three panels (632 px, 12 px gaps) rising staggered; each one lights up (yellow border, label turns yellow) on the word that names it; numbered 1–2–3.
@@ -159,21 +151,11 @@ The agent decides per film: topic, the turn, which formats are spent where, foot
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Bee Ledger
 
-### L2 · 1920 年代新闻片
-
-#### L2 1920 年代新闻片（1920s Newsreel）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：1926 年报纸说查尔斯顿会跳坏膝盖，福特工人野餐会上的孩子照跳不误。
-- 适合：讲"以前"，怀旧
-
-#### 风格提示词
+### L2 · 1920s Newsreel
 
 #### 1920s Newsreel — Style Prompt
 
@@ -311,21 +293,11 @@ A menu; use the ones the story needs, each once.
 
 Our demo, its story and build: `DEMO.md` (upstream only, `DEMO.md`).
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Knock-Knee Alert
 
-### L3 · 倒计时分屏
-
-#### L3 倒计时分屏（Live Countdown Split-screen）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：阿尔忒弥斯二号发射的最后一分钟，一秒不剪：格子从 1 开到 9，点火合成 1。
-- 适合：对比、倒计时，比如"三个月"
-
-#### 风格提示词
+### L3 · Live Countdown Split-screen
 
 #### Live Countdown Split-screen — Style Prompt
 
@@ -408,10 +380,10 @@ Layers, top to bottom:
 - **Clock inversion.** At zero the clock block flips from dark with an orange T− to orange with dark T+, and its header changes (countdown → elapsed). _Fits:_ polls closing, a store opening.
 - **Control strip.** Segments in the clock header (who has control: ground → vehicle → mission control; prosecution → jury → judge); the active one fills orange on the call that hands it over, with a short flash. The story's turns live here.
 - **The grid fills on the count.** Empty grid slots show as dashed "standby" frames; each spoken number opens one camera. _Fits:_ "three, two, one" before a premiere.
-- **Sync badge.** Top-right of each video cell: `● 实时同步 LIVE SYNC` (synced), `○ 同一时段 · 未逐帧同步 SAME WINDOW` (hatched, grey: footage from the same minutes without a usable clock), `慢动作还原 1× REAL-TIME` (slow-motion re-timed). Honesty is part of the look.
+- **Sync badge.** Top-right of each video cell: `● live sync LIVE SYNC` (synced), `○ same interval · not frame-synchronized SAME WINDOW` (hatched, grey: footage from the same minutes without a usable clock), `slow-motion reconstruction 1× REAL-TIME` (slow-motion re-timed). Honesty is part of the look.
 - **Planned vs heard checklist.** Official milestones with their planned times tick as the clock passes them; when the native audio actually says one, a red "heard −32.1" tag with a small waveform appears beside it. _Fits:_ a court schedule against what was said; a train timetable against the platform announcement.
 - **Second countdown.** After zero, a smaller clock counts to the next official milestone (`−1:47 to booster separation, expected T+2:09`) along a schematic profile drawn by time, not distance. _Fits:_ the next race split; the next ballot count.
-- **Event flag.** An orange bar with black type slides in at the bottom of the relevant cell on its call (`RS-25 ×4 启动 ENGINE START · T−6.36`), held ≥ the reading time.
+- **Event flag.** An orange bar with black type slides in at the bottom of the relevant cell on its call (`RS-25 ×4 start ENGINE START · T−6.36`), held ≥ the reading time.
 - **Punch-in on a call.** A hard digital punch-in on the relevant detail when the commentary names it, from a higher-resolution extraction of the same source.
 - **Document by rows.** A paper close-up shows two or three rows; a highlight bar and an annotation band below the paper translate the row; the window moves only between rows (its edges in the white space).
 
@@ -460,21 +432,11 @@ The agent decides per film: the event, where real time starts and ends, the numb
 
 How our demo was made (story, layouts, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Counting Itself Down
 
-### L4 · 延时摄影交响
-
-#### L4 延时摄影交响（Time-lapse Symphony）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：纽约的一天：延时光河、踩着十六分音符的网格，1899 年和今天并排。
-- 适合：时间过去、城市节奏
-
-#### 风格提示词
+### L4 · Time-lapse Symphony
 
 #### Time-lapse Symphony — Style Prompt
 
@@ -511,7 +473,7 @@ Grade (`tools/render.py → make_luts / grade`): per-shot partial grey-world whi
 
 - Latin: **Michroma** (OFL), capitals, tracking 0.06–0.32 em. Chinese: **Noto Sans SC** variable, weight 300–350, tracking 0.08–0.14 em. Credits: Noto Sans SC 17 px.
 - **Left-aligned**, left margin 168–196 px, never centred, never on a box. Legibility comes from a very soft elliptical darkening behind the block (α ≤ 0.6), not a panel.
-- **Number card**: the number in Michroma 84 px (44 px when three numbers stack); a 2 px sodium rule grows under it; one Chinese line (28 px) and one English line (14–16 px) say what it counts and the source year. A census-type number locks digit by digit on sixteenths (one glockenspiel note per digit); a flow number counts up from 0 in 0.6 s (ease-out). "About" numbers carry `≈` and "约".
+- **Number card**: the number in Michroma 84 px (44 px when three numbers stack); a 2 px sodium rule grows under it; one Chinese line (28 px) and one English line (14–16 px) say what it counts and the source year. A census-type number locks digit by digit on sixteenths (one glockenspiel note per digit); a flow number counts up from 0 in 0.6 s (ease-out). "About" numbers carry `≈` and "about".
 - **Archive date**: just the year, Michroma 22 px, bottom-left of the archive panel.
 - **Closing quote**: on the page shot the whole sentence is lit; on the card, a short fragment over the last moving shot — Chinese 60 px, English original in capitals 20 px, source line 14 px sodium, fading in within 0.25 s and held just past the reading time.
 - One line per language, never wrapped; every text block stays fully in frame at least CJK ÷ 4.5 + other ÷ 15 + 1.5 s (`readcheck.mjs`). Text may stay up across cuts underneath it, but only while the shots under it belong to what it counts.
@@ -617,21 +579,11 @@ Recipe for another place: one single-camera time-lapse of ≥ 12 hours (the cloc
 
 See `DEMO.md` (upstream only, `DEMO.md`) for the example film.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 One Day in New York
 
-### L5 · 视觉调查
-
-#### L5 视觉调查（Visual Investigation）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：新闻片、照片、证词和调查报告排上同一条时间轴，五路来源指向一处。
-- 适合：几个来源对到一条时间线上，科普里讲来龙去脉
-
-#### 风格提示词
+### L5 · Visual Investigation
 
 #### Visual Investigation — Style Prompt
 
@@ -677,9 +629,9 @@ Sources are greyscale; red is the only colour and it only ever points: circles, 
 
 - Chinese headings and findings: Noto Sans SC 700 (30–124 px). Tags, timecodes and ticks: IBM Plex Mono 400/600. Quotes: Source Serif 4 Italic for the original wording, Noto Serif SC 500 for a translation underneath in the secondary colour (only when the subtitles don't already say it). All OFL, subset to the words on screen.
 - **Few words per frame.** Each frame keeps only what this beat needs: the main readout or heading, the quoted original (the highlighted line), and one short source tag per piece of evidence. No eyebrow labels, no English twin under every Chinese label, no archive numbers, dates or "estimate / schematic / not to scale" footnotes unless the beat is about them, nothing the subtitle is saying at the same moment.
-- **Source tag**: a 6×12 chip + `type · source` in mono, ≤ about 12 characters (`照片 · Pasquarella`, `FBI 电传 · 1937-05-08`), sitting just above its frame. Full credits go on the end card, not on the panels.
+- **Source tag**: a 6×12 chip + `type · source` in mono, ≤ about 12 characters (`photo · Pasquarella`, `FBI wire · 1937-05-08`), sitting just above its frame. Full credits go on the end card, not on the panels.
 - **Lower third**: a red bar + place name (36 px bold) + one mono line (place code).
-- **Subtitles** (bilingual films): at the bottom of the frame (Chinese baseline y ≈ 984, English y ≈ 1022): Chinese 34 px bold over English 23 px, centred, 10 px black shadow; **one line per language**, measured in the page against 1,500 px; a long sentence becomes two cues. Original sound gets subtitles too, marked `【原声】` / `[1937 newsreel]`.
+- **Subtitles** (bilingual films): at the bottom of the frame (Chinese baseline y ≈ 984, English y ≈ 1022): Chinese 34 px bold over English 23 px, centred, 10 px black shadow; **one line per language**, measured in the page against 1,500 px; a long sentence becomes two cues. Original sound gets subtitles too, marked `[original audio]` / `[1937 newsreel]`.
 - **Reading time**: every key text stays still and whole for CJK ÷ 4.5 + other ÷ 15 + 1.5 s (`readcheck.mjs`); verdict and comparison frames hold ≥ 2.5 s with every item fully in frame. Counters (timecode readouts, the stopwatch) and tick labels are exempt.
 
 #### 5. Motion quality
@@ -736,7 +688,7 @@ Sources are greyscale; red is the only colour and it only ever points: circles, 
 - **A strip reserved at the bottom** (timeline band, caption rail) leaves an empty band when it has nothing to show. Content runs to y ≈ 900; nothing lives in the subtitle area (y ≈ 950–1030).
 - **Catastrophe as spectacle.** No slow motion of fire or impact, no full-screen flames, no sound effects on deaths.
 
-#### 10. Footage (素材)
+#### 10. Footage (footage)
 
 1. **Ask the user first.** Before searching: does the user have their own footage, photos, documents, recordings or data (dashcam files, a report PDF, a spreadsheet of readings)? Their own material always comes first.
 2. **Where to look, and how to judge the licence.** Use `demo/tools/footage.py` (copy it into the project): `search archive|commons|nasa`, `files`, `fetch` (records licence, author and page into `SOURCES.jsonl`), `used`, `md` (writes `SOURCES.md`).
@@ -772,21 +724,11 @@ The agent decides per film: the event, the sources, the sync point, which time s
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 The Hindenburg: Four Minutes, 32 Seconds
 
-### L6 · 构成主义蒙太奇
-
-#### L6 构成主义蒙太奇（Constructivist Montage）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：帝国大厦的小册子写着建造者，工地实拍和老照片给出答案：每天 2,500 人。
-- 适合：有力量的号召
-
-#### 风格提示词
+### L6 · Constructivist Montage
 
 #### Constructivist Montage — Style Prompt
 
@@ -834,7 +776,7 @@ Not **Data Storytelling** or a keynote: no centred headline with bullets, no sli
 
 - **Bilingual pairs**: Chinese block, then one English line in Oswald directly under it (or on the neighbouring band). Each language one line, measured.
 - **Placement**: along the −18° axis on a band, or as an ink / red block; never centred on the frame, never a header. Numbers can be bigger than the words that explain them.
-- **Tags**: every archive window carries its footage tag (`FILM · <TITLE> · <PLACE> <YEAR>`, `PHOTO · <AUTHOR> <YEAR>`), every fact a source tag (`来源 · <PUBLISHER> <YEAR>`). If the footage is not of the subject itself, the tag says what it really is.
+- **Tags**: every archive window carries its footage tag (`FILM · <TITLE> · <PLACE> <YEAR>`, `PHOTO · <AUTHOR> <YEAR>`), every fact a source tag (`source · <PUBLISHER> <YEAR>`). If the footage is not of the subject itself, the tag says what it really is.
 - **Subtitles** stay bottom-left in a 960–1056 px strip; key type keeps above y 930 while narration runs. Subtitles hold ≥ max(1.8 s, speech + 0.6 s). On-screen text follows `readcheck.mjs` (CJK ÷ 4.5 + other ÷ 15 + 1.5 s, fully in frame); a comparison holds every item ≥ 2.5 s before its verdict.
 
 #### 5. Edit grammar
@@ -922,7 +864,7 @@ Every number, date and claim on screen or in the voice comes from an official or
 - **Red on red**: a red answer block on a red exposure ground disappears; switch it to ink.
 - **A face as hero**: ordinary identifiable workers appear in groups, at work, in quick cuts; no slow motion or close-up protagonist.
 - **Counters read as facts**: label only the end value and dated anchors; a caption beside a counter must match the number shown at every frame (stop the count on the caption's value while it is up).
-- **A number without a unit**: every counter carries its unit in the same layout as elsewhere (小时 / 层 / 人 MEN).
+- **A number without a unit**: every counter carries its unit in the same layout as elsewhere (hours / layers / people MEN).
 - **Ink type over a window**: a line that runs past a photo's edge disappears into dark film; give it a paper tab or keep it clear of the window.
 - **The verdict covering what was compared**: place it where no item is, after the hold.
 - **Too many documents**: one marked sentence per document shot; a page with three highlights is a slide.
@@ -938,21 +880,11 @@ The agent decides per film: structure, which archive and documents, which format
 
 Our demo: DEMO.md (upstream only, `DEMO.md`).
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 410 Days
 
-### L7 · 体育战术板
-
-#### L7 体育战术板（Sports Telestrator）
-
-- 分类：L Lemo-Opuscar · 剪辑与纪实
-- 长什么样：半场 0–3，费内巴切 12 分钟连进三球：冻住画面、画线、分屏、射门图。
-- 适合：定格、画线讲解，拆一个瞬间
-
-#### 风格提示词
+### L7 · Sports Telestrator
 
 #### Sports Telestrator — Style Prompt
 
@@ -1090,8 +1022,6 @@ The agent decides per film: the sport (football, basketball pick-and-roll with s
 
 How our demo was made (story, shots, score, end card, build): DEMO.md (upstream only, `DEMO.md`). Read it after your treatment exists.
 
-#### 补充
-
-#### 示范片
+#### Example title
 
 Freeze Frame

@@ -54,16 +54,38 @@ function verifyMotionPackage(archive) {
     throw Error('Missing motion host, preload or gallery integration')
   const stale = items.filter((i) => !hashes.has(i.version))
   if (
-    catalog.size < 374 ||
+    catalog.size < 376 ||
     stale.length ||
-    !['MF1', 'MF2'].every((id) => catalog.has(id) && renderer.includes(id))
+    !['MF1', 'MF2', 'EV1', 'EV2'].every(
+      (id) => catalog.has(id) && renderer.includes(id),
+    )
   )
     throw Error(
       'Incomplete or stale built-in motion catalog: ' +
         stale.length +
         ' stale entries',
     )
+  // Check the actual ASAR bytes, even when the builder reuses an existing out/.
+  const shots = Array.from(
+    { length: 19 },
+    (_, i) => 'CAM' + String(i + 1).padStart(2, '0'),
+  )
+  for (const id of shots) {
+    if (!renderer.includes(id)) throw Error('Missing shot reference: ' + id)
+    for (const ext of ['mp4', 'jpg']) {
+      const file = 'shot-library/' + id + '.' + ext
+      const media = readFileSync(
+        resolve(__dirname, '../src/renderer/public', file),
+      )
+      if (
+        !media.length ||
+        !media.equals(extractFile(archive, 'out/renderer/' + file))
+      )
+        throw Error('Missing or stale shot preview: ' + file)
+    }
+  }
   return {
+    shots: shots.length,
     recipes: catalog.size,
     ports: ids.length,
     asar: createHash('sha256').update(readFileSync(archive)).digest('hex'),

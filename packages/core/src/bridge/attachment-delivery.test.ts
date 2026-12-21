@@ -353,7 +353,7 @@ describe('A3 structured CLI attachment delivery', () => {
       )
       expect(agyPrompts[1]!.some((b) => b.type === 'image')).toBe(false)
       expect(String((agyPrompts[1]![0] as { text?: string }).text)).toContain(
-        '[附件状态提示]',
+        '[Attachment status]',
       )
 
       // 5. Missing attachment ID -> missing receipt + prompt notice.
@@ -369,7 +369,7 @@ describe('A3 structured CLI attachment delivery', () => {
           cliBridge: { cli: 'claude_code', slug: 'sonnet' },
         } as never,
       )
-      expect(String(claudeUserMessages[1])).toContain('[附件状态提示]')
+      expect(String(claudeUserMessages[1])).toContain('[Attachment status]')
 
       const session = host.openSessionForBridge(entry.id).session
       const receipts = projectAttachmentDeliveries(session)

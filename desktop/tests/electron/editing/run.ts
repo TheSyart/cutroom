@@ -5,7 +5,19 @@
  * directories is used.
  */
 import assert from 'node:assert/strict'
-import { citePlayerRange, openRootPlayer, projectEdit } from './project-actions'
+import {
+  enterWorkbench,
+  projectAction,
+  installFixtureCli,
+  fixtureEnv,
+} from '../fullstack/workbench.mjs'
+import {
+  citePlayerRange,
+  exportMovie,
+  openRootPlayer,
+  projectEdit,
+} from './project-actions'
+import { buildSubtitleCues } from '../../../../packages/core/src/editing/analysis/captions'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -16,6 +28,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -78,6 +91,7 @@ interface Project {
 }
 const results: Result[] = []
 let page: Page
+let fixtureFailure: string
 
 function report(result: Result): void {
   results.push(result)
@@ -117,6 +131,8 @@ async function until(
   const deadline = Date.now() + timeoutMs
   let lastError: unknown
   while (Date.now() < deadline) {
+    if (fixtureFailure && existsSync(fixtureFailure))
+      throw Error(readFileSync(fixtureFailure, 'utf8'))
     try {
       if (await predicate()) return
     } catch (error) {
@@ -145,81 +161,71 @@ function prepareHome(
   realExport: boolean,
 ): void {
   mkdirSync(home, { recursive: true })
-  writeFileSync(
-    join(home, 'model_config.json'),
-    JSON.stringify({
-      schemaVersion: 2,
-      activeModelId: 'fake-editing',
-      models: [
-        {
-          entryId: 'fake-editing',
-          provider: 'deepseek',
-          protocol: 'openai',
-          modelId: 'deepseek-chat',
-          displayName: 'DeepSeek Fake',
-          apiBase: model.apiBase,
-          apiKey: 'sk-fake',
-          contextWindowTokens: 128_000,
-          maxTokens: 4096,
-          reasoningEffort: null,
-          capabilityOverrides: { vision: true },
-        },
-      ],
-    }),
-    { mode: 0o600 },
+  installFixtureCli(desktop, home, model.apiBase)
+  fixtureFailure = join(home, '..', 'fixture-account', 'test-cli-error')
+  assert.ok(
+    realExport,
+    'Install FFmpeg and ffprobe for the editing acceptance suite',
   )
-  const frame = join(home, 'fake-frame.jpg')
-  writeFileSync(
-    frame,
-    Buffer.from(
-      '/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgKCgsKCw0NDQ0NDRAPEBAQEBAQEBAQEBASEhIVFRUSEhIQEBISFBQVFRcXFxUVFRUXFxkZGR4eHBwjIyQrKzP/xABMAAEBAAAAAAAAAAAAAAAAAAAABwEBAQAAAAAAAAAAAAAAAAAABQcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAACAAIDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCOAL+Lf//Z',
-      'base64',
-    ),
-  )
-  const ffmpeg = join(home, 'fake-ffmpeg.sh')
-  writeFileSync(
-    ffmpeg,
-    `#!/bin/bash
-set -e
-DIR="$(cd "$(dirname "$0")" && pwd)"
-case " $* " in
-  *" s16le "*) head -c 16000 /dev/zero; exit 0 ;;
-  *" image2pipe "*) cat "$DIR/fake-frame.jpg"; exit 0 ;;
-  *" pcm_s16le "*) : > "\${@: -1}"; exit 0 ;;
-esac
-${realExport ? 'exec ffmpeg "$@"' : 'echo "Real FFmpeg is unavailable for this fixture" >&2; exit 1'}
-`,
-    { mode: 0o755 },
-  )
-  const whisper = join(home, 'fake-whisper.sh')
-  writeFileSync(
-    whisper,
-    `#!/bin/bash
-set -e
-out=""
-prev=""
-for arg in "$@"; do
-  if [ "$prev" = "-of" ]; then out="$arg"; fi
-  prev="$arg"
-done
-cat > "$out.json" <<'JSON'
-{"transcription":[{"offsets":{"from":0,"to":1500},"text":"第一句测试字幕"},{"offsets":{"from":1500,"to":3000},"text":"第二句测试字幕"}]}
-JSON
-echo "progress = 100%" >&2
-`,
-    { mode: 0o755 },
-  )
-  writeFileSync(join(home, 'ggml-test.bin'), 'fake-model')
+  const ffmpeg = spawnSync('which', ['ffmpeg'], { encoding: 'utf8' })
+  assert.equal(ffmpeg.status, 0)
   writeFileSync(
     join(home, 'video-analysis.json'),
     JSON.stringify({
-      ffmpegPath: ffmpeg,
-      whisperPath: whisper,
-      modelPath: join(home, 'ggml-test.bin'),
+      ffmpegPath: ffmpeg.stdout.trim(),
       language: 'zh',
+      autoTranscribe: false,
     }),
     { mode: 0o600 },
   )
+}
+
+// Stub only the provider boundary. Extraction, request encoding, recognition
+// parsing, cache and caption mapping all run through the shipping code.
+async function installAsrFixture(app: ElectronApplication, page: Page) {
+  await app.evaluate(() => {
+    const request = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const url = String(input)
+      if (!url.startsWith('https://openspeech.bytedance.com/'))
+        return request(input, init)
+      const endpoint = 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/'
+      if (
+        init?.method !== 'POST' ||
+        new Headers(init.headers).get('X-Api-Key') !== 'cutroom-test-only'
+      )
+        throw Error('Unexpected speech request')
+      const headers = { 'X-Api-Status-Code': '20000000' }
+      if (url === endpoint + 'submit') {
+        const { audio } = JSON.parse(String(init.body))
+        if (audio.format !== 'wav' || !audio.data.startsWith('UklGR'))
+          throw Error('Expected extracted WAV audio')
+        return Response.json({}, { headers })
+      }
+      if (url !== endpoint + 'query') throw Error('Unexpected speech route')
+      return Response.json(
+        {
+          result: {
+            utterances: [
+              { start_time: 0, end_time: 1000, text: '第一句测试字幕' },
+              { start_time: 1000, end_time: 2000, text: '第二句测试字幕' },
+            ],
+          },
+        },
+        { headers },
+      )
+    }
+  })
+  await page.evaluate(async () => {
+    const result = await window.emperor!.invokeCore('mediaSuite.saveConfig', {
+      routing: { asrProvider: 'volcengine' },
+      volcengine: {
+        speechAuthMode: 'api_key',
+        speechApiKey: 'cutroom-test-only',
+      },
+    })
+    if ('error' in result) throw Error(result.error.message)
+  })
 }
 async function launch(home: string): Promise<ElectronApplication> {
   const env = Object.fromEntries(
@@ -228,7 +234,9 @@ async function launch(home: string): Promise<ElectronApplication> {
     ),
   )
   delete env.ELECTRON_RUN_AS_NODE
+  Object.assign(env, fixtureEnv(home))
   env.CUTROOM_DATA_DIR = home
+  env.CUTROOM_PROJECTS_DIR = join(home, 'projects')
   env.CUTROOM_CACHE_DIR = join(home, 'caches')
   env.VIDEO_EDIT_AGENT_DATA_DIR = home
   env.EMPEROR_CONFIG_DIR = home
@@ -247,6 +255,8 @@ async function launch(home: string): Promise<ElectronApplication> {
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.locator('.app-frame').waitFor({ timeout: 60_000 })
+  await enterWorkbench(page)
+  await installAsrFixture(app, page)
   return app
 }
 async function nativeSelection(
@@ -310,13 +320,16 @@ function workspaceSession(workspace: string): string {
   ) as { chatSessionId?: string }
   return metadata.chatSessionId ?? ''
 }
+// Direct bridge calls for fixture setup return their new snapshot to the
+// caller. Reopen the saved project before asserting renderer state.
+async function reloadProject() {
+  await page.reload()
+  await page.getByTestId('editor-agent-composer').waitFor()
+}
 async function showAgent(): Promise<void> {
   const dock = page.getByTestId('editor-agent-only-dock')
-  const toggle = page.getByTestId('editor-agent-toggle')
-  await dock.waitFor({ state: 'attached' })
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true')
-    await toggle.click()
   await dock.waitFor()
+  await page.getByTestId('editor-agent-composer').waitFor()
 }
 async function openHistory(): Promise<Locator> {
   await showAgent()
@@ -325,6 +338,16 @@ async function openHistory(): Promise<Locator> {
   const dialog = page.getByRole('dialog', { name: '剪辑对话历史' })
   await dialog.waitFor()
   return dialog
+}
+async function expectAgentReply(reply: string): Promise<void> {
+  await page
+    .getByTestId('editor-agent-composer')
+    .getByRole('button', { name: '停止', exact: true })
+    .waitFor({ state: 'hidden', timeout: 30000 })
+  const history = await openHistory()
+  await history.getByText(reply).last().waitFor()
+  await page.keyboard.press('Escape')
+  await history.waitFor({ state: 'hidden' })
 }
 async function sendAgentPrompt(text: string): Promise<void> {
   await showAgent()
@@ -363,7 +386,11 @@ async function verifyPlayerReference(
   await page.screenshot({ path: join(shots, 'player-range-reference.png') })
   model.enqueue((request) => {
     const prompt = JSON.stringify(request.messages)
-    assert.ok(prompt.includes('时间线引用快照') && prompt.includes('range'))
+    assert.ok(
+      prompt.includes('Timeline references') &&
+        prompt.includes('请检查这几处') &&
+        prompt.includes('range'),
+    )
     return { text: '已收到播放器选区。' }
   })
   await page
@@ -375,6 +402,10 @@ async function verifyPlayerReference(
     'player range reached local model',
   )
   assert.equal(model.errors.length, 0)
+  await page
+    .getByTestId('editor-agent-composer')
+    .getByRole('button', { name: '停止', exact: true })
+    .waitFor({ state: 'hidden' })
   const history = await openHistory()
   const row = history
     .locator('.user-row')
@@ -459,7 +490,11 @@ async function addAsset(
 function lastResult<T>(request: ChatRequest): T {
   const messages = request.messages.slice()
   // OpenAI-compatible requests can carry tool images in a separate user message.
-  if (receivedJpegs({ messages: messages.slice(-1) }).length > 0) messages.pop()
+  if (
+    messages.at(-1)?.role === 'user' &&
+    receivedJpegs({ messages: messages.slice(-1) }).length > 0
+  )
+    messages.pop()
   const result = lastToolResult({ ...request, messages })
   assert.ok(result, 'missing JSON tool result')
   return JSON.parse(result) as T
@@ -1058,10 +1093,12 @@ async function main(): Promise<void> {
       ? ['video_start_precision_edit', 'video_analyze_workspace']
       : ['read', 'video_project_read'],
   })
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'video-edit-e2e-home-')))
-  const workspace = realpathSync(
-    mkdtempSync(join(tmpdir(), 'video-edit-e2e-workspace-')),
+  const accountRoot = realpathSync(
+    mkdtempSync(join(tmpdir(), 'video-edit-e2e-home-')),
   )
+  const home = join(accountRoot, 'state')
+  let workspace = join(accountRoot, 'precision-workspace')
+  if (precisionOnly) mkdirSync(workspace)
   const sources = realpathSync(
     mkdtempSync(join(tmpdir(), 'video-edit-e2e-sources-')),
   )
@@ -1113,25 +1150,11 @@ async function main(): Promise<void> {
   let sessionId = ''
   let finalRevision = 0
   try {
-    if (precisionOnly) {
-      assert.ok(
-        realExport,
-        'precision acceptance requires real FFmpeg and FFprobe',
-      )
-      const configPath = join(home, 'video-analysis.json')
-      const config = JSON.parse(readFileSync(configPath, 'utf8'))
-      const location = spawnSync('which', ['ffmpeg'], { encoding: 'utf8' })
-      assert.equal(location.status, 0)
-      writeFileSync(
-        configPath,
-        JSON.stringify({ ...config, ffmpegPath: location.stdout.trim() }),
-      )
-    }
     app = await launch(home)
     if (referenceProject) {
       const supplied = realpathSync(referenceProject)
       await nativeSelection(app, [supplied])
-      await page.getByTestId('open-folder').click()
+      await projectAction(page, 'open-folder')
       await page.getByTestId('editor-stage').waitFor()
       await check(
         'player range references from the supplied editing project',
@@ -1143,7 +1166,7 @@ async function main(): Promise<void> {
       await app.close()
       app = await launch(home)
       await nativeSelection(app, [supplied])
-      await page.getByTestId('open-folder').click()
+      await projectAction(page, 'open-folder')
       await page.getByTestId('editor-stage').waitFor()
       await showAgent()
       await check(
@@ -1183,7 +1206,7 @@ async function main(): Promise<void> {
           await app!.close()
           app = await launch(home)
           await nativeSelection(app, [workspace])
-          await page.getByTestId('open-folder').click()
+          await projectAction(page, 'open-folder')
           const task = page.getByRole('region', { name: '精剪任务' })
           await task.getByText('精剪已交付', { exact: true }).waitFor()
           await task.locator('summary.run-heading').click()
@@ -1224,22 +1247,24 @@ async function main(): Promise<void> {
         assert.equal(await page.locator('.session-row').count(), 0)
         assert.equal(await page.locator('.sidebar-root').count(), 0)
         assert.equal(await page.locator('.sidebar-rail').count(), 0)
-        await page.getByTestId('editor-project-menu').waitFor()
-        await page.getByTestId('new-project').waitFor()
-        await page.getByTestId('open-folder').waitFor()
+        await page.getByTestId('blank-workspace-composer').waitFor()
+        await page.getByTestId('readiness-open-folder').waitFor()
 
         // 打开文件夹 never initializes an empty folder.
         await nativeSelection(app!, [emptyFolder])
-        await page.getByTestId('open-folder').click()
+        await projectAction(page, 'open-folder')
         await page.getByText('还没有剪辑工程').waitFor()
         assert.equal(existsSync(join(emptyFolder, 'timeline.json')), false)
         assert.equal(await page.locator('.session-row').count(), 0)
 
-        await nativeSelection(app!, [workspace])
-        await page.getByTestId('new-project').click()
-        await page
-          .getByRole('button', { name: '新建剪辑', exact: true })
-          .click()
+        await projectAction(page, 'new-project')
+        await page.getByTestId('editor-agent-composer').waitFor()
+        const root = join(home, 'projects')
+        const created = readdirSync(root).filter((n) =>
+          existsSync(join(root, n, 'timeline.json')),
+        )
+        assert.equal(created.length, 1)
+        workspace = join(root, created[0]!)
         await page.locator('.editor-workspace').waitFor()
         await page
           .getByRole('region', { name: 'Cutroom Agent', exact: true })
@@ -1290,10 +1315,15 @@ async function main(): Promise<void> {
         assert.ok(inset >= 0 && inset <= 16)
         const input = page.getByRole('textbox', { name: '消息输入框' })
         await input.fill('保留尚未发送的内容')
-        const toggle = page.getByTestId('editor-agent-toggle')
-        await toggle.click()
-        assert.equal(await dock.isVisible(), false)
-        await toggle.click()
+        await page
+          .getByTestId('topbar-utility-group')
+          .getByRole('button', { name: /创作库/ })
+          .click()
+        await page.getByRole('searchbox', { name: '搜索创作库' }).waitFor()
+        await page.keyboard.press('Escape')
+        await page
+          .getByRole('searchbox', { name: '搜索创作库' })
+          .waitFor({ state: 'hidden' })
         await input.waitFor()
         assert.equal(await input.innerText(), '保留尚未发送的内容')
         await input.fill('')
@@ -1301,7 +1331,7 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'native multi-import copies media and reads real metadata',
+      'native multi-import links video, copies stills and reads real metadata',
       async () => {
         await nativeSelection(app!, [video, image])
         await page
@@ -1324,6 +1354,10 @@ async function main(): Promise<void> {
           const copy = join(workspace, asset.path)
           assert.ok(existsSync(copy))
           assert.equal(hash(copy), originalHashes[index])
+          assert.equal(
+            realpathSync(copy),
+            asset.kind === 'video' ? video : copy,
+          )
         }
         assert.equal(hash(video), originalHashes[0])
         assert.equal(hash(image), originalHashes[1])
@@ -1334,13 +1368,13 @@ async function main(): Promise<void> {
       'video and image clips play, seek, and advance across the boundary',
       async () => {
         await addAsset(workspace, 'interview.mp4', 0)
-        await openRootPlayer(page)
         await until(
           () => readProject(workspace).clips.length === 1,
           'video clip',
         )
-        await setInput('input[aria-label="播放位置"]', 2, 'input')
         await addAsset(workspace, 'storyboard.png', 2)
+        await reloadProject()
+        await openRootPlayer(page)
         await until(
           () => readProject(workspace).clips.length === 2,
           'image clip',
@@ -1460,6 +1494,7 @@ async function main(): Promise<void> {
         const restored = await projectEdit(page, workspace, 'undo')
         const overlay = restored.clips.find((c) => c.id === clip.id)!
         assert.equal(overlay.timelineStart, 1.25)
+        await reloadProject()
         await openRootPlayer(page)
         await setInput(
           'input[aria-label="播放位置"]',
@@ -1481,18 +1516,31 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'transcribes locally, generates subtitles and edits their text',
+      'extracts audio, transcribes with a provider fixture and edits generated captions',
       async () => {
-        await page.getByRole('button', { name: '字幕', exact: true }).click()
-        const generate = page.getByRole('button', {
-          name: '生成字幕',
-          exact: true,
-        })
-        await until(async () => generate.isEnabled(), 'analysis ready')
-        const revision = readProject(workspace).revision
-        await page.keyboard.press('Delete')
-        await page.keyboard.press('Meta+z')
-        await generate.click()
+        await page.getByTestId('fullscreen-close').click()
+        const before = readProject(workspace)
+        const revision = before.revision
+        const assetId = before.assets.find((a) => a.kind === 'video')!.id
+        const transcript = await page.evaluate(
+          async (args) => {
+            const result = await window.emperor!.invokeCore(
+              'videoProject.transcribe',
+              args,
+            )
+            if ('error' in result) throw Error(result.error.message)
+            return result.transcript
+          },
+          { sessionId, assetId },
+        )
+        assert.ok(transcript.segments.length)
+        const cues = buildSubtitleCues(
+          before,
+          new Map([[assetId, transcript.segments]]),
+        )
+        await projectEdit(page, workspace, { type: 'replaceSubtitles', cues })
+        await reloadProject()
+        await openRootPlayer(page)
         await until(
           () => readProject(workspace).subtitles.length > 0,
           'generated subtitles',
@@ -1500,7 +1548,7 @@ async function main(): Promise<void> {
         assert.equal(
           readProject(workspace).revision,
           revision + 1,
-          'modal keys did not edit project',
+          'transcription and caption creation register one edit',
         )
         const subtitles = readProject(workspace).subtitles
         assert.ok(subtitles.some((cue) => cue.text.includes('第一句')))
@@ -1632,22 +1680,21 @@ async function main(): Promise<void> {
       },
     )
 
-    const exportButton = page
-      .getByTestId('editor-export')
-      .and(page.getByRole('button', { name: '导出 MP4', exact: true }))
+    await reloadProject()
+    const exportButton = page.getByTestId('editor-export')
     const exports = join(sources, 'exports')
     mkdirSync(exports)
     await check(
-      'native save can be canceled without changing the project',
+      'the export dialog can be canceled without changing the project',
       async () => {
         const revision = readProject(workspace).revision
-        const saveCalls = await nativeSaveSelection(app!)
-        await exportButton.click({ timeout: 5000 })
-        await until(
-          async () =>
-            (await saveCalls()) === 1 && (await exportButton.isEnabled()),
-          'canceled export',
-        )
+        await exportButton.click()
+        const dialog = page.getByRole('dialog', { name: '导出成片' })
+        await dialog.waitFor()
+        await page.keyboard.press('Delete')
+        await page.keyboard.press('Meta+z')
+        await dialog.getByRole('button', { name: '取消', exact: true }).click()
+        await dialog.waitFor({ state: 'hidden' })
         assert.deepEqual(readdirSync(exports), [])
         assert.equal(readProject(workspace).revision, revision)
       },
@@ -1655,24 +1702,32 @@ async function main(): Promise<void> {
 
     if (realExport) {
       await check(
-        'exports a decodable 1080p 30 fps MP4 with audio through native save',
+        'exports a decodable 1080p 30 fps MP4 with audio through the delivery dialog',
         async () => {
           const project = readProject(workspace)
           const mediaHashes = project.assets.map((asset) =>
             hash(join(workspace, asset.path)),
           )
-          const destination = join(exports, '剪辑 成片.mp4')
-          const saveCalls = await nativeSaveSelection(app!, destination)
-          await exportButton.click()
-          await until(
-            async () =>
-              existsSync(destination) && (await exportButton.isEnabled()),
-            'completed export',
-            45_000,
+          const destination = join(exports, '剪辑 成片', '剪辑 成片.mp4')
+          await nativeSelection(app!, [exports])
+          await exportMovie(page, exports, '剪辑 成片')
+          assert.ok(existsSync(destination))
+          assert.deepEqual(readdirSync(exports), ['剪辑 成片'])
+          const delivered = join(exports, '剪辑 成片')
+          assert.deepEqual(
+            readdirSync(delivered).sort(),
+            ['剪辑 成片.mp4', '封面.jpg'].sort(),
           )
-          await page.getByText('MP4 已导出', { exact: true }).waitFor()
-          assert.equal(await saveCalls(), 1)
-          assert.deepEqual(readdirSync(exports), ['剪辑 成片.mp4'])
+          runMediaCommand('ffmpeg', [
+            '-v',
+            'error',
+            '-xerror',
+            '-i',
+            join(delivered, '封面.jpg'),
+            '-f',
+            'null',
+            '-',
+          ])
           assert.equal(readProject(workspace).revision, project.revision)
           assert.deepEqual(
             project.assets.map((asset) => hash(join(workspace, asset.path))),
@@ -1711,8 +1766,19 @@ async function main(): Promise<void> {
           assert.equal(audio?.codec_name, 'aac')
           assert.ok(probe.format.format_name.split(',').includes('mp4'))
           const duration = Number(probe.format.duration)
-          // The last clip is the 3-second image dropped at 1.25s.
-          assert.ok(Math.abs(duration - 4.25) < 1 / 30, `duration ${duration}`)
+          // The original two-second video and three-second still outlast the overlay.
+          const expectedEnd = Math.max(
+            ...project.clips.map(
+              (clip) =>
+                clip.timelineStart +
+                (clip.sourceOut - clip.sourceIn) / clip.speed,
+            ),
+          )
+          assert.equal(expectedEnd, 5)
+          assert.ok(
+            Math.abs(duration - expectedEnd) < 1 / 30,
+            `duration ${duration}`,
+          )
           runMediaCommand('ffmpeg', [
             '-v',
             'error',
@@ -1805,6 +1871,7 @@ async function main(): Promise<void> {
     await check(
       'Agent clears accepted input, applies two edits without dialogs, undoes and focuses',
       async () => {
+        await reloadProject()
         const clip = readProject(workspace).clips[0]!
         assert.ok(clip)
         const targetOut = Number(
@@ -1848,6 +1915,7 @@ async function main(): Promise<void> {
             },
           }),
           toolStep('video_edit_apply', {
+            expectedRevision: before.revision,
             command: {
               type: 'trimClip',
               clipId: clip.id,
@@ -1855,6 +1923,7 @@ async function main(): Promise<void> {
             },
           }),
           toolStep('video_edit_apply', {
+            expectedRevision: before.revision + 1,
             command: { type: 'updateClip', clipId: clip.id, volume },
           }),
           textStep('已修剪片段并调整音量。'),
@@ -1874,11 +1943,8 @@ async function main(): Promise<void> {
         } finally {
           releaseFirstRequest()
         }
-        await until(
-          async () =>
-            (await page.getByText('已修剪片段并调整音量。').count()) > 0,
-          'Agent reply',
-        )
+        await until(() => model.served.length >= 5, 'Agent tool results', 30000)
+        await expectAgentReply('已修剪片段并调整音量。')
         const afterTrim = readProject(workspace)
         assert.equal(afterTrim.revision, before.revision + 2)
         assert.equal(afterTrim.clips[0]?.sourceOut, targetOut)
@@ -1894,10 +1960,7 @@ async function main(): Promise<void> {
           () => readProject(workspace).clips[0]?.volume === clip.volume,
           'Agent undo',
         )
-        await until(
-          async () => (await page.getByText('已经撤销。').count()) > 0,
-          'undo reply',
-        )
+        await expectAgentReply('已经撤销。')
         assert.equal(readProject(workspace).clips[0]?.sourceOut, targetOut)
         assert.equal(
           await page.evaluate(
@@ -1920,10 +1983,7 @@ async function main(): Promise<void> {
           textStep('已经定位到第 1 段。'),
         )
         await sendAgentPrompt('定位到第 1 段')
-        await until(
-          async () => (await page.getByText('已经定位到第 1 段。').count()) > 0,
-          'focus reply',
-        )
+        await expectAgentReply('已经定位到第 1 段。')
         await until(async () => {
           const playhead = Number(
             await page.locator('input[aria-label="播放位置"]').inputValue(),
@@ -1937,7 +1997,7 @@ async function main(): Promise<void> {
     )
 
     await check(
-      'Agent transcribes a video clip locally without approval',
+      'Agent reads the cached transcript via the desktop MCP bridge',
       async () => {
         const current = readProject(workspace)
         const videoClip = current.clips.find(
@@ -1951,26 +2011,19 @@ async function main(): Promise<void> {
           textStep('我读到了这段台词。'),
         )
         await sendAgentPrompt('读一下这段视频的台词')
-        const cache = join(
-          workspace,
-          '.cutroom',
-          'analysis',
-          'transcripts',
-          `${videoClip.assetId}.json`,
+        await expectAgentReply('我读到了这段台词。')
+        const transcript = await page.evaluate(
+          async (input) => {
+            const result = await window.emperor!.invokeCore(
+              'videoProject.transcript',
+              input,
+            )
+            if (result && 'error' in result) throw Error(result.error.message)
+            return result
+          },
+          { sessionId, assetId: videoClip.assetId },
         )
-        await until(() => existsSync(cache), 'transcript cache')
-        await until(
-          async () => (await page.getByText('我读到了这段台词。').count()) > 0,
-          'transcribe reply',
-        )
-        const transcript = JSON.parse(readFileSync(cache, 'utf8')) as {
-          segments: Array<{ text: string }>
-        }
-        assert.ok(
-          transcript.segments.some((segment) =>
-            segment.text.includes('第一句'),
-          ),
-        )
+        assert.ok(JSON.stringify(transcript).includes('第一句'))
         assert.equal(model.errors.length, 0)
       },
     )
@@ -1978,34 +2031,10 @@ async function main(): Promise<void> {
     await check(
       'responsive library and light theme remain usable',
       async () => {
-        assert.equal(await page.locator('#editor-properties-panel').count(), 1)
-        await page.getByTestId('editor-theme-toggle').click()
+        const theme = page.getByTestId('editor-theme-toggle')
+        await theme.click()
         await page.setViewportSize({ width: 1100, height: 700 })
         await showAgent()
-        await page.getByTestId('editor-assets-toggle').click()
-        await until(
-          async () =>
-            !(await page.locator('#editor-properties-panel').isVisible()),
-          'narrow inspector collapses',
-        )
-        const monitor = await page.locator('.monitor-canvas').boundingBox()
-        assert.ok(
-          monitor && Math.abs(monitor.width / monitor.height - 16 / 9) < 0.015,
-        )
-        await page.getByRole('textbox', { name: '消息输入框' }).waitFor()
-        assert.equal(await page.locator('#editor-chat-panel').count(), 1)
-        assert.equal(await page.locator('.editor-tool-rail').count(), 0)
-        assert.equal(await page.locator('.asset-library').isVisible(), true)
-        assert.equal(await page.locator('.sidebar-root').count(), 0)
-        assert.ok(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
-        )
-        const lightImportButton = page.getByRole('button', {
-          name: '导入素材',
-          exact: true,
-        })
         await until(
           () =>
             page.evaluate(
@@ -2013,19 +2042,64 @@ async function main(): Promise<void> {
             ),
           'light theme',
         )
-        await page.waitForTimeout(350)
-        const lightContrast = await buttonContrast(lightImportButton)
+        const monitor = await page.locator('.monitor-canvas').boundingBox()
         assert.ok(
-          lightContrast.ratio >= 4.5,
-          `light 导入素材 contrast: ${lightContrast.foreground} on ${lightContrast.background}`,
+          monitor && Math.abs(monitor.width / monitor.height - 16 / 9) < 0.015,
+        )
+        await page.getByRole('textbox', { name: '消息输入框' }).waitFor()
+        assert.equal(
+          await page.locator('.editor-tool-rail, .sidebar-root').count(),
+          0,
+        )
+        await page
+          .getByTestId('topbar-utility-group')
+          .getByRole('button', { name: /创作库/ })
+          .click()
+        const library = page.locator('.cr-creative')
+        const assets = library.getByRole('button', {
+          name: '素材',
+          exact: true,
+        })
+        await assets.click()
+        const thumbnail = library
+          .locator(
+            '.resource-preview :is(img,video)[src^="app://workspace-media/"]',
+          )
+          .first()
+        await thumbnail.waitFor()
+        assert.equal(await thumbnail.getAttribute('crossorigin'), 'anonymous')
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        )
+        const bounds = await library.boundingBox()
+        assert.ok(
+          bounds &&
+            bounds.x >= 0 &&
+            bounds.y >= 0 &&
+            bounds.x + bounds.width <= 1101 &&
+            bounds.y + bounds.height <= 701,
+        )
+        const contrast = await buttonContrast(assets)
+        assert.ok(
+          contrast.ratio >= 4.5,
+          'light library contrast ' + JSON.stringify(contrast),
         )
         await page.screenshot({
           path: join(shots, 'workspace-1100-light-library.png'),
         })
-        await page.getByTestId('editor-theme-toggle').click()
+        await page.keyboard.press('Escape')
+        await library.waitFor({ state: 'hidden' })
+        await theme.click()
         await page.setViewportSize({ width: 1440, height: 900 })
-        await page.getByTestId('editor-inspector-toggle').click()
-        await page.locator('#editor-properties-panel').waitFor()
+        await until(
+          () =>
+            page.evaluate(
+              () => document.documentElement.dataset.theme === 'dark',
+            ),
+          'restore dark theme',
+        )
       },
     )
 
@@ -2038,69 +2112,11 @@ async function main(): Promise<void> {
 
     await app.close()
     app = null
-    if (precisionOnly) {
-      assert.ok(
-        realExport,
-        'precision acceptance requires real FFmpeg and FFprobe',
-      )
-      const configPath = join(home, 'video-analysis.json')
-      const config = JSON.parse(readFileSync(configPath, 'utf8'))
-      const location = spawnSync('which', ['ffmpeg'], { encoding: 'utf8' })
-      assert.equal(location.status, 0)
-      writeFileSync(
-        configPath,
-        JSON.stringify({ ...config, ffmpegPath: location.stdout.trim() }),
-      )
-    }
     app = await launch(home)
-    if (precisionOnly) {
-      await precisionScenario(app, model, workspace, video, originalHashes[0]!)
-      await check(
-        'reopening the project restores the delivered precision draft and preview',
-        async () => {
-          const before = readProject(workspace)
-          const requests = model.served.length
-          await app!.close()
-          app = await launch(home)
-          await nativeSelection(app, [workspace])
-          await page.getByTestId('open-folder').click()
-          const task = page.getByRole('region', { name: '精剪任务' })
-          await task.getByText('精剪已交付', { exact: true }).waitFor()
-          await task.locator('summary.run-heading').click()
-          await task.getByRole('button', { name: /正片开场/ }).waitFor()
-          await task.getByText('播放审片预览', { exact: true }).click()
-          const preview = task.getByLabel('精剪审片预览')
-          await until(
-            async () =>
-              (await preview.count()) === 1 &&
-              (await preview.evaluate(
-                (video: HTMLVideoElement) => video.readyState >= 2,
-              )),
-            'restored rendered preview',
-          )
-          await preview.evaluate((video: HTMLVideoElement) => video.play())
-          await until(
-            () =>
-              preview.evaluate(
-                (video: HTMLVideoElement) => video.currentTime > 0.1,
-              ),
-            'reopened draft playback advances',
-          )
-          assert.deepEqual(readProject(workspace), before)
-          assert.equal(model.served.length, requests)
-          assert.equal(
-            await page.locator('[data-takeover="approval"]').count(),
-            0,
-          )
-          return { revision: before.revision, requests }
-        },
-      )
-      return
-    }
     await check(
       'restart restores the same workspace, session and saved revision',
       async () => {
-        await page.getByTestId('new-project').waitFor({ timeout: 30_000 })
+        await projectAction(page, 'manage-all')
         await page.getByTestId(`recent-project-${sessionId}`).click()
         await page.locator('.editor-workspace').waitFor({ timeout: 30_000 })
         await until(
@@ -2116,17 +2132,8 @@ async function main(): Promise<void> {
           ),
         )
         await page.getByRole('textbox', { name: '消息输入框' }).waitFor()
-        await page.getByRole('tab', { name: '参数', exact: true }).click()
-        await until(
-          () => page.locator('#editor-chat-panel').isHidden(),
-          'Agent dock hidden after restart',
-        )
-        await page
-          .getByRole('tab', { name: 'Cutroom Agent', exact: true })
-          .click()
-        await page.getByRole('textbox', { name: '消息输入框' }).waitFor()
-        assert.ok(page.url().includes('/editor'))
-        await page.getByText('已经定位到第 1 段。').waitFor({ timeout: 15_000 })
+        assert.equal(workspaceSession(workspace), sessionId)
+        await expectAgentReply('已经定位到第 1 段。')
         await page.locator('.editor-workspace').waitFor()
         await page.screenshot({ path: join(shots, 'workspace-restored.png') })
         assert.equal(model.errors.length, 0)
@@ -2144,26 +2151,29 @@ async function main(): Promise<void> {
         assert.ok(clipIds.length > 0)
         await app!.close()
         app = null
-        rmSync(join(workspace, missing.path))
+        const moved = join(sources, 'moved-interview.mp4')
+        renameSync(video, moved)
+        assert.equal(existsSync(join(workspace, missing.path)), false)
         app = await launch(home)
-        await page.getByTestId(`recent-project-${sessionId}`).click()
         await page.locator('.editor-workspace').waitFor()
-        await page.getByTestId(`asset-${missing.id}`).click()
-        await page.getByText('素材文件缺失', { exact: true }).waitFor()
-        await page.locator('.media-error').waitFor({ timeout: 5000 })
-        const relink = page.getByRole('button', { name: '重新链接文件' })
-        await nativeSelection(app!, [video])
-        await relink.click()
-        await until(async () => {
-          const current = readProject(workspace).assets.find(
-            (asset) => asset.id === missing.id,
-          )
-          return (
-            !!current &&
-            current.path !== missing.path &&
-            !(await relink.isVisible())
-          )
-        }, 'relinked video')
+        const offline = page.locator('.editor-offline-bar')
+        const relink = page.getByRole('dialog', { name: '链接原片' })
+        await relink.getByRole('button', { name: '稍后处理' }).click()
+        await offline.getByText(/1 个原片离线/).waitFor()
+        await offline.getByRole('button', { name: '重新链接' }).click()
+        await relink
+          .locator('[data-asset-id="' + missing.id + '"]')
+          .getByText('待链接')
+          .waitFor()
+        await nativeSelection(app!, [moved])
+        await relink.getByRole('button', { name: '选择原片' }).click()
+        await relink.getByText(/已恢复 1 个原片/).waitFor()
+        await relink.getByRole('button', { name: '完成' }).click()
+        await offline.waitFor({ state: 'hidden' })
+        await until(
+          () => realpathSync(join(workspace, missing.path)) === moved,
+          'relinked video',
+        )
         const after = readProject(workspace)
         const restored = after.assets.find((asset) => asset.id === missing.id)!
         assert.equal(hash(join(workspace, restored.path)), originalHashes[0])
@@ -2174,8 +2184,10 @@ async function main(): Promise<void> {
           clipIds,
         )
         assert.equal(workspaceSession(workspace), sessionId)
+        assert.deepEqual(after.subtitles, before.subtitles)
+        await openRootPlayer(page)
         await until(async () => {
-          const preview = page.locator('.monitor-canvas video')
+          const preview = page.locator('.monitor-canvas video:visible').first()
           return (
             (await preview.count()) === 1 &&
             (await preview.evaluate(
@@ -2201,8 +2213,7 @@ async function main(): Promise<void> {
   } finally {
     await app?.close().catch(() => undefined)
     await model.close()
-    rmSync(home, { recursive: true, force: true })
-    rmSync(workspace, { recursive: true, force: true })
+    rmSync(accountRoot, { recursive: true, force: true })
     rmSync(sources, { recursive: true, force: true })
     rmSync(emptyFolder, { recursive: true, force: true })
     process.stdout.write('E2E-DONE\n')

@@ -6,6 +6,7 @@ import {
   coverSelectionSchema,
   coverExportSchema,
 } from '../../editing/cover-brief'
+import { creatorChange } from '../../memory/creator'
 import { imageGenerationUpdate } from '../../config/image-generation-config'
 import { z } from 'zod'
 import { idSchema, sessionRefSchema, libraryId, operation } from './definition'
@@ -19,7 +20,59 @@ const libraryLabelPatch = z
   })
   .strict()
 
+import { reference as caseRef } from '../../editing/reuse/contracts'
 export const mediaOperations = {
+  'creatorMemory.state': operation(z.tuple([]), (api) =>
+    api.creatorMemory.state(),
+  ),
+  'creatorMemory.change': operation(z.tuple([creatorChange]), (api, [input]) =>
+    api.creatorMemory.change(input),
+  ),
+  'resourceLibrary.creativeCatalog': operation(
+    z.tuple([sessionRefSchema.partial()]),
+    async (api, [input]) => {
+      const snapshot = input.sessionId
+        ? await api.videoProject.inspect(input.sessionId)
+        : undefined
+      await api.resourceScan.ensure()
+      const { creativeInventory } = await import('../../editing/reuse/discover')
+      const { entries, media, degradedSources } = await creativeInventory(
+        api.resourceLibrary,
+        snapshot,
+      )
+      return {
+        entries,
+        media,
+        degradedSources,
+      }
+    },
+  ),
+  'resourceLibrary.inspectReference': operation(
+    z.tuple([sessionRefSchema.extend({ ref: caseRef })]),
+    async (api, [input]) => {
+      const snapshot = await api.videoProject.inspect(input.sessionId)
+      if (snapshot.readOnlyReason) return
+      const { recordVisit, ownerId } = await import('../../editing/reuse/jobs')
+      recordVisit(
+        api.resourceLibrary.reuseRoot,
+        ownerId(snapshot.project),
+        [input.ref],
+        'inspected',
+      )
+    },
+  ),
+  'resourceLibrary.casePreview': operation(z.tuple([caseRef]), (api, [ref]) =>
+    api.caseMediaUrl(ref),
+  ),
+  'resourceLibrary.setCaseListed': operation(
+    z.tuple([z.strictObject({ ref: caseRef, listed: z.boolean() })]),
+    async (api, [input]) =>
+      (await import('../../editing/reuse/cases')).setCaseListed(
+        api.resourceLibrary.reuseRoot,
+        input.ref,
+        input.listed,
+      ),
+  ),
   'resourceLibrary.search': operation(
     z.tuple([
       z

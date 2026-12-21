@@ -257,7 +257,7 @@ function reserve(
       references.push({
         assetId: previous.assetId,
         role: 'edit-target',
-        note: `以该画幅的第 ${previous.version} 版为编辑目标，保留已认可内容。`,
+        note: `Revise version ${previous.version} for this ratio. Keep approved elements.`,
       })
     }
     const attempt = {
@@ -425,7 +425,7 @@ export class ProjectCoverService {
           baseRefs.push({
             assetId: base.assetId,
             role: 'subject',
-            note: `延展自同封面组已定稿的 ${base.ratio} v${base.version}，保持构图、主角、色彩与文案完全一致。`,
+            note: `Recompose from the approved ${base.ratio} v${base.version} in this set. Preserve visual hierarchy, presenter, colors and exact copy.`,
           })
           set.brief = { ...set.brief, references: baseRefs }
         }

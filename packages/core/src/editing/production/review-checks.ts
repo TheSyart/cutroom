@@ -76,7 +76,7 @@ function quantities(s: string) {
 // An objection to the edit (e.g. an apparently missing sound effect) is
 // different from reporting no access to the submitted track.
 export const soundAcknowledgement =
-  '有音轨时另返回 audioReceived 布尔值，只有实际收到并听取本窗音频时为 true，听过静音段也记 true。只看到电平、文字或占位符请返回 {"unreadable":true}。'
+  ' When audio is required return boolean audioReceived. It is true only if you received and listened to this window, including quiet intervals. Return {"unreadable":true} if given only levels, text or placeholders.'
 export function uncertainAudio(text: string) {
   return text.split(/[。！？；，,\n]/u).some((clause) => {
     const access =

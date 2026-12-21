@@ -14,7 +14,7 @@ import type { UpdateAttestationResult, UpdateStatus } from './types'
 // injected transport; never the real GitHub.
 
 const DAY = 24 * 60 * 60 * 1000
-const REPO_PATH = '/repos/TheSyart/emperor-agent/releases'
+const REPO_PATH = '/repos/TheSyart/cutroom/releases'
 
 interface FakeRelease {
   tag: string
@@ -55,7 +55,7 @@ async function fakeGitHub(releases: FakeRelease[]): Promise<FakeGitHub> {
               name: `Cutroom ${item.tag}`,
               draft: false,
               prerelease: item.tag.includes('-preview.'),
-              html_url: `https://github.com/TheSyart/emperor-agent/releases/tag/${item.tag}`,
+              html_url: `https://github.com/TheSyart/cutroom/releases/tag/${item.tag}`,
               published_at: '2026-10-21T08:00:00Z',
               body: item.body ?? '',
               assets: names.map((name) => ({
@@ -268,7 +268,7 @@ describe('REL-02 update check', () => {
     expect(status.available).toMatchObject({
       version: '0.2.1',
       tag: 'v0.2.1',
-      notesUrl: 'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+      notesUrl: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
       asset: { name: 'Cutroom-0.2.1-macos-arm64.dmg' },
     })
     expect(status.lastCheckedAt).not.toBeNull()
@@ -279,8 +279,7 @@ describe('REL-02 update check', () => {
         event: 'update_available',
         version: '0.2.1',
         tag: 'v0.2.1',
-        notesUrl:
-          'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+        notesUrl: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
       },
     ])
     await service.check()
@@ -572,14 +571,13 @@ describe('REL-02 download', () => {
         name: 'v0.2.1',
         draft: false,
         prerelease: false,
-        html_url:
-          'https://github.com/TheSyart/emperor-agent/releases/tag/v0.2.1',
+        html_url: 'https://github.com/TheSyart/cutroom/releases/tag/v0.2.1',
         body: '',
         assets: ['Cutroom-0.2.1-macos-arm64.dmg', 'SHA256SUMS.txt'].map(
           (name) => ({
             name,
             size: 10,
-            browser_download_url: `https://github.com/TheSyart/emperor-agent/releases/download/v0.2.1/${name}`,
+            browser_download_url: `https://github.com/TheSyart/cutroom/releases/download/v0.2.1/${name}`,
           }),
         ),
       },
@@ -639,7 +637,7 @@ describe('REL-02 download', () => {
           name: tag,
           draft: false,
           prerelease: false,
-          html_url: `https://github.com/TheSyart/emperor-agent/releases/tag/${tag}`,
+          html_url: `https://github.com/TheSyart/cutroom/releases/tag/${tag}`,
           body: '',
           assets: [
             `Cutroom-${tag.slice(1)}-macos-arm64.dmg`,
@@ -647,7 +645,7 @@ describe('REL-02 download', () => {
           ].map((name) => ({
             name,
             size: name.endsWith('.dmg') ? dmg.byteLength : 100,
-            browser_download_url: `https://github.com/TheSyart/emperor-agent/releases/download/${tag}/${name}`,
+            browser_download_url: `https://github.com/TheSyart/cutroom/releases/download/${tag}/${name}`,
           })),
         },
       ])

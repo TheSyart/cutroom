@@ -17,11 +17,7 @@ import CliModelReceipt from '../editing/CliModelReceipt.vue'
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { Brain, Check } from 'lucide-vue-next'
-import type {
-  CliBridgeStatus,
-  ModelEntry,
-  ProviderOption,
-} from '../../types'
+import type { CliBridgeStatus, ModelEntry, ProviderOption } from '../../types'
 import {
   groupEntriesByProvider,
   isOfficialCliGroup,
@@ -341,9 +337,7 @@ function selectReasoning(value: string | null): void {
           <div v-else class="mid-empty">
             <EmptyState
               :title="
-                entries.length
-                  ? '没有匹配的 ACP 模型'
-                  : '尚未配置内部 ACP 模型'
+                entries.length ? '没有匹配的 ACP 模型' : '尚未配置内部 ACP 模型'
               "
               description="前往「设置 › 智能体 › ACP」接入官方 CLI，或直接使用外部 Agent（MCP）操控工程。"
               variant="inline"

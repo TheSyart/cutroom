@@ -1,0 +1,26 @@
+# Hybrid production in one Cutroom project
+
+### P1 · Select a path and return an editable take
+
+<a id="P1"></a>
+
+Choose the least complex technique that actually proves the idea. Camera crops, layer motion, editable text, timed cues, 2D drawings and native 3D can stay in Cutroom. For physically lit surfaces, specialized simulation, typography or a tested external pipeline, keep the originating scene and composite its output. Read the creator-approved film before judging any style sketch.
+
+1. Read video_handoff_read with view set to production, the current revision and any managed run or locks. Carry the current runId and generation for draft operations. Submit the following actions inside the production field of video_handoff_note. Re-read state after each mutation. Preview the change with preview set to true before writing.
+2. Use register for a staged project production directory. Include sourceId, engine, relative entry, fps, a complete list of relative files, bindings and a short note. Keep sources, data, font and material dependencies, cue clock and attribution together. Never include private credentials. Use inspect with the returned version to check a registered flow or supported source. Verify actual tool availability. Run a short dependency and framing test before expensive rendering.
+3. A tool-only agent can request render for a supported source. A custom .cutroom-flow.json requires a matching trust record on the host. Pass sourceId, version, base, unique id, concept, references, width, height, start and end. The host checks immutable inputs and executes the selected steps in a scratch directory. The declared clock must match the result. For a long render preview first, then set background to true. Save the exact request. Poll renderJobs in the production view and wait for ready. Reuse that request with jobId in place of background to preview and then register the finished pilot. A job alone cannot change a timeline. Use cancelRender with its jobId to discard an unwanted job. Keep the host running until registration. If a revision, generation or source changed, read the current state before a new render.
+4. For another tool, a local executor can check out a source with checkout, render into that working directory and return pilot with the same base, version, id, concept, references, times and relative MP4 output. Leave the checked-out inputs unchanged. Register changed source as a new version. Do not claim a private local renderer is available to an MCP-only host.
+5. Inspect the actual pilot and joins, verify scale, identity, color, sound and timing, then preview adopt with pilotId and reason. Recheck revision before committing. Retain the old take for undo. Preserve a playable version if a dependency is missing, a step fails or the base changes. Report which edits remain unavailable.
+6. For a successful reusable pilot, adopted or alternate, request independent review on the actual output. If its rights, evidence and value permit, use video_resource_collect with pilotId, review and caseStudy. Include title, lesson, purpose, medium and optional technique. Read the resulting reference and verify it from an allowed project. Keep raw voice and private footage project-local. A completed export alone does not certify quality.
+
+### P2 · Make a local revision and keep adjacent events aligned
+
+<a id="P2"></a>
+
+Read the existing pilot, clip and source lineage. Use variant against the exact parent with changes containing binding id, before and after values. Inspect and render the returned detail.version. The source head stays on the previous version until adoption. Review differing outcomes and revise speech only within authority. A tone change keeps the words and speaker identity. Listen to the actual recording before setting holds.
+
+For a replacement, supply replaceClipId and a retime plan on adopt. Use ripple to move dependent later items by the real duration difference. Use fixed with an eligible elasticHoldId when the total length or a music cue must stay fixed. Declare protectedIds. Captions contain replaceIds, local cues and any required rebind mappings. Onsets and caption times are relative to the replacement in seconds. Preserve word highlights and use a verified narration binding for a separate voice take. Never play the same voice from two layers.
+
+In an active precision run, include runId and generation in the production action. Preview adoption before applying it. If the preview includes narrativeReview, read the source and candidate passages, captions, protected sections and repair list. Use video_analyze_workspace with narrativePage to finish long results. Repair problems first and repeat the preview. Submit the identical adoption with narrativeReviewId set to the returned proposalId. A different take, edit or draft generation needs its own preview. Respect a pending direction or confirmation and never report it as a saved edit.
+
+Check the preview for collisions, stretched evidence and protected events. Re-read the timeline, captions, motion, camera, annotations, transitions, source lineage and audio after the single commit. Verify undo and redo in a copy. A conflict leaves the earlier version in place. If a test concerns only timing or spelling, skip unrelated library searches and new asset generation.

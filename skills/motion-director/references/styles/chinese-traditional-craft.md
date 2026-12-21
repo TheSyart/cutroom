@@ -19,12 +19,12 @@ Strict 3-color folk paper-cut craft (zero gold gradients, zero neon glows):
 
 ### CN2 · Xuan-Paper Ink Wash, Dry-Brush Stroke & Negative Space
 
-- **Surface & Composition**: Warm aged xuan paper `#F3EDE0` with `>= 45%` breathing negative space (留白); primary ink `#1A1918`, diluted wash layers `#4B4A47` / `#8C8982`, and one seal-red chop accent `#B82925` (small square seal stamp only).
+- **Surface & Composition**: Warm aged xuan paper `#F3EDE0` with `>= 45%` breathing negative space; primary ink `#1A1918`, diluted wash layers `#4B4A47` / `#8C8982`, and one seal-red chop accent `#B82925` (small square seal stamp only).
 - **Deterministic Ink Bleed**: Never use per-frame `Math.random()`. Pre-generate multi-lobe organic wash blobs using `mulberry32(seed)` radial harmonics `r(θ) = R * (1 + 0.14*sin(3θ+p1) + 0.08*cos(7θ+p2))` and expand radius monotonically with `ease.expoOut` while reducing alpha from `0.55 -> 0.22` at outer rings.
-- **Dry-Brush Feibai (飞白)**: Render calligraphic strokes as 5–7 parallel offset micro-strands along a shared bezier centerline with staggered `stroke-dashoffset` gaps so strokes feel brisk and fibrous rather than flat digital ribbons.
+- **Dry-Brush Feibai**: Render calligraphic strokes as 5–7 parallel offset micro-strands along a shared bezier centerline with staggered `stroke-dashoffset` gaps so strokes feel brisk and fibrous rather than flat digital ribbons.
 
 ### CN3 · Dunhuang Mineral Pigments, Blue-White Porcelain & Shadow-Puppet Rigs
 
 - **Dunhuang Mineral Palette**: Warm plaster wall `#EADBC2`, azurite blue `#2A5C7A`, malachite green `#3D7A68`, cinnabar `#C44832`, ochre `#C99342`, ink line `#231C18` — matte mineral opacity, zero glossy plastic highlights.
-- **Blue-White Porcelain (青花)**: Glazed porcelain white `#F6F8FA` with cobalt washes `#1C448E` / `#4A74B8` framed inside concentric geometric bands (key-fret 回纹 / lotus petal borders).
-- **Shadow-Puppet Hinged Articulation (皮影)**: Split translucent colored parchment figures into explicit joint groups (`torso`, `upperArm`, `forearm`, `head`) with fixed brass-pin pivot origins (`transform-origin` at exact joint coordinates) backlit softly against a warm linen screen (`#F5E6C8`); animate joint angles cleanly with deterministic phase curves and subtle bamboo control-rod silhouettes.
+- **Blue-White Porcelain**: Glazed porcelain white `#F6F8FA` with cobalt washes `#1C448E` / `#4A74B8` framed inside concentric geometric bands (key-fret / lotus petal borders).
+- **Shadow-Puppet Hinged Articulation**: Split translucent colored parchment figures into explicit joint groups (`torso`, `upperArm`, `forearm`, `head`) with fixed brass-pin pivot origins (`transform-origin` at exact joint coordinates) backlit softly against a warm linen screen (`#F5E6C8`); animate joint angles cleanly with deterministic phase curves and subtle bamboo control-rod silhouettes.

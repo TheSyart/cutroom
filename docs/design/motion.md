@@ -2,16 +2,17 @@
 
 > 文档状态：Active<br>
 > 面向读者：设计者、开发者<br>
-> 最后核验：2026-12-15<br>
-> 事实源：[动效风格选择器](../../desktop/src/renderer/src/components/editing/MotionStylePicker.vue)、[动效导演规范](../../skills/motion-director/SKILL.md)、[动效工具](../../packages/core/src/editing/motion-tools.ts)、[逐幕审片与提交](../../packages/core/src/editing/motion-authoring.ts)、[人像小窗几何](../../packages/core/src/editing/motion-pip.ts)、[动效导出](../../packages/core/src/editing/motion-export.ts)
+> 最后核验：2026-12-21<br>
+> 事实源：[创作库](../../desktop/src/renderer/src/components/editing/CreativeLibrary.vue)、[动效风格选择器](../../desktop/src/renderer/src/components/editing/MotionStylePicker.vue)、[动效导演规范](../../skills/motion-director/SKILL.md)、[动效工具](../../packages/core/src/editing/motion-tools.ts)、[逐幕审片与提交](../../packages/core/src/editing/motion-authoring.ts)、[人像小窗几何](../../packages/core/src/editing/motion-pip.ts)、[动效导出](../../packages/core/src/editing/motion-export.ts)
 
-## 动效授权与 372 种风格体系
+## 从表达目的选动效和镜头
 
-工程不再维护多档动效强度（`none / low / medium / high`），而是统一采用简洁的布尔动效授权（`motionEnabled`）配合 11 大系列 372 种动效风格目录：
+在顶栏打开「创作库」，可按名称或编号检索，也可按目的、手法、载体和来源筛选。动效有 376 项，镜头有 19 项。首批 15 个白模演示空间机位，CAM16 至 CAM19 示范截图重新取景、二维分层强调、数字匹配和遮挡转场。镜内运动主要核对主体与取景，跨镜还要核对前后画面的空间关系和动作相位。
 
-- **顶栏右侧「动效库」挑选**：创作者可通过顶栏右侧「动效库 | 资源库」胶囊中的 `MotionStylePicker` 向下展开浏览与搜索 372 款风格（含 Cutroom 原生 2.5D/3D、A–G 代码样片、M 动态讲解、Z 中国风、H 杂志版式、L 复合叙事、V/X/K/R/O 等），实时预览并支持最多 3 款叠加组合；选中后在底部输入框上方展示可移除标签，发送时自动注入 `[指定动效风格：...]` 精确切片指令。
-- **双原生 3D 引擎**：动效沙盒同时支持 `CSS preserve-3d` 立体图层与离线原生 `window.THREE` + `cm.webgl()` 编程式 WebGL 3D 渲染，并可按口播节奏自然驱动连续动态画面。
-- **授权与保留**：Agent 通过 `video_motion_read` 读取当前画布、已有场景与 `motionAuthorized` / `motionEnabled` 授权状态；制作与返修始终保留现有剪口、字幕文字、样式、时序与原声。普通会话的 `video_motion_propose` 支持「同意本次制作」和「同意且本工程后续直接制作」，自主精剪也可在方案里一并确认动效。
+- **暂选。** 动效可选至多 3 项，镜头可选 1 项。参考改写型动效、镜头、案例和素材引用随本次消息发出。普通动效风格沿用原有连续选择。只选参考不会写入工程。
+- **改写。** EV1 评分柱与 EV2 帕累托前沿保留原版参照。先读制作方法，把本次数据、解说时钟和素材视角带入设计。原片、白模和预览代理各自保留来源。
+- **制作。** 内部绘制可用 CSS 立体图层和 `cm.webgl()`。高要求的光影、材质与投影可以走[混合制作](../architecture/hybrid-production.md)，用真实制作源生成试片，按实际时长衔接画面、声音和字幕。
+- **授权。** 用 `video_motion_read` 核对工程动效设置和已授权范围。普通会话可通过 `video_motion_propose` 申请当次制作或工程持续授权，自主精剪也可在方案里确认。已有原声、字幕和剪口只按获准任务修改。
 
 ## 合成与审片
 

@@ -32,5 +32,5 @@ When a user flags a specific window (e.g., `"1:00–1:16 still sounds messy"`), 
 ### Q3 · Audio-Subtitle Fidelity & Spoken Pacing Targets
 
 - **Subtitles mirror retained speech faithfully**: When `video_speech_audit` flags `subtitle_audio_mismatch`, fix the timeline audio clips — NEVER shorten subtitle text to silence the warning.
-- **Permitted caption normalization**: Fix ASR homophones (e.g. `"月值 -> 月池"`, `"百邦 -> 百万"`, `"够档位 -> GO 档位"`), standardize casing/numbers (`"575 万 token"`, `"K3.1 Pro"`), and restore clean punctuation.
+- **Permitted caption normalization.** Verify ASR homophones against actual speech and source vocabulary. Standardize casing, number formatting and punctuation without changing meaning. Consult data/speech.zh-CN.json#normalized for examples.
 - **Spoken density targets**: Informational/review talking-head targets **220–260 effective Chinese chars/min** (`0.18–0.25s` inter-sentence pause); reflective/emotional storytelling allows **`0.35–0.50s`** dramatic beats.

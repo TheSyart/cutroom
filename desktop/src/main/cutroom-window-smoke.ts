@@ -168,18 +168,52 @@ async function verifyMotionLibrary(win: BrowserWindow, root: string) {
  const find=s=>wait(()=>document.querySelector(s))
  const input=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
  const frame=()=>new Promise(requestAnimationFrame)
+ const category=async name=>{
+   ;(await find('[data-testid="topbar-utility-group"] button[aria-label*="创作库"]')).click()
+   ;(await wait(()=>[...document.querySelectorAll('.cr-creative nav button')].find(b=>b.textContent.trim()===name))).click()
+ }
  ${body}
  })()`)
-  const installed: string[] = await run(`
+  // Check playback AND seeking inside app://. A file can start normally while
+  // a missing Range response silently makes the progress control unusable.
+  const shots = await run(`
  ;[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='跳过指引')?.click()
- ;(await find('[data-testid="topbar-utility-group"] button')).click()
+ await category('镜头')
+ await find('.shot-screen video')
+ const cards = [...document.querySelectorAll('.cr-creative .card[data-id]')]
+ const shots = []
+ for (const card of cards) {
+   const id = card.dataset.id
+   card.click()
+   const video = await wait(() => {
+     const el = document.querySelector('.shot-screen video')
+     return el?.currentSrc.endsWith('/' + id + '.mp4') && el.readyState >= 2 && el
+   })
+   if (video.videoWidth !== 1280 || video.videoHeight !== 720 || video.duration !== 5)
+     throw Error('白模预览尺寸或时长错误 ' + id)
+   await video.play()
+   await wait(() => video.currentTime > .05)
+   video.pause()
+   input(await find('.shot-controls input[aria-label="预览进度"]'), .64)
+   await wait(() => !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - 3.2) < .1)
+   if (!!document.querySelector('[data-testid=shot-diagram]') !== (Number(id.slice(3)) <= 15))
+     throw Error('机位轨迹显示错误 ' + id)
+   shots.push({ id, at: video.currentTime, duration: video.duration })
+ }
+ ;(await find('button[aria-label="关闭目录"]')).click()
+ await wait(() => !document.querySelector('.cr-creative'))
+ return shots
+ `)
+  const installed: string[] = await run(`
+ await category('动效')
+ ;(await wait(()=>[...document.querySelectorAll('.cr-creative button')].find(b=>b.textContent.trim()==='浏览系列'))).click()
  await find('[data-testid=motion-style-search]')
- await wait(()=>document.querySelectorAll('[data-style-option]').length===335)
+ await wait(()=>document.querySelectorAll('[data-style-option]').length===337)
  return Object.entries(await window.emperor.listMotionPorts()).filter(([,r])=>!r.unavailable).map(([id])=>id)
  `)
   const ids = full
     ? [...recipes.keys()]
-    : ['MF1', 'MF2', 'K1', 'M3D2', 'V3', 'L1', 'L6', 'L15']
+    : ['EV1', 'EV2', 'MF1', 'MF2', 'K1', 'M3D2', 'V3', 'L1', 'L6', 'L15']
   const checks = []
   const width = 1600,
     height = Math.ceil(ids.length / 10) * 112
@@ -333,7 +367,7 @@ async function verifyMotionLibrary(win: BrowserWindow, root: string) {
  `)
   const galleryCaptures = projectCaptureCount() - before
   if (galleryCaptures) throw Error('动效库错误调用工程截图')
-  return { installed, checks, sheet, galleryCaptures }
+  return { installed, checks, sheet, galleryCaptures, shots }
 }
 
 // Optional fixture run in the same disposable profile as the packaged smoke.

@@ -130,6 +130,12 @@ export class MediaHandlers {
     }) => this.imagePreview(await this.deps.imageService.redraw(input)),
   }
 
+  async caseMediaUrl(ref: import('../editing/reuse/contracts').Ref) {
+    const { casePreview } = await import('../editing/reuse/cases')
+    return this.grantResourcePreview(
+      await casePreview(this.deps.resourceLibrary.reuseRoot, ref),
+    )
+  }
   async libraryMediaUrl(resourceId: string): Promise<{ url: string }> {
     return this.grantResourcePreview(
       await this.deps.resourceLibrary.originalPath(resourceId),

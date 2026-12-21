@@ -55,8 +55,7 @@ const PROVIDERS: readonly AcpProviderSpec[] = [
 function findByName(name: string): AcpProviderSpec | undefined {
   const key = name.trim().toLowerCase()
   return PROVIDERS.find(
-    (spec) =>
-      spec.name === key || spec.aliases?.some((alias) => alias === key),
+    (spec) => spec.name === key || spec.aliases?.some((alias) => alias === key),
   )
 }
 

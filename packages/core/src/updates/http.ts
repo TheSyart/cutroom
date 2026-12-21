@@ -31,7 +31,7 @@ export const GITHUB_RELEASE_HOSTS: readonly string[] = [
   'github-releases.githubusercontent.com',
 ]
 
-export const UPDATE_REPOSITORY = 'TheSyart/emperor-agent'
+export const UPDATE_REPOSITORY = 'TheSyart/cutroom'
 export const UPDATE_FEED_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases?per_page=30`
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])

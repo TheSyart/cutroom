@@ -66,46 +66,47 @@ Register the editable entry and its dependencies from the project's production d
 
 Inspect each `video_export({action:"review",pilotId})` before choosing. For timeline context use a separate `reviewRange` with start, end and handles in seconds. Check both sides of a cut. If stale, re-read the film and produce a fresh trial. Adopt only the selected pilot with a specific reason and an exact replaceClipId when replacing a shot. Read back the active source, clip, sound and timing. Check undo and redo on the test copy. Verify the archive on reopen and report any missing engine or dependency.
 
-### D5 · 创意判断与返工
+### D5 · Creative judgment and revision
 
-先定观看条件和要解决的问题，再看结果。创意比较是书面取舍，沿用已有方向、预算与锁定项。它不需要开启 alternatives、创建并行任务、付费试制或导出多个版本。用户要求独立创作时隔离参照片与先前评语。只按授权取得素材。即使看到库中有漂亮的成品，也要先确定当前题材里需要发生什么。
+Fix the viewing conditions and question before assessing the result. Compare ideas in writing, respecting the direction, budget and locks. This does not require an alternatives task, parallel runs, paid trials or multiple exports. Isolate earlier judgments and references for an independent creation. Use only authorized assets. Decide what the subject needs to do before choosing a beautiful example from a library.
 
-例如讲“桥如何承重”，可以让观众等待压上最后一块砝码后哪一处先变形，也可以追随一次加载，看远端支座何时受力。前者靠预判，后者靠发现隐藏联系。取舍取决于真实证据、想教的关系和镜头时间。演示不得把示意变形量说成实测。其他题材重新寻找可观察事件。
+For a bridge under load, ask viewers to predict where the final weight will produce the first bend. Or follow a single load until a distant support responds. The first relies on prediction, the second on discovering a connection. Choose according to real evidence, the lesson and available time. Label illustrative deflection honestly. For a different subject find its own observable event.
 
-复看同一版实际画面，区分三种失败。
+Rewatch the same render and distinguish three failures.
 
-- **看错。** 观察者复述的对象或因果有误。先修证据、时序、遮挡或尺度，按现有概念验收记录，不能靠视觉得分抵消。
-- **看懂但想离开。** 记录从哪一秒开始已知全部答案、重复说明或失去期待。尝试让尚未完成的动作带出后文，或把一次真正的变化交给主体来完成。若换节奏仍无效，重选构思。不要仅为审美偏好伪造事实错误或新建阻断字段。
-- **被吸引但记错重点。** 说得出装饰，却记不起结果。降低竞争性运动，令最强的声音、明暗或尺度变化属于关键证据。删掉一个层次后再看。
+- **Misunderstood.** The viewer names the wrong subject or cause. Fix evidence, timing, obstruction or scale first. Use the existing concept review. Visual appeal cannot offset a factual error.
+- **Understood but ready to leave.** Find the second when the answer is already known, the film repeats itself or anticipation disappears. Carry an unfinished action forward or let the subject cause a visible change. Reconsider the idea if pacing fails. Do not turn taste into a fabricated error or another blocking field.
+- **Attracted to the wrong thing.** The viewer recalls an ornament and misses the outcome. Reduce competing motion. Give the strongest change in sound, light or scale to the evidence. Remove one layer and watch again.
 
-只把实际发生的观察写进现有 review 或笔记。写明时码、影响、改动和复验结果。同一问题没有改善就换假设，避免无休止微调。超出授权、费用、既定方向或剩余轮次时按原流程处理。未通过的回退版本仍须原有验收。受控对照时先锁定参评文件和评价维度，再揭示其他版本。对照后不得替换样本。
+Record observations, time, effect, change and retest in the existing review. Change the hypothesis if a repair fails. Respect the existing limits on authority, cost, direction and rounds. A fallback still needs review. For controlled comparisons freeze samples and criteria before revealing the other versions. Never swap a sample after judging it.
 
-### D6 · 首尾审片
+### D6 · Opening and ending review
 
-**先找不可替换的画面。** 题材拿掉后，开头是否还能接在任何一支视频前面？如果能，把该题材独有的动作、代价或关系放在观众第一眼能找到的位置。提案时从收尾往回推，再从首帧顺看。结尾应当回答起初那份好奇，并多给一个值得记住的发现。事实无法支持反转时用累积后果、恢复原貌、人物反应或终于看清的细节。目的在改变观众的理解或感受，尺寸和响度可以不变。
+Find the image that belongs to this subject alone. If an opening fits any film, put a particular action, cost or relationship where the eye lands. Work backward from the end, then forward from frame one. Answer the initial question and leave one more discovery. When the evidence cannot support a reversal, try a cumulative effect, restored function, a genuine reaction or a detail finally in focus.
 
-**在同一份已获准的渲染上验。** 新会话首次看片时不告诉它预期答案。短内容分两步，先只给开头至约三秒，让它写下“我在看谁做什么，接下来我想知道什么”，再放完整片，写下“最后让我改变看法的是什么，凭哪一幕”。锁片头、片尾或已有上下文时注明可以动的范围。短于三秒直接看全片。另做静音、小屏复查，声音主导的题材需补回原声。完整声画复核照常进行。记录实际时码、画面、误读和返工后同一处的结果。没有观察者时明确标为自检。
+Use the same authorized render. Give a fresh observer the opening through about three seconds. Ask who is doing what and what they want to know next. Then show the whole piece and ask what changed their mind, and in which shot. Respect locked endpoints and existing context. Show pieces shorter than three seconds in full. Also check muted and on a small screen, restoring sound for audio-led work. Complete normal audiovisual review. Record times, visible evidence, misreadings and the same moments after repair. Label self-review when no observer is available.
 
-- **前面太慢。** 试想删掉最前一段，若毫无损失，从第一个有后果的动作切入。原话锁定时只让画面提早发生。若观众误判了主题，先补一个能认出的参照，别急着加速度。
-- **末尾变弱。** 遮掉最后一次变化，若观众所得完全一样，就让前面的动作留下真实后果。若惊讶来自突然换物，先保住一处能追认的证据。若余韵被片尾挤掉，先从重复说明中找时间。不能压缩必要限制条件或侵占锁定片尾。
-- **两端都精彩却不相干。** 沿中段找出第一次换题或换对象的位置。改进这次交接，或撤销开场里无法兑现的承诺。只在既有范围和返修预算内行动，沿用既有评审记录，勿另开审批。
+- **Slow entry.** If removing the lead loses nothing, enter on the first action with consequences. Advance only the image for locked speech. Restore a recognizable reference before speeding up a misread opening.
+- **Weak ending.** Cover the last change. If meaning stays identical, let the earlier action leave a real consequence. Preserve a recognizable detail across a surprise. Recover time from repetition for the final hold. Protect essential qualifications and fixed credits.
+- **Unrelated ends.** Find the first change of subject or question. Repair that handoff or withdraw the unfulfilled promise. Use the same review and repair allowance.
 
-**换题材再检查。** 修复实录可从一直卡住的动作进入，结尾让同一件物品完整工作一次。人物纪实可以从一次欲言又止进入，最后停在同一人听完消息后的表情。抽象知识可以先让观众预判一个结果，最后在新条件下亲眼验证差别。三者各有自己的证据，不能给所有片子套同一个镜头或同一套情绪。
+A repair film can open on a jam and close with one complete operation of the same object. A portrait can move from hesitation to a listener's reaction. An abstract lesson can invite a prediction and test it under changed conditions. Each calls for different evidence and framing.
 
-### D7 · 局部与整体
+### D7 · The part and the whole
 
-**先选一件看完还想重看的事。** 先用一句普通话描写观众关掉屏幕后能复述的动作。把它放到现有提案里，问“它为什么在此刻发生，先前的哪个细节忽然有了新的意义”。没有具体答案就换构思。一次成功的揭晓可以改变规模，也可以改变判断、关系或情绪。以下是不同的创作方向，按题材选用或另想。
+Name the action someone can describe after closing the screen. Why does it happen now? Which earlier detail gains meaning? Replace the idea if neither has a specific answer. A reveal can change scale, judgment, relationships or feeling.
 
-- **影响传开。** 让观众亲眼跟到第一次接力，再见到许多有差异的后果，合在一起形成以前看不到的秩序。要解释哪些有因果，哪些只是同一规律的并列实例。
-- **关系显形。** 同一处细节随着遮挡移开或参照改变，显露它在整个空间、作品或人物关系里的位置。最好有一处能凭轮廓、动作或声音认回来。
-- **处境翻转。** 先认识一种困境，局部动作改变条件，旧的行为现在有了新结果。可以固定机位，留给观众自己发现。纪实不能拼接虚构反应。
+- **An effect spreads.** Follow the first handoff before showing a range of consequences that form a newly visible order. Distinguish a causal chain from parallel instances of the same rule.
+- **A relationship appears.** Remove an obstruction or change the frame of reference to show a detail's place in a space, a work or a relationship. Preserve a contour, action or sound the viewer can recognize.
+- **The situation changes.** Establish a difficulty. One local action changes conditions and the same behavior now produces another outcome. A locked camera may let viewers discover it themselves. Never fabricate a documentary reaction.
 
-**让观众经历转变。** 对照现有候选的三个时刻，局部承载什么期待，观众第一次看到影响越过局部边界是何时，最后会记住哪幅新关系。让揭晓有足够时间被看见。拿掉最后一句解释、让镜头停住、遮掉最初的参照，各试一次。如果只剩放大缩小、同类元素增多、突然出现的漂亮插图或第二套无关故事，先修动作怎么传下去。若只有动机明确的视点变化才能揭开关系，就保留这个机位。三次检查只用于找原因，无须输出三条片。
+Compare the expectation carried by the detail, the first instant its consequence reaches beyond it and the new relationship remembered at the end. Give the reveal time to register. Mentally remove the last explanation, hold the camera still, then hide the original reference. If only zoom, multiplication, illustration or a second story remains, repair how the consequence travels. Keep a motivated viewpoint if it alone reveals the relationship. These are diagnostic checks on one render.
 
-**先封存感受，再复核解释。** 同一独立看片者以 D6 先看入口，再静音连看成稿，回看前写下最抓人的一刻、揭晓前后感觉有何改变、关屏后记住什么、想不想重看。用真实画面和时间复核。视觉优先时以这份记录排序，声音主导题材则先带声。再查原声、事实和表达，不把可读性冒充感染力。讲错先修。若视觉弱，按症状处理，宁可换掉最贵的一幕。
-- 只记得特效，找不到开头的根。保住一个可追认的动作，将最大变化交给它带出的后果。
-- 已经看懂，但删掉全景没有损失。重新选择能暴露新关系的结果，或取消多余全景。
-- 知道发生了大事，却没看见它怎样发生。先让人追完一次影响，再加速或省略重复，给新轮廓留停顿。
-- 只有首尾两张定格好看。检查中间最想移开视线的一秒，让过程承担改变，必要时回到另一套方案。
+**Record the first impression before explaining.** The same independent observer starts with D6 and watches the cut through on mute. Before replay, record the most compelling instant, feeling before and after the reveal, lasting image and desire to replay. Verify against frames and times. Rank visual commissions on this record. For sound-led subjects listen first. Then check original audio, facts and expression. Fix falsehoods first. Be prepared to replace the most expensive scene.
 
-沿用 D5、D6 的证据和返修预算。方法是否可迁移，看同一判断放到其他题材能否自然导出不同的动作与机位。不要把单片的配色、镜头、节拍或评分权重写成默认模板。
+- Only the effect survives in memory. Restore the recognizable action and give its consequence the largest change.
+- The wide shot adds nothing. Reveal a new relationship there or omit it.
+- A major event is clear but the process is missing. Show one consequence in full, compress repetitions and hold the new silhouette.
+- Only the endpoints work. Locate the second when attention wanders. Give the process the decisive action or revisit the other idea.
+
+Reuse the D5 and D6 evidence and repair budget. A transferable judgment leads to different moves on another subject. Avoid prescribing a single film's palette, shot, beat or scoring weights as defaults.
