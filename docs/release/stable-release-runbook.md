@@ -15,6 +15,8 @@ Stable 标签使用 `v<version>`。按 `.github/workflows/release.yml` 构建 ma
 2. 确认版本号和提交，创建并推送指向主分支提交的附注标签。只有明确获准发布时才为这次发布启用仓库变量 `EMPEROR_STABLE_RELEASE_ENABLED=true`，从主分支触发 `release.yml`，传入 `stable_tag` 和 `publish=true`。演练使用 `publish=false`。
 3. 核对双架构打包、封签验证、构建证明、发布任务以及公开的 Latest Release。若为本次发布临时打开了发布开关，结束后恢复原值。官网安装包与同版本 GitHub arm64 DMG 应逐字节一致。
 
+构建机按工作流提交准备媒体工具，随后切换到已审核的标签并核对提交号，再安装应用依赖、执行完整检查和打包。若发布期间仅修复了 CI 环境，应分别记录两份提交号。GitHub 构建证明中的工作流提交对应触发发布的主分支版本，`release-manifest.json` 和应用内的 `buildCommit` 对应标签。保留原标签。
+
 ## 安装包完整性
 
 打包器的本机完整性封签和开发者身份签名服务于不同的校验。核对打包验证回执，确保说明与本次产物一致。未经签名和公证的版本按[未签名安装说明](unsigned-preview-notice.md)交付。

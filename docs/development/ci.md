@@ -9,6 +9,12 @@
 
 构建本机应用时使用 `npm --prefix desktop run package:verify`。发布标签、签名状态和清单格式见[发布流程](../release/stable-release-runbook.md)。本地构建与测试的成功状态应与发布渠道中的实际产物分别记录。
 
+## Intel 构建机的媒体工具
+
+GitHub 的 Intel Mac 通过[环境准备脚本](../../scripts/ci/ensure-editing-ffmpeg.sh)下载固定版本的 FFmpeg 和 ffprobe，在解压前核对各自的 SHA-256。脚本在构建机的临时目录配置系统字体，试绘时间码并检查字幕滤镜。这些文件只供测试使用，不随应用分发。
+
+更新版本时从 [FFmpeg 下载页](https://ffmpeg.org/download.html)列出的 [Evermeet](https://evermeet.cx/ffmpeg/) 获取两份 Intel ZIP 和对应的分离签名。先核对脚本中记录的签名密钥指纹并验证两份签名，再更新版本与摘要。运行 CI，确认 Intel 环境检查和错误摘要拒绝测试均通过。
+
 ## 动效预览延迟
 
 在桌面构建完成后，执行 `node desktop/scripts/e2e-cu.mjs --mode=motion`。本机默认要求从开始接收绘制指令到预览画面更新的 P95 不超过 300 毫秒，首帧单独记录。共享的 GitHub Nightly 按工作流中的 `EMPEROR_PERF_BUDGETS=report` 记录并警告超时，报告保存在 `nightly-report/logs/e2e_motion.log`。发布验收应同时查看本机结果与远端延迟。

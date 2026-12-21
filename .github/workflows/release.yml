@@ -100,10 +100,21 @@ jobs:
       EMPEROR_RELEASE_COMMIT: ${{ needs.release-policy.outputs.commit }}
       ELECTRON_ARCH: ${{ matrix.arch }}
     steps:
+      # Runner tools follow the workflow revision so an existing annotated
+      # tag can be rebuilt after a change to the hosted macOS image.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Prepare FFmpeg for editing tests
+        run: scripts/ci/ensure-editing-ffmpeg.sh
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release-policy.outputs.tag }}
           fetch-depth: 1
+      - name: Confirm the application checkout matches the approved tag
+        run: test "$(git rev-parse HEAD)" = "$EMPEROR_RELEASE_COMMIT"
       - name: Select Xcode with the macOS 26 SDK
         run: scripts/ci/select-xcode.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -121,8 +132,6 @@ jobs:
         run: |
           npm ci
           npm --prefix desktop ci
-      - name: Prepare FFmpeg for editing tests
-        run: scripts/ci/ensure-editing-ffmpeg.sh
       - name: Quality gate
         run: make check
       - name: Build the unsigned, ad-hoc sealed DMG and ZIP

@@ -24,6 +24,43 @@ function tempDir(prefix: string): string {
 
 const SHA = '11d5960a326750d5838078e36cf38b85af677262'
 
+describe('Intel release media tools', () => {
+  it('rejects a changed download before extracting it or updating PATH', () => {
+    const dir = tempDir('cutroom-media-')
+    const runnerPath = path.join(dir, 'runner-path')
+    try {
+      for (const [name, command] of Object.entries({
+        ffmpeg: "echo ' .. subtitles V->V'",
+        ffprobe: 'exit 0',
+        curl: "echo 'unexpected archive'",
+        unzip: 'touch "$RUNNER_TEMP/extracted"',
+        brew: 'exit 10',
+      })) {
+        fs.writeFileSync(path.join(dir, name), '#!/bin/sh\n' + command + '\n', {
+          mode: 0o755,
+        })
+      }
+      const result = spawnSync('bash', [ci('ensure-editing-ffmpeg.sh')], {
+        encoding: 'utf8',
+        env: {
+          PATH: dir + path.delimiter + process.env.PATH,
+          GITHUB_ACTIONS: 'true',
+          RUNNER_OS: 'macOS',
+          RUNNER_ARCH: 'X64',
+          RUNNER_TEMP: dir,
+          GITHUB_PATH: runnerPath,
+        },
+      })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('ffmpeg archive SHA-256 mismatch')
+      expect(fs.existsSync(path.join(dir, 'extracted'))).toBe(false)
+      expect(fs.existsSync(runnerPath)).toBe(false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('every uses: is pinned to a 40-hex commit (REL-04 test 6)', () => {
   it('passes for the workflows in this repository', () => {
     const result = node(ci('check-action-pins.mjs'), [])
