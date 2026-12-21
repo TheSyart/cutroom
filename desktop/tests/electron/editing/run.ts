@@ -2046,10 +2046,29 @@ async function main(): Promise<void> {
             ),
           'light theme',
         )
-        const monitor = await page.locator('.monitor-canvas').boundingBox()
-        assert.ok(
-          monitor && Math.abs(monitor.width / monitor.height - 16 / 9) < 0.015,
+        // The player stays mounted offscreen when the Agent has focus.
+        // Measure the visible canvas after ResizeObserver fits the preview.
+        const viewport = page.viewportSize()
+        assert.ok(viewport)
+        await openRootPlayer(page)
+        const canvas = page.locator(
+          '[data-testid="single-player-host"][data-mode="fullscreen"] .monitor-canvas',
         )
+        await until(async () => {
+          const box = await canvas.boundingBox()
+          assert.ok(
+            box &&
+              box.x >= 0 &&
+              box.y >= 0 &&
+              box.width >= viewport.width / 2 &&
+              box.x + box.width <= viewport.width + 1 &&
+              box.y + box.height <= viewport.height + 1 &&
+              Math.abs(box.width / box.height - 16 / 9) < 0.015,
+            'visible 16:9 preview ' + JSON.stringify({ box, viewport }),
+          )
+          return true
+        }, 'resized program monitor')
+        await page.getByTestId('fullscreen-close').click()
         await page.getByRole('textbox', { name: '消息输入框' }).waitFor()
         assert.equal(
           await page.locator('.editor-tool-rail, .sidebar-root').count(),
@@ -2082,8 +2101,9 @@ async function main(): Promise<void> {
           bounds &&
             bounds.x >= 0 &&
             bounds.y >= 0 &&
-            bounds.x + bounds.width <= 1101 &&
-            bounds.y + bounds.height <= 701,
+            bounds.x + bounds.width <= viewport.width + 1 &&
+            bounds.y + bounds.height <= viewport.height + 1,
+          'library inside the viewport ' + JSON.stringify({ bounds, viewport }),
         )
         const contrast = await buttonContrast(assets)
         assert.ok(
