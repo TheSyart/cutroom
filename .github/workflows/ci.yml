@@ -62,6 +62,11 @@ jobs:
           path: runtime-context.json
           retention-days: 7
       - name: Run checks, Electron editing, packaged smoke and unsealed probes
+        # FFmpeg and Electron also start subprocesses. Keep test deadlines
+        # intact and limit simultaneous suites on shared macOS runners.
+        env:
+          VITEST_MIN_FORKS: '1'
+          VITEST_MAX_FORKS: '2'
         run: scripts/ci/pr-gate.sh
       - name: Upload the packaged smoke receipt
         if: always()

@@ -133,6 +133,10 @@ jobs:
           npm ci
           npm --prefix desktop ci
       - name: Quality gate
+        # Bound suite concurrency without changing test coverage or timeouts.
+        env:
+          VITEST_MIN_FORKS: '1'
+          VITEST_MAX_FORKS: ${{ matrix.arch == 'x64' && '1' || '2' }}
         run: make check
       - name: Build the unsigned, ad-hoc sealed DMG and ZIP
         run: scripts/build_desktop_release.sh

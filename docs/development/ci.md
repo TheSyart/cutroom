@@ -9,6 +9,8 @@
 
 构建本机应用时使用 `npm --prefix desktop run package:verify`。发布标签、签名状态和清单格式见[发布流程](../release/stable-release-runbook.md)。本地构建与测试的成功状态应与发布渠道中的实际产物分别记录。
 
+GitHub 共享 Mac 上的媒体测试会启动多个子进程。全量检查时，Apple 芯片构建机同时运行至多两个 Vitest 工作进程，Intel 构建机一次运行一个。测试用例和超时标准保持一致。可用 `VITEST_MIN_FORKS=1 VITEST_MAX_FORKS=1 make check` 在本机复现串行设置。
+
 ## Intel 构建机的媒体工具
 
 GitHub 的 Intel Mac 通过[环境准备脚本](../../scripts/ci/ensure-editing-ffmpeg.sh)下载固定版本的 FFmpeg 和 ffprobe，在解压前核对各自的 SHA-256。脚本在构建机的临时目录配置系统字体，试绘时间码并检查字幕滤镜。这些文件只供测试使用，不随应用分发。
